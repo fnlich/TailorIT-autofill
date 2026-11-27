@@ -429,6 +429,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
    *  page's embedded board posting, a Jibe page's iCIMS posting), so its card is read through it (job/refresh); null:
    *  none, its own. */
   let addressSaid: string | null = null;
+  /** v3.9 FIX-EXT (the v3.9 ext review's L3): the company page's embed watch spent its looks and the board changed
+   *  again: the page names TailorIT no embedded posting for the rest of its document's life (watchEmbed). */
+  let embedEnded = false;
   /** v3.9 EXT (the start-up's address race): the address the page was last resolved at (resolvePage). */
   let resolvedHref: string | null = null;
   /** How many times a single-page application changed this document's address (v2): frame/hello carries it, so the
@@ -754,8 +757,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     if (app === null && told === null && chainHello === null && !afterSeen) return null; // jr7 AUTO-7: afterSeen
     const at = urlOf(readHref());
     // jr7 AUTO-7 (ICIMS7-11): the address TailorIT is asked with; v3.9 X2: a company page that claims a form of its own
-    // is named by its own address, whatever frame it also holds.
-    const tailoritAddress = app?.platform === 'site' && page !== null ? null : tailoritAddressHere(at);
+    // is named by its own address, whatever frame it also holds (namedHere).
+    const tailoritAddress = namedHere(at);
     // v3 Phase 8: on a company's own page (injected once the sentinel recognised it) nothing is said until the site
     // adapter claims an application form there, but by a top frame a job signal recognised (the review's B10): it says
     // a form-less hello, so the side panel shows its "No application form" strip. A page embedding an ATS says none
@@ -2657,7 +2660,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     // Each new address is counted; the worker hears of it while the frame shows a form (the job card is that form's
     // posting), and whenever the form came or went.
     nav += 1;
-    if (told !== (page !== null) || page !== null) void hello().catch(() => undefined);
+    // v3.9 FIX-EXT (the v3.9 ext review's M1 (b) and L3): and while a company page with no form of its own names TailorIT
+    // another posting at its new address (its pushState to another ?gh_jid=), so its card follows it.
+    if (told !== (page !== null) || page !== null || siteNamedMoved()) void hello().catch(() => undefined);
     void readPosting().catch(() => undefined);
     watchLateForm();
     // jr7 AUTO-7 (AUTO7-06, WD7-05, UP7-01): while a Submit is armed in this document, the page after submitting its
@@ -2748,31 +2753,58 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   }
   // ── end jr7 AUTO-7 ──
 
+  /** The address this frame's hello names TailorIT its page by at `at` (tailoritAddressHere): v3.9 X2, none on a company
+   *  page that claims a form of its own; v3.9 FIX-EXT (ext-L3), none on a company page whose embed watch ended (a board
+   *  that changed after the watch's last look is a posting it can no longer confirm). */
+  function namedHere(at: URL | null): string | null {
+    return app?.platform === 'site' && (page !== null || embedEnded) ? null : tailoritAddressHere(at);
+  }
+
   // ── v3.9 X2: a company page's embedded board, drawn or changed after its hello ──
   /** On a company's own page (the top frame, with no form of its own) the board it embeds may be drawn after its hello
    *  (the loader's frame, a script added on the page's Apply): once the posting it names TailorIT changes (none to one,
    *  the page's ?gh_jid= to its frame's token, or gone), it says hello again with it. A Greenhouse or Ashby frame or
    *  script added or removed, and a frame's src changed to or from one, alone (drawsEmbed: an ad's frame or an
-   *  analytics script is no look); one look per animation frame, EMBED_LOOKS_MAX in the document's life. */
+   *  analytics script is no look); one look per animation frame, EMBED_LOOKS_MAX in the document's life.
+   *  v3.9 FIX-EXT (the v3.9 ext review's L2): one look as the watch starts, for a board drawn or moved between the first
+   *  hello's reading and the watch (the start-up awaits the worker meanwhile). L3: once the looks are spent the watch
+   *  stays for one more board change, which it cannot follow: the page then names TailorIT no embedded posting (one
+   *  more hello, naming none; namedHere) and the watch ends, so a posting the page may have left is never
+   *  named (its card goes with it at the worker: the review's M1 fix). The board's own frame, once it shows its form,
+   *  names its posting itself, as before. */
   function watchEmbed(): void {
     if (!isTop || view === null || app?.platform !== 'site') return;
     let looks = 0;
     let pending = false;
+    const look = () => {
+      looks += 1;
+      if (siteNamedMoved()) void hello().catch(() => undefined);
+    };
     const observer = new view.MutationObserver((records) => {
       if (pending || stopped || page !== null || !records.some(drawsEmbed)) return;
+      if (looks >= EMBED_LOOKS_MAX) { // v3.9 FIX-EXT (ext-L3)
+        observer.disconnect();
+        embedEnded = true;
+        // Said whenever the page said hello before: a hello still on its way may name a posting not yet in addressSaid.
+        if (told !== null) void hello().catch(() => undefined);
+        return;
+      }
       pending = true;
       nextFrame(view, () => {
         pending = false;
-        looks += 1;
-        if (looks >= EMBED_LOOKS_MAX) observer.disconnect();
-        if (!stopped && page === null && app?.platform === 'site' && tailoritAddressHere(urlOf(readHref())) !== addressSaid) {
-          void hello().catch(() => undefined);
-        }
+        look();
       }, lifetime.signal);
     });
     observer.observe(doc.documentElement ?? doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'],
       attributeOldValue: true });
     lifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+    look(); // v3.9 FIX-EXT (ext-L2)
+  }
+
+  /** v3.9 FIX-EXT: whether a company page with no form of its own names TailorIT another posting now than its last
+   *  hello did (its embedded board drawn, moved or gone; its own address moved to another ?gh_jid=). */
+  function siteNamedMoved(): boolean {
+    return !stopped && isTop && page === null && app?.platform === 'site' && namedHere(urlOf(readHref())) !== addressSaid;
   }
   // ── end v3.9 X2 ──
 

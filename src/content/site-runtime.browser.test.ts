@@ -10,7 +10,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadFixture, removeFixtures } from '../dom/fixture.testkit';
 import { createFakeWorker, testVocab } from './content.testkit';
-import { startContentRuntime, type ContentRuntime } from './runtime';
+import { EMBED_LOOKS_MAX, startContentRuntime, type ContentRuntime } from './runtime';
 
 const AT = 'https://careers.acme-fixture.example/positions/1/apply';
 const FORM = `<form><label for="fn">First name</label><input id="fn" name="first_name" autocomplete="given-name">
@@ -183,6 +183,82 @@ describe("the content runtime on a company's own page", () => {
     doc.getElementById('grnhse_app')!.append(offlineFrame(doc, BOARD_FRAME));
     await frames(view);
     await vi.waitFor(() => expect(hellos(fake)).toEqual([expect.objectContaining({ hasForm: false, tailoritAddress: BOARD_LINK })]));
+  });
+
+  // ── v3.9 FIX-EXT (the v3.9 ext review's M1 (b), L2 and L3) ──
+  const OTHER_FRAME = 'https://job-boards.greenhouse.io/embed/job_app?for=brindlewood&token=4100000002';
+  const OTHER_LINK = 'https://job-boards.greenhouse.io/brindlewood/jobs/4100000002';
+
+  it('v3.9 FIX-EXT (L2): a board drawn while the first hello was on its way is looked at as the watch starts', async () => {
+    const fixture = await loadFixture(document, `<!doctype html><title>Platform Engineer</title>${POSTING}<h1>Platform Engineer</h1>`
+      + '<div id="apply"></div>');
+    // The loader draws its frame while the worker has the start-up's hello (before the embed watch began).
+    const fake = createFakeWorker({ onMessage: (message) => {
+      const holder = fixture.doc.getElementById('apply')!;
+      if (message.type === 'frame/hello' && holder.childElementCount === 0) holder.append(offlineFrame(fixture.doc, BOARD_FRAME));
+    } });
+    const runtime = await startContentRuntime(fake.platform, fixture.doc, { href: () => AT, isTop: true, settle: { quietMs: 60 } });
+    runtimes.push(runtime);
+    expect(hellos(fake)[0]).toMatchObject({ hasForm: false });
+    expect(hellos(fake)[0]).not.toHaveProperty('tailoritAddress');
+    await vi.waitFor(() => expect(hellos(fake).at(-1)).toMatchObject({ hasForm: false, tailoritAddress: BOARD_LINK }));
+    expect(hellos(fake)).toHaveLength(2);
+  });
+
+  it('v3.9 FIX-EXT (M1 (b)): the page’s own move to another ?gh_jid= says hello naming that posting', async () => {
+    let href = `${AT}?gh_jid=4100000001`;
+    const fixture = await loadFixture(document, `<!doctype html><title>Platform Engineer</title>${POSTING}<h1>Platform Engineer</h1>`);
+    const fake = createFakeWorker();
+    const runtime = await startContentRuntime(fake.platform, fixture.doc, { href: () => href, isTop: true, settle: { quietMs: 60 } });
+    runtimes.push(runtime);
+    // A loader-only board (its script kept inert: text/plain never loads), the posting named by the page's own query.
+    const loader = fixture.doc.createElement('script');
+    loader.type = 'text/plain';
+    loader.setAttribute('src', 'https://boards.greenhouse.io/embed/job_board/js?for=brindlewood');
+    fixture.doc.body.append(loader);
+    await frames(fixture.view);
+    await vi.waitFor(() => expect(hellos(fake).at(-1)).toMatchObject({ hasForm: false, tailoritAddress: BOARD_LINK }));
+    expect(hellos(fake)).toHaveLength(2);
+    href = `${AT}?gh_jid=4100000002`;
+    fixture.view.dispatchEvent(new PopStateEvent('popstate'));
+    await vi.waitFor(() => expect(hellos(fake).at(-1)).toMatchObject({ hasForm: false, nav: 1, tailoritAddress: OTHER_LINK }));
+    await frames(fixture.view); // its answer taken
+    // A move that names the same posting says nothing more.
+    href = `${AT}?gh_jid=4100000002&utm_source=mail`;
+    fixture.view.dispatchEvent(new PopStateEvent('popstate'));
+    await frames(fixture.view);
+    expect(hellos(fake)).toHaveLength(3);
+  });
+
+  it('v3.9 FIX-EXT (L3): once its looks are spent, the next board change names no posting, and the watch ends', async () => {
+    const { fake, doc, view, runtime } = await startOn('<!doctype html><h1>Careers</h1><div id="grnhse_app"></div>');
+    // The watch's first look (its start) found nothing; the frame drawn is its second, said in the first hello.
+    const drawn = offlineFrame(doc, BOARD_FRAME);
+    doc.getElementById('grnhse_app')!.append(drawn);
+    await frames(view);
+    await vi.waitFor(() => expect(hellos(fake)).toHaveLength(1));
+    // Each move to the other posting and back is a look and a hello, up to EMBED_LOOKS_MAX looks.
+    for (let look = 3; look <= EMBED_LOOKS_MAX; look += 1) {
+      drawn.src = look % 2 === 1 ? OTHER_FRAME : BOARD_FRAME;
+      await frames(view);
+      await vi.waitFor(() => expect(hellos(fake)).toHaveLength(look - 1));
+    }
+    expect(hellos(fake).at(-1)).toHaveProperty('tailoritAddress');
+    // The next change is one it cannot follow: one hello naming none, and the page relays no card any more.
+    drawn.src = OTHER_FRAME.replace('4100000002', '4100000003');
+    await frames(view);
+    await vi.waitFor(() => expect(hellos(fake)).toHaveLength(EMBED_LOOKS_MAX));
+    expect(hellos(fake).at(-1)).toMatchObject({ hasForm: false });
+    expect(hellos(fake).at(-1)).not.toHaveProperty('tailoritAddress');
+    expect(await fake.platform.deliver({ v: 1, type: 'job/refresh', action: 'lookup' })).toMatchObject({ ok: false });
+    // Nothing after it: the board's changes and goings are not looked at.
+    drawn.src = BOARD_FRAME;
+    await frames(view);
+    drawn.remove();
+    await frames(view);
+    await frames(view);
+    expect(hellos(fake)).toHaveLength(EMBED_LOOKS_MAX);
+    expect(runtime.page).toBeNull();
   });
 
   it("ends its run and removes its UI on the worker's site/stop, and only on the worker's (P1/B8)", async () => {
