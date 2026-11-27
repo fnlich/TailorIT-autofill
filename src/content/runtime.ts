@@ -428,6 +428,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
    *  page's embedded board posting, a Jibe page's iCIMS posting), so its card is read through it (job/refresh); null:
    *  none, its own. */
   let addressSaid: string | null = null;
+  /** v3.9 EXT (the start-up's address race): the address the page was last resolved at (resolvePage). */
+  let resolvedHref: string | null = null;
   /** How many times a single-page application changed this document's address (v2): frame/hello carries it, so the
    *  worker reads the side panel's job card again for the posting the frame shows now. A count, never the address. */
   let nav = 0;
@@ -1583,6 +1585,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
    *  the page (never the generic one); `how.atPosting`, a posting's address too (after an entry press of ours, the form
    *  it drew in place is the posting's application), by those own adapters alone. */
   function resolvePage(href: string, how: { ownOnly?: boolean; atPosting?: boolean } = {}): void {
+    resolvedHref = href;
     const url = urlOf(href);
     app = applicationAt(url);
     // core-x, item 3: a subframe that draws its wrapper's application.
@@ -2852,6 +2855,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       mountUi();
       await readPosting();
       if (view !== null) watchLocation(view, readHref, onAddress, lifetime.signal);
+      // v3.9 EXT: a single-page application's move made while the start-up awaited the worker (its hello, the e2e
+      // probe) came before the watch began, which takes the address now as its last: it is read as any move is.
+      if (!stopped && readHref() !== resolvedHref) onAddress(readHref());
       watchLateForm();
       watchEmbed(); // v3.9 X2
       // v4: the page's account wall, told to the worker as it changes (module header).
