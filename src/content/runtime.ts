@@ -735,8 +735,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     // an ATS domain, a board). One that said hello before says it again, so the worker hears its form go.
     if (app === null && told === null && chainHello === null && !afterSeen) return null; // jr7 AUTO-7: afterSeen
     const at = urlOf(readHref());
-    // jr7 AUTO-7 (ICIMS7-11): the address TailorIT is asked with.
-    const tailoritAddress = tailoritAddressHere(at);
+    // jr7 AUTO-7 (ICIMS7-11): the address TailorIT is asked with; v3.9 X2: a company page that claims a form of its own
+    // is named by its own address, whatever frame it also holds.
+    const tailoritAddress = app?.platform === 'site' && page !== null ? null : tailoritAddressHere(at);
     // v3 Phase 8: on a company's own page (injected once the sentinel recognised it) nothing is said until the site
     // adapter claims an application form there, but by a top frame a job signal recognised (the review's B10): it says
     // a form-less hello, so the side panel shows its "No application form" strip. A page embedding an ATS says none

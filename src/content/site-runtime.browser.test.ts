@@ -159,6 +159,15 @@ describe("the content runtime on a company's own page", () => {
     expect(hellos(fake).at(-1)).not.toHaveProperty('tailoritAddress');
   });
 
+  it('v3.9 X2: a page that claims a form of its own is named by its own address, whatever frame it also holds', async () => {
+    // A frame on Greenhouse's EU host is no ATS match (embedsAts reads none), so the page's own form is claimed.
+    const eu = 'https://job-boards.eu.greenhouse.io/embed/job_app?for=brindlewood&token=4100000001';
+    const { fake, runtime } = await startOn(APPLICATION.replace('</body>', `<iframe src="${eu}"></iframe></body>`));
+    expect(runtime.page?.adapter.id).toBe('site');
+    expect(hellos(fake)).toEqual([expect.objectContaining({ hasForm: true })]);
+    expect(hellos(fake)[0]).not.toHaveProperty('tailoritAddress');
+  });
+
   it('v3.9 X2: a page embedding a board and naming no posting yet says its first hello once the frame names one', async () => {
     const { fake, doc, view } = await startOn('<!doctype html><h1>Careers</h1><div id="grnhse_app"></div>');
     expect(hellos(fake)).toEqual([]);
