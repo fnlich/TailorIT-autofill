@@ -15,9 +15,11 @@ import seatgeekHtml from '../../../fixtures/sites/seatgeek-greenhouse-embed.html
 import seatgeekRoutes from '../../../fixtures/sites/seatgeek-greenhouse-embed.routes.json';
 import wekaHtml from '../../../fixtures/sites/weka-greenhouse-board.html?raw';
 import wekaRoutes from '../../../fixtures/sites/weka-greenhouse-board.routes.json';
+import { parseAtsUrl } from '../../contract/tailorit';
 import { loadFixture, removeFixtures } from '../../dom/fixture.testkit';
+import { boardPostingAddress } from './board-posting';
+import { embeddedBoardPostingOf as readPosting } from './embedded-board';
 import { siteAdapter } from './index';
-import { embeddedBoardPostingOf } from './embedded-board';
 
 const PAGE = 'https://www.brindlewood-labs.example/job/4100000001/';
 const GH_LINK = 'https://job-boards.greenhouse.io/brindlewood/jobs/4100000001';
@@ -32,6 +34,16 @@ const inert = (body: string) => new DOMParser().parseFromString(`<!doctype html>
 const frame = (src: string) => `<iframe id="grnhse_iframe" title="Application" src="${src.replace(/&/g, '&amp;')}"></iframe>`;
 const script = (src: string) => `<script src="${src.replace(/&/g, '&amp;')}"></script>`;
 const at = (query = '') => new URL(`${PAGE}${query}`);
+/** The reader, every address it writes held to the one form the worker takes (board-posting.ts): the contract's first
+ *  canonical address of the posting (the reader builds it without the contract's parser). */
+function embeddedBoardPostingOf(doc: Document, here: URL): string | null {
+  const link = readPosting(doc, here);
+  if (link !== null) {
+    expect(boardPostingAddress(link), link).toBe(link);
+    expect(new URL(parseAtsUrl(link)!.canonical[0]!).href, link).toBe(link);
+  }
+  return link;
+}
 const named = (body: string, query = '') => embeddedBoardPostingOf(inert(body), at(query));
 
 afterEach(() => removeFixtures(document));
@@ -43,6 +55,12 @@ describe('v3.9 X1: Greenhouse', () => {
     const { doc } = await loadFixture(document, `<!doctype html><div id="grnhse_app">${frame(GH_FRAME)}</div>`);
     expect(embeddedBoardPostingOf(doc, at())).toBe(GH_LINK);
     expect(siteAdapter.tailoritAddress?.(doc, at('?gh_jid=4100000001'))).toBe(GH_LINK);
+    // Board names as Greenhouse's for= writes them (any case, _ and -) and Ashby's with a dot or a space.
+    expect(named(frame('https://job-boards.greenhouse.io/embed/job_app?for=Brindle_Wood-2&token=4100000001')))
+      .toBe('https://job-boards.greenhouse.io/Brindle_Wood-2/jobs/4100000001');
+    expect(named(frame('https://job-boards.greenhouse.io/brindlewood/jobs/4100000001'))).toBe(GH_LINK);
+    expect(named(frame(`https://jobs.ashbyhq.com/Orchard%20Vale.co/${UUID}?embed=js`)))
+      .toBe(`https://jobs.ashbyhq.com/orchard%20vale.co/${UUID}`);
   });
 
   it('drops the frame’s validityToken, jr_id and every other parameter (the owner’s screenshot’s shape)', () => {
