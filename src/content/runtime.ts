@@ -166,6 +166,7 @@ import { adaptersFor, applicationOf, type ApplicationRef } from '../adapters';
 import { bridgeInstallsAt, framedByEmployerPage, readableAncestors } from '../adapters/address';
 import { chainPageOf, hrefHash } from '../adapters/chain';
 import { companyOfUrl, scopeOf } from '../adapters/company';
+import { BOARD_FRAMES, BOARD_LOADERS } from '../adapters/site/embedded-board'; // v3.9 FIX-EXT (ext-L1)
 import type { Adapter, HandOverKind } from '../adapters/types';
 import type { Platform } from '../core/enums';
 import { reduceRun, resumeMode, type RunEvent } from '../core/steps/machine';
@@ -356,8 +357,8 @@ function urlOf(href: string): URL | null {
 /** v3.9 X2 (watchEmbed): a frame or script of Greenhouse's or Ashby's, by its src as written (a bounded test, never a
  *  reading of the address), and those inside an element. */
 const BOARD_SRC = /(?:greenhouse\.io|ashbyhq\.com)\//i;
-const BOARD_PARTS = 'iframe[src*="greenhouse.io/" i], iframe[src*="ashbyhq.com/" i], frame[src*="greenhouse.io/" i], '
-  + 'frame[src*="ashbyhq.com/" i], script[src*="greenhouse.io/" i], script[src*="ashbyhq.com/" i]';
+/** The reader's own candidates (v3.9 FIX-EXT, ext-L1: adapters/site/embedded-board.ts reads these alone). */
+const BOARD_PARTS = `${BOARD_FRAMES}, ${BOARD_LOADERS}`;
 
 /** Whether a node added or removed is, or holds, a board's frame or loader. */
 function boardNode(node: Node): boolean {

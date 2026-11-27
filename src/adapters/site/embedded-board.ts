@@ -25,8 +25,17 @@
  * - The page's own posting is read from its query alone (the name in any case, as parseAtsUrl reads it): a number in a
  *   path names no posting by itself.
  * - Bounded as the page signals are (dom/page-signals.ts MAX_ELEMENTS of each kind of element); no text is read.
+ *   v3.9 FIX-EXT (the v3.9 ext review's L1): the bound counts candidates alone (a frame or script whose src as written
+ *   names Greenhouse's or Ashby's domain, BOARD_FRAMES and BOARD_LOADERS, the content runtime's embed watch's own test),
+ *   so a busy page's tag manager, consent and analytics scripts ahead of the loader never hide it or a second board.
  */
 import { MAX_ELEMENTS } from '../../dom/page-signals';
+
+/** The frames and the loader scripts that may be a board's: their src as written names Greenhouse's or Ashby's domain
+ *  (any case). Each read is of these alone (module header), and the content runtime's embed watch looks for them. */
+export const BOARD_FRAMES = 'iframe[src*="greenhouse.io/" i], iframe[src*="ashbyhq.com/" i], '
+  + 'frame[src*="greenhouse.io/" i], frame[src*="ashbyhq.com/" i]';
+export const BOARD_LOADERS = 'script[src*="greenhouse.io/" i], script[src*="ashbyhq.com/" i]';
 
 type BoardKind = 'greenhouse' | 'ashby';
 
@@ -117,8 +126,8 @@ function loaderNamed(url: URL): Named | null {
   return board === null ? null : { kind: 'ashby', region: '', board, id: null };
 }
 
-/** Reads the first MAX_ELEMENTS elements `selector` finds, each by its src read against the document, over https
- *  alone. */
+/** Reads the first MAX_ELEMENTS elements `selector` finds (candidates alone: BOARD_FRAMES, BOARD_LOADERS), each by its
+ *  src read against the document, over https alone. */
 function readAll(doc: Document, selector: string, read: (url: URL) => Named | null): Named[] {
   const found = doc.querySelectorAll(selector);
   const named: Named[] = [];
@@ -142,7 +151,7 @@ const boardKey = (named: Named) => `${placeOf(named)}${(named.board ?? '').toLow
 
 /** The embedded board's posting the page names TailorIT by (module header), or null. */
 export function embeddedBoardPostingOf(doc: Document, here: URL): string | null {
-  const named = [...readAll(doc, 'iframe[src], frame[src]', frameNamed), ...readAll(doc, 'script[src]', loaderNamed)];
+  const named = [...readAll(doc, BOARD_FRAMES, frameNamed), ...readAll(doc, BOARD_LOADERS, loaderNamed)]; // FIX-EXT L1
   const boards = new Set(named.filter((one) => one.board !== null).map(boardKey));
   if (boards.size !== 1) return null;
   // The board as a frame showing one of its postings writes it (its own frame names it so), else as any names it.

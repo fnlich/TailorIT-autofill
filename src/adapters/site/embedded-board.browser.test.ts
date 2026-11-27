@@ -207,3 +207,22 @@ describe('v3.9 X1: the owner’s captures of 2026-11-06 (fixtures/sites)', () =>
     }
   });
 });
+
+describe('v3.9 FIX-EXT (the v3.9 ext review’s L1): the bound counts the boards’ frames and scripts alone', () => {
+  /** A busy page's own scripts and frames (a tag manager, consent, analytics, a theme's plugins, ads), ahead of the board. */
+  const busy = (count: number) => Array.from({ length: count }, (_, index) =>
+    `${script(`https://cdn.brindlewood-labs.example/plugins/plugin-${index}.js`)}`
+    + `<iframe src="https://ads.example/slot?id=${index}"></iframe>`).join('');
+
+  it('reads the loader behind 60 other scripts and 60 other frames', () => {
+    expect(named(`${busy(60)}${script(GH_LOADER)}`, '?gh_jid=4100000001')).toBe(GH_LINK);
+    expect(named(`${busy(60)}${frame(GH_FRAME)}`)).toBe(GH_LINK);
+    expect(named(`${busy(60)}${script(ASHBY_LOADER)}`, `?ashby_jid=${UUID}`)).toBe(ASHBY_LINK);
+  });
+
+  it('sees a second board behind them too, and names none', () => {
+    expect(named(`${script(GH_LOADER)}${busy(60)}${script('https://boards.greenhouse.io/embed/job_board/js?for=quillmoor')}`,
+      '?gh_jid=4100000001')).toBeNull();
+    expect(named(`${frame(GH_FRAME)}${busy(60)}${script(ASHBY_LOADER)}`)).toBeNull();
+  });
+});
