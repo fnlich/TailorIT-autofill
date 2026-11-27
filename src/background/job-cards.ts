@@ -247,6 +247,10 @@ export interface CardRead {
   chosen: string | null;
   /** v3 Phase 3b: the job the person chose for the document (null: the page's own match). */
   job?: number | null;
+  /** v3.9 X2: the application the choices above were read for, the card frame's own as its hello keyed it, where the
+   *  frame names TailorIT its page by another address (FrameEntry.tailoritUrl: a company page's embedded board posting,
+   *  a Jibe page's iCIMS posting); absent: the one the address asked with reads as. */
+  app?: string;
 }
 
 interface CardEntry {
@@ -512,7 +516,7 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
     & Partial<Pick<ContentChannel, 'incognito'>>, lookup: AutofillLookupResponse | null, read: CardRead): void {
     const key = docKeyOf(from.tabId, from.frameId, from.documentId);
     const job = read.job ?? null;
-    const app = appOfFrom(from);
+    const app = read.app ?? appOfFrom(from); // v3.9 X2
     if (read.generation !== deps.generation() || read.chosen !== chosenFor(from.tabId, app)
       || read.epoch !== epochOf(from.tabId, key) || job !== jobFor(from.tabId, app)) return;
     cards.set(key, {
@@ -537,6 +541,8 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
     const app = appOfFrame(tabId, frame);
     const relay: Relay = { generation: deps.generation(), epoch: epochOf(tabId, docKey), chosen: chosenFor(tabId, app),
       job: jobFor(tabId, app), taken: false, onLoad, outcome: null,
+      // v3.9 X2: a frame that names its page by another address keeps its card under its own application.
+      ...(frame.tailoritUrl === undefined ? {} : { app }),
       done: Promise.resolve({ relayed: false, limited: false, outcome: null }) };
     relay.done = (async () => {
       let relayed = false;
@@ -677,7 +683,11 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
       if (from.incognito === true || !recognisedPosting(from.url) || from.url.length > AUTOFILL_LOOKUP_URL_MAX) return;
       if (!(await deps.connected())) return;
       const frame = await formFrame(tabId);
-      if (frame === null || frame.frameId !== from.frameId || frame.confirmation === true) return;
+      // v3.9 X2: a company's own page is never looked up as it loads (the Phase 8 review, P3), whatever posting it names
+      // (its embedded board's included: the board's own frame is, once it shows its form).
+      if (frame === null || frame.frameId !== from.frameId || frame.confirmation === true || frame.platform === 'site') {
+        return;
+      }
       // A card held for the document already, or one on its way, is enough.
       const key = docKeyOf(tabId, frame.frameId, frame.documentId);
       if (usable(tabId, frame) !== null || relays.has(`${key}|lookup`)) return;

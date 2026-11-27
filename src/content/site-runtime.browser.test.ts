@@ -3,6 +3,9 @@
  * the page: the site adapter claims a form by the application-form score alone, nothing is said to the worker until it
  * does (but a job page's form-less hello, the review's B10), an embedded ATS form is left to its own frame's script, a
  * sign-in is never claimed, a form drawn however late is claimed (B5), and the worker's site/stop ends it (P1/B8).
+ * v3.9 X2 (TailorIT's v3.9 plan): a page embedding one Greenhouse or Ashby board's posting says a form-less hello naming
+ * that posting's own link (tailoritAddress), draws nothing, relays its card through it, and says hello again when the
+ * board it embeds is drawn or changes after it loaded; a page naming two boards says nothing, as before.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadFixture, removeFixtures } from '../dom/fixture.testkit';
@@ -51,13 +54,15 @@ describe("the content runtime on a company's own page", () => {
     expect(hellos(fake)).toEqual([expect.objectContaining({ hasForm: true, isTop: true })]);
   });
 
-  it("says nothing on a page whose form the score does not claim: a sign-in, a newsletter, an embedded ATS form's page", async () => {
+  it("says nothing on a page whose form the score does not claim: a sign-in, a newsletter, a page naming two boards' forms", async () => {
     for (const html of [
       // A sign-in on a careers site (a password beside an email alone: B9).
       '<!doctype html><title>Acme Careers</title><form><label for="e">Email</label><input id="e" type="email"><label for="pw">Password</label>'
         + '<input id="pw" type="password"><button>Sign in</button></form>',
       '<!doctype html><form><label for="e">Email for job alerts</label><input id="e" type="email"><button>Subscribe</button></form>',
-      '<!doctype html><h1>Careers</h1><iframe src="https://job-boards.greenhouse.io/embed/job_app?for=acme&token=1"></iframe>',
+      // v3.9 X2: an embedded ATS form's page names its posting (below), unless it names two boards.
+      '<!doctype html><h1>Careers</h1><iframe src="https://job-boards.greenhouse.io/embed/job_app?for=acme&token=1"></iframe>'
+        + '<iframe src="https://job-boards.greenhouse.io/embed/job_app?for=brindlewood&token=2"></iframe>',
     ]) {
       const { fake, runtime } = await startOn(html);
       expect(runtime.page, html).toBeNull();
@@ -92,6 +97,74 @@ describe("the content runtime on a company's own page", () => {
     await frames(view);
     await vi.waitFor(() => expect(runtime.page?.adapter.id).toBe('site'));
     expect(hellos(fake).at(-1)).toMatchObject({ hasForm: true });
+  });
+
+  // ── v3.9 X2 ──
+  const BOARD_FRAME = 'https://job-boards.greenhouse.io/embed/job_app?for=brindlewood&validityToken=bWFkZS11cA&token=4100000001';
+  const BOARD_LINK = 'https://job-boards.greenhouse.io/brindlewood/jobs/4100000001';
+  /** An iframe of the fixture's own document at `src`, kept off the network (its srcdoc loads in its place). */
+  const offlineFrame = (doc: Document, src: string) => {
+    const added = doc.createElement('iframe');
+    added.srcdoc = '<!doctype html><title>offline</title>';
+    added.src = src;
+    return added;
+  };
+
+  it('v3.9 X2: names its embedded board’s posting in a form-less hello, draws nothing, and relays its card through it', async () => {
+    const { fake, runtime } = await startOn(`<!doctype html><h1>Careers</h1><div id="grnhse_app"><iframe src="${BOARD_FRAME}"></iframe></div>`,
+      { script: { 'job/add': [{ ok: true, data: {} }] } });
+    expect(runtime.page).toBeNull();
+    expect(runtime.ui).toBeNull();
+    expect(hellos(fake)).toEqual([expect.objectContaining({ hasForm: false, isTop: true, tailoritAddress: BOARD_LINK })]);
+    // The side panel's card: the worker's job/refresh is relayed (the worker asks TailorIT with the named posting).
+    expect(await fake.platform.deliver({ v: 1, type: 'job/refresh', action: 'add' })).toEqual({ ok: true, data: {} });
+    expect(fake.messages.map((message) => message.type)).toContain('job/add');
+    runtime.stop();
+    removeFixtures(document);
+    // A job page beside an embed naming no posting (B10's): no hello, and no card relayed.
+    const none = await startOn(`<!doctype html>${POSTING}<div id="grnhse_app"></div>${FORM}`);
+    expect(await none.fake.platform.deliver({ v: 1, type: 'job/refresh', action: 'lookup' })).toMatchObject({ ok: false });
+    expect(none.fake.messages.map((message) => message.type)).not.toContain('job/lookup');
+  });
+
+  it('v3.9 X2: says hello again as the board it embeds is drawn after the page loaded, changes, or goes', async () => {
+    // A job page whose embed is drawn later (its Apply adds the loader, which draws the frame): B10's hello first.
+    const { fake, doc, view } = await startOn(`<!doctype html><title>Platform Engineer</title>${POSTING}<h1>Platform Engineer</h1>`);
+    expect(hellos(fake)).toEqual([expect.objectContaining({ hasForm: false })]);
+    expect(hellos(fake)[0]).not.toHaveProperty('tailoritAddress');
+    const holder = doc.createElement('div');
+    holder.id = 'grnhse_app';
+    doc.body.append(holder);
+    const drawn = offlineFrame(doc, BOARD_FRAME);
+    holder.append(drawn);
+    await frames(view);
+    await vi.waitFor(() => expect(hellos(fake).at(-1)).toMatchObject({ hasForm: false, tailoritAddress: BOARD_LINK }));
+    const said = hellos(fake).length;
+    // Its frame moves to another posting of the board.
+    drawn.src = 'https://job-boards.greenhouse.io/embed/job_app?for=brindlewood&token=4100000002';
+    await frames(view);
+    await vi.waitFor(() => expect(hellos(fake).at(-1)).toMatchObject({
+      tailoritAddress: 'https://job-boards.greenhouse.io/brindlewood/jobs/4100000002' }));
+    expect(hellos(fake)).toHaveLength(said + 1);
+    // A change that draws no frame or script says nothing more.
+    doc.body.append(doc.createElement('p'));
+    await frames(view);
+    await frames(view);
+    expect(hellos(fake)).toHaveLength(said + 1);
+    // The frame goes: the page is named by its own address again.
+    drawn.remove();
+    doc.body.append(doc.createElement('script'));
+    await frames(view);
+    await vi.waitFor(() => expect(hellos(fake)).toHaveLength(said + 2));
+    expect(hellos(fake).at(-1)).not.toHaveProperty('tailoritAddress');
+  });
+
+  it('v3.9 X2: a page embedding a board and naming no posting yet says its first hello once the frame names one', async () => {
+    const { fake, doc, view } = await startOn('<!doctype html><h1>Careers</h1><div id="grnhse_app"></div>');
+    expect(hellos(fake)).toEqual([]);
+    doc.getElementById('grnhse_app')!.append(offlineFrame(doc, BOARD_FRAME));
+    await frames(view);
+    await vi.waitFor(() => expect(hellos(fake)).toEqual([expect.objectContaining({ hasForm: false, tailoritAddress: BOARD_LINK })]));
   });
 
   it("ends its run and removes its UI on the worker's site/stop, and only on the worker's (P1/B8)", async () => {

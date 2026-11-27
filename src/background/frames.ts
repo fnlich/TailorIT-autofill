@@ -15,6 +15,8 @@
  * canonical posting address (`chainUrl`, the one TailorIT is asked with for it), never the page's own address.
  */
 import { applicationOf } from '../adapters';
+import { matchesSiteUrl } from '../adapters/site'; // v3.9 X2
+import { boardPostingAddress } from '../adapters/site/board-posting'; // v3.9 X2
 import { parseAtsUrl } from '../contract/tailorit';
 import type { Platform } from '../core/enums';
 import type { EntryRefusal, PageState, SignInWall, WallWaits } from '../messaging/schemas';
@@ -96,7 +98,11 @@ const keyOf = (tabId: number, frameId: number) => `frames:${tabId}:${frameId}`;
 /** The address a Jibe page's adapter names for TailorIT (`candidate`, frame/hello's tailoritAddress), checked again
  *  here against the page's own address as Chrome gives it (`pageUrl`): only on a Jibe posting page, an https iCIMS
  *  posting or application page of the same numeric job id, with no credentials, no query and no fragment (built from
- *  parts, never a link's query). Anything else: null (the page's own address is given). */
+ *  parts, never a link's query). v3.9 X2 (TailorIT's v3.9 plan): on a company's own page (the site's: no ATS host), the
+ *  posting of the Greenhouse or Ashby board it embeds, in the one form adapters/site/board-posting.ts allows (the
+ *  contract's first canonical address of a posting that names its board: no query, so never an embed's token or
+ *  validityToken), as the site adapter read it from the page's frame or loader (adapters/site/embedded-board.ts).
+ *  Anything else: null (the page's own address is given). */
 export function checkedTailoritAddress(pageUrl: string, candidate: string): string | null {
   let page: URL;
   let named: URL;
@@ -106,6 +112,8 @@ export function checkedTailoritAddress(pageUrl: string, candidate: string): stri
   } catch {
     return null;
   }
+  // v3.9 X2: a company's own page names its embedded board's posting.
+  if (platformOfUrl(page.href) === null && matchesSiteUrl(page)) return boardPostingAddress(named.href);
   if (platformOfUrl(page.href) !== 'jibe') return null;
   if (named.protocol !== 'https:' || named.username !== '' || named.password !== '' || named.search !== ''
     || named.hash !== '') return null;
@@ -290,10 +298,14 @@ export async function framesOfTab(session: StorageArea, tabId: number): Promise<
  *  job-cards.ts recognisedPosting), and since TailorIT's API 5 Workday's, iCIMS's, Taleo's, SuccessFactors' and
  *  Oracle's; since its API 6 (contract6) those of the new ATSs that have one, and SmartRecruiters' (Jobvite's,
  *  Rippling's, Breezy's, Pinpoint's, UltiPro's and SmartRecruiters' postings). A posting TailorIT's parseAtsUrl does
- *  not read (a platform ahead of its contract) is no card frame here: the card reads through its form frame. */
+ *  not read (a platform ahead of its contract) is no card frame here: the card reads through its form frame. v3.9 X2:
+ *  and a company's own page naming the posting of the board it embeds (`tailoritUrl`, as checkedTailoritAddress took
+ *  it), so its card and Add read that posting until the board's own frame shows its form (formFrameOf comes first). */
 export function postingAddress(url: string, tailoritUrl?: string): boolean {
   try {
     const ref = applicationOf(new URL(url));
+    // v3.9 X2: a company page's embedded board posting.
+    if (ref?.platform === 'site') return tailoritUrl !== undefined && parseAtsUrl(tailoritUrl) !== null;
     // jr7 AUTO-7 (ICIMS7-11, D-6): a Jibe posting is TailorIT's by the iCIMS address the worker checked for it.
     return ref !== null && ref.page === 'posting' && parseAtsUrl(tailoritUrl ?? url) !== null;
   } catch {

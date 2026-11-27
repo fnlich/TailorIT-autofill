@@ -180,7 +180,7 @@ import { oracleShellShown } from '../dom/page-signals';
 import { detectPause } from '../dom/pause-detect';
 import { newScanCache } from '../dom/scan-cache';
 import { scan, toFieldSpec } from '../dom/scan';
-import { deadline, monotonicNow, startDeadline, type Cancel } from '../dom/time';
+import { deadline, monotonicNow, nextFrame, startDeadline, type Cancel } from '../dom/time';
 import { visibleText } from '../dom/visible-text';
 import { isUserVisible } from '../dom/visibility';
 import type { ScanResult } from '../dom/types';
@@ -255,6 +255,9 @@ export const ENTRY_FORM_WAIT_MS = 20_000;
 /** jr6 apply F2 (the line P review, revA-4): why an entry ended early, when a route to another application ended it
  *  (its AbortSignal's reason; run/cancel's is the platform's own). */
 const ENTRY_MOVED = 'entry-moved';
+/** v3.9 X2: the most looks a company page's top frame takes in its document's life for the board it embeds, drawn or
+ *  changed after its hello (watchEmbed): each a bounded reading of its frames and loaders. */
+export const EMBED_LOOKS_MAX = 20;
 
 /** How the runtime is set up; every part defaults to the real one. */
 export interface RuntimeOptions extends RunOptions {
@@ -350,6 +353,17 @@ function urlOf(href: string): URL | null {
   }
 }
 
+/** v3.9 X2 (watchEmbed): whether a change may draw or change an embedded board: a frame or a script added (the first
+ *  20 nodes of a record), or a frame's src changed. */
+function drawsEmbed(record: MutationRecord): boolean {
+  if (record.type === 'attributes') return record.target.nodeName === 'IFRAME' || record.target.nodeName === 'FRAME';
+  for (let index = 0; index < record.addedNodes.length && index < 20; index += 1) {
+    const name = record.addedNodes[index]!.nodeName;
+    if (name === 'IFRAME' || name === 'FRAME' || name === 'SCRIPT') return true;
+  }
+  return false;
+}
+
 /** The address the document in `view` was loaded at, before any script of the page could move it (its navigation
  *  entry; round 4 of the v3 Phase 6/7b review, Y1), or null where the browser gives none. */
 export function loadedHref(view: Window | null): string | null {
@@ -395,6 +409,10 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   let frameId: number | null = null;
   /** The hasForm the worker was last told. */
   let told: boolean | null = null;
+  /** v3.9 X2: the address the top frame's last hello named TailorIT its page by (Adapter.tailoritAddress: a company
+   *  page's embedded board posting, a Jibe page's iCIMS posting), so its card is read through it (job/refresh); null:
+   *  none, its own. */
+  let addressSaid: string | null = null;
   /** How many times a single-page application changed this document's address (v2): frame/hello carries it, so the
    *  worker reads the side panel's job card again for the posting the frame shows now. A count, never the address. */
   let nav = 0;
@@ -614,8 +632,10 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
         // apply F2 item 7 (apply-b-new-2): or a page with no form that told the worker it offers its own Apply (ADP's
         // job details at its guest page's address), whose card the worker loads (F3a); the line P review (P-1): and
         // keeps loading while that address shows the panes on the way (entrySaid), as the worker's card frame stays.
+        // v3.9 X2: and a top frame with no form that named TailorIT its page by another address (a company page's
+        // embedded board posting), whose card the worker reads through it.
         return stopped ? refuse('expired') : relayJob(channel, msg.action, page !== null || app?.page === 'posting'
-          || (page === null && (entrySaid || wallTold?.entry === true)));
+          || (page === null && (entrySaid || wallTold?.entry === true || addressSaid !== null)));
       case 'run/skip':
         return current?.skipField(msg.fieldKey as FieldKey) === true ? ok({}) : refuse('expired');
       case 'plan/ready':
@@ -714,18 +734,20 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     // reading the page-world bridge installs by; one whose address never did stays silent (an employer's own pages on
     // an ATS domain, a board). One that said hello before says it again, so the worker hears its form go.
     if (app === null && told === null && chainHello === null && !afterSeen) return null; // jr7 AUTO-7: afterSeen
+    const at = urlOf(readHref());
+    // jr7 AUTO-7 (ICIMS7-11): the address TailorIT is asked with.
+    const tailoritAddress = tailoritAddressHere(at);
     // v3 Phase 8: on a company's own page (injected once the sentinel recognised it) nothing is said until the site
     // adapter claims an application form there, but by a top frame a job signal recognised (the review's B10): it says
-    // a form-less hello, so the side panel shows its "No application form" strip. A page embedding an ATS says none:
-    // the ATS's own frame does.
-    if (app?.platform === 'site' && page === null && told === null && !siteJobPage()) return null;
+    // a form-less hello, so the side panel shows its "No application form" strip. A page embedding an ATS says none
+    // (the ATS's own frame does), but (v3.9 X2) one naming its embedded board's posting: its form-less hello names it,
+    // so the card and Add read that posting before the board's own frame shows its form.
+    if (app?.platform === 'site' && page === null && told === null && !siteJobPage() && tailoritAddress === null) return null;
     const hasForm = page !== null;
     const letter = hasForm && asksForLetter();
-    const at = urlOf(readHref());
-    // jr7 AUTO-7 (ICIMS7-04, ICIMS7-11): the step that is the person's by design; the address TailorIT is asked with.
+    // jr7 AUTO-7 (ICIMS7-04): the step that is the person's by design.
     const handOver = handOverNow(at);
     if (handOver !== null) handOversSaid.add(handOver); // jr7 AUTO-7 r3: said once
-    const tailoritAddress = tailoritAddressHere(at);
     // jr7 CHAIN-7 (ICIMS7-01; chain-frame.ts): the claim frame names the origins of the forms frames its page shows.
     const childOrigins = declaredChildOrigins(doc, at, adapters, isTop || claimed); // jr7 CHAIN-7
     const answer = await channel.request({ v: 1, type: 'frame/hello', isTop, hasForm, ...(nav === 0 ? {} : { nav }),
@@ -738,6 +760,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       ...(chainHello !== null && chained === null ? { chain: chainHello } : {}) });
     if (!answer.ok) return answer.error === 'bad_sender' ? 'refused' : null;
     told = hasForm;
+    addressSaid = tailoritAddress; // v3.9 X2
     frameId = answer.data.frameId;
     tookChain(answer.data.chained?.applicationKey);
     panelView = answer.data.settings.view;
@@ -2705,6 +2728,32 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   }
   // ── end jr7 AUTO-7 ──
 
+  // ── v3.9 X2: a company page's embedded board, drawn or changed after its hello ──
+  /** On a company's own page (the top frame, with no form of its own) the board it embeds may be drawn after its hello
+   *  (the loader's frame, a script added on the page's Apply): once the posting it names TailorIT changes (none to one,
+   *  the page's ?gh_jid= to its frame's token, or gone), it says hello again with it. Frames and scripts added, and a
+   *  frame's src changed, alone; one look per animation frame, EMBED_LOOKS_MAX in the document's life. */
+  function watchEmbed(): void {
+    if (!isTop || view === null || app?.platform !== 'site') return;
+    let looks = 0;
+    let pending = false;
+    const observer = new view.MutationObserver((records) => {
+      if (pending || stopped || page !== null || !records.some(drawsEmbed)) return;
+      pending = true;
+      nextFrame(view, () => {
+        pending = false;
+        looks += 1;
+        if (looks >= EMBED_LOOKS_MAX) observer.disconnect();
+        if (!stopped && page === null && app?.platform === 'site' && tailoritAddressHere(urlOf(readHref())) !== addressSaid) {
+          void hello().catch(() => undefined);
+        }
+      }, lifetime.signal);
+    });
+    observer.observe(doc.documentElement ?? doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+    lifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+  }
+  // ── end v3.9 X2 ──
+
   function handle(): ContentRuntime {
     return {
       get ui() {
@@ -2786,6 +2835,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       await readPosting();
       if (view !== null) watchLocation(view, readHref, onAddress, lifetime.signal);
       watchLateForm();
+      watchEmbed(); // v3.9 X2
       // v4: the page's account wall, told to the worker as it changes (module header).
       watchWall();
       // jr6 SHELL-B (ICIMS-17; chain-frame.ts): the claim frame's step facts, for the IForm leaf it frames.

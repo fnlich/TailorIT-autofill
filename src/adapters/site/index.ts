@@ -10,6 +10,8 @@
  * site) is watched for it for the document's life (content/late-form.ts watchForSiteForm: B5). Its canonical
  * application URL is the page's origin and path (the generic adapter's rule), on a company's own https page alone
  * (shared/hosts.ts isCompanySiteUrl: never LinkedIn, an employee HR system or where the ATS content script runs).
+ * v3.9 X2 (TailorIT's v3.9 plan): a page embedding a Greenhouse or Ashby job board names TailorIT the board's posting
+ * (tailoritAddress, ./embedded-board.ts), not its own address, where it names exactly one board and its posting.
  */
 import { isCamouflaged, isControlCamouflaged } from '../../dom/camouflage';
 import { applicationFormOf } from '../../dom/form-score';
@@ -20,6 +22,7 @@ import { originPathAndPosting } from '../ats-address';
 import { genericAdapter } from '../generic';
 import { genericCanonicalUrl } from '../generic/url';
 import type { Adapter } from '../types';
+import { embeddedBoardPostingOf } from './embedded-board'; // v3.9 X2
 
 /** Says the runtime should wait for a site page's form as the page draws it (Adapter.quirks.formLateMs): a company
  *  page is watched for the document's life (watchForSiteForm), this only marks the adapter as one whose form comes
@@ -77,4 +80,6 @@ export const siteAdapter: Adapter = {
   errors: (root) => genericAdapter.errors?.(root) ?? [],
   isFinalStep: () => 'unknown',
   quirks: { formLateMs: SITE_FORM_LATE_MS },
+  // v3.9 X2: the embedded board's posting the page names (the worker checks it again: checkedTailoritAddress).
+  tailoritAddress: embeddedBoardPostingOf,
 };
