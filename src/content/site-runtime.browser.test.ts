@@ -146,17 +146,26 @@ describe("the content runtime on a company's own page", () => {
     await vi.waitFor(() => expect(hellos(fake).at(-1)).toMatchObject({
       tailoritAddress: 'https://job-boards.greenhouse.io/brindlewood/jobs/4100000002' }));
     expect(hellos(fake)).toHaveLength(said + 1);
-    // A change that draws no frame or script says nothing more.
-    doc.body.append(doc.createElement('p'));
+    // A change that draws no board's frame or script (a paragraph, an ad's frame, an analytics script) says nothing more.
+    doc.body.append(doc.createElement('p'), offlineFrame(doc, 'https://ads.example/slot?id=1'));
+    const analytics = doc.createElement('script');
+    analytics.type = 'text/plain';
+    analytics.setAttribute('src', 'https://analytics.example/tag.js');
+    doc.body.append(analytics);
     await frames(view);
     await frames(view);
     expect(hellos(fake)).toHaveLength(said + 1);
     // The frame goes: the page is named by its own address again.
     drawn.remove();
-    doc.body.append(doc.createElement('script'));
     await frames(view);
     await vi.waitFor(() => expect(hellos(fake)).toHaveLength(said + 2));
     expect(hellos(fake).at(-1)).not.toHaveProperty('tailoritAddress');
+    // A frame drawn inside an element the page adds counts too.
+    const wrapper = doc.createElement('div');
+    wrapper.append(offlineFrame(doc, BOARD_FRAME));
+    holder.append(wrapper);
+    await frames(view);
+    await vi.waitFor(() => expect(hellos(fake).at(-1)).toMatchObject({ tailoritAddress: BOARD_LINK }));
   });
 
   it('v3.9 X2: a page that claims a form of its own is named by its own address, whatever frame it also holds', async () => {

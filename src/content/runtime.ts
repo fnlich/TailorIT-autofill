@@ -353,13 +353,28 @@ function urlOf(href: string): URL | null {
   }
 }
 
-/** v3.9 X2 (watchEmbed): whether a change may draw or change an embedded board: a frame or a script added (the first
- *  20 nodes of a record), or a frame's src changed. */
+/** v3.9 X2 (watchEmbed): a frame or script of Greenhouse's or Ashby's, by its src as written (a bounded test, never a
+ *  reading of the address), and those inside an element. */
+const BOARD_SRC = /(?:greenhouse\.io|ashbyhq\.com)\//i;
+const BOARD_PARTS = 'iframe[src*="greenhouse.io/" i], iframe[src*="ashbyhq.com/" i], frame[src*="greenhouse.io/" i], '
+  + 'frame[src*="ashbyhq.com/" i], script[src*="greenhouse.io/" i], script[src*="ashbyhq.com/" i]';
+
+/** Whether a node added or removed is, or holds, a board's frame or loader. */
+function boardNode(node: Node): boolean {
+  if (node.nodeType !== 1) return false;
+  const el = node as Element;
+  return el.matches(BOARD_PARTS) || el.querySelector(BOARD_PARTS) !== null;
+}
+
+/** v3.9 X2 (watchEmbed): whether a change may draw, move or take away an embedded board: a board's frame or loader
+ *  added or removed (the first 20 nodes of a record each), or a frame's src changed to or from a board's. */
 function drawsEmbed(record: MutationRecord): boolean {
-  if (record.type === 'attributes') return record.target.nodeName === 'IFRAME' || record.target.nodeName === 'FRAME';
-  for (let index = 0; index < record.addedNodes.length && index < 20; index += 1) {
-    const name = record.addedNodes[index]!.nodeName;
-    if (name === 'IFRAME' || name === 'FRAME' || name === 'SCRIPT') return true;
+  if (record.type === 'attributes') {
+    return (record.target.nodeName === 'IFRAME' || record.target.nodeName === 'FRAME')
+      && (BOARD_SRC.test((record.target as Element).getAttribute('src') ?? '') || BOARD_SRC.test(record.oldValue ?? ''));
+  }
+  for (const nodes of [record.addedNodes, record.removedNodes]) {
+    for (let index = 0; index < nodes.length && index < 20; index += 1) if (boardNode(nodes[index]!)) return true;
   }
   return false;
 }
@@ -2732,8 +2747,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   // ── v3.9 X2: a company page's embedded board, drawn or changed after its hello ──
   /** On a company's own page (the top frame, with no form of its own) the board it embeds may be drawn after its hello
    *  (the loader's frame, a script added on the page's Apply): once the posting it names TailorIT changes (none to one,
-   *  the page's ?gh_jid= to its frame's token, or gone), it says hello again with it. Frames and scripts added, and a
-   *  frame's src changed, alone; one look per animation frame, EMBED_LOOKS_MAX in the document's life. */
+   *  the page's ?gh_jid= to its frame's token, or gone), it says hello again with it. A Greenhouse or Ashby frame or
+   *  script added or removed, and a frame's src changed to or from one, alone (drawsEmbed: an ad's frame or an
+   *  analytics script is no look); one look per animation frame, EMBED_LOOKS_MAX in the document's life. */
   function watchEmbed(): void {
     if (!isTop || view === null || app?.platform !== 'site') return;
     let looks = 0;
@@ -2750,7 +2766,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
         }
       }, lifetime.signal);
     });
-    observer.observe(doc.documentElement ?? doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+    observer.observe(doc.documentElement ?? doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'],
+      attributeOldValue: true });
     lifetime.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
   // ── end v3.9 X2 ──
