@@ -982,13 +982,23 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
           const newDocument = previous === null || previous.documentId !== entry.documentId;
           // The document it left goes; anything this document began before its hello stays.
           if (previous !== null && newDocument) await forgetDocument(from.tabId, from.frameId, previous.documentId);
+          // v3.9 FIX-EXT (ext-M1): the same document names TailorIT another posting (a company page's embedded board
+          // shows another posting, by its frame or the page's own ?gh_jid=, while the page's own address keeps its
+          // application): its card, its closed check and the choices made for it are the other posting's, so they go
+          // and the card is read again, as at a move to another application.
+          const otherPosting = previous !== null && !newDocument && previous.tailoritUrl !== entry.tailoritUrl;
+          if (otherPosting) {
+            jobs.forgetDocument(from.tabId, from.frameId, entry.documentId);
+            closedChecks.forgetDocument(from.tabId, from.frameId, entry.documentId);
+            jobs.otherPosting(from.tabId, entry.applicationKey ?? null);
+          }
           // A single-page application moved the frame to another address in the same document (v2): its job card is
           // another posting's now, so it goes and is read again; the document's run and report stay (the content
           // script ends a run whose application changed).
           if (previous !== null && !newDocument && navOf(previous) !== navOf(entry)) {
             // The same application at another address (its confirmation drawn in place, Ashby's tabs) keeps its card,
             // when Chrome's address for the frame follows its moves (the tab's own); a subframe's may be its first.
-            if (previous.applicationKey !== entry.applicationKey || from.addressFrom !== 'tab') {
+            if (!otherPosting && (previous.applicationKey !== entry.applicationKey || from.addressFrom !== 'tab')) {
               jobs.forgetDocument(from.tabId, from.frameId, entry.documentId);
               closedChecks.forgetDocument(from.tabId, from.frameId, entry.documentId); // v3.0 X1-EXT
             }

@@ -19,6 +19,7 @@ import { matchesSiteUrl } from '../adapters/site'; // v3.9 X2
 import { boardPostingAddress } from '../adapters/site/board-posting'; // v3.9 X2
 import { parseAtsUrl } from '../contract/tailorit';
 import type { Platform } from '../core/enums';
+import { sha256Hex } from '../core/text/sha256'; // v3.9 FIX-EXT (ext-M1)
 import type { EntryRefusal, PageState, SignInWall, WallWaits } from '../messaging/schemas';
 import type { StorageArea, WorkerPlatform } from '../platform/types';
 import { platformOfUrl } from '../shared/hosts';
@@ -353,6 +354,17 @@ export function formFrameOf(frames: readonly FrameEntry[]): FrameEntry | null {
 /** The navigation count a frame's hello gave (0: none). */
 export const navOf = (frame: Pick<FrameEntry, 'nav'>): number => frame.nav ?? 0;
 
+/** The page state's key of the frame a tab's card reads through (pageOfTab): its frame, its document and its moves
+ *  within the document, and (v3.9 FIX-EXT, ext-M1) the posting it names TailorIT (its tailoritUrl, by the first 8 hex
+ *  digits of its SHA-256: never the address), so the side panel reads the card again when the same document names
+ *  another posting without moving (a company page's embedded board shown at another posting). */
+function frameKeyOf(frame: FrameEntry): string {
+  const document = (frame.documentId ?? `at-${frame.registeredAt}`).slice(0, 96);
+  const nav = navOf(frame);
+  const named = frame.tailoritUrl === undefined ? '' : `~${sha256Hex(frame.tailoritUrl).slice(0, 8)}`;
+  return `${frame.frameId}:${document}${nav === 0 ? '' : `#${nav}`}${named}`.slice(0, 120);
+}
+
 /**
  * What a tab's page holds (v2), from the registry alone, never an address: 'form' with the form frame's platform and a
  * key that changes when that frame shows another document, or when a single-page application moved it to another
@@ -366,18 +378,14 @@ export async function pageOfTab(session: StorageArea, tabId: number): Promise<Pa
     // A recognised posting page (v3 Phase 3b): its card shows, read for its document.
     const posting = cardFrameOf(frames);
     if (posting !== null) {
-      const document = (posting.documentId ?? `at-${posting.registeredAt}`).slice(0, 96);
-      const nav = navOf(posting);
       return { support: 'no-form', platform: posting.platform,
         ...(posting.confirmation === true ? { confirmation: true as const } : { posting: true as const }),
-        formKey: `${posting.frameId}:${document}${nav === 0 ? '' : `#${nav}`}`.slice(0, 120), ...wallOf(frames, true) };
+        formKey: frameKeyOf(posting), ...wallOf(frames, true) };
     }
     return { support: frames.length > 0 ? 'no-form' : 'none', platform: null, formKey: null, ...wallOf(frames, true) };
   }
-  const document = (form.documentId ?? `at-${form.registeredAt}`).slice(0, 96);
-  const nav = navOf(form);
   return { support: 'form', platform: form.platform,
-    formKey: `${form.frameId}:${document}${nav === 0 ? '' : `#${nav}`}`.slice(0, 120),
+    formKey: frameKeyOf(form),
     ...(frames.some((frame) => frame.hasForm && frame.letter === true) ? { letter: true } : {}), ...wallOf(frames, false) };
 }
 

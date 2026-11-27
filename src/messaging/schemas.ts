@@ -690,7 +690,8 @@ export type JobRelayAction = (typeof JOB_RELAY_ACTIONS)[number];
 /** What a tab's page holds (v2), read from the frame registry, never from an address: 'form' (a frame of ours found an
  *  application form; `platform` and `formKey` are the lowest such frame's), 'no-form' (frames of ours, none with a form:
  *  a posting page), 'none' (no frame of ours). `formKey` changes whenever that frame shows another document, so the side
- *  panel reads the job card again. */
+ *  panel reads the job card again (and, v3.9 FIX-EXT, whenever it names TailorIT another posting: a hash, never the
+ *  address). */
 export const PAGE_SUPPORT = ['form', 'no-form', 'none'] as const;
 /** Where recording a submitted application stands (v3 Phase 4; PageState.submitted). */
 export const SUBMITTED_STATES = ['recording', 'recorded', 'not-recorded', 'not-allowed'] as const;

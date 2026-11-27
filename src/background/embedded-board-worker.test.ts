@@ -161,3 +161,104 @@ describe('v3.9 X1-X2: a company page embedding a board is TailorIT’s by the bo
     expect(sentText()).not.toMatch(/brindlewood-labs|validityToken|token=/);
   });
 });
+
+/*
+ * v3.9 FIX-EXT (the v3.9 ext review's M1; its probe, turned into these tests): the company page names TailorIT another
+ * posting of its board without leaving its document (the embed's frame moves to another posting: the same document and
+ * navigation; or the page's own pushState to another ?gh_jid=: the same origin and path, so the same application). The
+ * card, the side panel's page key, the closed check and Report as closed follow the posting named now, never the first.
+ */
+describe('v3.9 FIX-EXT (ext-M1): the company page names another posting in the same document', () => {
+  const PAGE1 = 'https://www.brindlewood-labs.example/careers/?gh_jid=4100000001';
+  const PAGE2 = 'https://www.brindlewood-labs.example/careers/?gh_jid=4100000002';
+  const BOARD2 = 'https://job-boards.greenhouse.io/brindlewood/jobs/4100000002';
+  const CLOSED2 = 'POST /api/autofill/jobs/1043/closed';
+  const second = { ...golden, job: { ...golden.job!, id: 1043, title: 'Staff Platform Engineer' } };
+  const lookups = () => bodies(LOOKUP).map((body) => body.url);
+  const pageKey = async () => ((await worker.deliver({ v: 1, type: 'panel/reports', tabId: 7 }, pageSender())) as {
+    data: { page: { formKey: string | null } } }).data.page.formKey;
+
+  /** The page at PAGE1 naming BOARD (the board's first posting), its card read; `move` names the page's address now
+   *  (each relay through the top frame then comes from it). */
+  async function readFirst(options: { closedCheck?: boolean } = {}) {
+    let current = top(PAGE1);
+    await onCompanyPage(BOARD, { url: PAGE1, ...options });
+    worker.fakes.frameAnswers = async (sent) => {
+      const message = sent.message as { type?: string; action?: string };
+      if (message.type === 'frame/ping') return { ok: true, data: { pong: true } };
+      if (message.type !== 'job/refresh') return { ok: true, data: {} };
+      const answer = (await worker.deliver({ v: 1, type: message.action === 'add' ? 'job/add' : 'job/lookup' }, current)) as {
+        ok: boolean };
+      return answer.ok ? { ok: true, data: {} } : answer;
+    };
+    // The first lookup answers the first posting's job, every later one the second's.
+    worker.tailorit.reply(LOOKUP, { json: second });
+    worker.tailorit.reply(LOOKUP, { json: golden }, { once: true });
+    expect(await card()).toMatchObject({ state: 'answered', job: { title: 'Senior Backend Engineer' } });
+    expect(lookups()).toEqual([BOARD]);
+    return { move: (url: string) => (current = top(url)) };
+  }
+
+  it('the embed’s frame moves (the same document and navigation): the card is read again for the new posting', async () => {
+    await readFirst();
+    const before = await pageKey();
+    expect(await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, tailoritAddress: BOARD2 }, top(PAGE1)))
+      .toMatchObject({ ok: true });
+    // The side panel's read key moves (by a hash: never the address), so it asks for the card again.
+    const after = await pageKey();
+    expect(after).not.toBe(before);
+    expect(after).not.toMatch(/greenhouse|brindlewood|4100000002/);
+    expect(await card()).toMatchObject({ state: 'answered', job: { title: 'Staff Platform Engineer' } });
+    expect(lookups()).toEqual([BOARD, BOARD2]);
+    // The same posting named again keeps its card and its key.
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, tailoritAddress: BOARD2 }, top(PAGE1));
+    expect(await pageKey()).toBe(after);
+    expect(await card()).toMatchObject({ job: { title: 'Staff Platform Engineer' } });
+    expect(lookups()).toEqual([BOARD, BOARD2]);
+  });
+
+  it('the page’s own pushState to another gh_jid (navigation 1, the same application): the card is read again', async () => {
+    const page = await readFirst();
+    expect(await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, nav: 1, tailoritAddress: BOARD2 },
+      page.move(PAGE2))).toMatchObject({ ok: true });
+    expect(await card()).toMatchObject({ state: 'answered', job: { title: 'Staff Platform Engineer' } });
+    expect(lookups()).toEqual([BOARD, BOARD2]);
+  });
+
+  it('Report as closed after the move names the new posting’s job and link, and the closed check looks for it', async () => {
+    const page = await readFirst({ closedCheck: true });
+    worker.tailorit.reply(CLOSED2, { json: { outcome: 'queued' } });
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, nav: 1, tailoritAddress: BOARD2 },
+      page.move(PAGE2));
+    expect(await card()).toMatchObject({ state: 'answered', job: { title: 'Staff Platform Engineer' }, reportable: true });
+    expect(await worker.deliver({ v: 1, type: 'panel/reportClosed', tabId: 7 }, pageSender()))
+      .toEqual({ ok: true, data: { outcome: 'reported' } });
+    expect(worker.tailorit.count(CLOSED)).toBe(0);
+    expect(bodies(CLOSED2)).toEqual([expect.objectContaining({ url: BOARD2, signal: 'person', via: 'person' })]);
+  });
+
+  it('the job and the resume chosen for the first posting go with it', async () => {
+    await readFirst();
+    worker.tailorit.reply('GET /api/autofill/jobs/search', { json: { items: [
+      { jobId: 1077, title: 'Backend Engineer, Payments', company: 'Northwind', location: '' }] } });
+    await worker.deliver({ v: 1, type: 'panel/jobSearch', tabId: 7, query: 'payments' }, pageSender());
+    expect(await worker.deliver({ v: 1, type: 'panel/chooseJob', tabId: 7, ref: 'j0' }, pageSender()))
+      .toEqual({ ok: true, data: {} });
+    const other = goldens.resumes.items[1]!.id;
+    await worker.deliver({ v: 1, type: 'panel/setResume', tabId: 7, resumeId: other }, pageSender());
+    await card();
+    expect(bodies(LOOKUP).at(-1)).toMatchObject({ url: BOARD, jobId: 1077, resumeId: other });
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, tailoritAddress: BOARD2 }, top(PAGE1));
+    await card();
+    expect(bodies(LOOKUP).at(-1)).toEqual({ url: BOARD2, includePostingText: false });
+  });
+
+  it('the page naming no posting any more shows no card; naming one again reads it afresh', async () => {
+    await readFirst();
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false }, top(PAGE1));
+    expect(await card()).toBeNull();
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, tailoritAddress: BOARD }, top(PAGE1));
+    expect(await card()).toMatchObject({ state: 'answered' });
+    expect(lookups()).toEqual([BOARD, BOARD]);
+  });
+});

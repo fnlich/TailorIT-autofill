@@ -210,6 +210,11 @@ export interface JobCards {
   /** The review (M2): the tab's card frame shows `applicationKey` now (its hello): a job chosen, or a without-resume
    *  choice, made for another application goes. */
   applicationShown(tabId: number, applicationKey: string | null): void;
+  /** v3.9 FIX-EXT (ext-M1): a frame of the application `applicationKey` names TailorIT another posting in the same
+   *  document (FrameEntry.tailoritUrl changed: a company page's embedded board shows another posting while the page's
+   *  own address keeps its application): the job chosen, "Apply without resume" and the resume chosen for that
+   *  application go, as another application shown lets them go. */
+  otherPosting(tabId: number, applicationKey: string | null): void;
   /** The content script's job/lookup or job/add, from the frame a refresh asked. */
   relay(action: JobRelayAction, from: ContentChannel): Promise<Answer<Record<string, never>>>;
   /** The epoch of a frame's document now: run/begin takes it before its lookup, and remember keeps the lookup only while
@@ -816,6 +821,14 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
         choices.set(tabId, { app: applicationKey, id: resume.id });
         changed = true;
       } else if (resume !== undefined && resume.app !== applicationKey) changed = choices.delete(tabId) || changed;
+      if (changed) void persist(tabId);
+    },
+    otherPosting(tabId, applicationKey) { // v3.9 FIX-EXT (ext-M1)
+      if (applicationKey === null) return;
+      let changed = false;
+      if (chosenJobs.get(tabId)?.app === applicationKey) changed = chosenJobs.delete(tabId);
+      if (withouts.get(tabId) === applicationKey) changed = withouts.delete(tabId) || changed;
+      if (choices.get(tabId)?.app === applicationKey) changed = choices.delete(tabId) || changed;
       if (changed) void persist(tabId);
     },
     async relay(action, from) {
