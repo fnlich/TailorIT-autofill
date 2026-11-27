@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- Synthetic (v3.9 X1-X2, made-up company): a company's job page that embeds its Greenhouse board the way the live
+     ones do (TailorIT's v3.9 EVIDENCE §A): an empty #grnhse_app beside the board's loader script
+     (boards.greenhouse.io/embed/job_board/js?for=<board>), the posting named by the page's own ?gh_jid=. The loader is
+     served empty, so no frame is drawn until a test adds one. A JobPosting in its JSON-LD is what the sentinel
+     recognises the page by (never its embed). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Platform Engineer | Brindlewood Labs</title>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","title":"Platform Engineer","hiringOrganization":{"@type":"Organization","name":"Brindlewood Labs"},"datePosted":"2026-11-20","jobLocationType":"TELECOMMUTE","description":"Build the services that keep our greenhouse sensors talking."}</script>
+  </head>
+  <body>
+    <main>
+      <h1>Platform Engineer</h1>
+      <a class="apply" href="#grnhse_app">Apply now</a>
+      <p>at Brindlewood Labs · Remote</p>
+      <p>Build the services that keep our greenhouse sensors talking, and the tools our growers use every day.</p>
+      <div id="grnhse_app"></div>
+    </main>
+    <script src="https://boards.greenhouse.io/embed/job_board/js?for=brindlewood"></script>
+  </body>
+</html>

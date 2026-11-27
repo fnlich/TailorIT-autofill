@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- Synthetic (v3.9 X1-X2, made-up company): a company's careers page that embeds its Ashby board as the live ones do
+     (TailorIT's v3.8.1 live embeds): an empty #ashby_embed beside the board's loader script
+     (jobs.ashbyhq.com/<board>/embed), the posting named by the page's own ?ashby_jid=. The loader is served empty. A
+     JobPosting in its JSON-LD is what the sentinel recognises the page by. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Open roles | Orchardvale</title>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","title":"Data Analyst","hiringOrganization":{"@type":"Organization","name":"Orchardvale"},"datePosted":"2026-11-21","description":"Help our orchards plan each harvest from the numbers."}</script>
+  </head>
+  <body>
+    <main>
+      <h1>Data Analyst</h1>
+      <p>Help our orchards plan each harvest from the numbers.</p>
+      <div id="ashby_embed"></div>
+    </main>
+    <script src="https://jobs.ashbyhq.com/orchardvale/embed?version=2"></script>
+  </body>
+</html>
