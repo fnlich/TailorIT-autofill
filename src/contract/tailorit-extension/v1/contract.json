@@ -1,0 +1,65 @@
+{
+  "apiVersion": 9,
+  "zod": "4.6.7",
+  "files": {
+    "index.ts": "f1bf05a76e16a5ddc318177525cf9136ad8e78d7edcb54c1101b972815994a49",
+    "posting-patterns.ts": "a2353fbc633479f05cf099dcf3d09b5feb2f2cdaa6a768d3bd9d09b1b773fce0",
+    "postings.ts": "ae612461bb615ef56a799819fec01a746ee46101246e332b936f6f83bd1597c9",
+    "report.ts": "cb08161eb4fa5d1041ad475930fc058ffca7cbec9467a92f019bf29febb9de5a"
+  },
+  "fixtures": {
+    "AutofillJobReportRequest/invalid/empty-url.json": "f1928aa6e8d457480cd6177764fdc943720b90340a16dfd718c2c541471fd8bb",
+    "AutofillJobReportRequest/invalid/no-url.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "AutofillJobReportRequest/invalid/unknown-key.json": "9bded822ab76979d096e62b19f0ee392657b255bb87f6109cb2f8b73970c7992",
+    "AutofillJobReportRequest/valid/bullhorn-fragment.json": "1ae339a4f60252bd35e54eaf5b421db2cc5761c45e78d77e9631016d82ef813a",
+    "AutofillJobReportRequest/valid/golden.json": "49ee1affb6bae4d2fcc9f632130dcae6427d18ad0b6c84db45c4844c1590e14a",
+    "AutofillJobReportResponse/invalid/no-queued.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "AutofillJobReportResponse/invalid/queued-not-boolean.json": "9128025de78a41340d803116616eeb6be97feac957067b118dfe85bb6690100a",
+    "AutofillJobReportResponse/valid/golden.json": "7e62ed33a5ab9b9482ebd5984be67ce91b933c2121b2cbe3f3b24b75a8a8a82c",
+    "AutofillJobReportResponse/valid/not-queued.json": "14198d122f3a4e44c8736607daf37f2619359cbeabdf5a75efac29f7e06518f1",
+    "posting-links.json": "013957a4e47de9f75d49cab24fb75c8bad34038756d04317e2033f016d3d2e06"
+  },
+  "schemas": {
+    "AutofillJobReportRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "AutofillJobReportResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "queued": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "queued"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/autofill/jobs/report",
+      "caller": "token",
+      "scope": "jobs:add",
+      "request": "AutofillJobReportRequest",
+      "status": 200,
+      "accepted": 202,
+      "response": "AutofillJobReportResponse"
+    }
+  ],
+  "patterns": 32
+}
