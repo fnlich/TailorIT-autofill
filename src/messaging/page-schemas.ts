@@ -276,6 +276,11 @@ export const PageMessageSchema = z.discriminatedUnion('type', [
    *  sidebar's: background/senders.ts SIDEBAR_PAGE_MESSAGES names it not). */
   z.strictObject({ v, type: z.literal('reports/closedAuto'), on: z.boolean().optional() }),
   // ── end v3.0 X1-EXT ──
+  // ── v3.9.1 (TailorIT's v391 AUTO; background/auto-add.ts) ──
+  /** Options › Job postings › "Add new jobs I open to TailorIT automatically": read (no `on`) or set. The options page's
+   *  own (never the sidebar's: background/senders.ts SIDEBAR_PAGE_MESSAGES names it not). */
+  z.strictObject({ v, type: z.literal('reports/newAuto'), on: z.boolean().optional() }),
+  // ── end v3.9.1 ──
 ]);
 export type PageMessage = z.infer<typeof PageMessageSchema>;
 
@@ -649,6 +654,8 @@ export type ReportClosedAnswer = z.infer<typeof ReportClosedAnswerSchema>;
 /** reports/closedAuto's answer: whether closed postings are reported to TailorIT by themselves. */
 export const ReportClosedAutoAnswerSchema = z.strictObject({ on: z.boolean() });
 // ── end v3.0 X1-EXT ──
+/** v3.9.1 (TailorIT's v391 AUTO): reports/newAuto's answer: whether the job postings opened are sent to TailorIT. */
+export const AddNewJobsAutoAnswerSchema = z.strictObject({ on: z.boolean() });
 /** Why the agent paused itself, Run auto-apply off until the person turns it on again (the audit of 2026-11-06): the
  *  browser opened no window for a job, jobs in a row whose pages did not load (M5), or the person closed its window,
  *  which is their Stop (m14). */
@@ -869,6 +876,7 @@ export const PAGE_ANSWER_SCHEMAS = {
   // v3.0 X1-EXT
   'panel/reportClosed': ReportClosedAnswerSchema,
   'reports/closedAuto': ReportClosedAutoAnswerSchema,
+  'reports/newAuto': AddNewJobsAutoAnswerSchema, // v3.9.1
 } as const satisfies Record<PageMessage['type'], z.ZodType>;
 
 /** pair/complete's answer: {} once the code is redeemed (TailorIT's page reads only `ok`). */

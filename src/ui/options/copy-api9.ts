@@ -8,6 +8,7 @@
  */
 import { COPY } from '../../shared/copy';
 import type { ReportClosedOutcome } from '../../messaging/page-schemas';
+import { V391_COPY } from './copy-v391'; // v3.9.1 (TailorIT's v391 AUTO)
 
 export const API9_COPY = {
   /** The job card (side panel and the sidebar on the page). */
@@ -41,10 +42,8 @@ export const API9_COPY = {
     /** After the linked name, for a screen reader. */
     newTab: '(opens in a new tab)',
   },
-  /** Options › Closed job postings. */
+  /** Options › Job postings (v3.9.1: the card's heading and "?" are copy-v391.ts's; it was "Closed job postings"). */
   options: {
-    heading: 'Closed job postings',
-    intro: 'TailorIT can take a closed posting you open out of its job search, once checked.',
     toggle: 'Report closed jobs to TailorIT automatically',
     toggleHelp: 'Sends the job, its address and the closed sign, never the page\'s text; off, use Report as closed.',
   },
@@ -53,9 +52,10 @@ export const API9_COPY = {
 } as const;
 
 /** The disclosure as the extension shows it: copy.ts's paragraphs with the reports' line after the second (what it
- *  tells TailorIT as a job page loads). */
+ *  tells TailorIT as a job page loads), then (v3.9.1, version 18) the automatic adds' line (copy-v391.ts). */
 export const DISCLOSURE_PARAGRAPHS: readonly string[] = [
   ...COPY.options.connection.disclosure.slice(0, 2),
   API9_COPY.disclosure,
+  V391_COPY.disclosure,
   ...COPY.options.connection.disclosure.slice(2),
 ];

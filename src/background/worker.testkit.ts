@@ -420,6 +420,9 @@ export interface TestWorkerOptions {
   /** v3.0 X1-EXT: a lookup that answers an open job sets the closed check's looks off (the worker's default). Off by
    *  default here, as lookupOnLoad is; a test of the closed check turns it on. */
   closedCheck?: boolean;
+  /** v3.9.1 (TailorIT's v391 AUTO): a tab's address that TailorIT's posting patterns name is sent by itself (the
+   *  worker's default). Off by default here, as closedCheck is; a test of the automatic adds turns it on. */
+  autoAdd?: boolean;
 }
 
 /** Resets the fake browser, installs the hand fakes and starts the real worker over them. */
@@ -481,7 +484,7 @@ async function launch(
     ...(options.queueTabs === undefined ? {} : { queueTabs: options.queueTabs }), // v1.5 QX
   };
   const state = startWorker({ platform, core, timers, origin: options.origin ?? ORIGIN, lookupOnLoad: options.lookupOnLoad === true,
-    closedCheck: options.closedCheck === true });
+    closedCheck: options.closedCheck === true, autoAdd: options.autoAdd === true });
   if (options.awaitStartUp !== false) await state.ready;
   const answerOf = (event: { trigger(...args: never[]): unknown }, message: unknown, sender: RawSender) =>
     new Promise<unknown>((resolve) => {

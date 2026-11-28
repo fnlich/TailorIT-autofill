@@ -112,6 +112,12 @@ export interface WorkerPlatform {
      *  asks: the auto-apply agent answers its own tab's page from it, and reads no other tab's (round 2 of the v3 Phase
      *  6/7b review, K3; round 3, X8). */
     onLoaded?(cb: (tabId: number, shown: () => AtsPage | null) => void): void;
+    /** v3.9.1 (TailorIT's v391 AUTO, background/auto-add.ts): calls `cb` with a tab's id, its address and whether it is
+     *  a private one, whenever its address changes (tabs.onUpdated's `url`: a load, a single-page move, a fragment) and
+     *  when it finishes loading (its address then). Chrome gives the address only on the hosts the extension may read
+     *  (every https and http page here, with no `tabs` permission). The caller tests it against TailorIT's posting
+     *  patterns and keeps none. */
+    onAddress?(cb: (tabId: number, url: string, incognito: boolean) => void): void;
     /** Whether a tab shows a page on one of the applicant-tracking hosts (v3 Phase 3 review: the side panel says
      *  "Reload the page" when it does and no frame of ours said hello). Chrome gives a tab's address only on the hosts
      *  the extension may read, so false for any other; never the address itself. */

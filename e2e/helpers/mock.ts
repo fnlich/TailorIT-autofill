@@ -73,6 +73,10 @@ export const mock = {
   async closedReports(): Promise<Array<{ jobId: number; body: Record<string, unknown> }>> {
     return (await control('/__mock/closed')).json() as never;
   },
+  /** v3.9.1 (TailorIT's v391 AUTO): the bodies POST /jobs/report took (the automatic job adds), in order. */
+  async jobReports(): Promise<Array<Record<string, unknown>>> {
+    return (await control('/__mock/reports')).json() as never;
+  },
   /** The requests to one route ("POST /api/autofill/lookup"); a path ending in * matches its prefix. */
   async requestsTo(route: string): Promise<MockRequest[]> {
     const [method, path] = route.split(' ') as [string, string];

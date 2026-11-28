@@ -65,6 +65,10 @@
  *   address (reportTarget). The address stays in this file's memory with the card.
  * - v3.0 FIX-EXT (REQ-1): the lookup's job and each job a search found carry their source's credit, when TailorIT sends
  *   one ("Source: Himalayas", the name and the source's https link: job-credit.ts), for the card and the search's list.
+ * - v3.9.1 (TailorIT's v391 AUTO, its SP PLAN X-f): Add is offered (and sent) also for a page whose address TailorIT's
+ *   posting patterns name (canAdd: a posting TailorIT reads from its platform, such as SmartRecruiters', Dayforce's or
+ *   ApplyToJob's, which its Add job reads), besides the addable ATSs; knownPosting tells the automatic adds
+ *   (auto-add.ts) that a frame of the tab looked a posting up and TailorIT has its job.
  * The cards themselves are memory only, and no log line names the job, the address, the resume or the person.
  */
 import { applicationOf } from '../adapters';
@@ -88,6 +92,7 @@ import { creditIn, type JobCredit } from './job-credit'; // v3.0 FIX-EXT (REQ-1)
 import { createKeyedQueue, type createRateLimit } from './locks';
 import type { ContentChannel } from './router';
 import type { ServerClient, ServerResult } from './server-client';
+import { postingPatternOf } from '../contract/tailorit-extension'; // v3.9.1 (TailorIT's v391 AUTO, X-f)
 
 /** job/lookup and job/add per frame (the plan's 6 a minute): each is one request to TailorIT. */
 export const JOB_RELAY_LIMIT = { count: 6, windowMs: 60_000 } as const;
@@ -117,6 +122,12 @@ export function recognisedPosting(url: string): boolean {
   if (ref?.platform === 'site') return false;
   if (parseAtsUrl(url) !== null) return true;
   return ref !== null && !new URL(url).pathname.includes('/tailorit-fixture/');
+}
+
+/** v3.9.1 (TailorIT's v391 AUTO, X-f): whether Add may send a page's address: TailorIT adds it from its ATS
+ *  (addablePosting), or reads it from its platform (its posting patterns). */
+export function canAdd(url: string): boolean {
+  return addablePosting(parseAtsUrl(tailoritAddressOf(url))) !== null || postingPatternOf(url) !== null;
 }
 
 /** The address a lookup as a page loads sends: the posting's canonical one (no query string where the posting needs
@@ -240,6 +251,9 @@ export interface JobCards {
    *  card is held), with the posting's address as its lookup was asked and whether the tab is private; null when the
    *  card shows none. */
   reportTarget(tabId: number): Promise<{ jobId: number; url: string; privateTab: boolean } | null>;
+  /** v3.9.1 (TailorIT's v391 AUTO): whether a frame of the tab looked `address` (a posting's address as TailorIT is
+   *  told it) up, with the current token, and TailorIT answered with its job: the automatic adds send nothing then. */
+  knownPosting(tabId: number, address: string): boolean;
 }
 
 /** A frame as its address's freshness needs it: where its document is, and where Chrome's address came from. */
@@ -527,7 +541,7 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
     cards.set(key, {
       lookup: lookup === null ? null : withoutPostingText(lookup),
       // core-x, item 6: TailorIT is asked with the address server-client.ts names the page by (tailoritAddressOf).
-      addable: addablePosting(parseAtsUrl(tailoritAddressOf(from.url))) !== null,
+      addable: canAdd(from.url), // v3.9.1 (X-f): or a posting TailorIT reads from its platform
       at: deps.now(),
       generation: read.generation,
       chosen: read.chosen,
@@ -611,7 +625,7 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
 
   async function addFrom(from: ContentChannel, relay: Relay): Promise<void> {
     // Only an address TailorIT can add from is sent: any other gets the same answer TailorIT would give, unasked.
-    if (from.url.length > AUTOFILL_LOOKUP_URL_MAX || addablePosting(parseAtsUrl(tailoritAddressOf(from.url))) === null) {
+    if (from.url.length > AUTOFILL_LOOKUP_URL_MAX || !canAdd(from.url)) { // v3.9.1 (X-f)
       relay.outcome = 'unsupported';
       return;
     }
@@ -900,6 +914,14 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
       const entry = read?.entry ?? null;
       const jobId = entry === null ? null : ownOpenJob(entry);
       return entry === null || jobId === null ? null : { jobId, url: entry.asked, privateTab: entry.privateTab };
+    },
+    knownPosting(tabId, address) {
+      const named = tailoritAddressOf(address);
+      for (const [key, entry] of cards) {
+        if (!key.startsWith(`${tabId}:`) || entry.generation !== deps.generation() || entry.lookup?.job == null) continue;
+        if (tailoritAddressOf(entry.asked) === named) return true;
+      }
+      return false;
     },
     dropTokenData() {
       cards.clear();

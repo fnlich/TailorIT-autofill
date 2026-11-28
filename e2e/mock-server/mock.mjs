@@ -115,6 +115,10 @@
  *   (the lookup's job held for review).
  * - v3.0 FIX-EXT (REQ-1): the scenario job-credit gives the lookup's job and every job GET /jobs/search finds their
  *   source's credit (JOB_CREDIT, "Source: Himalayas" with its https link), the optional field TailorIT's FIX-B adds.
+ * - v3.9.1 (TailorIT's v391 AUTO): POST /jobs/report {url} (the automatic job adds; the extension's contract outside the
+ *   autofill folder, src/contract/tailorit-extension) checks its body as TailorIT's strict schema does, keeps each
+ *   report (GET /__mock/reports lists their bodies) and answers 202 { queued: true }; the scenario job-report-missing
+ *   answers 404 as a TailorIT older than the route.
  * - Scripted answers per test (POST /__mock/scenario {name, times?, delayMs?, value?}): see MOCK_SCENARIOS.
  * - A request log with Authorization redacted (GET /__mock/requests), cleared with everything else by POST
  *   /__mock/reset, which every test calls first.
@@ -128,6 +132,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = join(HERE, '..', '..');
 const CONTRACT = join(ROOT, 'src', 'contract', 'tailorit', 'v1');
+/** v3.9.1 (TailorIT's v391 AUTO): the extension's contract outside TailorIT's autofill folder, its own record. */
+const EXTENSION_CONTRACT = join(ROOT, 'src', 'contract', 'tailorit-extension', 'v1');
 
 /** @param {string} path */
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -208,6 +214,9 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 const CONTRACT_RECORD = readJson(join(CONTRACT, 'contract.json'));
 /** The contract's route table: what the mock answers. @type {ContractRoute[]} */
 export const CONTRACT_ROUTES = CONTRACT_RECORD.routes;
+/** v3.9.1: the routes the extension's other record adds (POST /jobs/report), answered as the contract's are.
+ *  @type {ContractRoute[]} */
+export const EXTENSION_ROUTES = readJson(join(EXTENSION_CONTRACT, 'contract.json')).routes;
 /** v2.0 P9 (API 8): where a submitted answer may say it came from (AUTOFILL_ANSWER_PROVENANCES: `prepared`, never
  *  v1.5's `prebuilt`); an answer naming another is refused with 400, as TailorIT's contract refuses it. @type {string[]} */
 const ANSWER_PROVENANCES = CONTRACT_RECORD.schemas.AutofillSubmissionRequest.properties.answers.items.properties.provenance
@@ -475,6 +484,8 @@ export const MOCK_SCENARIOS = Object.freeze({
   'closed-report-fails': 'POST /jobs/:jobId/closed gets 500.',
   'closed-report-not-found': 'POST /jobs/:jobId/closed gets 404 not_found: no such job for this account.',
   'closed-report-closed': 'POST /jobs/:jobId/closed answers outcome closed: the job was the person’s own page job.',
+  // v3.9.1 (TailorIT's v391 AUTO)
+  'job-report-missing': 'POST /jobs/report gets 404 not_found, as a TailorIT older than the route answers.',
   'lookup-held': 'POST /lookup answers its job held for review (job.held: only this person sees it until approved).',
   // v3.0 FIX-EXT (REQ-1)
   'job-credit': 'POST /lookup’s job and every job GET /jobs/search finds carry their source’s credit (JOB_CREDIT: '
@@ -706,7 +717,7 @@ const AI_TASK_PATH = /^\/api\/ai\/tasks\/[0-9a-f-]{36}$/;
 /** v5 p2-stream: a task's streamed view, GET only (TailorIT's tokenScope). */
 const AI_TASK_STREAM_PATH = /^\/api\/ai\/tasks\/[0-9a-f-]{36}\/stream$/;
 
-const ROUTE_MATCHERS = CONTRACT_ROUTES.map((route) => ({
+const ROUTE_MATCHERS = [...CONTRACT_ROUTES, ...EXTENSION_ROUTES].map((route) => ({ // v3.9.1: and the extension record's
   route,
   // v3.0 X1-EXT: a parameter's name may hold capitals (version 9's :jobId).
   re: new RegExp(`^${route.path.replace(/:[A-Za-z]+/g, '([^/]+)')}$`),
@@ -785,6 +796,8 @@ export function createMock() {
     /** v3.0 X1-EXT: the closed reports POST /jobs/:jobId/closed took, in order; every later lookup of a job reported
      *  says `reported`. @type {Array<{ jobId: number; body: Record<string, unknown> }>} */
     closedReports: [],
+    /** v3.9.1: the bodies POST /jobs/report took, in order. @type {Array<Record<string, unknown>>} */
+    jobReports: [],
     /** v1.3 B: the forms POST /submissions kept, by `job:<id>` or `url:<address>`: their questions by id, and the latest
      *  submission's answers by question id. @type {Map<string, { questions: Array<Record<string, any>>;
      *  answers: Map<number, { answer: unknown; submittedAt: string }> }>} */
@@ -1753,6 +1766,15 @@ export function createMock() {
       state.closedReports.push({ jobId, body: json });
       return jsonAnswer(200, { outcome: take('closed-report-closed') !== null ? 'closed' : 'queued' });
     },
+    // v3.9.1 (TailorIT's v391 AUTO): the automatic job adds (module header).
+    'POST /api/autofill/jobs/report': ({ json }) => {
+      if (take('job-report-missing') !== null) return refusal(404, 'not_found', 'Not found.');
+      const keys = json !== null && typeof json === 'object' ? Object.keys(json) : [];
+      const urlOk = typeof json?.url === 'string' && json.url.length >= 1 && json.url.length <= 2048;
+      if (!urlOk || keys.length !== 1) return invalid('url: Required');
+      state.jobReports.push(json);
+      return jsonAnswer(202, { queued: true });
+    },
     // Version 3's routes (v3 Phase 3b and 4): as TailorIT's would answer them.
     'GET /api/autofill/jobs/search': ({ query }) => {
       if (take('job-search-forbidden') !== null) return refusal(403, 'forbidden', 'Connect the extension again.');
@@ -1954,7 +1976,7 @@ export function createMock() {
       };
     },
   };
-  for (const route of CONTRACT_ROUTES) {
+  for (const route of [...CONTRACT_ROUTES, ...EXTENSION_ROUTES]) {
     if (!handlers[`${route.method} ${route.path}`]) throw new Error(`the mock has no answer for ${route.method} ${route.path}`);
   }
 
@@ -2029,6 +2051,8 @@ export function createMock() {
     if (path === '/__mock/resume' && method === 'GET') return jsonAnswer(200, GOLDEN_RESUME);
     // v3.0 X1-EXT: the closed reports taken.
     if (path === '/__mock/closed' && method === 'GET') return jsonAnswer(200, state.closedReports);
+    // v3.9.1: the automatic job adds taken.
+    if (path === '/__mock/reports' && method === 'GET') return jsonAnswer(200, state.jobReports);
     if (path === '/__mock/letter' && method === 'GET') return jsonAnswer(200, GOLDEN_LETTER);
     if (path === '/__mock/agent' && method === 'GET') {
       const { rows, results, refused } = state.agent;

@@ -75,6 +75,7 @@ import { animationFrames, clockText, useSecondsLeft, type FrameScheduler } from 
 import { useSettings, type SettingsState } from './settings';
 import { API8_COPY } from './copy-api8'; // v2.0 P9
 import { API9_COPY } from './copy-api9'; // v3.0 X1-EXT
+import { V391_COPY } from './copy-v391'; // v3.9.1 (TailorIT's v391 AUTO)
 
 const TEXT = COPY.options;
 
@@ -350,8 +351,9 @@ function SettingsCards({ platform, settings, auth }: { platform: PagePlatform; s
 
       <WhereItWorks platform={platform} />
 
-      {/* v3.0 X1-EXT (autofill API 9): "Report closed jobs to TailorIT automatically". */}
-      <ReportClosed platform={platform} />
+      {/* v3.0 X1-EXT (autofill API 9): "Report closed jobs to TailorIT automatically"; v3.9.1 (TailorIT's v391 AUTO):
+          with "Add new jobs I open to TailorIT automatically" in one Job postings card. */}
+      <JobPostings platform={platform} />
 
       <Card title={TEXT.consent.heading} name="consent" help={TEXT.consent.intro}>
         {/* Under All agreements every kind is ticked, whatever its toggle: each shows ticked and cannot be changed, and
@@ -512,36 +514,45 @@ function CloseTab({ platform }: { platform: PagePlatform }) {
 
 // ── v3.0 X1-EXT (autofill API 9) ──────────────────────────────────────────────────────────────────────────────────
 
-/** "Report closed jobs to TailorIT automatically" (reports/closedAuto: storage.local, on by default), read when the card
- *  opens; a refused change shows the switch as it was. */
-function ReportClosed({ platform }: { platform: PagePlatform }) {
-  const words = API9_COPY.options;
+/** A switch the worker keeps (reports/closedAuto, reports/newAuto: storage.local, on by default), read when the card
+ *  opens: null until read; a refused change shows the switch as it was. */
+function useWorkerSwitch(platform: PagePlatform, type: 'reports/closedAuto' | 'reports/newAuto') {
   const [on, setOn] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     let live = true;
-    void request(platform, { v: 1, type: 'reports/closedAuto' }).then((answer) => {
+    void request(platform, { v: 1, type }).then((answer) => {
       if (live && answer.ok) setOn(answer.data.on);
     });
     return () => {
       live = false;
     };
-  }, [platform]);
+  }, [platform, type]);
   const change = (next: boolean) => {
     const before = on;
     setSaving(true);
     setOn(next);
-    void request(platform, { v: 1, type: 'reports/closedAuto', on: next }).then((answer) => {
+    void request(platform, { v: 1, type, on: next }).then((answer) => {
       setSaving(false);
       setOn(answer.ok ? answer.data.on : before);
     });
   };
-  // Shown once read, as the close-tab switch is: a worker that did not answer shows no card.
-  if (on === null) return null;
+  return { on, saving, change };
+}
+
+/** Options › Job postings: "Add new jobs I open to TailorIT automatically" (v3.9.1, TailorIT's v391 AUTO) and "Report
+ *  closed jobs to TailorIT automatically" (v3.0 X1-EXT), each read when the card opens. Shown once both read, as the
+ *  close-tab switch is: a worker that did not answer shows no card. */
+function JobPostings({ platform }: { platform: PagePlatform }) {
+  const added = useWorkerSwitch(platform, 'reports/newAuto');
+  const closed = useWorkerSwitch(platform, 'reports/closedAuto');
+  if (added.on === null || closed.on === null) return null;
   return (
-    <Card title={words.heading} name="reports" help={words.intro}>
-      <Toggle setting="reports.closedAuto" name={words.toggle} help={words.toggleHelp} checked={on} disabled={saving}
-        onChange={change} />
+    <Card title={V391_COPY.options.heading} name="reports" help={V391_COPY.options.intro}>
+      <Toggle setting="reports.newAuto" name={V391_COPY.options.toggle} help={V391_COPY.options.toggleHelp} checked={added.on}
+        disabled={added.saving} onChange={added.change} />
+      <Toggle setting="reports.closedAuto" name={API9_COPY.options.toggle} help={API9_COPY.options.toggleHelp}
+        checked={closed.on} disabled={closed.saving} onChange={closed.change} />
     </Card>
   );
 }

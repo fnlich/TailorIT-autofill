@@ -116,6 +116,13 @@ import {
   type AutofillClosedReportRequest,
   type AutofillClosedReportResponse,
 } from '../contract/tailorit';
+// v3.9.1 (TailorIT's v391 AUTO): the automatic job adds' route, from the contract's files outside the autofill folder.
+import {
+  AutofillJobReportRequestSchema,
+  AutofillJobReportResponseSchema,
+  type AutofillJobReportRequest,
+  type AutofillJobReportResponse,
+} from '../contract/tailorit-extension';
 // The snapshot build of 2026-11-06 (core-x, item 6): every address named to TailorIT goes through tailoritAddressOf, which
 // keeps v3 Phase 8's company-page rule (addressForTailorIT) and names iCIMS's, SmartRecruiters' and jobs.workable.com's
 // pages by their posting's canonical address.
@@ -321,6 +328,11 @@ export interface ServerClient {
    *  a body the contract refuses, is refused before any request (bad-request). TailorIT's daily cap (429 rate_limited)
    *  keeps its words (`message`) and its next reset (`resetAt`); nothing of the report is logged. */
   closedReport(jobId: number, body: AutofillClosedReportRequest): Promise<ServerResult<AutofillClosedReportResponse>>;
+  /** v3.9.1 (TailorIT's v391 AUTO): POST /jobs/report (scope jobs:add): a job posting the person opened, for TailorIT to
+   *  read and add to the jobs it shares (background/auto-add.ts). Its `url` goes as the caller names it (the posting's
+   *  address as auto-add.ts made it: a Bullhorn portal's #/jobs/<id> kept), never rewritten here. A body the contract
+   *  refuses is refused before any request (bad-request). An older TailorIT answers 404 (not-found). */
+  jobReport(body: AutofillJobReportRequest): Promise<ServerResult<AutofillJobReportResponse>>;
 }
 
 /** What the server client needs. */
@@ -864,6 +876,16 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
       }
       return json({ method: 'POST', path: `/api/autofill/jobs/${jobId}/closed`, token: 'current', keepLimit: true,
         json: { ...parsed.data, url: tailoritAddressOf(parsed.data.url) } }, AutofillClosedReportResponseSchema);
+    },
+    // v3.9.1 (TailorIT's v391 AUTO)
+    async jobReport(body) {
+      const parsed = AutofillJobReportRequestSchema.safeParse(body);
+      if (!parsed.success) {
+        log('server.path-refused');
+        return failure('bad-request');
+      }
+      return json({ method: 'POST', path: '/api/autofill/jobs/report', token: 'current', json: parsed.data },
+        AutofillJobReportResponseSchema);
     },
     async siteRequest(host) {
       const raw = await send({ method: 'POST', path: '/api/autofill/site-requests', token: 'current', json: { host },

@@ -13,6 +13,7 @@ import { SAVE_ANSWER_OUTCOMES } from '../messaging/schemas';
 import { SIGNUP_COPY } from '../ui/page/signup-copy';
 import { API8_COPY } from '../ui/options/copy-api8'; // v3.2 EXT
 import { API9_COPY, DISCLOSURE_PARAGRAPHS } from '../ui/options/copy-api9'; // v3.0 X1-EXT
+import { V391_COPY } from '../ui/options/copy-v391'; // v3.9.1 (TailorIT's v391 AUTO)
 import { CAPTURE_COPY, COPY, PAGE_COPY } from './copy';
 import { QUEUE_SUBMIT_PLATFORMS, RECORDED_SUBMIT_PLATFORMS } from './queue-submit';
 import { NOTICE_CODES } from './report';
@@ -39,6 +40,7 @@ const DISCLOSURE_HASHES: readonly { version: number; sha256: string }[] = [
   { version: 15, sha256: '3383e740883fcc6c5fe8048c3c0d6df52db758235fbe6b33d69433fd14da3e1d' }, // jr6
   { version: 16, sha256: 'db3f71fc98b8c79f5449044fb2d4f6335c4002bab7b7be1f536d152506c08e88' }, // jr7 (its review fixes)
   { version: 17, sha256: '574ae5cf21149300f2ed23f424fb138d100c917c1ebe667f540abf2ca14934b6' }, // v3.0 X1-EXT (API 9)
+  { version: 18, sha256: 'e4fb9eea14177cbdf3c8297a87ef37080343f1f2a67636d7b6e89e50732e47f8' }, // v3.9.1 (TailorIT's v391 AUTO: the automatic job adds)
 ];
 
 /** The disclosure's words as DISCLOSURE_HASHES pins them: the paragraphs every page shows (v3.0 X1-EXT: copy.ts's with
@@ -228,8 +230,8 @@ describe('the copy', () => {
       'queue.duration': options.queue.durationSec.help, 'queue.acceleration': options.queue.accelerationSec.help,
       'queue.autofill': options.queue.autofillOnOpen.help, 'queue.tabs': options.queue.maxOpenTabs.help,
       'data.intro': options.data.intro, 'connection.code': options.connection.codeHelp,
-      'api8.closeTab': API8_COPY.closeTabHelp, 'api9.intro': API9_COPY.options.intro,
-      'api9.toggle': API9_COPY.options.toggleHelp, 'signup.help': SIGNUP_COPY.help, 'signup.import': SIGNUP_COPY.importOffer,
+      'api8.closeTab': API8_COPY.closeTabHelp, 'v391.intro': V391_COPY.options.intro,
+      'api9.toggle': API9_COPY.options.toggleHelp, 'v391.toggle': V391_COPY.options.toggleHelp, 'signup.help': SIGNUP_COPY.help, 'signup.import': SIGNUP_COPY.importOffer,
       'setup.intro': COPY.setup.intro, 'setup.account': COPY.setup.accountHelp,
       'setup.expired': COPY.setup.accountExpired, 'setup.revoked': COPY.setup.accountRevoked,
       'setup.profile': COPY.setup.profileHelp, 'setup.unreadable': COPY.setup.profileUnreadable,

@@ -60,6 +60,7 @@ import {
   TAILOR_LINE,
   TAILORED_RESUME,
   MOCK_API_VERSION,
+  EXTENSION_ROUTES, // v3.9.1
   MOCK_SCENARIOS,
   connectScopes,
   DAILY_LIMIT_MESSAGE,
@@ -1425,3 +1426,31 @@ describe("the mock's job credits (v3.0 FIX-EXT, REQ-1)", () => {
   });
 });
 // ── end v3.0 FIX-EXT ──
+
+// ── v3.9.1 (TailorIT's v391 AUTO) ──
+describe("the mock's automatic job adds (v3.9.1): POST /jobs/report, the extension record's route", () => {
+  const REPORT = '/api/autofill/jobs/report';
+  const record = repoJson('src/contract/tailorit-extension/v1/contract.json') as { routes: unknown };
+  const golden = repoJson('src/contract/tailorit-extension/v1/fixtures/AutofillJobReportRequest/valid/golden.json');
+  const report = (json: unknown, headers = asToken()) => call(REPORT, { method: 'POST', headers, json });
+
+  it("answers the record's route 202 { queued: true }, keeping each body, from the token alone", async () => {
+    expect(JSON.parse(JSON.stringify(EXTENSION_ROUTES))).toEqual(JSON.parse(JSON.stringify(record.routes)));
+    const answer = await report(golden);
+    expect(answer.status).toBe(202);
+    expect(answer.headers.get(API)).toBe(V);
+    expect(await answer.json()).toEqual({ queued: true });
+    expect(await (await call('/__mock/reports')).json()).toEqual([golden]);
+    // The Settings page (no token) may not send it: a token route.
+    expect((await call(REPORT, { method: 'POST', json: golden })).status).toBe(403);
+  });
+
+  it('refuses a body the contract refuses, and answers 404 under job-report-missing (a TailorIT older than the route)', async () => {
+    for (const json of [{}, { url: '' }, { url: 'https://jobs.lever.co/x/y', report: true }]) expect((await report(json)).status).toBe(400);
+    await scenario('job-report-missing', { times: 1 });
+    expect((await report(golden)).status).toBe(404);
+    expect((await report(golden)).status).toBe(202);
+    expect(await (await call('/__mock/reports')).json()).toEqual([golden]);
+  });
+});
+// ── end v3.9.1 ──

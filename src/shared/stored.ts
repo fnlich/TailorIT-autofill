@@ -103,9 +103,15 @@ export const DISCLOSURE_KEY = 'disclosure';
  *  gone, told to TailorIT with the job, its address and the sign seen, never the page's text, unless Report closed jobs
  *  to TailorIT automatically is off; Report as closed on the card; only pages open anyway, never a fetch, never a
  *  private window; who reported kept for TailorIT's admins; a job added from a board TailorIT does not list yet visible
- *  to the person alone until approved). Raise it whenever the disclosure's substance changes; copy.test.ts pins each
- *  version's words (DISCLOSURE_HASHES). */
-export const DISCLOSURE_VERSION = 17;
+ *  to the person alone until approved); 18, v3.9.1 (TailorIT's v391 AUTO, its SP PLAN X-i: the automatic job adds: a
+ *  line after the reports', ui/options/copy-v391.ts, and paragraph 2's sentence on the address TailorIT keeps: unless
+ *  Add new jobs I open to TailorIT automatically is off, every address a normal window's tab shows is checked in this
+ *  browser, without keeping it, against TailorIT's posting patterns, and a match's address alone goes to TailorIT, once a
+ *  day per posting, never from a private window; TailorIT reads the posting and adds it to the jobs it shares, not to
+ *  the person's tracker, keeping no note of who opened it; a fingerprint of each posting sent kept for a day at most;
+ *  the summary's line on what it tells TailorIT too). Raise it whenever the disclosure's substance changes;
+ *  copy.test.ts pins each version's words (DISCLOSURE_HASHES). */
+export const DISCLOSURE_VERSION = 18;
 export const DisclosureRecordSchema = z.strictObject({ version: z.number().int().positive() });
 
 /** storage.session `pairing`: the single-use state a pairing waits for, 32 random bytes in base64url. */

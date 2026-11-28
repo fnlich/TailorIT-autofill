@@ -288,15 +288,32 @@ describe('Add this job to TailorIT and Save to tracker (v2)', () => {
   });
 
   // ── snapshot build 2026-11-06 (contract6): TailorIT's API 6 ──
-  it("offers no Add on the ATSs TailorIT's API 6 reads but cannot add from, and sends none", async () => {
-    // The owner's snapshots' forms (fixtures/pinpoint, jobvite, smartrecruiters, adp) and Workable's job-search site:
-    // TailorIT reads each posting (parseAtsUrl) and finds it by its address, but has no posting API to add one from.
+  // v3.9.1 (TailorIT's v391 AUTO, its SP PLAN X-f): a posting TailorIT reads from its platform (its posting patterns,
+  // src/contract/tailorit-extension) is offered Add, and Add sends it (TailorIT's Add job reads those links); before,
+  // these were refused here as API 6's "reads but cannot add from".
+  it('offers Add on a posting TailorIT reads from its platform, and sends it', async () => {
+    // The owner's snapshots' forms (fixtures/pinpoint, jobvite, smartrecruiters, adp) and Workable's job-search site.
     for (const url of ['https://prophetexchange.pinpointhq.com/en/postings/c0dae85d-514e-490a-be0e-133196663338/applications/new',
       'https://jobs.jobvite.com/ninjaone/job/o5b1AfwB/apply',
       'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/publication/189a97ff-58b4-4671-bd81-6ed11d3bcfd1',
       'https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=267cfc8f-e6d3-499b-8a38-c6abe8ee3d82&jobId=590196&ccId=19000101_000001',
       'https://jobs.workable.com/view/h3u3XDdUxbcDLb9v7mvmpN/remote-expert-rag-engineer']) {
       expect(recognisedPosting(url), url).toBe(true);
+      const worker = await startTestWorker({ token: tokenRecord() });
+      const page = contentSender({ url });
+      await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, page);
+      relayFrom(worker, true, page);
+      expect(((await card(worker)) as { data: { card: { addable: boolean } } }).data.card.addable, url).toBe(true);
+      expect(await add(worker), url).toMatchObject({ ok: true });
+      expect(worker.tailorit.count(ADD), url).toBe(1);
+    }
+  });
+
+  it("offers no Add on an ATS TailorIT neither adds from nor reads from its platform, and sends none", async () => {
+    // Dice, HiBob and Paycor: TailorIT reads their postings by their address (parseAtsUrl), with no read of its own.
+    for (const url of ['https://www.dice.com/job-applications/3a06d5dd-fb34-4b05-b96c-47bf093651e0/wizard',
+      'https://mplc.careers.hibob.com/jobs/fb07659b-6853-478f-bc06-ecff991a09c5/apply',
+      'https://recruitingbypaycor.com/career/SubmitResume.action?id=8a7885aca18473fa01a1ad2e0f2f6720']) {
       const worker = await startTestWorker({ token: tokenRecord() });
       const page = contentSender({ url });
       await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, page);

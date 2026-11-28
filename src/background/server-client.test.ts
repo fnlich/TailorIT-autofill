@@ -604,3 +604,29 @@ describe('v3.0 X1-EXT: POST /jobs/:jobId/closed, the closed-link report', () => 
   });
 });
 // ── end v3.0 X1-EXT ──
+
+// ── v3.9.1 (TailorIT's v391 AUTO) ──
+describe('v3.9.1: POST /jobs/report, the automatic job adds', () => {
+  const BULLHORN = 'https://www.northwind-staffing.dev/wp-content/plugins/bullhorn-oscp/#/jobs/188';
+
+  it('posts the address as the caller names it (a Bullhorn portal keeps its #/jobs/<id>), and reads 202 { queued }', async () => {
+    const { server, tailorit } = client();
+    tailorit.reply('POST /api/autofill/jobs/report', { status: 202, json: { queued: true } });
+    expect(await server.jobReport({ url: BULLHORN })).toEqual({ ok: true, value: { queued: true } });
+    const [request] = tailorit.requests;
+    expect([request!.method, request!.path, request!.init.credentials]).toEqual(['POST', '/api/autofill/jobs/report', 'omit']);
+    expect(request!.headers.authorization).toBe(`Bearer ${GOLDEN_TOKEN}`);
+    expect(JSON.parse(request!.body!)).toEqual({ url: BULLHORN });
+    tailorit.reply('POST /api/autofill/jobs/report', { json: { queued: false } });
+    expect(await server.jobReport({ url: BULLHORN })).toEqual({ ok: true, value: { queued: false } });
+  });
+
+  it('refuses a body the contract refuses before any request, and reads an older TailorIT\'s 404 as not-found', async () => {
+    const { server, tailorit } = client();
+    expect(await server.jobReport({ url: '' })).toEqual({ ok: false, failure: 'bad-request' });
+    expect(await server.jobReport({ url: BULLHORN, page: 'text' } as never)).toEqual({ ok: false, failure: 'bad-request' });
+    expect(tailorit.requests).toHaveLength(0);
+    expect(await server.jobReport({ url: BULLHORN })).toMatchObject({ ok: false, failure: 'not-found', status: 404 });
+  });
+});
+// ── end v3.9.1 ──

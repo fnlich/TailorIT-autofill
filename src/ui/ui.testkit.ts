@@ -182,6 +182,8 @@ export interface WorkerScript {
    *  reads it; a set changes it). */
   reportClosed: ReportClosedAnswer;
   reportClosedAuto: boolean;
+  /** v3.9.1 (TailorIT's v391 AUTO): Add new jobs I open to TailorIT automatically (reports/newAuto). */
+  addNewAuto: boolean;
 }
 
 /** jr6: Sign-up Information as signup/status answers it: none saved, the profile's email suggested. */
@@ -240,7 +242,8 @@ export function createFakeWorker(options: { activeTabId?: number | null; answerW
     // v1.5 QX
     queue: { status: queueStatus(), items: [], source: 'queue' },
     // v3.0 X1-EXT
-    reportClosed: { outcome: 'reported' }, reportClosedAuto: true };
+    reportClosed: { outcome: 'reported' }, reportClosedAuto: true,
+    addNewAuto: true }; // v3.9.1
   /** A tab's page state, when the script names one (an older worker sends none). */
   const pageOf = (tabId: number) => (script.pages.has(tabId) ? { page: script.pages.get(tabId) } : {});
   const replies = new Map<string, (message: Record<string, unknown>) => unknown>();
@@ -260,6 +263,11 @@ export function createFakeWorker(options: { activeTabId?: number | null; answerW
     'reports/closedAuto': (message) => {
       if (typeof message.on === 'boolean') script.reportClosedAuto = message.on;
       return ok({ on: script.reportClosedAuto });
+    },
+    // v3.9.1 (TailorIT's v391 AUTO)
+    'reports/newAuto': (message) => {
+      if (typeof message.on === 'boolean') script.addNewAuto = message.on;
+      return ok({ on: script.addNewAuto });
     },
     'panel/resumes': () => ok({ items: script.resumes }),
     'panel/setResume': () => ok({}),

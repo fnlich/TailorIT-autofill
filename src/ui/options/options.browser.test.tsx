@@ -8,6 +8,7 @@ import type { FrameScheduler } from './countdown';
 import { Options } from './Options';
 import { API8_COPY } from './copy-api8'; // v2.0 P9
 import { API9_COPY, DISCLOSURE_PARAGRAPHS } from './copy-api9'; // v3.0 X1-EXT
+import { V391_COPY } from './copy-v391'; // v3.9.1
 
 const TEXT = COPY.options;
 
@@ -647,13 +648,13 @@ describe('Options › Auto-apply on autofill API 8 (v2.0 P9)', () => {
 // ── end v2.0 P9 ──
 
 // ── v3.0 X1-EXT (autofill API 9) ──
-describe('Options › Closed job postings (v3.0 X1-EXT)', () => {
-  // Undo proof: drop <ReportClosed> and the card is not there.
+describe('Options › Job postings (v3.0 X1-EXT; v3.9.1: "Closed job postings" until then)', () => {
+  // Undo proof: drop <JobPostings> and the card is not there.
   it('offers "Report closed jobs to TailorIT automatically", on by default, saved through the worker', async () => {
     const worker = createFakeWorker();
     const root = await open(worker);
     const card = root.querySelector<HTMLElement>('[data-card="reports"]')!;
-    expect(card.querySelector('h2')?.textContent).toBe(API9_COPY.options.heading);
+    expect(card.querySelector('h2')?.textContent).toBe(V391_COPY.options.heading);
     expect(card.textContent).toContain(API9_COPY.options.toggle);
     expect(setting(card, 'reports.closedAuto').checked).toBe(true);
     await click(setting(card, 'reports.closedAuto'));
@@ -668,15 +669,49 @@ describe('Options › Closed job postings (v3.0 X1-EXT)', () => {
     expect(setting(card, 'reports.closedAuto').checked).toBe(false);
   });
 
-  it('shows the disclosure with the reports’ line after its second paragraph (version 17)', async () => {
+  it('shows the disclosure with the reports’ line after its second paragraph (version 17), then the automatic adds’ (18)', async () => {
     const worker = createFakeWorker();
     worker.script.auth = authStatus({ connection: 'not-connected', account: null, scopes: [], expiresAt: null });
     const root = await open(worker);
     const paragraphs = [...root.querySelectorAll('[data-disclosure] p')].map((p) => p.textContent);
-    expect(paragraphs.slice(0, 4)).toEqual([...DISCLOSURE_PARAGRAPHS.slice(0, 4)]);
+    expect(paragraphs.slice(0, 5)).toEqual([...DISCLOSURE_PARAGRAPHS.slice(0, 5)]);
     expect(paragraphs[2]).toBe(API9_COPY.disclosure);
+    expect(paragraphs[3]).toBe(V391_COPY.disclosure);
     expect(DISCLOSURE_PARAGRAPHS).toEqual([TEXT.connection.disclosure[0], TEXT.connection.disclosure[1], API9_COPY.disclosure,
-      ...TEXT.connection.disclosure.slice(2)]);
+      V391_COPY.disclosure, ...TEXT.connection.disclosure.slice(2)]);
   });
 });
 // ── end v3.0 X1-EXT ──
+
+// ── v3.9.1 (TailorIT's v391 AUTO) ──
+describe('Options › Job postings › "Add new jobs I open to TailorIT automatically" (v3.9.1)', () => {
+  // Undo proof: drop the Toggle of reports.newAuto and the first expectation fails.
+  it('offers it first in the card, on by default, saved through the worker; a refused change shows it as it was', async () => {
+    const worker = createFakeWorker();
+    const root = await open(worker);
+    const card = root.querySelector<HTMLElement>('[data-card="reports"]')!;
+    const toggles = [...card.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map((input) => input.dataset.setting);
+    expect(toggles).toEqual(['reports.newAuto', 'reports.closedAuto']);
+    expect(card.textContent).toContain(V391_COPY.options.toggle);
+    expect(setting(card, 'reports.newAuto').checked).toBe(true);
+    await click(setting(card, 'reports.newAuto'));
+    await settle();
+    expect(worker.sentOfType('reports/newAuto').at(-1)).toEqual({ v: 1, type: 'reports/newAuto', on: false });
+    expect(worker.script.addNewAuto).toBe(false);
+    expect(setting(card, 'reports.newAuto').checked).toBe(false);
+    // The closed reports' switch is its own.
+    expect(setting(card, 'reports.closedAuto').checked).toBe(true);
+    worker.on('reports/newAuto', () => ({ ok: false, error: 'unavailable' }));
+    await click(setting(card, 'reports.newAuto'));
+    await settle();
+    expect(setting(card, 'reports.newAuto').checked).toBe(false);
+  });
+
+  it('shows the card only once both switches read (an older worker that answers neither shows none)', async () => {
+    const worker = createFakeWorker();
+    worker.on('reports/newAuto', () => ({ ok: false, error: 'unavailable' }));
+    const root = await open(worker);
+    expect(root.querySelector('[data-card="reports"]')).toBeNull();
+  });
+});
+// ── end v3.9.1 ──

@@ -24,6 +24,8 @@ import { closeTabOnSubmit, setCloseTabOnSubmit } from './close-tab'; // v2.0 P9
 import { CLOSED_PROBE_LIMIT, createClosedChecks, type ClosedChecks, type ClosedFinding } from './closed-check';
 import { CLOSED_ALARM, createClosedReports, isoOf, type ClosedReports, type ClosedRunHooks } from './closed-reports';
 import { reportClosedAutomatically, setReportClosedAutomatically } from './report-closed-setting';
+import { AUTO_ADD_LIMIT, createAutoAdd, type AutoAdd } from './auto-add'; // v3.9.1 (TailorIT's v391 AUTO)
+import { addNewJobsAutomatically, setAddNewJobsAutomatically } from './auto-add-setting'; // v3.9.1
 import { createAuth, createTokenKeeper } from './auth';
 import { toBase64Url } from './bytes';
 import { createAiTasks } from './ai-tasks';
@@ -107,6 +109,10 @@ export interface WorkerOptions {
   /** v3.0 X1-EXT: whether a lookup that answers an open job sets the closed check's looks off (true by default; the
    *  worker's tests of other messages turn it off, so they see only the timers and injections those set off). */
   closedCheck?: boolean;
+  /** v3.9.1 (TailorIT's v391 AUTO): whether a tab's address that TailorIT's posting patterns name is sent to TailorIT
+   *  by itself (auto-add.ts; true by default; the worker's tests of other messages turn it off, so they see only the
+   *  requests those set off). */
+  autoAdd?: boolean;
 }
 
 /** The real core. */
@@ -191,6 +197,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   // v3.0 X1-EXT: the closed check and its reports (what they hold goes with the token).
   let closedChecksRef: ClosedChecks | null = null;
   let closedReportsRef: ClosedReports | null = null;
+  let autoAddRef: AutoAdd | null = null; // v3.9.1 (TailorIT's v391 AUTO)
   // v2.0 fix wave (REQ-1): TailorIT's words for its AI's refusal a tab's run met, for the panels (memory only).
   const aiNotices = createAiNotices({ changed: (tabId) => void panelReports?.refresh(tabId).catch(() => undefined) });
   const keeper = createTokenKeeper(platform, () => {
@@ -204,6 +211,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     knownFormsRef?.dropTokenData();
     closedChecksRef?.dropTokenData(); // v3.0 X1-EXT
     void closedReportsRef?.dropTokenData().catch(() => undefined);
+    autoAddRef?.dropTokenData(); // v3.9.1
     // v3 Phase 5: the agent's job closes; its result waits for a connection to tell it.
     void agentRef?.tokenChanged().catch(() => undefined);
     // v1.5 QX: the sequential auto-apply stops; its results wait for a connection to tell them.
@@ -314,6 +322,13 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
         ...(reportable ? { reportable: true as const } : {}) };
     } });
   jobCards = jobs;
+  // v3.9.1 (TailorIT's v391 AUTO; auto-add.ts): a job posting the person opens that TailorIT reads from its platform
+  // is sent to TailorIT by itself, the setting, the connection's scope and the disclosure deciding.
+  const autoAdd = createAutoAdd({ server, session, automatic: () => addNewJobsAutomatically(local),
+    connected: () => auth.connected(), disclosed: () => auth.disclosed(), scopes: scopesNow,
+    limit: createRateLimit(AUTO_ADD_LIMIT.count, AUTO_ADD_LIMIT.windowMs, now),
+    knownPosting: (tabId, address) => jobs.knownPosting(tabId, address), sha256: (bytes) => platform.sha256(bytes), now });
+  autoAddRef = autoAdd;
   // One chooser for the planner and the resume port: it follows the token and the tab's resume choice (v2: a Change
   // mid-run applies to every file not uploaded yet).
   const chooseResume = createResumeChooser({ runs, server, profiles: profileCache, generation: () => keeper.generation,
@@ -1513,6 +1528,9 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
         },
         'reports/closedAuto': async (message) => ok({ on: message.on === undefined ? await reportClosedAutomatically(local)
           : await setReportClosedAutomatically(local, message.on) }),
+        // v3.9.1 (TailorIT's v391 AUTO): Options › Job postings › "Add new jobs I open to TailorIT automatically".
+        'reports/newAuto': async (message) => ok({ on: message.on === undefined ? await addNewJobsAutomatically(local)
+          : await setAddNewJobsAutomatically(local, message.on) }),
         // v3 Phase 8: Options › "Where Autofill works".
         'sites/get': async () => ok(await sites.state()),
         'sites/set': async (message) => ok(await sites.set(message.on)),
@@ -1686,6 +1704,14 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   platform.tabs.onLoaded?.((tabId, shown) => {
     void agent.loaded(tabId, shown).catch(() => undefined);
   });
+
+  // v3.9.1 (TailorIT's v391 AUTO): every tab's address as it changes, tested at once against TailorIT's posting
+  // patterns (auto-add.ts); one that names no posting is let go there.
+  if (options.autoAdd !== false) {
+    platform.tabs.onAddress?.((tabId, url, incognito) => {
+      void autoAdd.tabAddress(tabId, url, incognito).catch(() => undefined);
+    });
+  }
 
   platform.tabs.onRemoved((tabId) => {
     void agent.tabRemoved(tabId).catch(() => undefined);

@@ -405,6 +405,11 @@ export function createWorkerPlatform(): WorkerPlatform {
       onLoaded: (cb) => browser.tabs.onUpdated.addListener((tabId, change, tab) => {
         if (change.status === 'complete') cb(tabId, () => atsPageAt(change.url ?? tab.url));
       }),
+      // v3.9.1 (TailorIT's v391 AUTO): every tab's address as it changes, and once it loaded (background/auto-add.ts).
+      onAddress: (cb) => browser.tabs.onUpdated.addListener((tabId, change, tab) => {
+        const url = change.url ?? (change.status === 'complete' ? tab.url : undefined);
+        if (typeof url === 'string') cb(tabId, url, tab.incognito === true);
+      }),
       async onAtsHost(tabId) {
         try {
           const url = (await browser.tabs.get(tabId)).url;
