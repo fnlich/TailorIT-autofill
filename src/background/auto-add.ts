@@ -17,7 +17,9 @@
  * - When: only with Options › "Add new jobs I open to TailorIT automatically" on (auto-add-setting.ts, on by default),
  *   connected with a connection that holds jobs:add, the disclosure acknowledged as it reads now (version 18), never
  *   from a private window, at most once a day for each posting (AUTO_ADD_SEEN_MS), never for a posting a frame of the
- *   tab already looked up and TailorIT answered with its job (job-cards.ts knownPosting), at most AUTO_ADD_LIMIT a minute.
+ *   tab already looked up and TailorIT answered with its job (job-cards.ts knownPosting), at most AUTO_ADD_LIMIT a minute:
+ *   a posting past it waits in memory (at most AUTO_ADD_PENDING_MAX, never stored) until the minute allows it, and is
+ *   asked again then (every rule above read afresh); one past that bound is let go.
  * - What this browser keeps: in storage.session (gone when the browser closes), the postings sent within the day, each
  *   as the first 32 hex digits of its address's SHA-256 with the time (never the address), at most AUTO_ADD_SEEN_MAX;
  *   and, once an older TailorIT answered 404 (it has no such route), that it stopped sending for the session.
@@ -32,6 +34,7 @@ import { postingPatternAddress, postingPatternOf, type PostingPattern } from '..
 import type { StorageArea } from '../platform/types';
 import { createKeyedQueue } from './locks';
 import type { ServerClient } from './server-client';
+import type { Timers } from './timers';
 
 /** storage.session: the postings sent within the day (hashes and times only). */
 export const AUTO_ADD_SEEN_KEY = 'autoadd:seen';
@@ -43,6 +46,8 @@ export const AUTO_ADD_SEEN_MS = 24 * 60 * 60_000;
 export const AUTO_ADD_SEEN_MAX = 500;
 /** Reports a minute across every tab: the on-load lookups' own rate (job-cards.ts LOOKUP_ON_LOAD_LIMIT). */
 export const AUTO_ADD_LIMIT = { count: 4, windowMs: 60_000 } as const;
+/** The most postings waiting in memory for the minute's limit at once (more are let go). */
+export const AUTO_ADD_PENDING_MAX = 20;
 /** After TailorIT's 429 with no Retry-After, nothing is sent for this long. */
 export const AUTO_ADD_HOLD_MS = 60_000;
 
@@ -61,8 +66,10 @@ export interface AutoAddDeps {
   disclosed(): Promise<boolean>;
   /** The token's scopes, or null when not connected. */
   scopes(): Promise<readonly string[] | null>;
-  /** The lookups' rate limit, keyed (AUTO_ADD_LIMIT). */
+  /** The lookups' rate limit, keyed (AUTO_ADD_LIMIT): null when a report may go now, else the seconds until one may. */
   limit: { take(key: string): number | null };
+  /** For a report that waits for the minute's limit. */
+  timers: Timers;
   /** Whether a frame of the tab already looked this posting up and TailorIT answered with its job (job-cards.ts). */
   knownPosting(tabId: number, address: string): boolean;
   /** The lower-case hex SHA-256 of `bytes`. */
@@ -99,6 +106,8 @@ export function createAutoAdd(deps: AutoAddDeps): AutoAdd {
   let refused = false;
   /** 429: nothing goes until then (ms). */
   let heldUntil = 0;
+  /** The postings waiting for the minute's limit (memory only), by their hash: each one's timer's cancel. */
+  const pending = new Map<string, () => void>();
 
   async function seenList(): Promise<Seen> {
     try {
@@ -142,7 +151,17 @@ export function createAutoAdd(deps: AutoAddDeps): AutoAdd {
       await mark(hash);
       return;
     }
-    if (deps.limit.take('auto-add') !== null) return;
+    const wait = deps.limit.take('auto-add');
+    if (wait !== null) {
+      // Past the minute's limit: asked again once it allows one (in memory; let go past AUTO_ADD_PENDING_MAX).
+      if (!pending.has(hash) && pending.size < AUTO_ADD_PENDING_MAX) {
+        pending.set(hash, deps.timers.after(wait * 1000, () => {
+          pending.delete(hash);
+          void queue.run('auto-add', () => report(tabId, url)).catch(() => undefined);
+        }));
+      }
+      return;
+    }
     const answer = await deps.server.jobReport({ url: named.address });
     if (answer.ok) {
       await mark(hash);
@@ -167,6 +186,8 @@ export function createAutoAdd(deps: AutoAddDeps): AutoAdd {
     dropTokenData() {
       refused = false;
       heldUntil = 0;
+      for (const cancel of pending.values()) cancel();
+      pending.clear();
       void deps.session.remove([AUTO_ADD_OFF_KEY]).catch(() => undefined);
     },
   };

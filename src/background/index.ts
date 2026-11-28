@@ -327,7 +327,8 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   const autoAdd = createAutoAdd({ server, session, automatic: () => addNewJobsAutomatically(local),
     connected: () => auth.connected(), disclosed: () => auth.disclosed(), scopes: scopesNow,
     limit: createRateLimit(AUTO_ADD_LIMIT.count, AUTO_ADD_LIMIT.windowMs, now),
-    knownPosting: (tabId, address) => jobs.knownPosting(tabId, address), sha256: (bytes) => platform.sha256(bytes), now });
+    knownPosting: (tabId, address) => jobs.knownPosting(tabId, address), sha256: (bytes) => platform.sha256(bytes), now,
+    timers });
   autoAddRef = autoAdd;
   // One chooser for the planner and the resume port: it follows the token and the tab's resume choice (v2: a Change
   // mid-run applies to every file not uploaded yet).

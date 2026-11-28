@@ -106,7 +106,7 @@ describe('the automatic job adds (v3.9.1)', () => {
     expect(sent(narrow)).toEqual([]);
   });
 
-  it('sends a posting again a day later, and at most AUTO_ADD_LIMIT a minute', async () => {
+  it('sends a posting again a day later, and at most AUTO_ADD_LIMIT a minute, the rest once the minute allows', async () => {
     const worker = await connected();
     await updated(5, { url: SR });
     worker.clock.now += AUTO_ADD_SEEN_MS + 1;
@@ -117,6 +117,12 @@ describe('the automatic job adds (v3.9.1)', () => {
       await updated(5, { url: `https://jobs.lever.co/acmerobotics/0b9a5f7e-1c2d-4e3f-8a9b-0c1d2e3f4a${String(id).padStart(2, '0')}` });
     }
     expect(sent(fresh)).toHaveLength(AUTO_ADD_LIMIT.count);
+    // The two past the limit waited in memory (nothing stored for them) and go once the minute allows.
+    expect(JSON.stringify(await fakeBrowser.storage.session.get(null))).not.toContain('lever');
+    fresh.clock.now += AUTO_ADD_LIMIT.windowMs;
+    fresh.timers.advance(AUTO_ADD_LIMIT.windowMs);
+    await updated(5, { status: 'complete' }, { url: 'https://www.example.com/' });
+    expect(sent(fresh)).toHaveLength(AUTO_ADD_LIMIT.count + 2);
   });
 
   it("stops for the session at an older TailorIT's 404, waits after a 429, and asks again after a failure", async () => {
