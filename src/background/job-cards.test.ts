@@ -297,7 +297,9 @@ describe('Add this job to TailorIT and Save to tracker (v2)', () => {
       'https://jobs.jobvite.com/ninjaone/job/o5b1AfwB/apply',
       'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/publication/189a97ff-58b4-4671-bd81-6ed11d3bcfd1',
       'https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=267cfc8f-e6d3-499b-8a38-c6abe8ee3d82&jobId=590196&ccId=19000101_000001',
-      'https://jobs.workable.com/view/h3u3XDdUxbcDLb9v7mvmpN/remote-expert-rag-engineer']) {
+      'https://jobs.workable.com/view/h3u3XDdUxbcDLb9v7mvmpN/remote-expert-rag-engineer',
+      // v3.9.1 INT: HiBob's careers sites are read since TailorIT v3.9.1 (its board kind `hibob`: the posting patterns name them).
+      'https://mplc.careers.hibob.com/jobs/fb07659b-6853-478f-bc06-ecff991a09c5/apply']) {
       expect(recognisedPosting(url), url).toBe(true);
       const worker = await startTestWorker({ token: tokenRecord() });
       const page = contentSender({ url });
@@ -310,9 +312,9 @@ describe('Add this job to TailorIT and Save to tracker (v2)', () => {
   });
 
   it("offers no Add on an ATS TailorIT neither adds from nor reads from its platform, and sends none", async () => {
-    // Dice, HiBob and Paycor: TailorIT reads their postings by their address (parseAtsUrl), with no read of its own.
+    // Dice and Paycor: TailorIT reads their postings by their address (parseAtsUrl), with no read of its own. (HiBob was
+    // one until TailorIT v3.9.1 read its careers sites: the test above.)
     for (const url of ['https://www.dice.com/job-applications/3a06d5dd-fb34-4b05-b96c-47bf093651e0/wizard',
-      'https://mplc.careers.hibob.com/jobs/fb07659b-6853-478f-bc06-ecff991a09c5/apply',
       'https://recruitingbypaycor.com/career/SubmitResume.action?id=8a7885aca18473fa01a1ad2e0f2f6720']) {
       const worker = await startTestWorker({ token: tokenRecord() });
       const page = contentSender({ url });

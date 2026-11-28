@@ -341,14 +341,24 @@
       "address": "https://jobs.dayforcehcm.com/en-US/globex/CAREERS/jobs/1357"
     },
     {
+      "url": "https://jobs.dayforcehcm.com/northwindtraders/NWTCorporateCareers/jobs/10501?source=LinkedIn",
+      "kind": "dayforce",
+      "address": "https://jobs.dayforcehcm.com/northwindtraders/NWTCorporateCareers/jobs/10501"
+    },
+    {
+      "url": "https://jobs.dayforcehcm.com/en-US/northwindtraders/NWTCorporateCareers/jobs/10501",
+      "kind": "dayforce",
+      "address": "https://jobs.dayforcehcm.com/en-US/northwindtraders/NWTCorporateCareers/jobs/10501"
+    },
+    {
       "url": "https://jobs.smartrecruiters.com/AcmeRobotics1/744000100000001-robotics-engineer?oga=true&jr_id=0a1b2c3d4e5f",
       "kind": "smartrecruiters",
       "address": "https://jobs.smartrecruiters.com/AcmeRobotics1/744000100000001-robotics-engineer"
     },
     {
-      "url": "https://jobs.smartrecruiters.com/AcmeRobotics1/744000100000001-robotics-engineer",
+      "url": "https://jobs.smartrecruiters.com/AcmeRobotics1/744000100000001",
       "kind": "smartrecruiters",
-      "address": "https://jobs.smartrecruiters.com/AcmeRobotics1/744000100000001-robotics-engineer"
+      "address": "https://jobs.smartrecruiters.com/AcmeRobotics1/744000100000001"
     },
     {
       "url": "https://jobs.smartrecruiters.com/oneclick-ui/company/AcmeRobotics1/publication/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d?dcr_ci=AcmeRobotics1&jr_id=0a1b",
@@ -356,9 +366,24 @@
       "address": "https://jobs.smartrecruiters.com/oneclick-ui/company/AcmeRobotics1/publication/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
     },
     {
-      "url": "https://jobs.smartrecruiters.com/oneclick-ui/company/AcmeRobotics1/publication/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "url": "https://jobs.smartrecruiters.com/AcmeRobotics1/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
       "kind": "smartrecruiters",
-      "address": "https://jobs.smartrecruiters.com/oneclick-ui/company/AcmeRobotics1/publication/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+      "address": "https://jobs.smartrecruiters.com/AcmeRobotics1/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    },
+    {
+      "url": "https://jobs.smartrecruiters.com/external-referrals/company/AcmeRobotics1/publication/0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D?dcr_ci=AcmeRobotics1",
+      "kind": "smartrecruiters",
+      "address": "https://jobs.smartrecruiters.com/external-referrals/company/AcmeRobotics1/publication/0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D"
+    },
+    {
+      "url": "https://jobs.smartrecruiters.com/AcmeRobotics1/11111111-2222-4333-8444-555555555555?jr_id=6a5961a3",
+      "kind": "smartrecruiters",
+      "address": "https://jobs.smartrecruiters.com/AcmeRobotics1/11111111-2222-4333-8444-555555555555"
+    },
+    {
+      "url": "https://jobs.smartrecruiters.com/AcmeRobotics1/11111111-2222-4333-8444-555555555555",
+      "kind": "smartrecruiters",
+      "address": "https://jobs.smartrecruiters.com/AcmeRobotics1/11111111-2222-4333-8444-555555555555"
     },
     {
       "url": "https://jobs.jobvite.com/acme-robotics/job/oAb3Cd4E/apply?nl=1&nl=1&fr=false&utm_source=Newsletter",
@@ -452,13 +477,23 @@
     },
     {
       "url": "https://career4.successfactors.com/career?career_ns=job_listing&company=AcmeRobotics&career_job_req_id=4821&_s.crb=a1B2c3D4e5&utm_source=LinkedIn",
-      "kind": null,
-      "address": null
+      "kind": "successfactors",
+      "address": "https://career4.successfactors.com/career?career_ns=job_listing&company=AcmeRobotics&career_job_req_id=4821"
     },
     {
       "url": "https://career4.successfactors.com/career?career_job_req_id=4821&career_ns=job_listing&company=AcmeRobotics",
-      "kind": null,
-      "address": null
+      "kind": "successfactors",
+      "address": "https://career4.successfactors.com/career?career_ns=job_listing&company=AcmeRobotics&career_job_req_id=4821"
+    },
+    {
+      "url": "https://career12.sapsf.com/career?company=acmeroboticsP&career_job_req_id=10442&career_ns=job_listing&lang=en_US&site=VjItSzBy",
+      "kind": "successfactors",
+      "address": "https://career12.sapsf.com/career?career_ns=job_listing&company=acmeroboticsP&career_job_req_id=10442"
+    },
+    {
+      "url": "https://career12.sapsf.com/career?career_job_req_id=10442&career_ns=job_listing&company=acmeroboticsP",
+      "kind": "successfactors",
+      "address": "https://career12.sapsf.com/career?career_ns=job_listing&company=acmeroboticsP&career_job_req_id=10442"
     },
     {
       "url": "https://acmerobotics.phenompro.com/us/en/job/R-204811/Senior-Robotics-Engineer-Remote-US?utm_source=LinkedIn&src=JB-10120",
@@ -547,28 +582,28 @@
     },
     {
       "url": "https://jobs.dover.com/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23?src=app",
-      "kind": null,
-      "address": null
+      "kind": "dover",
+      "address": "https://jobs.dover.com/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23"
     },
     {
       "url": "https://jobs.dover.com/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23",
-      "kind": null,
-      "address": null
+      "kind": "dover",
+      "address": "https://jobs.dover.com/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23"
+    },
+    {
+      "url": "https://app.dover.com/apply/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23",
+      "kind": "dover",
+      "address": "https://app.dover.com/apply/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23"
     },
     {
       "url": "https://app.dover.com/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23?src=email",
-      "kind": null,
-      "address": null
+      "kind": "dover",
+      "address": "https://app.dover.com/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23"
     },
     {
-      "url": "https://app.dover.com/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23",
-      "kind": null,
-      "address": null
-    },
-    {
-      "url": "https://acmerobotics.dover.com/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23",
-      "kind": null,
-      "address": null
+      "url": "https://acmerobotics.dover.com/acme-robotics/0F6C1A2B-3D4E-4F50-8A61-7B8C9D0E1F23",
+      "kind": "dover",
+      "address": "https://acmerobotics.dover.com/acme-robotics/0F6C1A2B-3D4E-4F50-8A61-7B8C9D0E1F23"
     },
     {
       "url": "https://acmerobotics.clearcompany.com/careers/jobs/1a2b3c4d-5e6f-0a7b-8c9d-0e1f2a3b4c5d/apply?jr_id=0a1b2c3d4e5f60718293a4b5",
@@ -592,18 +627,28 @@
     },
     {
       "url": "https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=512345678&lang=en-US&jr_id=0a1b2c3d4e5f60718293a4b5",
-      "kind": null,
-      "address": null
+      "kind": "ukgready",
+      "address": "https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?lang=en-US&ShowJob=512345678"
     },
     {
-      "url": "https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?lang=en-US&ShowJob=512345678",
-      "kind": null,
-      "address": null
+      "url": "https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=512345678",
+      "kind": "ukgready",
+      "address": "https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=512345678"
     },
     {
       "url": "https://secure.entertimeonline.com/ta/acmerobotics.careers?ShowJob=901234567",
-      "kind": null,
-      "address": null
+      "kind": "ukgready",
+      "address": "https://secure.entertimeonline.com/ta/acmerobotics.careers?ShowJob=901234567"
+    },
+    {
+      "url": "https://secure7.saashr.com/ta/7300001.careers?lang=en-US&ein_id=111222333&ShowJob=987654321&src=board",
+      "kind": "ukgready",
+      "address": "https://secure7.saashr.com/ta/7300001.careers?lang=en-US&ShowJob=987654321"
+    },
+    {
+      "url": "https://secure7.saashr.com/ta/7300001.careers?ShowJob=987654321",
+      "kind": "ukgready",
+      "address": "https://secure7.saashr.com/ta/7300001.careers?ShowJob=987654321"
     },
     {
       "url": "https://www.northwind-staffing.dev/wp-content/plugins/bullhorn-oscp/?jr_id=6af7a6088242286400647607#/jobs/188",
@@ -634,6 +679,141 @@
       "url": "https://www.northwind-staffing.dev/wp-content/plugins/bullhorn-oscp#/jobs",
       "kind": null,
       "address": null
+    },
+    {
+      "url": "https://acme-robotics.careers.hibob.com/jobs/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23/apply",
+      "kind": "hibob",
+      "address": "https://acme-robotics.careers.hibob.com/jobs/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23/apply"
+    },
+    {
+      "url": "https://acme-robotics.careers.hibob.com/jobs/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23",
+      "kind": "hibob",
+      "address": "https://acme-robotics.careers.hibob.com/jobs/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23"
+    },
+    {
+      "url": "https://acme-robotics.careers.hibob.com/jobs/1a2b3c4d-5e6f-4a70-8b91-a2b3c4d5e6f7?utm_source=LinkedIn",
+      "kind": "hibob",
+      "address": "https://acme-robotics.careers.hibob.com/jobs/1a2b3c4d-5e6f-4a70-8b91-a2b3c4d5e6f7"
+    },
+    {
+      "url": "https://acme-robotics.careers.hibob.com/jobs/1a2b3c4d-5e6f-4a70-8b91-a2b3c4d5e6f7",
+      "kind": "hibob",
+      "address": "https://acme-robotics.careers.hibob.com/jobs/1a2b3c4d-5e6f-4a70-8b91-a2b3c4d5e6f7"
+    },
+    {
+      "url": "https://acme-robotics.eightfold.ai/careers?pid=1000000000001&domain=acme-robotics.example&sort_by=relevance",
+      "kind": "eightfold",
+      "address": "https://acme-robotics.eightfold.ai/careers?pid=1000000000001"
+    },
+    {
+      "url": "https://acme-robotics.eightfold.ai/careers/job/1000000000001",
+      "kind": "eightfold",
+      "address": "https://acme-robotics.eightfold.ai/careers/job/1000000000001"
+    },
+    {
+      "url": "https://acme-robotics.eightfold.ai/careers/apply/success?domain=acme-robotics.example&pid=1000000000002",
+      "kind": "eightfold",
+      "address": "https://acme-robotics.eightfold.ai/careers/apply/success?pid=1000000000002"
+    },
+    {
+      "url": "https://acme-robotics.eightfold.ai/careers/job/1000000000002",
+      "kind": "eightfold",
+      "address": "https://acme-robotics.eightfold.ai/careers/job/1000000000002"
+    },
+    {
+      "url": "https://acme-robotics.eightfold.ai/careers/job/1000000000003",
+      "kind": "eightfold",
+      "address": "https://acme-robotics.eightfold.ai/careers/job/1000000000003"
+    },
+    {
+      "url": "https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?org=ACMEROBOTICS&cws=3&rid=2741&utm_source=LinkedIn",
+      "kind": "taleobe",
+      "address": "https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?org=ACMEROBOTICS&cws=3&rid=2741"
+    },
+    {
+      "url": "https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?cws=3&org=ACMEROBOTICS&rid=2741",
+      "kind": "taleobe",
+      "address": "https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?org=ACMEROBOTICS&cws=3&rid=2741"
+    },
+    {
+      "url": "https://chp.tbe.taleo.net/chp02/ats/careers/v2/applyRequisition?org=ACMEROBOTICS&cws=3&rid=2742",
+      "kind": "taleobe",
+      "address": "https://chp.tbe.taleo.net/chp02/ats/careers/v2/applyRequisition?org=ACMEROBOTICS&cws=3&rid=2742"
+    },
+    {
+      "url": "https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?cws=3&org=ACMEROBOTICS&rid=2742",
+      "kind": "taleobe",
+      "address": "https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?org=ACMEROBOTICS&cws=3&rid=2742"
+    },
+    {
+      "url": "https://chp.tbe.taleo.net/chp02/ats/careers/v2/searchResults?org=ACMEROBOTICS&cws=3",
+      "kind": null,
+      "address": null
+    },
+    {
+      "url": "https://chp.tbe.taleo.net/chp02/ats/careers/v2/searchResults?cws=3&org=ACMEROBOTICS",
+      "kind": null,
+      "address": null
+    },
+    {
+      "url": "https://acme-health.jibeapply.com/jobs/10001?lang=en-us",
+      "kind": "jibe",
+      "address": "https://acme-health.jibeapply.com/jobs/10001"
+    },
+    {
+      "url": "https://acme-health.jibeapply.com/jobs/10001",
+      "kind": "jibe",
+      "address": "https://acme-health.jibeapply.com/jobs/10001"
+    },
+    {
+      "url": "https://acme-health.jibeapply.com/jobs/10002?utm_source=linkedin&jr_id=0a1b2c3d4e5f60718293a4b5",
+      "kind": "jibe",
+      "address": "https://acme-health.jibeapply.com/jobs/10002"
+    },
+    {
+      "url": "https://acme-health.jibeapply.com/jobs/10002",
+      "kind": "jibe",
+      "address": "https://acme-health.jibeapply.com/jobs/10002"
+    },
+    {
+      "url": "https://acme-robotics.isolvedhire.com/jobs/1000001.html?source=LinkedIn",
+      "kind": "isolvedhire",
+      "address": "https://acme-robotics.isolvedhire.com/jobs/1000001.html"
+    },
+    {
+      "url": "https://acme-robotics.isolvedhire.com/jobs/1000001",
+      "kind": "isolvedhire",
+      "address": "https://acme-robotics.isolvedhire.com/jobs/1000001"
+    },
+    {
+      "url": "https://northwind-schools.applicantpro.com/jobs/1000002?utm_source=indeed",
+      "kind": "isolvedhire",
+      "address": "https://northwind-schools.applicantpro.com/jobs/1000002"
+    },
+    {
+      "url": "https://northwind-schools.applicantpro.com/jobs/1000002",
+      "kind": "isolvedhire",
+      "address": "https://northwind-schools.applicantpro.com/jobs/1000002"
+    },
+    {
+      "url": "https://careers.hireology.com/acme-motors/2900001/description?ref=career_site&ref_m=api",
+      "kind": "hireology",
+      "address": "https://careers.hireology.com/acme-motors/2900001/description"
+    },
+    {
+      "url": "https://careers.hireology.com/acme-motors/2900001/description",
+      "kind": "hireology",
+      "address": "https://careers.hireology.com/acme-motors/2900001/description"
+    },
+    {
+      "url": "https://careers.hireology.com/acme-motors/2900002/description?utm_source=indeed",
+      "kind": "hireology",
+      "address": "https://careers.hireology.com/acme-motors/2900002/description"
+    },
+    {
+      "url": "https://careers.hireology.com/acme-motors/2900002/description",
+      "kind": "hireology",
+      "address": "https://careers.hireology.com/acme-motors/2900002/description"
     },
     {
       "url": "https://www.example.com/jobs/123",
