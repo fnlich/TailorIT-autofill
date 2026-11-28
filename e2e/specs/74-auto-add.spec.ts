@@ -33,6 +33,8 @@ const ROUTES = {
   [PLAIN]: 'fixtures/synthetic/auto-add/plain-page.html',
 };
 const REPORT = 'POST /api/autofill/jobs/report';
+/** The minute of src/background/auto-add.ts AUTO_ADD_LIMIT (four reports a minute across tabs). */
+const MINUTE_LIMIT_MS = 60_000;
 const SHOTS = process.env.TIA_AUTO_ADD_SHOTS ?? '';
 
 /** Saves `page` at 1440 and 390 px wide into TIA_AUTO_ADD_SHOTS (nothing without it). */
@@ -51,12 +53,14 @@ async function setAutoAdd(ext: Extension, on: boolean): Promise<void> {
 test.describe('the automatic job adds (v3.9.1)', () => {
   test('sends a SmartRecruiters posting the person opens by its address alone, once, and its card offers Add', async ({
     extContext, connected: ext, routeLog, tailorit }) => {
+    test.setTimeout(150_000);
     await tailorit.scenario('lookup-not-found');
     await setAutoAdd(ext, true);
     routeLog.serve(ROUTES);
     const page = await extContext.newPage();
     await page.goto(SR_POSTING);
-    await expect.poll(async () => mock.jobReports(), { timeout: 20_000 }).toEqual([{ url: SR_ADDRESS }]);
+    // Within the minute's limit (four), or, when the specs before spent it in this browser, once the minute allows.
+    await expect.poll(async () => mock.jobReports(), { timeout: MINUTE_LIMIT_MS + 15_000 }).toEqual([{ url: SR_ADDRESS }]);
     // Nothing of the page: its title, its words, its company or the tracking parameter.
     const sent = (await mock.requestsTo(REPORT)).map((request) => request.body).join('\n');
     for (const text of ['Robotics Engineer', 'greenhouse benches', 'trid', 'e2e-0a1b']) expect(sent).not.toContain(text);
