@@ -10,14 +10,27 @@
  * - with Options › Job postings › "Add new jobs I open to TailorIT automatically" off, nothing is sent by itself;
  * - an older TailorIT's 404 stops the adds for the session.
  * TIA_AUTO_ADD_SHOTS names a folder: the options card and the card's Add, at 1440 and 390 px wide, are saved there.
+ * The spec runs in a browser of its own: in the shared one the specs before it open dozens of postings of every platform,
+ * whose reports (four a minute) would still be waiting their turn.
  */
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { COPY } from '../../src/shared/copy';
 import { V391_COPY } from '../../src/ui/options/copy-v391';
-import { expect, test } from '../fixtures.ts';
+import { expect, launchExtension, test as base } from '../fixtures.ts';
 import type { Extension } from '../helpers/extension.ts';
 import { mock } from '../helpers/mock.ts';
+
+const test = base.extend({
+  extContext: [
+    async ({ extensionPath, build }, use) => {
+      const launched = await launchExtension(extensionPath, build);
+      await use(launched.context);
+      await launched.close();
+    },
+    { scope: 'worker' },
+  ],
+});
 
 const SR_POSTING = 'https://jobs.smartrecruiters.com/BrindlewoodLabs/744000100000777-robotics-engineer?trid=e2e-0a1b';
 const SR_ADDRESS = 'https://jobs.smartrecruiters.com/BrindlewoodLabs/744000100000777';
@@ -37,12 +50,17 @@ const REPORT = 'POST /api/autofill/jobs/report';
 const MINUTE_LIMIT_MS = 60_000;
 const SHOTS = process.env.TIA_AUTO_ADD_SHOTS ?? '';
 
-/** Saves `page` at 1440 and 390 px wide into TIA_AUTO_ADD_SHOTS (nothing without it). */
-async function shoot(page: Page, name: string): Promise<void> {
+/** Saves `page` (and, when given, `part` of it alone) at 1440 and 390 px wide into TIA_AUTO_ADD_SHOTS (nothing
+ *  without it). */
+async function shoot(page: Page, name: string, part?: Locator): Promise<void> {
   if (SHOTS === '') return;
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true });
+    if (part) {
+      await part.scrollIntoViewIfNeeded();
+      await part.screenshot({ path: join(SHOTS, `${name}-card-${width}.png`) });
+    }
   }
 }
 
@@ -114,7 +132,7 @@ test.describe('the automatic job adds (v3.9.1)', () => {
     await expect(card.locator('h2')).toHaveText(V391_COPY.options.heading);
     const toggle = card.locator('input[data-setting="reports.newAuto"]');
     await expect(toggle).toBeChecked();
-    await shoot(options, 'options-job-postings');
+    await shoot(options, 'options-job-postings', card);
     await toggle.click();
     await expect.poll(async () => (await ext.local())['reports:newAuto']).toBe(false);
     routeLog.serve(ROUTES);
