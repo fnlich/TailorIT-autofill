@@ -398,12 +398,12 @@
     {
       "url": "https://acmehealth.taleo.net/careersection/acme_external/jobapply.ftl?job=2600417X&lang=en&src=JB-10120&utm_source=Newsletter",
       "kind": "taleo",
-      "address": "https://acmehealth.taleo.net/careersection/acme_external/jobapply.ftl?job=2600417X&lang=en"
+      "address": "https://acmehealth.taleo.net/careersection/acme_external/jobapply.ftl?job=2600417X"
     },
     {
       "url": "https://acmehealth.taleo.net/careersection/acme_external/jobdetail.ftl?job=2600417X&lang=en",
       "kind": "taleo",
-      "address": "https://acmehealth.taleo.net/careersection/acme_external/jobdetail.ftl?job=2600417X&lang=en"
+      "address": "https://acmehealth.taleo.net/careersection/acme_external/jobdetail.ftl?job=2600417X"
     },
     {
       "url": "https://acmeworks.avature.net/en_US/careers/JobDetail/Austin-Texas-United-States-Robotics-Engineer/204417?jr_id=0a1b2c3d&utm_source=Newsletter",
@@ -487,13 +487,13 @@
     },
     {
       "url": "https://career12.sapsf.com/career?company=acmeroboticsP&career_job_req_id=10442&career_ns=job_listing&lang=en_US&site=VjItSzBy",
-      "kind": "successfactors",
-      "address": "https://career12.sapsf.com/career?career_ns=job_listing&company=acmeroboticsP&career_job_req_id=10442"
+      "kind": null,
+      "address": null
     },
     {
       "url": "https://career12.sapsf.com/career?career_job_req_id=10442&career_ns=job_listing&company=acmeroboticsP",
-      "kind": "successfactors",
-      "address": "https://career12.sapsf.com/career?career_ns=job_listing&company=acmeroboticsP&career_job_req_id=10442"
+      "kind": null,
+      "address": null
     },
     {
       "url": "https://acmerobotics.phenompro.com/us/en/job/R-204811/Senior-Robotics-Engineer-Remote-US?utm_source=LinkedIn&src=JB-10120",
@@ -596,9 +596,14 @@
       "address": "https://app.dover.com/apply/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23"
     },
     {
-      "url": "https://app.dover.com/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23?src=email",
-      "kind": "dover",
-      "address": "https://app.dover.com/acme-robotics/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23"
+      "url": "https://app.dover.com/candidates/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23",
+      "kind": null,
+      "address": null
+    },
+    {
+      "url": "https://app.dover.com/pipeline/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23",
+      "kind": null,
+      "address": null
     },
     {
       "url": "https://acmerobotics.dover.com/acme-robotics/0F6C1A2B-3D4E-4F50-8A61-7B8C9D0E1F23",
@@ -628,7 +633,7 @@
     {
       "url": "https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=512345678&lang=en-US&jr_id=0a1b2c3d4e5f60718293a4b5",
       "kind": "ukgready",
-      "address": "https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?lang=en-US&ShowJob=512345678"
+      "address": "https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=512345678"
     },
     {
       "url": "https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=512345678",
@@ -643,7 +648,7 @@
     {
       "url": "https://secure7.saashr.com/ta/7300001.careers?lang=en-US&ein_id=111222333&ShowJob=987654321&src=board",
       "kind": "ukgready",
-      "address": "https://secure7.saashr.com/ta/7300001.careers?lang=en-US&ShowJob=987654321"
+      "address": "https://secure7.saashr.com/ta/7300001.careers?ShowJob=987654321"
     },
     {
       "url": "https://secure7.saashr.com/ta/7300001.careers?ShowJob=987654321",

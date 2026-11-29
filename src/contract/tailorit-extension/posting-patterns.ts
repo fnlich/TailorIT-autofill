@@ -14,7 +14,7 @@ interface GeneratedPostingPattern {
   readonly fragment?: string;
 }
 
-/** 42 patterns of 39 board kinds, in the registry's order. */
+/** 43 patterns of 39 board kinds, in the registry's order. */
 export const POSTING_PATTERNS: readonly GeneratedPostingPattern[] = [
   {"kind":"greenhouse","host":"^(?:job-)?boards\\.greenhouse\\.io$","path":"^/[^/]+/jobs/\\d+/?$"},
   {"kind":"greenhouse","host":"^(?:job-)?boards\\.greenhouse\\.io$","path":"^/embed/job_app/?$","need":["for","token"],"keep":["for","token"]},
@@ -39,17 +39,18 @@ export const POSTING_PATTERNS: readonly GeneratedPostingPattern[] = [
   {"kind":"smartrecruiters","host":"^jobs\\.smartrecruiters\\.com$","path":"^/(?:oneclick-ui|external-referrals)/company/[^/]+/publication/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:/screening)?/?$"},
   {"kind":"smartrecruiters","host":"^jobs\\.smartrecruiters\\.com$","path":"^/[^/]+/(?:\\d{6,20}(?:-[^/]*)?|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?$"},
   {"kind":"jobvite","host":"^jobs\\.jobvite\\.com$","path":"^/[^/]+/job/[a-z0-9]{4,}(?:/apply)?/?$"},
-  {"kind":"taleo","host":"^(?!(?:www|tbe)\\.)[a-z0-9-]+\\.taleo\\.net$","path":"^/careersection/[^/]+/(?:jobdetail\\.ftl|jobapply\\.ftl|flow\\.jsf|application\\.jss)$","need":["job"],"keep":["job","lang"]},
+  {"kind":"taleo","host":"^(?!(?:www|tbe)\\.)[a-z0-9-]+\\.taleo\\.net$","path":"^/careersection/[^/]+/(?:jobdetail\\.ftl|jobapply\\.ftl|flow\\.jsf|application\\.jss)$","need":["job"],"keep":["job"]},
   {"kind":"avature","host":"^(?!www\\.)[a-z0-9-]+\\.avature\\.net$","path":"^/(?:[^/]+/){1,2}JobDetail/(?:[^/]+/)?\\d+/?$"},
   {"kind":"paylocity","host":"^recruiting\\.paylocity\\.com$","path":"^/Recruiting/Jobs/(?:Details|Apply)/\\d+/?$"},
   {"kind":"paycom","host":"^www\\.paycomonline\\.net$","path":"^/v4/ats/web\\.php/portal/[0-9a-f]{32}/jobs/\\d+/?$"},
   {"kind":"ukg","host":"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.rec\\.pro\\.ukg\\.net|recruiting2?\\.ultipro\\.com|recruiting\\.ultipro\\.ca)$","path":"^/[^/]+/JobBoard/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/Opportunity(?:Detail|Apply)/?$","need":["opportunityId"],"keep":["opportunityId"]},
-  {"kind":"successfactors","host":"^(?!www\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.(?:successfactors\\.(?:com|eu)|sapsf\\.com)$","path":"^/career/?$","need":["career_job_req_id"],"keep":["career_ns","company","career_company","career_job_req_id"]},
+  {"kind":"successfactors","host":"^career\\d{0,3}\\.successfactors\\.(?:com|eu)$","path":"^/career/?$","need":["career_job_req_id"],"keep":["career_ns","company","career_company","career_job_req_id"]},
   {"kind":"workable_jobs","host":"^jobs\\.workable\\.com$","path":"^/view/[^/]+(?:/[^/]+)?/?$"},
   {"kind":"careerplug","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.careerplug\\.com$","path":"^/jobs/\\d+(?:/apps/new)?/?$"},
   {"kind":"jazzhr","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.applytojob\\.com$","path":"^/apply/[a-z0-9]{10}/[^/]+/?$"},
-  {"kind":"dover","host":"^(?!(?:staging|www)\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.dover\\.com$","path":"^/(?:apply/)?[^/]+/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"},
-  {"kind":"ukgready","host":"^secure\\d{0,2}\\.(?:entertimeonline|saashr)\\.com$","path":"^/ta/[^/]+\\.careers/?$","need":["ShowJob"],"keep":["lang","ShowJob"]},
+  {"kind":"dover","host":"^app\\.dover\\.com$","path":"^/apply/[^/]+/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"},
+  {"kind":"dover","host":"^(?!(?:app|staging|www)\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.dover\\.com$","path":"^/(?:apply/)?[^/]+/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"},
+  {"kind":"ukgready","host":"^secure\\d{0,2}\\.(?:entertimeonline|saashr)\\.com$","path":"^/ta/[^/]+\\.careers/?$","need":["ShowJob"],"keep":["ShowJob"]},
   {"kind":"bullhorn","host":null,"path":"^/(?:[^/]+/){0,8}wp-content/plugins/bullhorn-oscp/?(?:index\\.html?)?$","fragment":"^#/jobs/[1-9]\\d{0,11}"},
   {"kind":"hibob","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.careers\\.hibob\\.com$","path":"^/jobs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:/apply)?/?$"},
   {"kind":"eightfold","host":"^(?!(?:app|www)\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.eightfold\\.ai$","path":"^/careers/job/\\d{1,20}/?$"},
