@@ -123,6 +123,8 @@ import {
   type AutofillJobReportRequest,
   type AutofillJobReportResponse,
 } from '../contract/tailorit-extension';
+// v3.9.2 (TailorIT's plan X-5): the AI usage route, defined here until TailorIT's v3.9.2 contract is pulled.
+import { AutofillAiUsageResponseSchema, type AutofillAiUsageResponse } from './ahead-contract';
 // The snapshot build of 2026-11-06 (core-x, item 6): every address named to TailorIT goes through tailoritAddressOf, which
 // keeps v3 Phase 8's company-page rule (addressForTailorIT) and names iCIMS's, SmartRecruiters' and jobs.workable.com's
 // pages by their posting's canonical address.
@@ -336,6 +338,9 @@ export interface ServerClient {
    *  address as auto-add.ts made it: a Bullhorn portal's #/jobs/<id> kept), never rewritten here. A body the contract
    *  refuses is refused before any request (bad-request). An older TailorIT answers 404 (not-found). */
   jobReport(body: AutofillJobReportRequest): Promise<ServerResult<AutofillJobReportResponse>>;
+  /** v3.9.2 (TailorIT's plan X-5): GET /ai/usage (the token, any scope): whether the person's AI use is used up for
+   *  today, with TailorIT's words for it. An older TailorIT answers 404 (not-found). */
+  aiUsage(): Promise<ServerResult<AutofillAiUsageResponse>>;
 }
 
 /** What the server client needs. */
@@ -890,6 +895,8 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
       return json({ method: 'POST', path: '/api/autofill/jobs/report', token: 'current', json: parsed.data },
         AutofillJobReportResponseSchema);
     },
+    // v3.9.2 (TailorIT's plan X-5)
+    aiUsage: () => json({ method: 'GET', path: '/api/autofill/ai/usage', token: 'current' }, AutofillAiUsageResponseSchema),
     async siteRequest(host) {
       const raw = await send({ method: 'POST', path: '/api/autofill/site-requests', token: 'current', json: { host },
         answer: { kind: 'none' } });

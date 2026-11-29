@@ -319,25 +319,6 @@ const PAUSE_REASONS = {
   'forgot-password': 'This page resets a password.',
 } as const satisfies Record<PauseReason, string>;
 
-/** v3 Phases 6 and 7b: a site whose sign-in and posting pages Autofill knows, its application forms not yet. */
-const SIGN_IN_AND_POSTING = 'Sign-in and posting pages; its application forms are coming.';
-
-// ── snapshot build 2026-11-06 (core-x, item 9): Workday's application steps are read (docs/ARCHITECTURE.md) ──
-/** Workday's application steps, read from the owner's snapshots of 2026-11-06: filled, with its dates and its search
- *  lists (How Did You Hear, Phone Code, School, Skills) left to the person, since no snapshot shows how they take an
- *  answer. A draft for the owner. */
-const WORKDAY_STEPS = 'Its application steps are filled, dates and search lists included.';
-
-// ── snapshot build 2026-11-06 (the docs pass, core-x's item 9 left to it): iCIMS's and Oracle's forms are read ──
-/** iCIMS's application steps after the email gate (the Candidate Profile, the questions, EEO), read from the owner's
- *  snapshots of 2026-11-06: filled, with iCIMS's own dropdowns (their lists load from its server; no snapshot shows one
- *  open) left to the person. A draft for the owner. */
-const ICIMS_STEPS = 'Its application steps are filled; its own dropdowns are left to you.';
-/** Oracle Recruiting Cloud's one-page application (`/apply/section/<n>`), read from the owner's snapshots of
- *  2026-11-06: filled, with its lists (Country, the dates' Month and Year, School: no snapshot shows one open) left to
- *  the person. A draft for the owner. */
-const ORACLE_FORM = 'Its application form is filled; its lists are left to you.';
-
 /** The kinds of field, as the options page's counters name them. */
 const FIELD_KIND_NAMES = {
   text: 'Text',
@@ -537,66 +518,24 @@ const PANEL = {
    *  the page it shows until the panel closes. */
   launcherShown: 'The TailorIT button is back on the page.',
   launcherShownAfterPanel: 'The TailorIT button shows on the page again once you close this panel.',
-  /** A page Autofill does not work on (v3 Phase 3). Drafts for the owner's review. */
+  /** A page Autofill does not work on (v3 Phase 3). Drafts for the owner's review. v3.9.2 (E-7, E-8; the owner: "If
+   *  link is not supported by TailorIT, just show as only attached image (don't need to show supported sites)"): one
+   *  row, its heading and Submit Request (siteRequest below); the list of sites, its label and its "?" went. */
   unsupported: {
-    // v5 p1-panel: Title Case headings.
-    heading: "Autofill Isn't Supported On This Page",
-    intro: 'Supported sites:', // v3.2 EXT (E5): a label; the explanations are the heading's "?"
-    // v3 Phases 6 and 7b: Workday, iCIMS, Taleo, SuccessFactors and Oracle Recruiting Cloud, their sign-in and posting
-    // pages known. The owner's snapshots of 2026-11-06 showed the application forms of Workday, iCIMS and Oracle (each
-    // note says what is left to the person) and added SmartRecruiters and Workable's job-search site; Taleo's and
-    // SuccessFactors' application forms still wait for snapshots.
-    sites: [
-      { name: 'Greenhouse', hosts: 'job-boards.greenhouse.io, boards.greenhouse.io', note: null },
-      { name: 'Lever', hosts: 'jobs.lever.co', note: null },
-      { name: 'Ashby', hosts: 'jobs.ashbyhq.com', note: null },
-      { name: 'Workable', hosts: 'apply.workable.com, jobs.workable.com', note: null },
-      { name: 'Workday', hosts: 'myworkdayjobs.com, myworkdaysite.com', note: WORKDAY_STEPS },
-      { name: 'iCIMS', hosts: 'careers-<company>.icims.com', note: ICIMS_STEPS },
-      { name: 'Taleo', hosts: '<company>.taleo.net', note: SIGN_IN_AND_POSTING },
-      { name: 'SuccessFactors', hosts: 'career<n>.successfactors.com, .eu', note: SIGN_IN_AND_POSTING },
-      { name: 'Oracle Recruiting Cloud', hosts: '<company>.fa.<region>.oraclecloud.com, <company>.fa.ocs.oraclegovcloud.com',
-        note: ORACLE_FORM },
-      { name: 'SmartRecruiters', hosts: 'jobs.smartrecruiters.com', note: null },
-      // ── New ATSs (DESIGN-NEW-ATS Phase 0): their candidate pages, as src/shared/hosts.ts matches them ──
-      { name: 'Jobvite', hosts: 'jobs.jobvite.com', note: null },
-      { name: 'JazzHR', hosts: '<company>.applytojob.com', note: null },
-      { name: 'BambooHR', hosts: '<company>.bamboohr.com/careers', note: null },
-      { name: 'Rippling', hosts: 'ats.rippling.com', note: null },
-      { name: 'Breezy HR', hosts: '<company>.breezy.hr', note: null },
-      { name: 'CareerPlug', hosts: '<company>.careerplug.com', note: null },
-      { name: 'Pinpoint', hosts: '<company>.pinpointhq.com', note: null },
-      { name: 'Paycor', hosts: 'recruitingbypaycor.com', note: null },
-      { name: 'HiBob', hosts: '<company>.careers.hibob.com', note: null },
-      { name: 'UltiPro (UKG Pro)', hosts: 'recruiting.ultipro.com', note: null },
-      { name: 'Dayforce', hosts: 'jobs.dayforcehcm.com', note: null },
-      { name: 'Paylocity', hosts: 'recruiting.paylocity.com', note: null },
-      { name: 'Dice', hosts: 'dice.com (its job applications)', note: null },
-      { name: 'ClearCompany', hosts: '<company>.clearcompany.com/careers', note: null },
-      { name: 'ADP Workforce Now', hosts: 'workforcenow.adp.com (its recruitment pages)', note: null },
-      // ── end New ATSs ──
-      // ── jr7 INT-7 (BUILD7: the coordinator's decision; ENGINE-7 E0's platforms, as src/shared/hosts.ts matches their
-      // candidate pages). Jibe is iCIMS's front: its application is on iCIMS, so it is not listed (as COPY.strip.none). ──
-      { name: 'UKG Ready', hosts: 'secure<n>.saashr.com (its careers pages)', note: null },
-      { name: 'Paycom', hosts: 'www.paycomonline.net (its job portal)', note: null },
-      { name: 'JobDiva', hosts: 'www<n>.jobdiva.com/portal', note: null },
-      { name: 'Eightfold', hosts: '<company>.eightfold.ai/careers', note: null },
-      // ── end jr7 INT-7 ──
-    ],
-    // v3.2 EXT (E5): with the company career sites, one sentence (companySites folded in).
-    embedded: "Company pages embedding these forms work too, and employers' careers sites while Company career sites is on; never LinkedIn.",
-    /** A page on one of those sites that opened before the extension could read it (installed or updated since). */
+    heading: 'Autofill Not Supported',
+    /** A page on a site Autofill works on that opened before the extension could read it (installed or updated
+     *  since). */
     reloadHeading: 'Reload This Page To Use Autofill', // v5 p1-panel
     reloadIntro: 'This page opened before Autofill could read it; reload it to use Autofill.',
     /** v3 Phase 8 review (B10): a company's own page while Company career sites is on, with no frame of ours on it. */
     reloadSiteHeading: 'No Application Form Found Here Yet', // v5 p1-panel
     reloadSiteIntro: 'If this page shows a job application, reload it so Autofill can read it.',
   },
-  /** v3 Phase 3b: "Ask TailorIT to support this site", on a page Autofill does not work on. Drafts for the owner. */
+  /** v3 Phase 3b: "Ask TailorIT to support this site", on a page Autofill does not work on. Drafts for the owner.
+   *  v3.9.2 (E-7): the owner's "Submit Request", underlined in the unsupported row, no "?" beside it. */
   siteRequest: {
-    ask: 'Ask TailorIT To Support This Site', // v5 p1-panel
+    ask: 'Submit Request',
     asking: 'Sending…',
-    help: 'Only the site\'s name (like careers.example.com) goes to your TailorIT.',
     outcomes: {
       sent: 'Sent. TailorIT lists this site in Settings › Autofill.',
       'no-host': "The browser didn't say which site this is. Open this panel with the TailorIT Autofill icon in the toolbar while this page shows, then ask again.",
@@ -684,8 +623,8 @@ const STRIP = {
   // no frame of ours is on) promises no Apply; a posting (`posting`) says Autofill presses its Apply first.
   noForm: `${NO_FORM_HERE}. ${OPEN_A_JOB}`,
   posting: `${NO_FORM_HERE} yet. Autofill presses the site's Apply first.`, // jr6 apply F1
-  // DESIGN-NEW-ATS Phase 0, jr7 ENGINE-7 E0: it named every site. v3.2 EXT (E5): brief; the unsupported view
-  // (PANEL.unsupported.sites) lists them.
+  // DESIGN-NEW-ATS Phase 0, jr7 ENGINE-7 E0: it named every site. v3.2 EXT (E5): brief; the unsupported view listed
+  // them until v3.9.2 (E-7).
   none: 'Open a job application on a supported site to use Autofill.',
 } as const;
 
@@ -1143,6 +1082,12 @@ const OPTIONS = {
     ],
     fullNotice: 'Read the full notice',
     // ── end v3.2 EXT ──
+    // ── v3.9.2 (E-1, E-2; the owner: GO "turn on `connect with extension` on new tab (not showing description) (same
+    // with connect with tailorIT)"): where one press pairs (the set-up view's GO, this page's Connect to TailorIT), the
+    // one visible line beside the button; the notice (the summary, then the full notice) is folded under it
+    // (ui/page/disclosure.tsx ConsentFold). The notice's words, consentLine among them, and DISCLOSURE_VERSION 18 are
+    // unchanged: no connected browser is asked again. ──
+    consentBy: (button: string) => `By pressing ${button} you agree to TailorIT Autofill's notice.`,
     connect: 'Connect to TailorIT',
     connectedAs: (name: string, email: string) => `Connected as ${name} (${email}).`,
     connectedNoAccount: 'Connected to TailorIT.',
@@ -1804,8 +1749,6 @@ const SETUP = {
   waiting: 'Waiting…',
   typeCode: 'Have a connect code? Type it in the settings',
   start: 'Start Applying', // v5 p1-panel
-  /** Step 1's GO shows what connecting means before it connects (docs/PRIVACY.md "First-run disclosure"). */
-  notNow: 'Not Now', // v5 p1-panel
 } as const;
 
 /** jr6 apply F1: no application form and no Apply on the page: the entry's refusal 'none' and the "no form" modal.
@@ -1850,6 +1793,15 @@ const MAIN_VIEW = {
   // the job's iCIMS application (the cross-origin press stays refused, OQ4 / Q7-13): it names iCIMS instead of "another
   // site", and claims no press and no move, as entryRefused.elsewhere does.
   elsewhereIcims: "This job's application continues on iCIMS. Press Apply on the page, then press Autofill there.",
+  // ── v3.9.2 (E-5, E-6; the owner: "In Autofill page, if there is no resume, show `there is no resume yet, you should
+  // upload your resume at least 1` with red color as well. If usage is run all, show `Today's AI use is used up: get
+  // extra credit, or use your own AI via MCP.` with red color."): the Autofill tab's red strips. ──
+  noResumeYet: 'There is no resume yet. Upload at least 1 resume.',
+  uploadResume: 'Upload in TailorIT',
+  /** The owner's words, which TailorIT's own (MSG_AI_USAGE_EXHAUSTED, by default these) stand in for when it sends
+   *  them. */
+  aiUsedUp: "Today's AI use is used up: get extra credit, or use your own AI via MCP.",
+  // ── end v3.9.2 ──
   resume: 'Résumé:',
   noResume: 'none',
   withoutResume: 'none, by your choice',
@@ -1861,8 +1813,6 @@ const MAIN_VIEW = {
     if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
     return `${Math.floor(days / 30)} months ago`;
   },
-  /** A page Autofill does not work on: its explanations, the "?" beside its heading. */
-  unsupportedHelp: PANEL.unsupported.embedded, // v3.2 EXT: one sentence (the company career sites in it)
   /** The cover letter's preview (the résumé's words are COPY.job.preview). */
   letterPreview: {
     loading: 'Loading the cover letter…',

@@ -31,9 +31,10 @@ const STATUS_RULES = FILL_STATUSES.map((status) => [
   `.tia-chip--${status}, .tia-tag--${status} { color: var(--tia-${status}); background: var(--tia-${status}-bg); }`,
 ].join('\n')).join('\n');
 
-/** A strip's tint and dot, per tone. */
-const STRIP_TONES = ([['brand', 'brand'], ['working', 'brand'], ['attention', 'warning'], ['done', 'success'],
-  ['neutral', 'neutral'], ['problem', 'danger']] as const).map(([strip, tone]) =>
+/** A strip's tint and dot, per tone. v3.9.2 (E-9): 'warning' too (the entry-refused and page-waits strips named it and
+ *  drew the brand's teal). */
+const STRIP_TONES = ([['brand', 'brand'], ['working', 'brand'], ['attention', 'warning'], ['warning', 'warning'],
+  ['done', 'success'], ['neutral', 'neutral'], ['problem', 'danger']] as const).map(([strip, tone]) =>
   `.tia-strip[data-tone="${strip}"] { background: var(--tia-tone-${tone}-bg); }\n`
   + `.tia-strip[data-tone="${strip}"]::before { background: var(--tia-tone-${tone}-fg); }`).join('\n');
 
@@ -127,6 +128,9 @@ ${TONE_TOKENS}
   background: var(--tia-ink);
 }
 ${STRIP_TONES}
+/* v3.9.2 (E-5, E-6; the owner: "with red color"): a strip whose words are the danger tone's red (#b42625 on #fbe5e5,
+   5.4:1), its link too. */
+.tia-strip.tia-strip--alert, .tia-strip.tia-strip--alert a { color: var(--tia-tone-danger-fg); }
 .tia-strip[data-tone="working"]::before { animation: tia-pulse 1.4s ease-in-out infinite; }
 .tia-strip a { color: inherit; text-decoration: underline; font-weight: 700; }
 .tia-strip .tia-button { min-height: 28px; margin-left: 4px; vertical-align: middle; }

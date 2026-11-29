@@ -103,15 +103,22 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-unsupported__head { display: flex; align-items: center; gap: 8px; }
 .tia-unsupported__icon { color: var(--tia-tone-info-fg); }
 .tia-unsupported__title { margin: 0; font: 800 16px/1.3 var(--tia-font); }
-.tia-unsupported__intro { margin: 0; font-size: 13px; }
-.tia-unsupported__sites { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.tia-unsupported__site {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 8px 10px; border-radius: var(--tia-r-control);
-  background: var(--tia-subtle);
+/* v3.9.2 (E-7, the owner's image): a page Autofill does not work on is one light-grey row, "Autofill Not Supported" on
+   the left and an underlined "Submit Request" on the right; what came of a request under it, once asked. */
+.tia-unsupported-view { display: grid; gap: 6px; }
+.tia-unsupported-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 0;
+  padding: 12px 14px; border-radius: var(--tia-r-control); background: var(--tia-track); color: var(--tia-fg);
 }
-.tia-unsupported__name { font-weight: 700; }
-.tia-unsupported__hosts { font-size: 12px; color: var(--tia-muted); overflow-wrap: anywhere; }
-.tia-unsupported__note { font-size: 12px; color: var(--tia-muted); font-style: italic; }
+.tia-unsupported-row__title { margin: 0; font: 400 14px/1.4 var(--tia-font); }
+.tia-unsupported-row__ask {
+  flex: none; min-height: 24px; margin: 0; padding: 2px 0; border: 0; border-radius: 4px; background: none;
+  color: var(--tia-fg); font: 500 14px/1.4 var(--tia-font); text-decoration: underline; text-underline-offset: 2px;
+  cursor: pointer;
+}
+.tia-unsupported-row__ask:hover { color: var(--tia-ink-hover); }
+.tia-unsupported-row__ask:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 2px; }
+.tia-unsupported-row__ask:disabled, .tia-unsupported-row__ask:disabled:hover { color: var(--tia-muted); cursor: default; }
 
 /* The job card (v2; v4 ui in Jobright's layout, screenshot 3): the job in a white card, the Add pill under it. */
 .tia-jobcol { display: grid; gap: 12px; }
@@ -309,7 +316,6 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-disclosure__more:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 2px; }
 .tia-disclosure__full[open] > .tia-disclosure__more { margin: 0 0 6px; }
 .tia-disclosure__paragraphs { font-size: 13px; }
-.tia-disclosure__consent { font-weight: 600; }
 .tia-row-of-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; }
 .tia-row-of-buttons .tia-button { min-height: 36px; padding: 0 16px; }
 .tia-code { display: grid; gap: 4px; margin: 14px 0 0; }
@@ -365,8 +371,6 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
   width: 100%; height: 520px; border: 1px solid var(--tia-line); border-radius: var(--tia-r-control); background: var(--tia-bg);
 }
 .tia-preview__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.tia-unsupported__ask { display: grid; gap: 6px; }
-.tia-unsupported__ask .tia-button { justify-self: start; }
 .tia-submitted {
   display: grid; gap: 6px; padding: 14px 16px; border-radius: var(--tia-r-card); background: var(--tia-tone-success-bg);
 }
@@ -433,7 +437,7 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
   display: grid; gap: 10px; padding: 10px 10px 10px 12px; border: 1px solid var(--tia-line); border-radius: 999px;
   background: var(--tia-bg); box-shadow: var(--tia-shadow-control);
 }
-.tia-step:has(.tia-consent), .tia-step:has(.tia-step__more) { border-radius: var(--tia-r-card); }
+.tia-step:has(.tia-consent-fold), .tia-step:has(.tia-step__more) { border-radius: var(--tia-r-card); }
 .tia-step__row { display: flex; align-items: center; gap: 10px; }
 .tia-step__number {
   display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px;
@@ -450,18 +454,29 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-step__pill--go:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 2px; }
 .tia-step__pill--go:disabled { background: var(--tia-track); color: var(--tia-muted); cursor: default; }
 .tia-step__pill--waiting { background: var(--tia-track); color: var(--tia-fg); font-weight: 700; }
+/* v3.9.2 (E-4): step 2's GO is a link to TailorIT: the pill's own colours, never a link's ink or underline. */
+.tia-page a.tia-step__pill--go, .tia-page a.tia-step__pill--go:hover { color: var(--tia-on-ink); text-decoration: none; }
 .tia-step__more { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; margin: 0 4px 4px;
   font-size: 12px; color: var(--tia-muted); }
-.tia-consent { display: grid; gap: 8px; margin: 0 2px 4px; }
-.tia-consent__heading { margin: 0; font: 700 14px/1.3 var(--tia-font); }
 .tia-consent__text {
   max-height: 220px; overflow-y: auto; padding: 10px 12px; border-radius: var(--tia-r-control); background: var(--tia-subtle);
   font-size: 12.5px; line-height: 1.5;
 }
 .tia-consent__text:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 1px; }
 .tia-consent__text p { margin: 0 0 8px; }
-.tia-consent__line { margin: 0; font-size: 13px; font-weight: 600; }
-.tia-consent__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* v3.9.2 (E-1, E-2): the consent line beside a button that pairs at once, the notice folded under it
+   (ui/page/disclosure.tsx ConsentFold): the set-up view's step 1 and the options page's Connection card. */
+.tia-consent-fold { margin: 0 2px 2px; text-align: left; }
+.tia-consent-fold__line {
+  width: fit-content; padding: 2px 0; border-radius: 4px; color: var(--tia-fg); font: 600 12.5px/1.45 var(--tia-font);
+  cursor: pointer;
+}
+.tia-consent-fold__line::marker { color: var(--tia-ink); }
+.tia-consent-fold__line:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tia-consent-fold__line:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 2px; }
+.tia-consent-fold__notice { margin: 8px 0 0; }
+.tia-consent-fold .tia-disclosure__summary { margin: 0 0 6px; font-size: 12.5px; }
+.tia-consent-fold .tia-disclosure__full { margin: 0; }
 .tia-setup__start { width: auto; min-width: 180px; padding: 0 28px; border-radius: 999px; }
 .tia-setup__start:disabled, .tia-setup__start:disabled:hover { opacity: 1; background: var(--tia-track); color: var(--tia-muted); }
 
@@ -542,7 +557,6 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-card__head .tia-card__title { margin: 0; }
 .tia-field__head, .tia-profile__labelrow { display: inline-flex; align-items: center; gap: 2px; }
 .tia-another__heading { display: flex; align-items: center; gap: 4px; margin: 0; font: 700 13px/1.4 var(--tia-font); }
-.tia-unsupported__askrow { display: inline-flex; align-items: center; gap: 4px; }
 /* v5 p1-shell (PLAN decision 8): the head's tools (the gear, the sidebar's minimise) and Workday's note over it. */
 .tia-panel__tools { display: inline-flex; flex: none; align-items: center; gap: 8px; }
 .tia-shellnote { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 10px 8px 12px;

@@ -11,6 +11,9 @@
  * unchanged, the words DISCLOSURE_VERSION pins) one click away in a native <details>, which a keyboard opens with Enter
  * or Space and a screen reader announces as expandable; closed, its words stay in the document, and the consent line
  * after it covers them.
+ * v3.9.2 (E-1, E-2; the owner: GO "not showing description"): where one press pairs, ConsentFold draws it as one consent
+ * line beside the button, the summary and the full notice folded under it; the words and DISCLOSURE_VERSION (18) are
+ * unchanged.
  */
 import { useId } from 'react';
 import { COPY } from '../../shared/copy';
@@ -37,6 +40,21 @@ export function DisclosureText({ scroll = false }: { scroll?: boolean }) {
         ) : <div className="tia-disclosure__paragraphs">{paragraphs}</div>}
       </details>
     </>
+  );
+}
+
+/** v3.9.2 (E-1, E-2): the first-run disclosure beside a button that pairs at once (the set-up view's GO, the options
+ *  page's Connect to TailorIT): one visible line, "By pressing <button> you agree to TailorIT Autofill's notice.", the
+ *  summary of a native <details> that a keyboard opens with Enter or Space; the notice under it, folded: its summary,
+ *  then the full notice one more click away (DisclosureText). Closed, its words stay in the document. */
+export function ConsentFold({ button, scroll = false }: { button: string; scroll?: boolean }) {
+  return (
+    <details className="tia-consent-fold" data-consent-fold="">
+      <summary className="tia-consent-fold__line">{COPY.options.connection.consentBy(button)}</summary>
+      <div className="tia-consent-fold__notice">
+        <DisclosureText scroll={scroll} />
+      </div>
+    </details>
   );
 }
 

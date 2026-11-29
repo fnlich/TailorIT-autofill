@@ -236,9 +236,8 @@ describe('the copy', () => {
       'setup.expired': COPY.setup.accountExpired, 'setup.revoked': COPY.setup.accountRevoked,
       'setup.profile': COPY.setup.profileHelp, 'setup.unreadable': COPY.setup.profileUnreadable,
       'main.signUp': COPY.mainView.signUpHelp, 'main.entry': COPY.mainView.entryHelp,
-      'unsupported.help': COPY.mainView.unsupportedHelp,
       'unsupported.reload': COPY.panel.unsupported.reloadIntro, 'unsupported.reloadSite': COPY.panel.unsupported.reloadSiteIntro,
-      'siteRequest.help': COPY.panel.siteRequest.help, 'disclosureChanged.held': COPY.panel.disclosureChanged.held,
+      'disclosureChanged.held': COPY.panel.disclosureChanged.held,
       'another.help': COPY.job.another.help, 'job.matchTip': COPY.job.matchTip(12, 20),
       'tailor.resume': COPY.tailor.help.resume, 'tailor.coverLetter': COPY.tailor.help.coverLetter,
       'documents.help': COPY.documents.help, 'documents.ask': COPY.documents.askBeforeUploadEditHelp,
@@ -489,12 +488,8 @@ describe('the copy', () => {
   // Round 2: disclosure 16 (FIX7PLAN §12 item 4, Q7-15's drafts in TailorIT's own words).
   it('says in disclosure 16 where Run auto-apply and the Queue tab go, in TailorIT’s words, and the Jibe address', () => {
     const [first, second] = COPY.options.connection.disclosure;
-    // v3.2 EXT (E5): Where Autofill works no longer lists the sites; the panel's unsupported view does.
-    const listed = COPY.panel.unsupported.sites.map((site) => site.name);
-    for (const name of ['UKG Ready', 'Paycom', 'JobDiva', 'Eightfold']) {
-      expect(first, name).toContain(name);
-      expect(listed, name).toContain(name);
-    }
+    // v3.2 EXT (E5): Where Autofill works no longer lists the sites; v3.9.2 (E-8): nor does the unsupported view.
+    for (const name of ['UKG Ready', 'Paycom', 'JobDiva', 'Eightfold']) expect(first, name).toContain(name);
     expect(first).toContain("UKG Ready's saashr.com, Paycom, JobDiva, Eightfold and others), it runs only on the job pages");
     // Run auto-apply's rule (D-3) and the Queue tab (D-4), as TailorIT labels them. The jr7 review (C-1, A-6): as
     // built, a new site joins only when its tested applications showed no check and no code, the sites already in stay

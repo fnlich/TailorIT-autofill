@@ -13,7 +13,7 @@ import { EMPTY_AUTOFILL_PROFILE, type AutofillProfile } from '../contract/tailor
 import { DEFAULT_SETTINGS, type Settings } from '../core/types/settings';
 import type { TelemetryCount } from '../core/types/telemetry';
 import type {
-  AgentStatus, AuthStatus, JobCard, LetterOutcome, PageState, PanelAskAnswer, ResumeListAnswer,
+  AgentStatus, AuthStatus, JobCard, LetterOutcome, PageState, PanelAskAnswer, ResumeListAnswer, SiteRequestOutcome,
 } from '../messaging/schemas';
 import type {
   DocumentsAnswer, QueueListItem, QueueStatus, ReportClosedAnswer, SignupStatus, TailorView,
@@ -184,6 +184,12 @@ export interface WorkerScript {
   reportClosedAuto: boolean;
   /** v3.9.1 (TailorIT's v391 AUTO): Add new jobs I open to TailorIT automatically (reports/newAuto). */
   addNewAuto: boolean;
+  /** v3.9.2 (X-4, X-5): what the profile check says beside the gaps: `resumes` from the scripted resumes (none: 'none'),
+   *  unless `checkResumes` is false (TailorIT could not be asked: left out); and the AI use used up (`aiUsedUp`, with
+   *  TailorIT's words or null), or not (undefined, the default). What panel/siteRequest answers. */
+  checkResumes: boolean;
+  aiUsedUp: { message: string | null } | undefined;
+  siteRequest: SiteRequestOutcome;
 }
 
 /** jr6: Sign-up Information as signup/status answers it: none saved, the profile's email suggested. */
@@ -243,7 +249,8 @@ export function createFakeWorker(options: { activeTabId?: number | null; answerW
     queue: { status: queueStatus(), items: [], source: 'queue' },
     // v3.0 X1-EXT
     reportClosed: { outcome: 'reported' }, reportClosedAuto: true,
-    addNewAuto: true }; // v3.9.1
+    addNewAuto: true, // v3.9.1
+    checkResumes: true, aiUsedUp: undefined, siteRequest: 'sent' }; // v3.9.2
   /** A tab's page state, when the script names one (an older worker sends none). */
   const pageOf = (tabId: number) => (script.pages.has(tabId) ? { page: script.pages.get(tabId) } : {});
   const replies = new Map<string, (message: Record<string, unknown>) => unknown>();
@@ -304,7 +311,11 @@ export function createFakeWorker(options: { activeTabId?: number | null; answerW
     },
     // v5 p1-panel (S6): the worker's check, by name only, from the scripted profile and account.
     'panel/profileCheck': () => (script.profile === null ? { ok: false, error: 'unavailable' }
-      : ok({ gaps: profileGaps(script.profile, script.auth.account?.email ?? null), history: historyGaps(script.profile) })),
+      : ok({ gaps: profileGaps(script.profile, script.auth.account?.email ?? null), history: historyGaps(script.profile),
+        // v3.9.2 (X-4, X-5)
+        ...(script.checkResumes ? { resumes: script.resumes.length === 0 ? 'none' : 'some' } : {}),
+        ...(script.aiUsedUp === undefined ? {} : { aiUsedUp: script.aiUsedUp }) })),
+    'panel/siteRequest': () => ok({ outcome: script.siteRequest }), // v3.9.2 (E-7)
     'panel/profile': () => (script.profile === null ? { ok: false, error: 'unavailable' }
       : ok({ revision: 1, profile: script.profile, flaggedLines: [], canWrite: true, sensitive: { state: 'not-shared' } })),
     'auth/startPairing': () => {

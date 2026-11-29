@@ -19,6 +19,11 @@
  * - v5 p1-panel (the Phase 1 review, S6): panel/profileCheck reads the profile (never its sensitive part) and answers
  *   only the names of what it lacks (shared/profile-gaps.ts: the set-up view's items, and no work experience or no
  *   education), so the profile never reaches a page's process for the panel's check (the on-page sidebar).
+ * - v3.9.2 (TailorIT's plan X-4, X-5; the owner: "if there is no resume, show ... If usage is run all, show ..."): the
+ *   check also asks, beside the profile, GET /resumes (whether the account holds none: `resumes`, never a resume's name)
+ *   and GET /ai/usage (whether the person's AI use is used up for today, with TailorIT's words: `aiUsedUp`); either one
+ *   that could not be read is left out of the answer, never a refusal of the check. An older TailorIT's 404 to
+ *   /ai/usage stops that read until the worker restarts.
  * - At most PROFILE_EDIT_LIMIT reads and saves a minute (one key: the side panel is one person's); the check has its
  *   own key under the same limit.
  * No value is ever logged: statuses and counts only.
@@ -42,7 +47,8 @@ type Of<T extends PageMessage['type']> = Extract<PageMessage, { type: T }>;
 
 /** What the editor's handlers need. */
 export interface ProfileEditorDeps {
-  server: Pick<ServerClient, 'profile' | 'sensitive' | 'putProfile'> & Partial<Pick<ServerClient, 'templates'>>;
+  server: Pick<ServerClient, 'profile' | 'sensitive' | 'putProfile'>
+    & Partial<Pick<ServerClient, 'templates' | 'resumes' | 'aiUsage'>>; // v3.9.2: resumes and aiUsage
   /** The worker's profile cache: dropped after a save, so plans read the profile as saved. */
   profiles: Pick<ProfileCache, 'drop'>;
   connected(): Promise<boolean>;
@@ -55,6 +61,30 @@ export interface ProfileEditorDeps {
 
 /** The side panel's "Your autofill information". */
 export function createProfileEditor(deps: ProfileEditorDeps) {
+  /** v3.9.2: an older TailorIT has no GET /ai/usage (it answered 404): not asked again while this worker lives. */
+  let usageMissing = false;
+
+  /** v3.9.2 (X-4): 'none' when the account holds no resume, 'some' when it holds one; undefined when unread. */
+  const resumesOf = async (): Promise<ProfileCheckAnswer['resumes']> => {
+    const answer = await deps.server.resumes?.();
+    if (answer === undefined || !answer.ok) return undefined;
+    return answer.value.items.length === 0 ? 'none' : 'some';
+  };
+
+  /** v3.9.2 (X-5): TailorIT's words when the person's AI use is used up (null: it said none); undefined otherwise. */
+  const usageOf = async (): Promise<ProfileCheckAnswer['aiUsedUp']> => {
+    if (usageMissing) return undefined;
+    const answer = await deps.server.aiUsage?.();
+    if (answer === undefined) return undefined;
+    if (!answer.ok) {
+      if (answer.failure === 'not-found') usageMissing = true;
+      return undefined;
+    }
+    if (!answer.value.usedUp) return undefined;
+    const words = cutAtWord((answer.value.message ?? '').trim(), 400);
+    return { message: words === '' ? null : words };
+  };
+
   return {
     /** panel/profile: the profile as TailorIT holds it, for the editor. */
     async read(message: Of<'panel/profile'>): Promise<Answer<ProfileView>> {
@@ -87,14 +117,16 @@ export function createProfileEditor(deps: ProfileEditorDeps) {
       const retry = deps.limit.take('check');
       if (retry !== null) return { ok: false, error: 'rate_limited', retryAfterSeconds: retry };
       if (!(await deps.connected())) return refuse('not_connected');
-      const answer = await deps.server.profile();
+      // v3.9.2: the resumes and the AI usage beside the profile, at once.
+      const [answer, resumes, aiUsedUp] = await Promise.all([deps.server.profile(), resumesOf(), usageOf()]);
       if (!answer.ok) {
         log('profile.editor-read', { status: answer.status ?? 0 });
         return refuse(answer.failure === 'not-connected' || answer.failure === 'unauthorized' ? 'not_connected'
           : answer.failure === 'rate-limited' ? 'rate_limited' : 'unavailable');
       }
       const email = (await deps.accountEmail?.()) ?? null;
-      return ok({ gaps: profileGaps(answer.value.profile, email), history: historyGaps(answer.value.profile) });
+      return ok({ gaps: profileGaps(answer.value.profile, email), history: historyGaps(answer.value.profile),
+        ...(resumes === undefined ? {} : { resumes }), ...(aiUsedUp === undefined ? {} : { aiUsedUp }) });
     },
 
     /** panel/saveProfile: the editor's save (module header). */

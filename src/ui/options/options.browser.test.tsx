@@ -274,7 +274,7 @@ describe('the options page', () => {
     const optIn = setting(root, 'telemetry.optIn');
     expect(document.getElementById(optIn.getAttribute('aria-describedby')!)?.textContent).toBe(TEXT.telemetry.optInHelp);
   });
-  it('shows the first-run disclosure before Connect, and Connect opens TailorIT with its countdown', async () => {
+  it('shows the first-run disclosure before Connect as one consent line, the notice folded, and Connect opens TailorIT with its countdown', async () => {
     const worker = createFakeWorker();
     const time = handFrames();
     worker.script.auth = authStatus({ connection: 'not-connected', account: null, scopes: [], expiresAt: null });
@@ -286,14 +286,20 @@ describe('the options page', () => {
     const disclosure = root.querySelector('[data-disclosure]')!;
     const connect = button(root, TEXT.connection.connect)!;
     expect(disclosure.textContent).toContain(TEXT.connection.disclosure[0]);
-    expect(disclosure.textContent).toContain(TEXT.connection.consentLine);
-    // v3.2 EXT (E5): the summary shows, the full notice one click away, the consent line after both.
-    expect([...disclosure.querySelectorAll('[data-disclosure-summary] li')].map((li) => li.textContent))
+    // v3.9.2 (E-2): one visible line, "By pressing Connect to TailorIT you agree to TailorIT Autofill's notice.", the
+    // notice folded under it: the summary, then the full notice one more click away. No heading, no other line.
+    const fold = disclosure.querySelector<HTMLDetailsElement>('details[data-consent-fold]')!;
+    expect([fold.open, fold.querySelector('summary')?.textContent])
+      .toEqual([false, "By pressing Connect to TailorIT you agree to TailorIT Autofill's notice."]);
+    expect(disclosure.querySelector('h3')).toBeNull();
+    expect([...fold.querySelectorAll('[data-disclosure-summary] li')].map((li) => li.textContent))
       .toEqual([...TEXT.connection.summary]);
-    const full = disclosure.querySelector<HTMLDetailsElement>('details[data-disclosure-full]')!;
+    const full = fold.querySelector<HTMLDetailsElement>('details[data-disclosure-full]')!;
     expect([full.open, full.querySelector('summary')?.textContent]).toEqual([false, TEXT.connection.fullNotice]);
-    expect(full.compareDocumentPosition(disclosure.querySelector('.tia-disclosure__consent')!)
-      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fold.querySelector<HTMLElement>('[data-disclosure-summary]')!.checkVisibility()).toBe(false);
+    await click(fold.querySelector('summary'));
+    expect(fold.open).toBe(true);
+    expect(fold.querySelector<HTMLElement>('[data-disclosure-summary]')!.checkVisibility()).toBe(true);
     expect(disclosure.compareDocumentPosition(connect) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await click(connect);

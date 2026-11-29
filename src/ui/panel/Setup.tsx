@@ -4,14 +4,13 @@
  * Jobright's screenshot 1, in TailorIT's words and teal). Centred: a bolt, "Autofill with TailorIT", one line, then the
  * steps as cards, each with a teal tick pill when done or a dark GO pill, and a "?" holding its explanation:
  *
- * 1. "Set up your TailorIT account" (only while the view was entered not connected): GO first shows what connecting
- *    means (the first-run disclosure, docs/PRIVACY.md, which the options page shows above its Connect: "Choosing
- *    Connect means you agree to this"), then its Connect starts pairing (auth/startPairing, as the options page's does:
- *    TailorIT's connect page opens, where a person without an account signs up). While the pairing waits, the pill reads
- *    "Waiting…" and a link opens the options page's connect section for the typed code. An expired or revoked
- *    connection shows GO again, the reason in the step's "?".
- * 2. "Complete your profile details": GO opens the profile editor (the panel's, Profile.tsx); its "?" lists what is
- *    missing. GO waits for step 1.
+ * 1. "Set up your TailorIT account" (only while the view was entered not connected): GO starts pairing
+ *    (auth/startPairing, as the options page's Connect does: TailorIT's connect page opens, where a person without an
+ *    account signs up); until v3.9.2 it first unfolded the first-run disclosure with a Connect of its own (below). While
+ *    the pairing waits, the pill reads "Waiting…" and a link opens the options page's connect section for the typed
+ *    code. An expired or revoked connection shows GO again, the reason in the step's "?".
+ * 2. "Complete your profile details": GO (until v3.9.2 the panel's profile editor, Profile.tsx) opens TailorIT's
+ *    Settings › Autofill; its "?" lists what is missing. GO waits for step 1.
  *
  * Then "Start applying", grey until both are done (or, once connected, the profile could not be read: the v4 review,
  * M-L6, nothing locks the person out); it opens the main view. The panel decides when this view shows
@@ -19,6 +18,15 @@
  * v3.2 EXT (E5, the owner: "all description should be ?tooltip"): the line under the heading is the heading's "?"; a
  * step's "?" says only why it shows GO again, or what is still missing, where it can; the disclosure is its summary
  * with the full notice one click away (ui/page/disclosure.tsx DisclosureText).
+ * v3.9.2 (the owner: "if user click `Go` in SetUp Your TailorIT Account, turn on `connect with extension` on new tab (not
+ * showing description) ... if user click `Go` in `Complete Your Profile`, turn on `Autofill` page (like `Open in
+ * TailorIT`) directly on new tab"; DECISIONS E-1, E-4):
+ * - Step 1's GO pairs at once (auth/startPairing: TailorIT's Settings › Autofill › Extension opens in a new tab, ready
+ *   for its Connect the extension). The first-run disclosure stays before it as one visible line under the step, "By
+ *   pressing GO you agree to TailorIT Autofill's notice.", the notice folded under that line (ConsentFold: the
+ *   summary, then the full notice); pressing GO is the agreement, as Connect's was. Nothing unfolds first.
+ * - Step 2's GO, once connected, is a link: TailorIT's Settings › Autofill (the profile) in a new tab, as the editor's
+ *   Open In TailorIT. The panel reads the profile check again when the person comes back (profile-check.ts).
  */
 import { useId, useState } from 'react';
 import type { AuthStatus } from '../../messaging/schemas';
@@ -26,7 +34,7 @@ import type { PagePlatform } from '../../platform/types';
 import { COPY } from '../../shared/copy';
 import { Icon } from '../brand/Icon';
 import { clockText, useSecondsLeft } from '../options/countdown';
-import { DisclosureText } from '../page/disclosure';
+import { ConsentFold } from '../page/disclosure';
 import { animationFrames, type FrameScheduler } from '../page/frames';
 import { HelpTip } from '../page/HelpTip';
 import { request } from '../page/request';
@@ -43,8 +51,8 @@ export interface SetupViewProps {
   /** Whether step 1 shows: the set-up view was entered not connected (the panel keeps it across the editor), so both
    *  steps stay, ticked, once done. */
   withAccount: boolean;
-  /** GO on step 2: the profile editor. */
-  onEditProfile(): void;
+  /** v3.9.2 (E-4): GO on step 2: TailorIT's Settings › Autofill (the profile), opened in a new tab. */
+  autofillUrl: string;
   /** Start applying: the main view. */
   onStart(): void;
   /** The options page, for the typed code. */
@@ -53,12 +61,10 @@ export interface SetupViewProps {
   frames?: FrameScheduler;
 }
 
-export function SetupView({ platform, status, refresh, profile, withAccount, onEditProfile, onStart, settingsUrl, now,
+export function SetupView({ platform, status, refresh, profile, withAccount, autofillUrl, onStart, settingsUrl, now,
   frames = animationFrames }: SetupViewProps) {
   const headingId = useId();
-  const consentId = useId();
   const connected = status.connection === 'connected';
-  const [consent, setConsent] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [failed, setFailed] = useState(false);
   const pairingUntil = connected ? null : status.pairingExpiresAt;
@@ -76,7 +82,6 @@ export function SetupView({ platform, status, refresh, profile, withAccount, onE
     const answer = await request(platform, { v: 1, type: 'auth/startPairing' });
     setConnecting(false);
     if (!answer.ok) setFailed(true);
-    else setConsent(false);
     // The status now holds the pending pairing.
     refresh();
   };
@@ -107,25 +112,12 @@ export function SetupView({ platform, status, refresh, profile, withAccount, onE
                 <span className="tia-step__pill tia-step__pill--waiting" role="status"
                   aria-label={WORDS.waitingLabel(WORDS.account)}>{WORDS.waiting}</span>
               ) : (
+                // v3.9.2 (E-1): GO pairs at once; the consent line under the row says pressing it agrees.
                 <button type="button" className="tia-step__pill tia-step__pill--go" aria-label={WORDS.goLabel(WORDS.account)}
-                  aria-expanded={consent} aria-controls={consentId} data-step-action="account" disabled={connecting}
-                  onClick={() => setConsent((open) => !open)}>{WORDS.go}</button>
+                  data-step-action="account" disabled={connecting} onClick={() => void connect()}>{WORDS.go}</button>
               )}
             </div>
-            {!connected && consent && !waiting && (
-              <div className="tia-consent" id={consentId} data-consent="">
-                <h3 className="tia-consent__heading">{COPY.options.connection.disclosureHeading}</h3>
-                <DisclosureText scroll />
-                <p className="tia-consent__line">{COPY.options.connection.consentLine}</p>
-                <div className="tia-consent__actions">
-                  <button type="button" className="tia-button tia-button--primary" data-step-action="connect"
-                    disabled={connecting} onClick={() => void connect()}>{COPY.options.connection.connect}</button>
-                  <button type="button" className="tia-button tia-button--quiet" onClick={() => setConsent(false)}>
-                    {WORDS.notNow}
-                  </button>
-                </div>
-              </div>
-            )}
+            {!connected && !waiting && <ConsentFold button={WORDS.go} scroll />}
             {!connected && waiting && (
               <p className="tia-step__more">
                 {left !== null && left > 0 && <span>{COPY.options.connection.endsIn(clockText(left))}</span>}
@@ -141,9 +133,16 @@ export function SetupView({ platform, status, refresh, profile, withAccount, onE
             <span className="tia-step__number" aria-hidden="true">{withAccount ? 2 : 1}</span>
             <span className="tia-step__name">{WORDS.profile}</span>
             <HelpTip text={profileHelp} topic={WORDS.profile} />
-            {profileDone ? <DonePill step={WORDS.profile} /> : (
+            {profileDone ? <DonePill step={WORDS.profile} /> : connected ? (
+              // v3.9.2 (E-4): TailorIT's Settings › Autofill in a new tab (rel noreferrer: a fresh tab, on the person's own
+              // profile, never a shared one TailorIT's tab had chosen).
+              <a href={autofillUrl} target="_blank" rel="noreferrer" className="tia-step__pill tia-step__pill--go"
+                aria-label={WORDS.goLabel(WORDS.profile)} data-step-action="profile" data-tailorit-link="autofill">
+                {WORDS.go}
+              </a>
+            ) : (
               <button type="button" className="tia-step__pill tia-step__pill--go" aria-label={WORDS.goLabel(WORDS.profile)}
-                data-step-action="profile" disabled={!connected} onClick={onEditProfile}>{WORDS.go}</button>
+                data-step-action="profile" disabled>{WORDS.go}</button>
             )}
           </div>
         </li>

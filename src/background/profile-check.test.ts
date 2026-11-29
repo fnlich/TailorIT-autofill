@@ -71,3 +71,59 @@ describe('the panel’s profile check, worked out in the worker (v5)', () => {
     expect(await failing.check()).toEqual({ ok: false, error: 'unavailable' });
   });
 });
+
+// v3.9.2 (TailorIT's plan X-4, X-5): beside the profile, whether the account holds no resume and whether its AI use is
+// used up for today, each left out when TailorIT could not be asked.
+describe('the profile check’s resumes and AI usage (v3.9.2)', () => {
+  type Answer = { ok: true; value: unknown } | { ok: false; failure: string; status?: number };
+  const editorWith = (resumes: () => Answer, aiUsage: () => Answer) => {
+    const server = {
+      profile: vi.fn(async () => ({ ok: true as const, value: { ...goldens.profile, anythingElseFlaggedLines: [] } as never })),
+      sensitive: vi.fn(),
+      putProfile: vi.fn(),
+      resumes: vi.fn(async () => resumes()),
+      aiUsage: vi.fn(async () => aiUsage()),
+    };
+    const editor = createProfileEditor({ server: server as never, profiles: { drop: () => undefined },
+      connected: async () => true, scopes: async () => ['profile:read'] as never,
+      limit: createRateLimit(20, 60_000, () => 0), accountEmail: async () => null });
+    return { server, editor };
+  };
+  const list = (count: number): Answer => ({ ok: true, value: { items: Array.from({ length: count }, (_, n) => ({ id: `r${n}`,
+    label: `Resume ${n}` })), defaultResumeId: null } });
+  const usage = (usedUp: boolean, message: string | null): Answer => ({ ok: true, value: { usedUp, message } });
+  const WORDS = "Today's AI use is used up: get extra credit, or use your own AI via MCP.";
+
+  // Undo proof: drop profile-editor.ts's resumesOf and the 'none' goes.
+  it('says none or some resumes, by a word only, never a resume’s name', async () => {
+    const none = await editorWith(() => list(0), () => usage(false, null)).editor.check();
+    expect(none).toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'none' } });
+    const some = await editorWith(() => list(2), () => usage(false, null)).editor.check();
+    expect(some).toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'some' } });
+    expect(JSON.stringify(some)).not.toContain('Resume 0');
+  });
+
+  // Undo proof: drop profile-editor.ts's usageOf and no aiUsedUp comes.
+  it('carries TailorIT’s words when the AI use is used up, cut at 400 characters, and null when it says none', async () => {
+    expect(await editorWith(() => list(1), () => usage(true, WORDS)).editor.check())
+      .toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'some', aiUsedUp: { message: WORDS } } });
+    expect(await editorWith(() => list(1), () => usage(true, null)).editor.check())
+      .toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'some', aiUsedUp: { message: null } } });
+    const long = await editorWith(() => list(1), () => usage(true, `${'word '.repeat(120)}end`)).editor.check();
+    expect(long.ok && long.data.aiUsedUp?.message?.length).toBeLessThanOrEqual(400);
+  });
+
+  it('leaves either out when TailorIT could not answer it; the check itself still answers', async () => {
+    const failed: Answer = { ok: false, failure: 'unavailable', status: 503 };
+    expect(await editorWith(() => failed, () => failed).editor.check())
+      .toEqual({ ok: true, data: { gaps: [], history: [] } });
+  });
+
+  // Undo proof: drop the usageMissing flag and the second check asks /ai/usage again.
+  it('stops asking an older TailorIT’s missing /ai/usage (404) while the worker lives', async () => {
+    const { server, editor } = editorWith(() => list(1), () => ({ ok: false, failure: 'not-found', status: 404 }));
+    expect(await editor.check()).toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'some' } });
+    await editor.check();
+    expect([server.aiUsage.mock.calls.length, server.resumes.mock.calls.length]).toEqual([1, 2]);
+  });
+});

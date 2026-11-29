@@ -15,9 +15,9 @@
  *   - the disclosure shown again when it changed since the person connected, with I understand;
  *   - the auto-apply agent's status line, while Run auto-apply is on (src/ui/page/agent.tsx);
  *   - the launcher hidden by the person on this site or everywhere: "Show the TailorIT button again";
- *   - what the tab's page holds when no job card says more: a page Autofill does not work on (the sites it works on,
- *     its explanations in a "?", "Ask TailorIT to support this site"), a page of ours with no form, or the form found;
- *     or that there is no tab;
+ *   - what the tab's page holds when no job card says more: a page Autofill does not work on (v3.9.2, E-7: one grey
+ *     row, "Autofill Not Supported" and Submit Request, which asks TailorIT to support the site), a page of ours with
+ *     no form, or the form found; or that there is no tab;
  *   - "Application submitted" once the platform confirmed it (PageState.submitted);
  *   - the job card (JobCard.tsx and job.ts: tile, company, industry, match pill, title, "2 days ago · Austin, TX", the
  *     Applied badge, "Not this job?"), read through the worker (panel/job) only while the tab shows a form or a posting
@@ -55,8 +55,9 @@
  *     "Continue to the next page" or "Submit application" (panel/press); folded at first with the Minimized view.
  * - The Settings view (SettingsView.tsx) in place of everything under the head: ✕ and "Settings", the modes as radio
  *   cards with their "?", "Autofill information", the account, "All settings" and Save (settings/save {settings, base}).
- * - The profile editor (Profile.tsx: panel/profile, panel/saveProfile), from the set-up view's GO or the Settings view's
- *   "Autofill information"; its Back returns there, and a save checks the profile again.
+ * - The profile editor (Profile.tsx: panel/profile, panel/saveProfile), from the Settings view's "Autofill
+ *   information" (and the history modal's Edit; until v3.9.2 the set-up view's GO too); its Back returns there, and a
+ *   save checks the profile again.
  * When the worker says the connection or the settings changed (panel/changed, perhaps from another window), they are
  * read again, and the job card read with the old connection is dropped at once.
  *
@@ -119,7 +120,7 @@ import { ProgressSheet, useSheetTop } from './Sheet';
 import { SetupView } from './Setup';
 import { QueueView } from './QueueView'; // v1.5 QX
 import { TabBar, tabIds, type PanelTab } from './TabBar'; // v1.5 QX
-import { useProfileCheck } from './profile-check';
+import { useProfileCheck, type ProfileCheck } from './profile-check';
 import { BROWSER_SEEN_CLOCK, useShownFor, type SeenClock } from './seen';
 import { useFollowedTab } from './tab';
 import { adoptPanelV5Styles } from './v5-styles';
@@ -163,6 +164,8 @@ type RunMessage = Extract<PageMessage, { type: 'panel/fill' | 'panel/continue' |
 const TAILORIT_LINKS = {
   autofillInfo: `${__TAILORIT_ORIGIN__}/settings/autofill`,
   tracker: `${__TAILORIT_ORIGIN__}/tracker`,
+  // v3.9.2 (E-5): where the person uploads a resume (TailorIT's Documents, its Resumes tab).
+  resumes: `${__TAILORIT_ORIGIN__}/documents?tab=resumes`,
 } as const;
 
 /** The run statuses at which a run waits for the person's word to go on (the machine's pauses: a hand-off, a sign-in,
@@ -239,8 +242,8 @@ function asksForLetter(page: PageState | null, reports: readonly FrameReport[]):
 }
 
 /** The views under the head: the main view, the Settings view, or the profile editor (and where its Back goes). The
- *  set-up view is the gate's (`gate`), before the main view. */
-type View = { name: 'main' } | { name: 'settings' } | { name: 'editor'; back: 'setup' | 'settings' | 'main' };
+ *  set-up view is the gate's (`gate`), before the main view (v3.9.2, E-4: its GO opens TailorIT, not the editor). */
+type View = { name: 'main' } | { name: 'settings' } | { name: 'editor'; back: 'settings' | 'main' };
 
 export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipboardCopy,
   seenClock = BROWSER_SEEN_CLOCK, shell, refreshPage }: PanelProps) {
@@ -311,15 +314,18 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
   /** AI-written answers (the drafts setting) are off: the custom question is too. */
   const aiOff = settings === null ? null : !settings.llm.drafts;
 
-  // v4 ui: whether the autofill information is complete (profile-check.ts), read while connected.
-  const { check: profile, recheck } = useProfileCheck(platform, typeof connection === 'string' ? connection : null);
+  /** The gate before the main view: the set-up view, once needed, stays until Start applying (the owner: both ticks,
+   *  then Start applying); a panel that opens complete shows the main view at once. */
+  const [gate, setGate] = useState<'setup' | 'main' | null>(null);
+  // v4 ui: whether the autofill information is complete (profile-check.ts), read while connected. v3.9.2 (E-4, E-5,
+  // E-6): with whether the account holds no resume and whether its AI use is used up, and asked again as the person
+  // comes back from TailorIT while the set-up view or a red strip waits on it.
+  const { check: profile, recheck } = useProfileCheck(platform, typeof connection === 'string' ? connection : null,
+    { anchor: root, tabId, setup: gate === 'setup', now });
   /** Whether the set-up view is needed; null while that is not known yet. A profile that could not be read never
    *  locks the person out: the fill reads it itself. */
   const needsSetup = auth.status === null ? null : auth.status.connection !== 'connected' ? true
     : profile.state === 'read' ? profile.gaps.length > 0 : profile.state === 'unreadable' ? false : null;
-  /** The gate before the main view: the set-up view, once needed, stays until Start applying (the owner: both ticks,
-   *  then Start applying); a panel that opens complete shows the main view at once. */
-  const [gate, setGate] = useState<'setup' | 'main' | null>(null);
   /** The set-up view's first step shows once the person was seen not connected, and stays, ticked, until Start
    *  applying (the owner: both ticks, then Start applying). */
   const [withAccount, setWithAccount] = useState(false);
@@ -597,8 +603,7 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
         {problems}
         {gate === 'setup' && auth.status !== null && (
           <SetupView platform={platform} status={auth.status} refresh={refresh} profile={profile} now={now}
-            withAccount={withAccount} settingsUrl={settingsUrl}
-            onEditProfile={() => setView({ name: 'editor', back: 'setup' })}
+            withAccount={withAccount} settingsUrl={settingsUrl} autofillUrl={TAILORIT_LINKS.autofillInfo}
             onStart={() => {
               setWithAccount(false);
               setGate('main');
@@ -735,6 +740,8 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
         id={tabIds(tabsId, 'autofill').panel} aria-labelledby={tabIds(tabsId, 'autofill').tab}>
         <div className="tia-stage__scroll" ref={scroller}>
           {problems}
+          {/* v3.9.2 (E-5, E-6): the account holds no resume, or its AI use is used up for today: red, first. */}
+          {auth.status.connection === 'connected' && <Readiness check={profile} />}
           {auth.status.connection === 'connected' && auth.status.disclosure === 'changed' && (
             <DisclosureChanged onUnderstand={acknowledge} />
           )}
@@ -787,9 +794,10 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
             </p>
           )}
           {/* v2.0 fix wave (REQ-1): TailorIT's own words, once for the run, when its AI refused the run's steps (its AI
-              unavailable, or the person's AI usage used up): the run fills on without AI. */}
-          {tabId !== null && aiNotice !== null && (
-            <p className="tia-strip" data-strip="ai-refused" data-tone="warning" role="status">{aiNotice}</p>
+              unavailable, or the person's AI usage used up): the run fills on without AI. v3.9.2 (X-5): red, as the
+              used-up strip above, and not drawn twice: words the used-up strip says already stay there alone. */}
+          {tabId !== null && aiNotice !== null && aiNotice !== usedUpWords(profile) && (
+            <p className="tia-strip tia-strip--alert" data-strip="ai-refused" data-tone="problem" role="status">{aiNotice}</p>
           )}
           {offersFill && tabId !== null && (
             <MainButton tabId={tabId} meaning={meaning} working={busy || working || entering} clock={seenClock}
@@ -981,40 +989,20 @@ function Submitted({ state, job, onRetry }: { state: NonNullable<PageState['subm
   );
 }
 
-/** v3 Phase 3b: "Ask TailorIT to support this site": the tab's host alone goes to TailorIT; what came of it. v4 ui: what
- *  goes is said in the "?" beside the button. */
-function AskForSite({ ask }: { ask(): Promise<Answer<{ outcome: SiteRequestOutcome }>> }) {
-  const [state, setState] = useState<{ sending: boolean; outcome: SiteRequestOutcome | null; failed: boolean }>(
-    { sending: false, outcome: null, failed: false });
-  const words = COPY.panel.siteRequest;
-  const send = async () => {
-    setState({ sending: true, outcome: null, failed: false });
-    const answer = await ask();
-    setState({ sending: false, outcome: answer.ok ? answer.data.outcome : null, failed: !answer.ok });
-  };
-  return (
-    <div className="tia-unsupported__ask" data-site-request={state.outcome ?? undefined}>
-      {state.outcome !== 'sent' && (
-        <span className="tia-unsupported__askrow">
-          <button type="button" className="tia-button tia-button--primary" disabled={state.sending}
-            data-action="site-request" onClick={() => void send()}>
-            {state.sending ? words.asking : words.ask}
-          </button>
-          <HelpTip text={words.help} topic={words.ask} />
-        </span>
-      )}
-      {state.outcome !== null && <p className="tia-feedback" role="status">{words.outcomes[state.outcome]}</p>}
-      {state.failed && <p className="tia-feedback" role="status">{COPY.panel.failed}</p>}
-    </div>
-  );
-}
-
-/** A page Autofill does not work on (v3 Phase 3): the sites it works on, and (v3 Phase 3b) asking TailorIT to support
- *  this one. v4 ui: the explanations are the "?" beside the heading. */
+/** A page Autofill does not work on (v3 Phase 3). A page on a site it works on that opened before it could read it, or
+ *  a company's own page with no frame of ours, says to reload (its explanation the "?" beside its heading). Any other:
+ *  v3.9.2 (E-7, E-8; the owner's image: "If link is not supported by TailorIT, just show as only attached image (don't
+ *  need to show supported sites)") one light-grey row, "Autofill Not Supported" and an underlined Submit Request: v3
+ *  Phase 3b's request that TailorIT support the site, the tab's host alone sent to TailorIT
+ *  (panel/siteRequest). What came of it shows under the row once asked; the link goes once sent. No list of sites, no
+ *  "?". */
 function Unsupported({ reload, ask }: { reload: 'ats' | 'site' | null;
   ask(): Promise<Answer<{ outcome: SiteRequestOutcome }>> }) {
   const headingId = useId();
   const words = COPY.panel.unsupported;
+  const asking = COPY.panel.siteRequest;
+  const [state, setState] = useState<{ sending: boolean; outcome: SiteRequestOutcome | null; failed: boolean }>(
+    { sending: false, outcome: null, failed: false });
   // A page on a supported site the extension did not see load: a reload is all it takes (v3 Phase 3 review). A
   // company's own page while the career sites act (v3 Phase 8 review, B10): a reload lets the sentinel read it.
   if (reload !== null) {
@@ -1030,24 +1018,25 @@ function Unsupported({ reload, ask }: { reload: 'ats' | 'site' | null;
       </section>
     );
   }
+  const send = async () => {
+    setState({ sending: true, outcome: null, failed: false });
+    const answer = await ask();
+    setState({ sending: false, outcome: answer.ok ? answer.data.outcome : null, failed: !answer.ok });
+  };
   return (
-    <section className="tia-unsupported" data-unsupported="" aria-labelledby={headingId}>
-      <div className="tia-unsupported__head">
-        <Icon name="info" size={20} className="tia-icon tia-unsupported__icon" />
-        <h2 className="tia-unsupported__title" id={headingId}>{words.heading}</h2>
-        <HelpTip text={COPY.mainView.unsupportedHelp} topic={words.heading} />
+    <section className="tia-unsupported-view" data-unsupported="" data-site-request={state.outcome ?? undefined}
+      aria-labelledby={headingId}>
+      <div className="tia-unsupported-row">
+        <h2 className="tia-unsupported-row__title" id={headingId}>{words.heading}</h2>
+        {state.outcome !== 'sent' && (
+          <button type="button" className="tia-unsupported-row__ask" disabled={state.sending} data-action="site-request"
+            onClick={() => void send()}>
+            {state.sending ? asking.asking : asking.ask}
+          </button>
+        )}
       </div>
-      <p className="tia-unsupported__intro">{words.intro}</p>
-      <ul className="tia-unsupported__sites">
-        {words.sites.map((site) => (
-          <li key={site.name} className="tia-unsupported__site">
-            <span className="tia-unsupported__name">{site.name}</span>
-            <span className="tia-unsupported__hosts">{site.hosts}</span>
-            {site.note === null ? null : <span className="tia-unsupported__note">{site.note}</span>}
-          </li>
-        ))}
-      </ul>
-      <AskForSite ask={ask} />
+      {state.outcome !== null && <p className="tia-feedback" role="status">{asking.outcomes[state.outcome]}</p>}
+      {state.failed && <p className="tia-feedback" role="status">{COPY.panel.failed}</p>}
     </section>
   );
 }
@@ -1075,6 +1064,37 @@ function PageStrip({ page }: { page: PageState | null }) {
     <p className="tia-strip" data-strip={page.support} data-tone="neutral">
       {page.support === 'no-form' ? COPY.strip.noForm : COPY.strip.none}
     </p>
+  );
+}
+
+/** v3.9.2 (E-6): the words the used-up strip says (TailorIT's, else the owner's), or null when it shows none. */
+function usedUpWords(check: ProfileCheck): string | null {
+  if (check.state !== 'read' || check.aiUsedUp === undefined) return null;
+  return check.aiUsedUp.message ?? COPY.mainView.aiUsedUp;
+}
+
+/** v3.9.2 (TailorIT's plan X-4, X-5; DECISIONS E-5, E-6; the owner: "In Autofill page, if there is no resume, show
+ *  `there is no resume yet, you should upload your resume at least 1` with red color as well. If usage is run all,
+ *  show `Today's AI use is used up: get extra credit, or use your own AI via MCP.` with red color."): the Autofill tab's
+ *  red strips, from the profile check (profile-check.ts): the account holds no resume, with Upload in TailorIT
+ *  (Documents › Resumes, in a new tab); its AI use is used up for today, in TailorIT's words. Each goes once the check,
+ *  asked again as the person comes back, says otherwise. Nothing while the check has not been read. */
+function Readiness({ check }: { check: ProfileCheck }) {
+  const usedUp = usedUpWords(check);
+  return (
+    <>
+      {check.state === 'read' && check.resumes === 'none' && (
+        <p className="tia-strip tia-strip--alert" data-strip="no-resume" data-tone="problem" role="status">
+          {COPY.mainView.noResumeYet}{' '}
+          <a href={TAILORIT_LINKS.resumes} target="_blank" rel="noreferrer" data-tailorit-link="resumes">
+            {COPY.mainView.uploadResume}
+          </a>
+        </p>
+      )}
+      {usedUp !== null && (
+        <p className="tia-strip tia-strip--alert" data-strip="ai-used-up" data-tone="problem" role="status">{usedUp}</p>
+      )}
+    </>
   );
 }
 

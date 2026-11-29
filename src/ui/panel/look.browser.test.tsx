@@ -3,16 +3,16 @@
  * brand header with the gear that opens the Settings view (radio cards, Save pinned at the bottom), problems only as
  * strips, no notice, the big Autofill with its constant name and a spinner while a run works (no Dry run, Continue or
  * Cancel buttons), "Ask custom question" as an outline button, the progress and the lists under them (Cancel on the
- * progress line while a run works), a page Autofill does not work on (its explanations in a "?"), the launcher brought
- * back, and the set-up view's step cards. The extension's page reads as TailorIT's: light only, on its canvas.
+ * progress line while a run works), a page Autofill does not work on (v3.9.2: one grey row with Submit Request), the
+ * launcher brought back, the set-up view's step cards, and (v3.9.2) the red strips and the warning tone. The extension's page reads as TailorIT's: light only, on its canvas.
  */
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { COPY } from '../../shared/copy';
 import { adoptPageStyles } from '../page/styles';
 import {
-  authStatus, button, click, createFakeWorker, formPage, frameReport, jobCard, manualClock, mount, row, SEEN_AT_ONCE, settle,
-  unmountAll,
+  authStatus, button, click, completeProfile, createFakeWorker, formPage, frameReport, jobCard, manualClock, mount, row,
+  SEEN_AT_ONCE, settle, unmountAll,
   type FakeWorker,
 } from '../ui.testkit';
 import { Panel } from './Panel';
@@ -98,7 +98,7 @@ describe('the side panel in TailorIT’s look', () => {
       .toEqual(['19px', '800', 'rgb(255, 255, 255)', 'rgb(20, 161, 192)', '12px']);
     expect(cta.getBoundingClientRect().width).toBeCloseTo(root.querySelector('main .tia-toolbar')!.getBoundingClientRect().width, 0);
   });
-  it("shows no tab to follow, a page Autofill does not work on with the sites it does, and the form found", async () => {
+  it("shows no tab to follow, a page Autofill does not work on as one grey row, and the form found", async () => {
     const noTab = await open(createFakeWorker({ activeTabId: null }), null);
     expect([...noTab.querySelectorAll<HTMLElement>('.tia-strip')].map((strip) => [strip.dataset.strip, strip.dataset.tone,
       strip.textContent])).toEqual([['no-tab', 'neutral', COPY.panel.noTab]]);
@@ -106,38 +106,42 @@ describe('the side panel in TailorIT’s look', () => {
     const elsewhere = createFakeWorker();
     elsewhere.script.pages.set(5, { support: 'none', platform: null, formKey: null });
     const unsupported = await open(elsewhere, 5);
-    const section = unsupported.querySelector<HTMLElement>('[data-unsupported]')!;
-    expect(section.querySelector('h2')?.textContent).toBe(COPY.panel.unsupported.heading);
-    // Workable is listed since v3 Phase 7a; Workday, iCIMS, Taleo, SuccessFactors and Oracle since v3 Phases 6 and 7b.
-    // Since the owner's snapshots of 2026-11-06 Workday's, iCIMS's and Oracle's application forms are read, each note
-    // saying what is left to the person, while Taleo's and SuccessFactors' still say their forms are to come;
-    // SmartRecruiters follows them, then the new ATSs of DESIGN-NEW-ATS (Phase 0), then jr7's four (INT-7).
-    expect([...section.querySelectorAll('.tia-unsupported__name')].map((name) => name.textContent))
-      .toEqual(['Greenhouse', 'Lever', 'Ashby', 'Workable', 'Workday', 'iCIMS', 'Taleo', 'SuccessFactors',
-        'Oracle Recruiting Cloud', 'SmartRecruiters', 'Jobvite', 'JazzHR', 'BambooHR', 'Rippling', 'Breezy HR', 'CareerPlug',
-        'Pinpoint', 'Paycor', 'HiBob', 'UltiPro (UKG Pro)', 'Dayforce', 'Paylocity', 'Dice', 'ClearCompany', 'ADP Workforce Now',
-        'UKG Ready', 'Paycom', 'JobDiva', 'Eightfold']);
-    // Each site's note as the copy writes it. The new ATSs (DESIGN-NEW-ATS §5): every one's adapter has landed (builders
-    // A, B and C), so none carries Phase 0's standard-rules draft note; nor does SmartRecruiters.
-    const notes = COPY.panel.unsupported.sites.map((site) => site.note);
-    expect([...section.querySelectorAll('.tia-unsupported__site')].map((site) => site.querySelector('.tia-unsupported__note')
-      ?.textContent ?? null)).toEqual(notes);
-    const [workday, icims, taleo, successFactors, oracle] = notes.slice(4, 9);
-    expect(notes.slice(0, 4)).toEqual([null, null, null, null]);
-    expect(notes.slice(9)).toEqual(Array(20).fill(null));
-    // Workday's, iCIMS's and Oracle's application forms are no longer "coming" (core-x, item 9, and the docs pass), and
-    // each says something of its own; Taleo's and SuccessFactors' share the note that they are.
-    for (const note of [workday, icims, oracle]) expect(note).not.toMatch(/coming/);
-    expect(new Set([workday, icims, oracle, taleo]).size).toBe(4);
-    expect(taleo).toMatch(/coming/);
-    expect(successFactors).toBe(taleo);
-    // The Phase 8 review (B10): it says where Company career sites works too; v4 ui: in the heading's "?".
-    expect(section.querySelector('.tia-unsupported__head [role="tooltip"]')?.textContent).toBe(COPY.mainView.unsupportedHelp);
-    expect(COPY.mainView.unsupportedHelp).toContain(COPY.panel.unsupported.embedded);
-    expect(section.querySelector('.tia-help')).toBeNull();
+    // v3.9.2 (E-7, E-8; the owner's image): one light-grey row, "Autofill Not Supported" on the left and an underlined
+    // "Submit Request" on the right; no icon, no "?", no list of sites, nothing else.
+    const section = unsupported.querySelector<HTMLElement>('section[data-unsupported=""]')!;
+    const rowBox = section.querySelector<HTMLElement>('.tia-unsupported-row')!;
+    const title = rowBox.querySelector<HTMLElement>('h2')!;
+    const ask = rowBox.querySelector<HTMLButtonElement>('button[data-action="site-request"]')!;
+    expect([title.textContent, ask.textContent, rowBox.textContent])
+      .toEqual(['Autofill Not Supported', 'Submit Request', 'Autofill Not SupportedSubmit Request']);
+    expect(section.getAttribute('aria-labelledby')).toBe(title.id);
+    expect(section.querySelector('svg, [data-helptip], [role="tooltip"], ul, li, .tia-button')).toBeNull();
+    const rowStyle = getComputedStyle(rowBox);
+    expect([rowStyle.display, rowStyle.justifyContent, rowStyle.backgroundColor, rowStyle.borderTopLeftRadius])
+      .toEqual(['flex', 'space-between', 'rgb(242, 242, 242)', '10px']);
+    const titleStyle = getComputedStyle(title);
+    expect([titleStyle.fontSize, titleStyle.fontWeight, titleStyle.color]).toEqual(['14px', '400', 'rgb(25, 25, 25)']);
+    const askStyle = getComputedStyle(ask);
+    expect([askStyle.textDecorationLine, askStyle.fontWeight, askStyle.color, askStyle.backgroundColor])
+      .toEqual(['underline', '500', 'rgb(25, 25, 25)', 'rgba(0, 0, 0, 0)']);
+    // The title left, the link right, on one line.
+    const titleBox = title.getBoundingClientRect();
+    const askBox = ask.getBoundingClientRect();
+    expect(titleBox.left).toBeLessThan(askBox.left);
+    expect(askBox.right).toBeCloseTo(rowBox.getBoundingClientRect().right - 14, 0);
+    expect(Math.abs(titleBox.top + titleBox.height / 2 - (askBox.top + askBox.height / 2))).toBeLessThan(2);
+    // No outcome line until it is pressed.
+    expect(section.querySelector('[role="status"]')).toBeNull();
     // Nothing to fill there: no Autofill, no custom question.
     expect(unsupported.querySelector('button.tia-cta')).toBeNull();
     expect(unsupported.querySelector('[data-ask]')).toBeNull();
+    // Submit Request is the request that TailorIT support the site: what came of it under the row; the link goes once
+    // sent.
+    await click(ask);
+    expect(elsewhere.sentOfType('panel/siteRequest')).toEqual([{ v: 1, type: 'panel/siteRequest', tabId: 5 }]);
+    expect(section.dataset.siteRequest).toBe('sent');
+    expect(section.querySelector('[role="status"]')?.textContent).toBe(COPY.panel.siteRequest.outcomes.sent);
+    expect(section.querySelector('button[data-action="site-request"]')).toBeNull();
     unmountAll();
 
     // A page on a supported site that opened before the extension could read it: reloading it is all it takes.
@@ -147,7 +151,7 @@ describe('the side panel in TailorIT’s look', () => {
     expect([reload.dataset.unsupported, reload.querySelector('h2')?.textContent,
       reload.querySelector('[role="tooltip"]')?.textContent])
       .toEqual(['reload', COPY.panel.unsupported.reloadHeading, COPY.panel.unsupported.reloadIntro]);
-    expect(reload.querySelector('.tia-unsupported__sites')).toBeNull();
+    expect(reload.querySelector('.tia-unsupported-row, button[data-action="site-request"]')).toBeNull();
     unmountAll();
 
     // A company's own page while Company career sites is on (the Phase 8 review, B10): a reload lets it be read.
@@ -367,8 +371,15 @@ describe('the side panel in TailorIT’s look', () => {
     const go = setup.querySelector<HTMLElement>('[data-step="account"] .tia-step__pill--go')!;
     expect([getComputedStyle(go).backgroundColor, getComputedStyle(go).color, getComputedStyle(go).borderTopLeftRadius])
       .toEqual(['rgb(25, 25, 25)', 'rgb(255, 255, 255)', '999px']);
+    // v3.9.2 (E-1): step 1's card holds its consent line under the row (a card's corners, then), left-aligned, as dark
+    // as the text; step 2's card is a pill.
     const step = setup.querySelector<HTMLElement>('[data-step="account"]')!;
-    expect(getComputedStyle(step).borderTopLeftRadius).toBe('999px');
+    expect(getComputedStyle(step).borderTopLeftRadius).toBe('16px');
+    const line = step.querySelector<HTMLElement>('[data-consent-fold] summary')!;
+    expect([getComputedStyle(line).textAlign, getComputedStyle(line).color, getComputedStyle(line).fontWeight])
+      .toEqual(['left', 'rgb(25, 25, 25)', '600']);
+    expect(line.getBoundingClientRect().top).toBeGreaterThanOrEqual(go.getBoundingClientRect().bottom);
+    expect(getComputedStyle(setup.querySelector<HTMLElement>('[data-step="profile"]')!).borderTopLeftRadius).toBe('999px');
     const startButton = setup.querySelector<HTMLButtonElement>('button[data-action="start-applying"]')!;
     expect([startButton.disabled, getComputedStyle(startButton).backgroundColor, startButton.textContent])
       .toEqual([true, 'rgb(242, 242, 242)', COPY.setup.start]);
@@ -378,5 +389,21 @@ describe('the side panel in TailorIT’s look', () => {
     await settle();
     const done = setup.querySelector<HTMLElement>('[data-step="account"] .tia-step__pill--done')!;
     expect([getComputedStyle(done).backgroundColor, done.querySelector('svg') !== null]).toEqual(['rgb(20, 161, 192)', true]);
+    expect(getComputedStyle(step).borderTopLeftRadius).toBe('999px');
+    // v3.9.2 (E-4): step 2's GO, a link now, is the same dark pill: white, no underline.
+    const link = setup.querySelector<HTMLAnchorElement>('a[data-step-action="profile"].tia-step__pill--go');
+    // The profile is complete here: step 2 is done. With one that is not, its GO is the link.
+    expect(link).toBeNull();
+  });
+
+  it('draws step 2’s GO link as the dark GO pill (v3.9.2, E-4)', async () => {
+    const worker = createFakeWorker();
+    worker.script.profile = completeProfile({ contact: { ...completeProfile().contact, phone: { number: '', country: null,
+      extension: '', type: null } } });
+    const root = await open(worker, 5);
+    const link = root.querySelector<HTMLAnchorElement>('[data-step="profile"] a.tia-step__pill--go')!;
+    const style = getComputedStyle(link);
+    expect([style.backgroundColor, style.color, style.borderTopLeftRadius, style.textDecorationLine, style.height,
+      style.fontWeight]).toEqual(['rgb(25, 25, 25)', 'rgb(255, 255, 255)', '999px', 'none', '32px', '800']);
   });
 });

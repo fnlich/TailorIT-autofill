@@ -659,3 +659,23 @@ describe('v3.9.1 FIX-EXT: POST /jobs, the address Add sends', () => {
   });
 });
 // ── end v3.9.1 ──
+
+// v3.9.2 (TailorIT's plan X-5): GET /ai/usage, whether the person's AI use is used up for today.
+describe('v3.9.2: GET /ai/usage', () => {
+  it('reads { usedUp, message } with the token, no body, and an older TailorIT’s 404 as not-found', async () => {
+    const { server, tailorit } = client();
+    const words = "Today's AI use is used up: get extra credit, or use your own AI via MCP.";
+    tailorit.reply('GET /api/autofill/ai/usage', { json: { usedUp: true, message: words } });
+    expect(await server.aiUsage()).toEqual({ ok: true, value: { usedUp: true, message: words } });
+    const [request] = tailorit.requests;
+    expect([request!.method, request!.path, request!.init.credentials, request!.body ?? null])
+      .toEqual(['GET', '/api/autofill/ai/usage', 'omit', null]);
+    expect(request!.headers.authorization).toBe(`Bearer ${GOLDEN_TOKEN}`);
+    tailorit.reply('GET /api/autofill/ai/usage', { json: { usedUp: false, message: null } });
+    expect(await server.aiUsage()).toEqual({ ok: true, value: { usedUp: false, message: null } });
+    tailorit.reply('GET /api/autofill/ai/usage', { json: { usedUp: 'yes' } });
+    expect(await server.aiUsage()).toMatchObject({ ok: false, failure: 'bad-answer' });
+    const older = client();
+    expect(await older.server.aiUsage()).toMatchObject({ ok: false, failure: 'not-found', status: 404 });
+  });
+});

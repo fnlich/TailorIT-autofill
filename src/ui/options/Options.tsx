@@ -4,7 +4,9 @@
  * the stored settings the answer carries; a refused save shows the settings as they were. TailorIT's look: its mark
  * and wordmark over white cards on its canvas, native checkboxes and radios in its ink.
  *
- * - Connection: the first-run disclosure, always above Connect while not connected; Connect (auth/startPairing) and
+ * - Connection: the first-run disclosure, always above Connect while not connected (v3.9.2, E-2: one consent line, "By
+ *   pressing Connect to TailorIT you agree to TailorIT Autofill's notice.", the notice folded under it, as the set-up
+ *   view's GO has it: ui/page/disclosure.tsx ConsentFold); Connect (auth/startPairing) and
  *   the pairing's countdown; the typed code (auth/redeemCode); "Connected as …" and Disconnect (auth/disconnect);
  *   expired, revoked, a version mismatch and refused storage access, each said in plain words.
  * - Modes (v3 Phase 3, settings version 4: src/ui/page/modes.tsx, also in the side panel's gear menu): Sign-in
@@ -62,7 +64,7 @@ import type { PagePlatform } from '../../platform/types';
 import { COPY } from '../../shared/copy';
 import { SITES_MATCH } from '../../shared/hosts';
 import { LogoMark, Wordmark } from '../brand/Logo';
-import { DisclosureChanged, DisclosureText } from '../page/disclosure';
+import { ConsentFold, DisclosureChanged } from '../page/disclosure';
 import { HelpTip } from '../page/HelpTip';
 import { request } from '../page/request';
 import { AgentStatusLine, useAgentStatus, type AgentState } from '../page/agent';
@@ -275,10 +277,9 @@ function Connection({ platform, auth, now, frames }: {
               {status.connection === 'expired' && <p className="tia-warning">{TEXT.connection.expired}</p>}
               {status.connection === 'revoked' && <p className="tia-warning">{TEXT.connection.revoked}</p>}
               <div className="tia-disclosure" data-disclosure="">
-                <h3 className="tia-disclosure__title">{TEXT.connection.disclosureHeading}</h3>
-                {/* v3.2 EXT (E5): the summary, the full notice one click away. */}
-                <DisclosureText />
-                <p className="tia-disclosure__consent">{TEXT.connection.consentLine}</p>
+                {/* v3.2 EXT (E5): the summary, the full notice one click away. v3.9.2 (E-2): both folded under the one
+                    consent line, as the set-up view's GO has it. */}
+                <ConsentFold button={TEXT.connection.connect} />
               </div>
               <div className="tia-row-of-buttons">
                 <button type="button" className="tia-button tia-button--primary" disabled={working} onClick={() => void connect()}>
