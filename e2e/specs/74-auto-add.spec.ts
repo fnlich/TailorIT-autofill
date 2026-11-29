@@ -2,9 +2,9 @@
  * v3.9.1 (TailorIT's v391 AUTO; its SP PLAN X-a, X-e, X-f, X-g; the owner: "In extension, the link is supported by
  * TailorIT, it will report the link to server automatically. so the job will be added") end to end, against the mock
  * TailorIT (POST /jobs/report: the extension's contract outside the autofill folder), on made-up companies' pages:
- * - a SmartRecruiters posting the person opens is sent to TailorIT by itself, by its address alone (the posting's
- *   canonical address, no tracking parameter), once: its reload sends nothing more; the side panel's card offers Add
- *   on it (SmartRecruiters: a platform TailorIT reads, which Add needed before);
+ * - a SmartRecruiters posting the person opens is sent to TailorIT by itself, by its address alone (as its link writes
+ *   it, no tracking parameter: FIX-EXT D1), once: its reload sends nothing more; the side panel's card offers Add on it
+ *   (SmartRecruiters: a platform TailorIT reads, which Add needed before);
  * - a page that is no posting is never sent; a Bullhorn career portal on a staffing firm's own site is sent with its
  *   #/jobs/<id>, a move of its fragment to another job too;
  * - with Options › Job postings › "Add new jobs I open to TailorIT automatically" off, nothing is sent by itself;
@@ -33,7 +33,9 @@ const test = base.extend({
 });
 
 const SR_POSTING = 'https://jobs.smartrecruiters.com/BrindlewoodLabs/744000100000777-robotics-engineer?trid=e2e-0a1b';
-const SR_ADDRESS = 'https://jobs.smartrecruiters.com/BrindlewoodLabs/744000100000777';
+// v3.9.1 FIX-EXT (D1): the posting as its link writes it, cut to what names it (its query dropped).
+const SR_ADDRESS = 'https://jobs.smartrecruiters.com/BrindlewoodLabs/744000100000777-robotics-engineer';
+const SR_CANONICAL = 'https://jobs.smartrecruiters.com/BrindlewoodLabs/744000100000777';
 const SR_OTHER = 'https://jobs.smartrecruiters.com/BrindlewoodLabs/744000100000778-field-technician';
 const PORTAL = 'https://www.northwind-staffing.example/wp-content/plugins/bullhorn-oscp/?jr_id=e2e-6af7';
 const PORTAL_SITE = 'https://www.northwind-staffing.example/wp-content/plugins/bullhorn-oscp/';
@@ -41,6 +43,7 @@ const PLAIN = 'https://www.orchardvale.example/about';
 const ROUTES = {
   [SR_POSTING]: 'fixtures/synthetic/auto-add/smartrecruiters-posting.html',
   [SR_ADDRESS]: 'fixtures/synthetic/auto-add/smartrecruiters-posting.html',
+  [SR_CANONICAL]: 'fixtures/synthetic/auto-add/smartrecruiters-posting.html',
   [SR_OTHER]: 'fixtures/synthetic/auto-add/smartrecruiters-posting.html',
   [PORTAL]: 'fixtures/synthetic/auto-add/bullhorn-portal.html',
   [PLAIN]: 'fixtures/synthetic/auto-add/plain-page.html',

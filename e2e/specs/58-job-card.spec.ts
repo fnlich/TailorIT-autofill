@@ -26,9 +26,6 @@ import type { RouteLog } from '../routes.ts';
 const FORM = 'fixtures/synthetic/policy-apply.html';
 /** A Lever posting TailorIT can add from (its id is a posting id). */
 const at = (id: string) => `https://jobs.lever.co/tailorit-fixture/00000000-0000-4000-8000-0000000058${id}/apply`;
-// The snapshot build of 2026-11-06 (core pass Z1, item 37): TailorIT is asked with the posting's canonical address,
-// its own (adapters/tailorit-address.ts): a Lever application form's posting page.
-const postingOf = (url: string) => url.replace(/\/apply$/, '');
 const LOOKUP = 'POST /api/autofill/lookup';
 const ADD = 'POST /api/autofill/jobs';
 const DRAFT = 'POST /api/autofill/ai/draft';
@@ -105,7 +102,9 @@ test.describe('the job card', () => {
     await expect(card.locator('[data-job-outcome]')).toHaveText(COPY.job.addOutcomes.added);
     await expect(card).toHaveAttribute('data-job-state', 'found');
     await expect(card.locator('.tia-job__title')).toHaveText('Staff Platform Engineer');
-    expect(await bodies(ADD)).toEqual([{ url: postingOf(url) }]);
+    // v3.9.1 FIX-EXT (D1): a page TailorIT's posting patterns name goes as its link writes it, cut to what names the
+    // posting (a Lever application form keeps its /apply, which TailorIT reads); before, the posting's canonical address.
+    expect(await bodies(ADD)).toEqual([{ url }]);
     // The add's own lookup became the card: no lookup after it.
     expect(await mock.requestsTo(LOOKUP)).toHaveLength(1);
   });
