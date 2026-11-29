@@ -7,18 +7,34 @@
  * Undo proofs: drop index.ts's onAddress listener and the first test fails; read the setting as off when absent and it
  * fails too; let a private tab through and the private test fails; send tailoritAddressOf's address for Bullhorn and the
  * fragment test fails.
+ * v3.9.1 FIX-EXT (TailorIT's SP v391 FIXES D1, D7; the review's ext-H1 (a), M1, M2, L3): the address sent is the
+ * pattern's (every posting-links.json example's `address`, with made-up extra parameters and a fragment dropped; a
+ * SmartRecruiters uuid whose first group is all digits kept; Dayforce's locale kept), for the report and the card's Add;
+ * a fingerprint is kept for a posting sent only, one a day old leaves storage.session at the next read or write, or at
+ * the alarm, and a posting's page and its application's page are one posting. Undo proofs: send tailoritAddressOf's
+ * address again and "the address sent" fails on the sapsf, Taleo Business Edition, SmartRecruiters and Dayforce
+ * examples; mark a posting a frame looked up and "keeps no fingerprint" fails; filter on read without writing back and
+ * "prunes on read" fails; drop the alarm and "drops a day-old fingerprint at the alarm" fails; hash the address sent
+ * instead of its posting key and "one posting" fails.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { tailoritAddressOf } from '../adapters/tailorit-address';
+import { postingPatternOf } from '../contract/tailorit-extension';
+import postingLinks from '../contract/tailorit-extension/v1/fixtures/posting-links.json';
 import { DISCLOSURE_VERSION } from '../shared/stored';
-import { AUTO_ADD_LIMIT, AUTO_ADD_OFF_KEY, AUTO_ADD_SEEN_KEY, AUTO_ADD_SEEN_MS, reportAddressOf } from './auto-add';
+import { AUTO_ADD_ALARM, AUTO_ADD_LIMIT, AUTO_ADD_OFF_KEY, AUTO_ADD_SEEN_KEY, AUTO_ADD_SEEN_MS, postingKeyOf, reportAddressOf }
+  from './auto-add';
 import { AUTO_ADD_KEY, addNewJobsAutomatically, setAddNewJobsAutomatically } from './auto-add-setting';
+import { addAddressOf } from './posting-address';
 import { contentSender, LEVER_URL, pageSender, startTestWorker, tokenRecord, type TestWorker, type TestWorkerOptions } from './worker.testkit';
 
 const REPORT = 'POST /api/autofill/jobs/report';
 const SR = 'https://jobs.smartrecruiters.com/AcmeRobotics1/744000100000001-robotics-engineer?trid=0a1b2c3d';
-const SR_ADDRESS = 'https://jobs.smartrecruiters.com/AcmeRobotics1/744000100000001';
+// FIX-EXT D1: the posting as its link writes it (the title's words in the path kept), its query dropped.
+const SR_ADDRESS = 'https://jobs.smartrecruiters.com/AcmeRobotics1/744000100000001-robotics-engineer';
 const DAYFORCE = 'https://jobs.dayforcehcm.com/en-US/acmeinsurance/CANDIDATEPORTAL/jobs/2468?jr_id=6b04';
+const DAYFORCE_ADDRESS = 'https://jobs.dayforcehcm.com/en-US/acmeinsurance/CANDIDATEPORTAL/jobs/2468';
 const BULLHORN = 'https://www.northwind-staffing.dev/wp-content/plugins/bullhorn-oscp/?jr_id=6af7a6088242286400647607#/jobs/188';
 const BULLHORN_ADDRESS = 'https://www.northwind-staffing.dev/wp-content/plugins/bullhorn-oscp/#/jobs/188';
 
@@ -85,10 +101,8 @@ describe('the automatic job adds (v3.9.1)', () => {
     expect(sent(worker)).toEqual([]);
     await updated(5, { url: BULLHORN });
     await updated(5, { url: DAYFORCE });
-    // Dayforce's page by its address as every request names it (the guest application's first step: adapters'
-    // tailoritAddressOf), which TailorIT cleans to the posting.
-    expect(sent(worker)).toEqual([{ url: BULLHORN_ADDRESS },
-      { url: 'https://jobs.dayforcehcm.com/en-US/acmeinsurance/CANDIDATEPORTAL/jobs/2468/apply/manualApplication?applicationSource=Manual' }]);
+    // FIX-EXT D1 (the review's M2): Dayforce's posting as its link writes it (its locale, no guest application step).
+    expect(sent(worker)).toEqual([{ url: BULLHORN_ADDRESS }, { url: DAYFORCE_ADDRESS }]);
   });
 
   it('sends nothing with the setting off, disconnected, before the disclosure is acknowledged, or without jobs:add', async () => {
@@ -162,12 +176,17 @@ describe('the automatic job adds (v3.9.1)', () => {
     };
     await worker.deliver({ v: 1, type: 'panel/job', tabId: 7 }, pageSender());
     await updated(7, { url: LEVER_URL });
+    await updated(7, { status: 'complete' }, { url: LEVER_URL });
     expect(sent(worker)).toEqual([]);
-    // Known for the day: another tab's page of the same posting sends nothing either; another posting goes.
+    // FIX-EXT D7 (the review's L3): no fingerprint for a posting not sent. Another tab, whose frames looked nothing up,
+    // sends it (TailorIT answers that it has the job: `queued: false`), and that one is kept for the day.
+    expect((await fakeBrowser.storage.session.get(AUTO_ADD_SEEN_KEY))[AUTO_ADD_SEEN_KEY]).toBeUndefined();
+    worker.tailorit.reply(REPORT, { status: 200, json: { queued: false } });
     await updated(8, { url: LEVER_URL });
-    expect(sent(worker)).toEqual([]);
+    await updated(9, { url: LEVER_URL });
+    expect(sent(worker)).toEqual([{ url: LEVER_URL }]);
     await updated(7, { url: SR });
-    expect(sent(worker)).toEqual([{ url: SR_ADDRESS }]);
+    expect(sent(worker)).toEqual([{ url: LEVER_URL }, { url: SR_ADDRESS }]);
   });
 
   it("stops at TailorIT's 403 (a connection that may not add jobs) until the token changes", async () => {
@@ -185,15 +204,252 @@ describe('the automatic job adds (v3.9.1)', () => {
   });
 });
 
-describe('the address sent (reportAddressOf)', () => {
-  it("is TailorIT's address of the page while it names the posting, else the pattern's own form", () => {
-    expect(reportAddressOf(SR)?.address).toBe(SR_ADDRESS);
-    expect(reportAddressOf(BULLHORN)?.address).toBe(BULLHORN_ADDRESS);
-    expect(reportAddressOf('https://job-boards.greenhouse.io/embed/job_app?for=acmerobotics&validityToken=Zq81&token=4012345679')?.address)
-      .toBe('https://job-boards.greenhouse.io/acmerobotics/jobs/4012345679');
-    expect(reportAddressOf('https://www.example.com/jobs/1')).toBeNull();
+// ── v3.9.1 FIX-EXT (D1; the review's ext-H1 (a), M1, M2; its probes 1-3) ──
+type PostingLink = { url: string; kind: string | null; address: string | null };
+const LINKS = (postingLinks as { cases: PostingLink[] }).cases;
+const POSITIVE = LINKS.filter((link): link is PostingLink & { kind: string; address: string } => link.kind !== null);
+
+/** `url` with made-up parameters a posting's address never carries (an email, SuccessFactors' session crumb, a tracking
+ *  id), and a fragment (after the posting's own fragment route, where it has one). */
+function withExtras(url: string): string {
+  const parsed = new URL(url);
+  parsed.searchParams.append('email', 'ada.lovelace@example.com');
+  parsed.searchParams.append('_s.crb', 'MADEUPCRUMB');
+  parsed.searchParams.append('utm_source', 'MADEUPSOURCE');
+  parsed.hash = parsed.hash === '' ? '#MADEUPFRAG' : `${parsed.hash}?x=MADEUPFRAG`;
+  return parsed.href;
+}
+const EXTRAS = ['ada.lovelace', 'MADEUPCRUMB', 'MADEUPSOURCE', 'MADEUPFRAG'];
+
+describe('the address sent, by the report and by the card\'s Add (FIX-EXT D1)', () => {
+  it("is each posting-links.json example's address, for the report and for Add, extra parameters and fragments dropped", () => {
+    expect(POSITIVE.length).toBeGreaterThan(100);
+    for (const { url, kind, address } of POSITIVE) {
+      for (const page of [url, withExtras(url)]) {
+        const report = reportAddressOf(page);
+        expect(report?.pattern.kind ?? null, page).toBe(kind);
+        expect(report?.address, page).toBe(address);
+        expect(addAddressOf(page), page).toBe(address);
+        for (const extra of EXTRAS) expect(report?.address, page).not.toContain(extra);
+      }
+    }
+    // A link TailorIT's patterns do not name is never reported.
+    for (const { url } of LINKS.filter((link) => link.kind === null)) expect(reportAddressOf(url), url).toBeNull();
+  });
+
+  it('keeps the parts that name the posting on the hosts tailoritAddressOf has no parser for (the review\'s probe 3)', () => {
+    const extras = '&_s.crb=SECRETCRUMB&email=LEAKMAIL#LEAKFRAG';
+    for (const [page, address] of [
+      ['https://career12.sapsf.com/career?career_ns=job_listing&company=AcmeCo&career_job_req_id=4821' + extras,
+        'https://career12.sapsf.com/career?career_ns=job_listing&company=AcmeCo&career_job_req_id=4821'],
+      ['https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?org=ACME&cws=3&rid=2741&utm_source=LinkedIn' + extras,
+        'https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?org=ACME&cws=3&rid=2741'],
+      ['https://secure7.saashr.com/ta/AcmeCo21.careers?ShowJob=987654321' + extras,
+        'https://secure7.saashr.com/ta/AcmeCo21.careers?ShowJob=987654321'],
+    ] as const) {
+      // What the extension names other requests by keeps the whole address on these hosts: not what is sent here.
+      expect(tailoritAddressOf(page), page).toContain('SECRETCRUMB');
+      expect(reportAddressOf(page)?.address, page).toBe(address);
+      expect(addAddressOf(page), page).toBe(address);
+    }
+  });
+
+  it("keeps a SmartRecruiters uuid whose first group is all digits, and Dayforce's locale", () => {
+    for (const [page, address] of [
+      ['https://jobs.smartrecruiters.com/AcmeRobotics1/11111111-2222-4333-8444-555555555555?jr_id=6a5961a3',
+        'https://jobs.smartrecruiters.com/AcmeRobotics1/11111111-2222-4333-8444-555555555555'],
+      ['https://jobs.smartrecruiters.com/Versant3/12345678-07d9-4784-b561-607e8a5ab80e#x',
+        'https://jobs.smartrecruiters.com/Versant3/12345678-07d9-4784-b561-607e8a5ab80e'],
+      ['https://jobs.dayforcehcm.com/en-GB/acmeinsurance/candidateportal/jobs/2468?jr_id=6b04',
+        'https://jobs.dayforcehcm.com/en-GB/acmeinsurance/candidateportal/jobs/2468'],
+      ['https://jobs.dayforcehcm.com/fr-CA/acmeinsurance/candidateportal/jobs/2468?source=LinkedIn',
+        'https://jobs.dayforcehcm.com/fr-CA/acmeinsurance/candidateportal/jobs/2468'],
+    ] as const) {
+      expect(reportAddressOf(page)?.address, page).toBe(address);
+      expect(addAddressOf(page), page).toBe(address);
+    }
+  });
+
+  it('names a page no pattern names for Add as before v3.9.1 (tailoritAddressOf), and reports none', () => {
+    for (const page of ['https://jobs.lever.co/tailorit-fixture/job-card-elsewhere/apply?lever-source=x',
+      'https://careers.acme-robotics.dev/jobs/robotics-engineer?gh_jid=4012345678&utm_source=x',
+      'https://www.dice.com/job-applications/3a06d5dd-fb34-4b05-b96c-47bf093651e0/wizard']) {
+      expect(reportAddressOf(page), page).toBeNull();
+      expect(addAddressOf(page), page).toBe(tailoritAddressOf(page));
+    }
+  });
+
+  // The review's probes 2 and 3 (made-up companies): link forms and host variants the patterns take, each with a
+  // made-up secret parameter and fragment. Whatever a pattern names (or, once TailorIT narrows a host, no longer
+  // names), nothing of those reaches the address sent or Add's.
+  it('sends none of a made-up secret parameter or fragment on any link form or host variant (the review\'s probes 2, 3)', () => {
+    const secrets = '_s.crb=SECRETCRUMB&email=LEAKMAIL#LEAKFRAG';
+    const forms = [
+      'https://jobs.smartrecruiters.com/AcmeRobotics1/74b92769-07d9-4784-b561-607e8a5ab80e',
+      'https://jobs.smartrecruiters.com/oneclick-ui/company/AcmeRobotics1/publication/74b92769-07d9-4784-b561-607e8a5ab80e?dcr_ci=AcmeRobotics1&jr_id=6a5961a3686b4755d1e104e2',
+      'https://jobs.smartrecruiters.com/oneclick-ui/company/AcmeRobotics1/publication/12345678-07d9-4784-b561-607e8a5ab80e?dcr_ci=AcmeRobotics1',
+      'https://jobs.smartrecruiters.com/external-referrals/company/AcmeRobotics1/publication/74b92769-07d9-4784-b561-607e8a5ab80e?trid=abc',
+      'https://jobs.smartrecruiters.com/AcmeRobotics1/744000012345678-some-title?trid=abc',
+      'https://jobs.dayforcehcm.com/fr-CA/northwindtraders/NWTCorporateCareers/jobs/10501?source=LinkedIn',
+      'https://jobs.dover.com/acme-robotics/bcfaf4f9-199a-47f5-9c02-023c1127efd6?src=abc',
+      'https://app.dover.com/apply/acme-robotics/bcfaf4f9-199a-47f5-9c02-023c1127efd6',
+      'https://acme-robotics.dover.com/acme-robotics/bcfaf4f9-199a-47f5-9c02-023c1127efd6',
+      'https://performancemanager4.successfactors.com/career?career_ns=job_listing&company=AcmeCo&career_job_req_id=4821',
+      'https://career5.successfactors.eu/career?career_ns=job_listing&company=AcmeCo&career_job_req_id=4821',
+      'https://hcm22.sapsf.com/career?career_ns=job_listing&company=AcmeCo&career_job_req_id=4821',
+      'https://career4.successfactors.com/career?career_ns=job_listing&company=AcmeCo&career_job_req_id=4821',
+      'https://secure7.saashr.com/ta/AcmeCo21.careers?ShowJob=987654321',
+      'https://secure7.saashr.com/ta/7300001.careers?ShowJob=987654321',
+      'https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=512345678&lang=en-US',
+      'https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?org=ACME&cws=3&rid=2741',
+      'https://acme.taleo.net/careersection/ext/jobdetail.ftl?job=2600417X&lang=en',
+      'https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=abc&jobId=123',
+      'https://acmerobotics.rec.pro.ukg.net/ACM1001ACME/JobBoard/0f6c1a2b-3d4e-4f50-8a61-7b8c9d0e1f23/OpportunityDetail?opportunityId=5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d',
+      'https://acme-robotics.eightfold.ai/careers?pid=1000000000001',
+      'https://acme.careers.hibob.com/jobs/0b9a5f7e-1c2d-4e3f-8a9b-0c1d2e3f4a5b',
+      'https://acme.jibeapply.com/jobs/123',
+      'https://acme.isolvedhire.com/jobs/123',
+      'https://acme.applicantpro.com/jobs/123.html',
+      'https://careers.hireology.com/acme/123/description',
+      'https://acme.careerplug.com/jobs/123',
+      'https://acme.bamboohr.com/careers/12',
+      'https://acme.zohorecruit.eu/jobs/Careers/123456789',
+      'https://www.join.com/companies/acme/123',
+      'https://acme.avature.net/careers/JobDetail/123',
+      'https://jobs.gem.com/acme/abcdef12',
+      'https://acme.recruitee.com/o/engineer',
+      'https://acme.teamtailor.com/jobs/123-eng',
+      'https://www.recruiterflow.com/acme/jobs/12',
+      'https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/77',
+      'https://www.northwind-staffing.dev/wp-content/plugins/bullhorn-oscp/#/jobs/188',
+    ];
+    let named = 0;
+    for (const form of forms) {
+      const [base, fragment = ''] = form.split('#');
+      const page = `${base}${base!.includes('?') ? '&' : '?'}${secrets.replace('#LEAKFRAG', '')}#${fragment === '' ? 'LEAKFRAG' : `${fragment}?x=LEAKFRAG`}`;
+      const report = reportAddressOf(page);
+      // A page no pattern names is never reported (nor offered Add on these platforms).
+      if (report === null) continue;
+      named += 1;
+      for (const address of [report.address, addAddressOf(page)]) {
+        for (const secret of ['SECRETCRUMB', 'LEAKMAIL', 'LEAKFRAG']) expect(address, page).not.toContain(secret);
+      }
+    }
+    expect(named).toBeGreaterThan(25);
   });
 });
+
+// ── v3.9.1 FIX-EXT (D7; the review's ext-L2, L3) ──
+describe('the fingerprints this browser keeps (FIX-EXT D7)', () => {
+  const seenOf = async () => (await fakeBrowser.storage.session.get(AUTO_ADD_SEEN_KEY))[AUTO_ADD_SEEN_KEY] as
+    Array<{ h: string; at: number }> | undefined;
+  const alarmOf = () => fakeBrowser.alarms.get(AUTO_ADD_ALARM);
+  /** Chrome fires AUTO_ADD_ALARM at `now`, and the worker's handling settles. */
+  const fire = async (now: number) => {
+    await fakeBrowser.alarms.onAlarm.trigger({ name: AUTO_ADD_ALARM, scheduledTime: now, persistAcrossSessions: false });
+    for (let tick = 0; tick < 40; tick += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  it('keeps one only for a posting sent: none after a failure, an older TailorIT or a refusal', async () => {
+    const worker = await startTestWorker({ token: tokenRecord(), autoAdd: true });
+    worker.tailorit.reply(REPORT, { status: 503, json: { error: { code: 'internal', message: 'x' } } }, { once: true });
+    await updated(5, { url: SR });
+    expect(sent(worker)).toHaveLength(1);
+    expect(await seenOf()).toBeUndefined();
+    expect(await alarmOf()).toBeUndefined();
+    await updated(5, { url: DAYFORCE });
+    expect(sent(worker)).toHaveLength(2);
+    expect(await seenOf()).toBeUndefined();
+    const refused = await startTestWorker({ token: tokenRecord(), autoAdd: true });
+    refused.tailorit.reply(REPORT, { status: 403, json: { error: { code: 'forbidden', message: 'No.' } } }, { once: true });
+    await updated(5, { url: SR });
+    expect(sent(refused)).toHaveLength(1);
+    expect(await seenOf()).toBeUndefined();
+  });
+
+  it('prunes a day-old one at the next read, and at the next write', async () => {
+    const worker = await connected();
+    const old = { h: 'a'.repeat(32), at: worker.clock.now - AUTO_ADD_SEEN_MS - 1 };
+    const fresh = { h: 'b'.repeat(32), at: worker.clock.now - 1000 };
+    await fakeBrowser.storage.session.set({ [AUTO_ADD_SEEN_KEY]: [old, fresh] });
+    // A write: a posting sent; the day-old one goes with it.
+    await updated(5, { url: SR });
+    expect(sent(worker)).toHaveLength(1);
+    const written = (await seenOf())!;
+    expect(written).toHaveLength(2);
+    expect(written[0]).toEqual(fresh);
+    const mine = written[1]!;
+    expect(mine.at).toBe(worker.clock.now);
+    // A read alone: the same posting again (sent today, so nothing is written for it); a day-old one goes all the same.
+    await fakeBrowser.storage.session.set({ [AUTO_ADD_SEEN_KEY]: [old, fresh, mine] });
+    await updated(6, { url: SR });
+    expect(sent(worker)).toHaveLength(1);
+    expect(await seenOf()).toEqual([fresh, mine]);
+    // A list that does not read leaves too.
+    await fakeBrowser.storage.session.set({ [AUTO_ADD_SEEN_KEY]: 'not a list' });
+    await updated(6, { url: DAYFORCE });
+    expect(sent(worker)).toHaveLength(2);
+    expect((await seenOf())!).toHaveLength(1);
+  });
+
+  it('drops a day-old one at the alarm, when no posting is opened, and clears the alarm with the last', async () => {
+    const worker = await connected();
+    await updated(5, { url: SR });
+    expect(await seenOf()).toHaveLength(1);
+    // The alarm is set for when the oldest turns a day old.
+    expect((await alarmOf())?.periodInMinutes).toBe(AUTO_ADD_SEEN_MS / 60_000);
+    worker.clock.now += 6 * 60 * 60_000;
+    await updated(5, { url: DAYFORCE });
+    expect(sent(worker)).toHaveLength(2);
+    // Still set for the first one's day: eighteen hours on now.
+    expect((await alarmOf())?.periodInMinutes).toBe(18 * 60);
+    worker.clock.now += AUTO_ADD_SEEN_MS - 6 * 60 * 60_000 + 1;
+    await fire(worker.clock.now);
+    expect(await seenOf()).toHaveLength(1);
+    // The next alarm: when the second turns a day old (six hours on).
+    expect((await alarmOf())?.periodInMinutes).toBeCloseTo(6 * 60, 3);
+    worker.clock.now += 6 * 60 * 60_000;
+    await fire(worker.clock.now);
+    expect(await seenOf()).toBeUndefined();
+    expect(await alarmOf()).toBeUndefined();
+    // An alarm with nothing kept does nothing.
+    await fire(worker.clock.now);
+    expect(await seenOf()).toBeUndefined();
+  });
+
+  it("sends a posting once a day whichever of its pages the person opens (its application's, another locale)", async () => {
+    const worker = await connected();
+    for (const page of ['https://jobs.lever.co/acmerobotics/0b9a5f7e-1c2d-4e3f-8a9b-0c1d2e3f4a5b?lever-source=x',
+      'https://jobs.lever.co/acmerobotics/0b9a5f7e-1c2d-4e3f-8a9b-0c1d2e3f4a5b/apply',
+      'https://jobs.dayforcehcm.com/en-GB/acmeinsurance/candidateportal/jobs/2468',
+      'https://jobs.dayforcehcm.com/fr-CA/acmeinsurance/candidateportal/jobs/2468/apply/manualApplication',
+      'https://acmehealth.taleo.net/careersection/acme_external/jobdetail.ftl?job=2600417X',
+      'https://acmehealth.taleo.net/careersection/acme_external/jobapply.ftl?job=2600417X&lang=en']) {
+      await updated(5, { url: page });
+    }
+    expect(sent(worker).map((body) => body.url)).toEqual([
+      'https://jobs.lever.co/acmerobotics/0b9a5f7e-1c2d-4e3f-8a9b-0c1d2e3f4a5b',
+      'https://jobs.dayforcehcm.com/en-GB/acmeinsurance/candidateportal/jobs/2468',
+      'https://acmehealth.taleo.net/careersection/acme_external/jobdetail.ftl?job=2600417X']);
+    // Two postings of one Bullhorn portal are two (its #/jobs/<id> names the posting).
+    const portal = await connected();
+    await updated(5, { url: BULLHORN });
+    await updated(5, { url: BULLHORN.replace('#/jobs/188', '#/jobs/190') });
+    expect(sent(portal)).toHaveLength(2);
+  });
+
+  it('keys a posting by its address as tailoritAddressOf names it while that names the same kind, else the address sent', () => {
+    const lever = reportAddressOf('https://jobs.lever.co/acmerobotics/0b9a5f7e-1c2d-4e3f-8a9b-0c1d2e3f4a5b/apply')!;
+    expect(postingKeyOf(lever)).toBe('https://jobs.lever.co/acmerobotics/0b9a5f7e-1c2d-4e3f-8a9b-0c1d2e3f4a5b');
+    const bullhorn = reportAddressOf(BULLHORN)!;
+    expect(postingKeyOf(bullhorn)).toBe(BULLHORN_ADDRESS);
+    for (const { url, kind } of POSITIVE) {
+      const posting = reportAddressOf(url)!;
+      expect(postingPatternOf(postingKeyOf(posting))?.kind, url).toBe(kind);
+    }
+  });
+});
+// ── end v3.9.1 FIX-EXT ──
 
 describe('Add new jobs I open to TailorIT automatically (auto-add-setting.ts)', () => {
   it('reads as on when absent or unreadable, and keeps the choice', async () => {

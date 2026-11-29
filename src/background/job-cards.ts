@@ -68,7 +68,10 @@
  * - v3.9.1 (TailorIT's v391 AUTO, its SP PLAN X-f): Add is offered (and sent) also for a page whose address TailorIT's
  *   posting patterns name (canAdd: a posting TailorIT reads from its platform, such as SmartRecruiters', Dayforce's or
  *   ApplyToJob's, which its Add job reads), besides the addable ATSs; knownPosting tells the automatic adds
- *   (auto-add.ts) that a frame of the tab looked a posting up and TailorIT has its job.
+ *   (auto-add.ts) that a frame of the tab looked a posting up and TailorIT has its job. v3.9.1 FIX-EXT (D1): Add sends
+ *   a page the patterns name by the pattern's address (server-client.ts addJob, posting-address.ts addAddressOf: the
+ *   posting as its link writes it, cut to what names it, so a Bullhorn portal's #/jobs/<id> and UKG Ready's ShowJob
+ *   reach TailorIT), any other page by tailoritAddressOf, as before.
  * The cards themselves are memory only, and no log line names the job, the address, the resume or the person.
  */
 import { applicationOf } from '../adapters';
@@ -125,7 +128,8 @@ export function recognisedPosting(url: string): boolean {
 }
 
 /** v3.9.1 (TailorIT's v391 AUTO, X-f): whether Add may send a page's address: TailorIT adds it from its ATS
- *  (addablePosting), or reads it from its platform (its posting patterns). */
+ *  (addablePosting), or reads it from its platform (its posting patterns). Add then sends what that names
+ *  (FIX-EXT D1, server-client.ts addJob): the pattern's address on a pattern match, else tailoritAddressOf's. */
 export function canAdd(url: string): boolean {
   return addablePosting(parseAtsUrl(tailoritAddressOf(url))) !== null || postingPatternOf(url) !== null;
 }

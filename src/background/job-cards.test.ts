@@ -7,6 +7,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { AutofillLookupResponse } from '../contract/tailorit';
+import { SITES_MATCH } from '../shared/hosts'; // v3.9.1 FIX-EXT
+import { SITES_KEY } from './sites'; // v3.9.1 FIX-EXT
 import { JOB_CARD_FAILED_TTL_MS, JOB_CARD_TTL_MS, JOB_RELAY_LIMIT, jobCardOf, lookupAddressOf, madeOf,
   recognisedPosting } from './job-cards';
 import {
@@ -257,7 +259,10 @@ describe('Add this job to TailorIT and Save to tracker (v2)', () => {
     const worker = await withForm();
     worker.tailorit.reply(ADD, { json: { created: true, lookup: { ...golden, job: { ...golden.job, title: 'Added job' } } } });
     expect(await add(worker)).toEqual({ ok: true, data: { outcome: 'added' } });
-    expect(bodyOf(worker, ADD)).toEqual([{ url: LEVER_POSTING_URL }]);
+    // v3.9.1 FIX-EXT (D1): a page TailorIT's posting patterns name (a Lever posting's application form) goes as its
+    // link writes it, cut to what names the posting: here its /apply, which TailorIT reads (before, the posting's
+    // canonical address, tailoritAddressOf's).
+    expect(bodyOf(worker, ADD)).toEqual([{ url: LEVER_URL }]);
     expect(((await card(worker)) as { data: { card: { job: { title: string } } } }).data.card.job.title).toBe('Added job');
     expect(worker.tailorit.count(LOOKUP)).toBe(0);
     worker.tailorit.reply(ADD, { json: { created: false, lookup: golden } });
@@ -326,6 +331,43 @@ describe('Add this job to TailorIT and Save to tracker (v2)', () => {
     }
   });
   // ── end contract6 ──
+
+  // v3.9.1 FIX-EXT (D1; the review's ext-M1, M2, M3): Add sends the posting the page names, as its link writes it cut
+  // to what names it: a Bullhorn portal's #/jobs/<id> and UKG Ready's ShowJob (before: the portal's page and the
+  // company's careers page, which name no posting), a SmartRecruiters uuid whose first group is all digits whole, and
+  // Dayforce's locale; never the page's other parameters or the rest of its fragment.
+  it('sends the posting a page names on Add: Bullhorn, UKG Ready, SmartRecruiters and Dayforce (FIX-EXT D1)', async () => {
+    for (const [url, address] of [
+      ['https://www.northwind-staffing.dev/wp-content/plugins/bullhorn-oscp/?jr_id=6af7a6088242286400647607#/jobs/188/apply',
+        'https://www.northwind-staffing.dev/wp-content/plugins/bullhorn-oscp/#/jobs/188'],
+      ['https://harborline-talent.dev/Careers/wp-content/plugins/bullhorn-oscp/index.html#/jobs/9559',
+        'https://harborline-talent.dev/Careers/wp-content/plugins/bullhorn-oscp/index.html#/jobs/9559'],
+      ['https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=512345678&jr_id=0a1b2c3d4e5f60718293a4b5',
+        'https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=512345678'],
+      ['https://jobs.smartrecruiters.com/AcmeRobotics1/11111111-2222-4333-8444-555555555555?jr_id=6a5961a3',
+        'https://jobs.smartrecruiters.com/AcmeRobotics1/11111111-2222-4333-8444-555555555555'],
+      ['https://jobs.dayforcehcm.com/fr-CA/acmeinsurance/candidateportal/jobs/2468?source=LinkedIn',
+        'https://jobs.dayforcehcm.com/fr-CA/acmeinsurance/candidateportal/jobs/2468'],
+    ] as const) {
+      // A Bullhorn portal (a staffing firm's own site) and UKG Ready on entertimeonline.com are no applicant-tracking
+      // host of the extension's: Company career sites on, and the sentinel's word first.
+      const site = url.includes('bullhorn-oscp') || url.includes('entertimeonline');
+      const worker = await startTestWorker({ token: tokenRecord(), ...(site ? { before: async (fakes) => {
+        fakes.granted.add(SITES_MATCH);
+        await fakeBrowser.storage.local.set({ [SITES_KEY]: { sites: true } });
+      } } : {}) });
+      const page = contentSender({ url });
+      if (site) {
+        expect(await worker.deliver({ v: 1, type: 'page/recognised', reason: 'job-posting' }, page), url).toMatchObject({ ok: true });
+      }
+      expect(await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, page), url).toMatchObject({ ok: true });
+      relayFrom(worker, true, page);
+      expect(((await card(worker)) as { data: { card: { addable: boolean } | null } }).data.card?.addable, url).toBe(true);
+      expect(await add(worker), url).toMatchObject({ ok: true });
+      expect(bodyOf(worker, ADD), url).toEqual([{ url: address }]);
+      expect(address, url).not.toContain('jr_id');
+    }
+  });
 
   it('says too many when the frame relayed more than six a minute', async () => {
     const worker = await withForm();

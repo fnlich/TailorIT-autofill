@@ -629,4 +629,33 @@ describe('v3.9.1: POST /jobs/report, the automatic job adds', () => {
     expect(await server.jobReport({ url: BULLHORN })).toMatchObject({ ok: false, failure: 'not-found', status: 404 });
   });
 });
+
+// v3.9.1 FIX-EXT (D1; the review's ext-H1, M1, M2, M3): Add names a page TailorIT's posting patterns name by the
+// pattern's address, any other as every request does (tailoritAddressOf). Undo proof: name every Add by
+// tailoritAddressOf again and the first four fail.
+describe('v3.9.1 FIX-EXT: POST /jobs, the address Add sends', () => {
+  it.each([
+    ['a Bullhorn portal: its #/jobs/<id>, not the portal page',
+      'https://www.northwind-staffing.dev/wp-content/plugins/bullhorn-oscp/?jr_id=6af7#/jobs/188/apply',
+      'https://www.northwind-staffing.dev/wp-content/plugins/bullhorn-oscp/#/jobs/188'],
+    ['a SuccessFactors posting on sapsf.com: its session crumb and the rest dropped',
+      'https://career12.sapsf.com/career?career_ns=job_listing&company=AcmeCo&career_job_req_id=4821&_s.crb=MADEUP&email=ada%40example.com#x',
+      'https://career12.sapsf.com/career?career_ns=job_listing&company=AcmeCo&career_job_req_id=4821'],
+    ['a SmartRecruiters uuid whose first group is all digits: whole',
+      'https://jobs.smartrecruiters.com/AcmeRobotics1/11111111-2222-4333-8444-555555555555?trid=abc',
+      'https://jobs.smartrecruiters.com/AcmeRobotics1/11111111-2222-4333-8444-555555555555'],
+    ['a Dayforce posting: its locale',
+      'https://jobs.dayforcehcm.com/en-GB/acmeinsurance/candidateportal/jobs/2468?jr_id=6b04',
+      'https://jobs.dayforcehcm.com/en-GB/acmeinsurance/candidateportal/jobs/2468'],
+    ['a page no pattern names: as before (a company page by its origin, path and gh_jid)',
+      'https://careers.acme-robotics.dev/jobs/robotics-engineer?gh_jid=4012345678&utm_source=x',
+      'https://careers.acme-robotics.dev/jobs/robotics-engineer?gh_jid=4012345678'],
+  ])('%s', async (_name, page, address) => {
+    const { server, tailorit } = client();
+    await server.addJob({ url: page });
+    const [request] = tailorit.requests;
+    expect([request!.method, request!.path]).toEqual(['POST', '/api/autofill/jobs']);
+    expect(JSON.parse(request!.body!)).toEqual({ url: address });
+  });
+});
 // ── end v3.9.1 ──

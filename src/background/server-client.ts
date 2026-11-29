@@ -127,6 +127,7 @@ import {
 // keeps v3 Phase 8's company-page rule (addressForTailorIT) and names iCIMS's, SmartRecruiters' and jobs.workable.com's
 // pages by their posting's canonical address.
 import { tailoritAddressOf } from '../adapters/tailorit-address';
+import { addAddressOf } from './posting-address'; // v3.9.1 FIX-EXT (D1)
 import { withCredit } from './job-credit'; // v3.0 FIX-EXT (REQ-1)
 import type { WorkerPlatform } from '../platform/types';
 import { log } from '../shared/log';
@@ -229,7 +230,9 @@ export interface ServerClient {
    *  tracker entry and the stored copy's policy check do not hang on it. */
   lookup(body: AutofillLookupRequest): Promise<ServerResult<AutofillLookupResponse>>;
   /** POST /jobs (v2): adds the page's posting to TailorIT's jobs and the person's tracker; its lookup is read as
-   *  lookup()'s. A refusal's code (`unsupported`, `not_found`, `ats_unavailable`, ...) is in `code`. */
+   *  lookup()'s. A refusal's code (`unsupported`, `not_found`, `ats_unavailable`, ...) is in `code`. v3.9.1 FIX-EXT
+   *  (D1): a page TailorIT's posting patterns name goes by the pattern's address (posting-address.ts addAddressOf: the
+   *  posting as its link writes it, cut to what names it), any other by tailoritAddressOf, as before. */
   addJob(body: AutofillAddJobRequest): Promise<ServerResult<AutofillAddJobResponse>>;
   resumes(): Promise<ServerResult<AutofillResumeList>>;
   /** GET /resumes/:id/file, refused above `maxBytes` (TailorIT's 10 MiB cap) before or while reading. */
@@ -795,7 +798,7 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
     },
     async addJob(body) {
       const raw = await json({ method: 'POST', path: '/api/autofill/jobs', token: 'current',
-        json: { ...body, url: tailoritAddressOf(body.url) } }, AddJobWireSchema);
+        json: { ...body, url: addAddressOf(body.url) } }, AddJobWireSchema); // v3.9.1 FIX-EXT (D1)
       return raw.ok ? { ok: true, value: { created: raw.value.created, lookup: lookupOf(raw.value.lookup) } } : raw;
     },
     resumes: () => json({ method: 'GET', path: '/api/autofill/resumes', token: 'current' }, AutofillResumeListSchema),

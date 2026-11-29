@@ -24,7 +24,7 @@ import { closeTabOnSubmit, setCloseTabOnSubmit } from './close-tab'; // v2.0 P9
 import { CLOSED_PROBE_LIMIT, createClosedChecks, type ClosedChecks, type ClosedFinding } from './closed-check';
 import { CLOSED_ALARM, createClosedReports, isoOf, type ClosedReports, type ClosedRunHooks } from './closed-reports';
 import { reportClosedAutomatically, setReportClosedAutomatically } from './report-closed-setting';
-import { AUTO_ADD_LIMIT, createAutoAdd, type AutoAdd } from './auto-add'; // v3.9.1 (TailorIT's v391 AUTO)
+import { AUTO_ADD_ALARM, AUTO_ADD_LIMIT, createAutoAdd, type AutoAdd } from './auto-add'; // v3.9.1 (TailorIT's v391 AUTO)
 import { addNewJobsAutomatically, setAddNewJobsAutomatically } from './auto-add-setting'; // v3.9.1
 import { createAuth, createTokenKeeper } from './auth';
 import { toBase64Url } from './bytes';
@@ -328,7 +328,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     connected: () => auth.connected(), disclosed: () => auth.disclosed(), scopes: scopesNow,
     limit: createRateLimit(AUTO_ADD_LIMIT.count, AUTO_ADD_LIMIT.windowMs, now),
     knownPosting: (tabId, address) => jobs.knownPosting(tabId, address), sha256: (bytes) => platform.sha256(bytes), now,
-    timers });
+    timers, alarms: platform.alarms }); // v3.9.1 FIX-EXT (D7): its alarm drops the fingerprints a day old
   autoAddRef = autoAdd;
   // One chooser for the planner and the resume port: it follows the token and the tab's resume choice (v2: a Change
   // mid-run applies to every file not uploaded yet).
@@ -1698,6 +1698,8 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     if (name === QUEUE_ALARM) void queueRunner.tick().catch(() => undefined);
     // v3.0 X1-EXT: the closed-link reports', while one waits to go.
     if (name === CLOSED_ALARM) void closedReports.flush().catch(() => undefined);
+    // v3.9.1 FIX-EXT (D7): the automatic adds' fingerprints a day old go, even when no posting is opened.
+    if (name === AUTO_ADD_ALARM) void autoAdd.prune().catch(() => undefined);
   });
 
   // Round 2 of the v3 Phase 6/7b review (K3): the agent's tab at a page that says no hello is answered at its load

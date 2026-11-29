@@ -157,8 +157,11 @@ describe('v3.9 X1-X2: a company page embedding a board is TailorIT’s by the bo
     expect(await worker.deliver({ v: 1, type: 'panel/addJob', tabId: 7 }, pageSender()))
       .toEqual({ ok: true, data: { outcome: 'saved' } });
     expect(bodies(LOOKUP).map((body) => body.url)).toEqual([BOARD]);
-    expect(bodies(ADD)).toEqual([{ url: BOARD }]);
-    expect(sentText()).not.toMatch(/brindlewood-labs|validityToken|token=/);
+    // v3.9.1 FIX-EXT (D1): Add from the board's own frame names the page TailorIT's posting patterns name (the embed's
+    // form) by the pattern's address, its `for` and `token` (the board and the posting's id) alone, as TailorIT's
+    // posting-links.json writes it; before, the board's posting link. Its validityToken still never goes.
+    expect(bodies(ADD)).toEqual([{ url: 'https://job-boards.greenhouse.io/embed/job_app?for=brindlewood&token=4100000001' }]);
+    expect(sentText()).not.toMatch(/brindlewood-labs|validityToken|bWFkZS11cC10b2tlbg/);
   });
 });
 
