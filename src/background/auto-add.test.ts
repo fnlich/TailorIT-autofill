@@ -43,17 +43,67 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/**
+ * v3.9.1 FIX-EXT: the work of the latest worker started here that the event loop's turns do not wait for: its SHA-256s
+ * (the thread pool) and its requests to TailorIT, counted by wrapping its platform's own (the worker reads both at
+ * each call). `started` counts every one begun. The browser fake holds one worker's listeners at a time (each start
+ * resets it), so the latest is the one events reach.
+ */
+let work = { pending: 0, started: 0 };
+
+/** startTestWorker, its hashes and requests counted (`work`). */
+async function start(options: TestWorkerOptions): Promise<TestWorker> {
+  const worker = await startTestWorker(options);
+  const counted = { pending: 0, started: 0 };
+  const count = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => (...args: A): Promise<R> => {
+    counted.pending += 1;
+    counted.started += 1;
+    return call(...args).finally(() => {
+      counted.pending -= 1;
+    });
+  };
+  const { sha256, fetch } = worker.platform;
+  worker.platform.sha256 = count((bytes: Uint8Array) => sha256.call(worker.platform, bytes));
+  worker.platform.fetch = count((url: string, init: RequestInit) => fetch(url, init));
+  work = counted;
+  return worker;
+}
+
+/** The event loop's turns that run every other step of a report (the browser fake's storage and alarms, the answer's
+ *  reading): promises alone. */
+async function turns(): Promise<void> {
+  for (let turn = 0; turn < 40; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/**
+ * Waits until the worker settled: no hash or request in flight, and none begun over a whole run of turns after the
+ * last one ended, so whatever an event set off (a report sent, or let go, and its fingerprint kept) has happened.
+ * A condition, not a count of turns: under load a hash can outlast any fixed number of them.
+ */
+async function settled(): Promise<void> {
+  for (let round = 0; round < 100; round += 1) {
+    await vi.waitFor(() => {
+      if (work.pending > 0) throw new Error('the worker is still hashing or asking TailorIT');
+    }, { timeout: 10_000, interval: 2 });
+    const before = work.started;
+    await turns();
+    if (work.pending === 0 && work.started === before) return;
+  }
+  throw new Error('the worker never settled');
+}
+
 /** A connected worker with the automatic adds on, TailorIT answering each report 202 queued. */
 async function connected(options: TestWorkerOptions = {}): Promise<TestWorker> {
-  const worker = await startTestWorker({ token: tokenRecord(), autoAdd: true, ...options });
+  const worker = await start({ token: tokenRecord(), autoAdd: true, ...options });
   worker.tailorit.reply(REPORT, { status: 202, json: { queued: true } });
   return worker;
 }
 
-/** Chrome's tabs.onUpdated for tab `tabId`: its address changed (`change.url`), or it finished loading. */
+/** Chrome's tabs.onUpdated for tab `tabId`: its address changed (`change.url`), or it finished loading; then the worker
+ *  settles (`settled`). */
 async function updated(tabId: number, change: { url?: string; status?: string }, tab: { url?: string; incognito?: boolean } = {}) {
   await fakeBrowser.tabs.onUpdated.trigger(tabId, change as never, { id: tabId, url: change.url, incognito: false, ...tab } as never);
-  for (let tick = 0; tick < 40; tick += 1) await new Promise((resolve) => setImmediate(resolve));
+  await settled();
 }
 
 const sent = (worker: TestWorker) => worker.tailorit.requests.filter((request) => `${request.method} ${request.path}` === REPORT)
@@ -109,7 +159,7 @@ describe('the automatic job adds (v3.9.1)', () => {
     const off = await connected({ before: () => fakeBrowser.storage.local.set({ [AUTO_ADD_KEY]: false }) });
     await updated(5, { url: SR });
     expect(sent(off)).toEqual([]);
-    const disconnected = await startTestWorker({ token: null, autoAdd: true });
+    const disconnected = await start({ token: null, autoAdd: true });
     await updated(5, { url: SR });
     expect(sent(disconnected)).toEqual([]);
     const older = await connected({ disclosure: DISCLOSURE_VERSION - 1 });
@@ -140,7 +190,7 @@ describe('the automatic job adds (v3.9.1)', () => {
   });
 
   it("stops for the session at an older TailorIT's 404, waits after a 429, and asks again after a failure", async () => {
-    const worker = await startTestWorker({ token: tokenRecord(), autoAdd: true });
+    const worker = await start({ token: tokenRecord(), autoAdd: true });
     // One-off answers go first in the order they were scripted last-first: a 503, then a 202, then the route's default.
     worker.tailorit.reply(REPORT, { status: 202, json: { queued: true } }, { once: true });
     worker.tailorit.reply(REPORT, { status: 503, json: { error: { code: 'internal', message: 'x' } } }, { once: true });
@@ -153,7 +203,7 @@ describe('the automatic job adds (v3.9.1)', () => {
     await updated(5, { url: BULLHORN });
     expect(sent(worker)).toHaveLength(3);
 
-    const limited = await startTestWorker({ token: tokenRecord(), autoAdd: true });
+    const limited = await start({ token: tokenRecord(), autoAdd: true });
     limited.tailorit.reply(REPORT, { status: 202, json: { queued: true } });
     limited.tailorit.reply(REPORT, { status: 429, json: { error: { code: 'rate_limited', message: 'Wait.', retryAfterSeconds: 30 } } }, { once: true });
     await updated(5, { url: SR });
@@ -190,7 +240,7 @@ describe('the automatic job adds (v3.9.1)', () => {
   });
 
   it("stops at TailorIT's 403 (a connection that may not add jobs) until the token changes", async () => {
-    const worker = await startTestWorker({ token: tokenRecord(), autoAdd: true });
+    const worker = await start({ token: tokenRecord(), autoAdd: true });
     worker.tailorit.reply(REPORT, { status: 202, json: { queued: true } });
     worker.tailorit.reply(REPORT, { status: 403, json: { error: { code: 'forbidden', message: 'No.' } } }, { once: true });
     await updated(5, { url: SR });
@@ -347,11 +397,11 @@ describe('the fingerprints this browser keeps (FIX-EXT D7)', () => {
   /** Chrome fires AUTO_ADD_ALARM at `now`, and the worker's handling settles. */
   const fire = async (now: number) => {
     await fakeBrowser.alarms.onAlarm.trigger({ name: AUTO_ADD_ALARM, scheduledTime: now, persistAcrossSessions: false });
-    for (let tick = 0; tick < 40; tick += 1) await new Promise((resolve) => setImmediate(resolve));
+    await settled();
   };
 
   it('keeps one only for a posting sent: none after a failure, an older TailorIT or a refusal', async () => {
-    const worker = await startTestWorker({ token: tokenRecord(), autoAdd: true });
+    const worker = await start({ token: tokenRecord(), autoAdd: true });
     worker.tailorit.reply(REPORT, { status: 503, json: { error: { code: 'internal', message: 'x' } } }, { once: true });
     await updated(5, { url: SR });
     expect(sent(worker)).toHaveLength(1);
@@ -360,7 +410,7 @@ describe('the fingerprints this browser keeps (FIX-EXT D7)', () => {
     await updated(5, { url: DAYFORCE });
     expect(sent(worker)).toHaveLength(2);
     expect(await seenOf()).toBeUndefined();
-    const refused = await startTestWorker({ token: tokenRecord(), autoAdd: true });
+    const refused = await start({ token: tokenRecord(), autoAdd: true });
     refused.tailorit.reply(REPORT, { status: 403, json: { error: { code: 'forbidden', message: 'No.' } } }, { once: true });
     await updated(5, { url: SR });
     expect(sent(refused)).toHaveLength(1);
