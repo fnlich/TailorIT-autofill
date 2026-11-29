@@ -885,6 +885,7 @@ Five reports of one day, each fixed on a branch of its own and merged together. 
 - **A setting, on by default:** Options › Job postings › "Add new jobs I open to TailorIT automatically" (the owner: "automatically"). Off, nothing is sent by itself; the card's Add stays the person's own.
 - **The card's Add** is offered also on a posting TailorIT reads from its platform (amends v2's "Add only where addablePosting reads the address").
 - **Disclosure 18**, through the existing flow (everyone clicks I understand once).
+- **The address sent (FIX-EXT, TailorIT's SP v391 FIXES D1 and D7):** a posting the patterns name goes, reported or added with the card's Add, as its address writes it, cut to the pattern's origin, path, the parameters that name the posting and the fragment's posting route; nothing else of the address, whatever the host. This amends §23 for one case: Add from a Greenhouse board's own frame names that frame's posting form (`…/embed/job_app?for=<board>&token=<id>`, never its `validityToken`), not the board's posting link; lookups and Report as closed are unchanged. This browser keeps a fingerprint of a posting sent only, for a day at most (an alarm drops it when no read comes), as the disclosure says.
 - **Unchanged:** no new permission (the host permissions already give the worker the tabs' addresses), no injection, no new content-script match, autofill API 9; never a private window.
 
 ## The hard rules that stay
