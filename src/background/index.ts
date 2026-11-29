@@ -25,6 +25,7 @@ import { CLOSED_PROBE_LIMIT, createClosedChecks, type ClosedChecks, type ClosedF
 import { CLOSED_ALARM, createClosedReports, isoOf, type ClosedReports, type ClosedRunHooks } from './closed-reports';
 import { reportClosedAutomatically, setReportClosedAutomatically } from './report-closed-setting';
 import { AUTO_ADD_ALARM, AUTO_ADD_LIMIT, createAutoAdd, type AutoAdd } from './auto-add'; // v3.9.1 (TailorIT's v391 AUTO)
+import { boardPostingAddress } from '../adapters/site/board-posting'; // v3.9.2 (X-add)
 import { addNewJobsAutomatically, setAddNewJobsAutomatically } from './auto-add-setting'; // v3.9.1
 import { createAuth, createTokenKeeper } from './auth';
 import { toBase64Url } from './bytes';
@@ -1035,6 +1036,18 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
           // The side panel's strip and card follow what the tab holds now (v2).
           void reports.pageChanged(from.tabId).catch(() => undefined);
           log('frame.registered', { frameId: entry.frameId, top: entry.isTop });
+          // v3.9.2 (TailorIT's plan E5-d X-add; the owner: "greenhouse, or ashby embedded job should be applied by
+          // auto-fill extension as well. but server will recognize this job real embedded greenhouse or embedded ashby
+          // link (not career page link)"): a company page's top frame naming the posting of the Greenhouse or Ashby board
+          // it embeds (its tailoritUrl as checkedTailoritAddress took it: the board's own posting address, never the
+          // page's) has that posting sent for TailorIT to add, under every rule of the automatic adds (auto-add.ts: the
+          // setting, the connection's jobs:add, the disclosure, never a private window, once a day for each posting, four a
+          // minute), once for each posting a document names.
+          if (options.autoAdd !== false && from.frameId === 0 && entry.tailoritUrl !== undefined
+            && (newDocument || previous?.tailoritUrl !== entry.tailoritUrl)
+            && boardPostingAddress(entry.tailoritUrl) !== null) {
+            void autoAdd.tabAddress(from.tabId, entry.tailoritUrl, from.incognito === true).catch(() => undefined);
+          }
           // v3 Phase 5: the agent's window: a form's document gets the agent's run, a posting's its entry. jr7 AUTO-7
           // (ICIMS7-04): with the step its adapter reads as the person's by design.
           const handOver = message.handOver;

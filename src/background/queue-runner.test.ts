@@ -1249,6 +1249,14 @@ describe('jr7 AUTO-7: the Queue tab on every platform the extension fills', () =
     expect(h.results).toEqual([{ id: ID(5), body: { state: 'failed', reason: 'unsupported_site', aiGuesses: 0, submitPressed: false } }]);
   });
 
+  // v3.9.2 (TailorIT's plan E5-d X1): a task naming a Greenhouse embed form opens it as given, as the agent does.
+  // Undo proof: drop agent.ts's givenForm and the tab opens the board's job page.
+  it('opens a task’s Greenhouse embed form as given (v3.9.2)', async () => {
+    const embed = 'https://job-boards.greenhouse.io/embed/job_app?for=northwindlabs&token=5540001';
+    const h = await started([`${embed}&validityToken=made-up`]);
+    expect(h.tabs.map((tab) => tab.url)).toEqual([embed]);
+  });
+
   it('D-4: Submit is the person’s in a queued tab whose platform shows no sign read; a Submit armed there is Ready for you',
     async () => {
       const h = await started([DAYFORCE, JOBVITE]);

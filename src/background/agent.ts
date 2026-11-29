@@ -94,6 +94,7 @@ import type { FrameReport } from '../shared/report';
 import type { FrameEntry } from './frames';
 import { CLOSED_RUN_WAIT_MS, type ClosedRunHooks, type ClosedRunSignal } from './closed-reports'; // v3.0 X1-EXT
 import { createKeyedQueue } from './locks';
+import { embedFormAddress } from './ahead-contract'; // v3.9.2 (TailorIT's E5-a, until its pull)
 import type { ServerClient, ServerFailure } from './server-client';
 import type { Timers } from './timers';
 
@@ -469,7 +470,20 @@ export function agentAddressOf(url: string): { address: string; applicationKey: 
   const address = agentApplicationUrl(url);
   if (address === null || staticPlatformOfUrl(address) === null) return null;
   const applicationKey = applicationKeyOf(address);
-  return applicationKey === null ? null : { address, applicationKey };
+  return applicationKey === null ? null : givenForm(url, { address, applicationKey });
+}
+
+/** v3.9.2 (TailorIT's plan E5-d X1; the owner: "greenhouse, or ashby embedded job should be applied by auto-fill
+ *  extension as well"): the task's own Greenhouse embed form (embedFormAddress), opened as TailorIT gives it rather than
+ *  the job page the contract's rule names, which redirects to the company's own page for a board that lives there
+ *  (where the form is another site's frame the agent never acts in). Only where it is the same application: it keys as
+ *  that job page does (adapters/greenhouse/url.ts), so the run's top frame says hello under the run's key. Else the
+ *  contract's address, as before. */
+function givenForm(url: string, ruled: { address: string; applicationKey: string }):
+  { address: string; applicationKey: string } {
+  const given = embedFormAddress(url);
+  return given !== null && staticPlatformOfUrl(given) !== null && applicationKeyOf(given) === ruled.applicationKey
+    ? { address: given, applicationKey: ruled.applicationKey } : ruled;
 }
 
 // ── jr7 AUTO-7 ──
@@ -489,7 +503,7 @@ export function queueAddressOf(url: string): { address: string; applicationKey: 
   }
   if (parsed.protocol !== 'https:') return null;
   const applicationKey = applicationKeyOf(address);
-  return applicationKey === null ? null : { address, applicationKey };
+  return applicationKey === null ? null : givenForm(url, { address, applicationKey }); // v3.9.2 (X1)
 }
 
 /** AUTO7-05 (b, c): whether `host` (lower case) is one `platform`'s own sign-in leaves to: its adapter's identityHosts,

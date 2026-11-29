@@ -16,17 +16,22 @@
  * examples; mark a posting a frame looked up and "keeps no fingerprint" fails; filter on read without writing back and
  * "prunes on read" fails; drop the alarm and "drops a day-old fingerprint at the alarm" fails; hash the address sent
  * instead of its posting key and "one posting" fails.
+ * v3.9.2 (TailorIT's plan E5-d X-add): a company page's top frame naming the posting of the Greenhouse or Ashby board it
+ * embeds has that posting sent by the board's own address, never the company page's, under every rule above. Undo
+ * proof: drop index.ts's frame/hello call to autoAdd.tabAddress and "sends the board's posting" fails.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { tailoritAddressOf } from '../adapters/tailorit-address';
 import { postingPatternOf } from '../contract/tailorit-extension';
 import postingLinks from '../contract/tailorit-extension/v1/fixtures/posting-links.json';
+import { SITES_MATCH } from '../shared/hosts'; // v3.9.2
 import { DISCLOSURE_VERSION } from '../shared/stored';
 import { AUTO_ADD_ALARM, AUTO_ADD_LIMIT, AUTO_ADD_OFF_KEY, AUTO_ADD_SEEN_KEY, AUTO_ADD_SEEN_MS, postingKeyOf, reportAddressOf }
   from './auto-add';
 import { AUTO_ADD_KEY, addNewJobsAutomatically, setAddNewJobsAutomatically } from './auto-add-setting';
 import { addAddressOf } from './posting-address';
+import { SITES_KEY } from './sites'; // v3.9.2
 import { contentSender, LEVER_URL, pageSender, startTestWorker, tokenRecord, type TestWorker, type TestWorkerOptions } from './worker.testkit';
 
 const REPORT = 'POST /api/autofill/jobs/report';
@@ -530,3 +535,58 @@ describe('Add new jobs I open to TailorIT automatically (auto-add-setting.ts)', 
     expect(await worker.deliver({ v: 1, type: 'reports/newAuto' }, pageSender('options.html'))).toEqual({ ok: true, data: { on: false } });
   });
 });
+
+// ── v3.9.2 (TailorIT's plan E5-d X-add; the owner: "greenhouse, or ashby embedded job should be applied by auto-fill
+// extension as well. but server will recognize this job real embedded greenhouse or embedded ashby link (not career page
+// link)") ──
+describe('v3.9.2: the posting a company page embeds, sent by the board’s own address', () => {
+  const COMPANY = 'https://www.brindlewood-labs.example/job/4100000001/?gh_jid=4100000001&utm_source=mail';
+  const BOARD = 'https://job-boards.greenhouse.io/brindlewood/jobs/4100000001';
+  const ASHBY = 'https://jobs.ashbyhq.com/orchardvale/3f2a9c10-5b7d-4e21-9a08-6c4d2e1f7b35';
+
+  /** A connected worker (automatic adds on unless `options` says) whose tab 7 shows a company page the sentinel
+   *  recognised; its top frame says hello naming `named` (the board's posting, as the site adapter reads it). */
+  async function companyPage(named: string | undefined, options: TestWorkerOptions & { incognito?: boolean } = {}) {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const { incognito, ...rest } = options;
+    const worker = await connected({ ...rest, before: async (fakes) => {
+      fakes.granted.add(SITES_MATCH);
+      await fakeBrowser.storage.local.set({ [SITES_KEY]: { sites: true } });
+      await rest.before?.(fakes);
+    } });
+    const page = contentSender({ url: COMPANY, tab: { id: 7, url: COMPANY, ...(incognito === true ? { incognito: true } : {}) },
+      frameId: 0, documentId: 'doc-co' });
+    await worker.deliver({ v: 1, type: 'page/recognised', reason: 'job-posting' }, page);
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false,
+      ...(named === undefined ? {} : { tailoritAddress: named }) }, page);
+    await settled();
+    return { worker, page };
+  }
+  const everything = (worker: TestWorker) => JSON.stringify(worker.tailorit.requests.map((each) => [each.url, each.body]));
+
+  it("sends the board's posting, never the company page's address, once for the document", async () => {
+    const { worker, page } = await companyPage(BOARD);
+    expect(sent(worker)).toEqual([{ url: BOARD }]);
+    expect(everything(worker)).not.toContain('brindlewood-labs');
+    // The same document's hello again (a single-page move naming the same posting) sends nothing more.
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, tailoritAddress: BOARD, nav: 1 }, page);
+    await settled();
+    expect(sent(worker)).toHaveLength(1);
+  });
+
+  it('sends an Ashby board\'s posting the same way', async () => {
+    const { worker } = await companyPage(ASHBY);
+    expect(sent(worker)).toEqual([{ url: ASHBY }]);
+  });
+
+  it('sends nothing from a private window, with the setting off, or for a page naming no posting', async () => {
+    expect(sent((await companyPage(BOARD, { incognito: true })).worker)).toEqual([]);
+    fakeBrowser.reset();
+    expect(sent((await companyPage(BOARD, { before: async () => {
+      await fakeBrowser.storage.local.set({ [AUTO_ADD_KEY]: false });
+    } })).worker)).toEqual([]);
+    fakeBrowser.reset();
+    expect(sent((await companyPage(undefined)).worker)).toEqual([]);
+  });
+});
+// ── end v3.9.2 ──

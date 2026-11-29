@@ -434,6 +434,15 @@ describe('the agent', () => {
       reason: 'unsupported_site', aiGuesses: 0, submitPressed: false } })));
   });
 
+  // v3.9.2 (TailorIT's plan E5-d X1): a board on its company's own site, whose job page redirects there: TailorIT hands
+  // the agent the board's embed form, opened as given. Undo proof: drop agent.ts's givenForm and the job page opens.
+  it('opens a task’s Greenhouse embed form as given (v3.9.2)', async () => {
+    const embed = 'https://job-boards.greenhouse.io/embed/job_app?for=northwindlabs&token=5540001';
+    const h = harness({ tasks: [task(1, `${embed}&validityToken=made-up`)] });
+    await on(h);
+    expect(h.windows.opened).toEqual([embed]);
+  });
+
   it('names the task’s job and resume for its tab, and answers run/begin only for the task’s application', async () => {
     const h = harness({ tasks: [{ ...task(1), resumeId: 'resume-7' }] });
     await on(h);

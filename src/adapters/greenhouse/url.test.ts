@@ -79,6 +79,22 @@ describe('parseGreenhouseUrl', () => {
       jobId: '8857185002', page: 'confirmation', applicationUrl: GITLAB });
     expect(canonicalApplicationUrl(at(`${GITLAB}/confirmation`))).toBeNull();
   });
+
+  // v3.9.2 (TailorIT's plan E5-d X2): the embed form opened on its own (the agent opens it so) confirms at its loader's
+  // confirmationPath. Undo proof: drop url.ts's confirmation branch and this reads no posting.
+  it("reads the embed's page after submitting as its posting's confirmation page, under the form's key (v3.9.2)", () => {
+    const embed = 'https://job-boards.greenhouse.io/embed/job_app/confirmation?for=gitlab&token=8857185002';
+    expect(parseGreenhouseUrl(at(embed))).toEqual({ platform: 'greenhouse', board: 'gitlab', jobId: '8857185002',
+      page: 'confirmation', applicationUrl: GITLAB });
+    expect(parseGreenhouseUrl(at('https://job-boards.greenhouse.io/embed/job_app/confirmation/?for=gitlab&token=8857185002'))
+      ?.page).toBe('confirmation');
+    expect(canonicalApplicationUrl(at(embed))).toBeNull();
+    for (const none of ['https://job-boards.greenhouse.io/embed/job_app/confirmation?for=gitlab',
+      'https://job-boards.greenhouse.io/embed/job_app/confirmation/x?for=gitlab&token=8857185002',
+      'https://job-boards.greenhouse.io/embed/job_board/confirmation?for=gitlab&token=8857185002']) {
+      expect(parseGreenhouseUrl(at(none)), none).toBeNull();
+    }
+  });
 });
 
 describe('canonicalApplicationUrl', () => {

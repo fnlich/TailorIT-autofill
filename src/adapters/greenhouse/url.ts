@@ -9,7 +9,11 @@
  *   a host so a page still served there is read the same way;
  * - job-boards.greenhouse.io/<board>/jobs/<id>/confirmation is the page after submitting (v3 Phase 4: a read-only GET of
  *   a live posting's address, 2026-11-02, answers it with "Thank you for applying to <company>!"): the confirmation
- *   page of that posting's application, which holds no form.
+ *   page of that posting's application, which holds no form;
+ * - v3.9.2 (TailorIT's plan E5-d X2): job-boards.greenhouse.io/embed/job_app/confirmation?for=<board>&token=<id> is the
+ *   embed's own page after submitting (its loader's confirmationPath), read as that posting's confirmation page, so a
+ *   Submit in an embed form opened on its own (the agent opens it so: background/agent.ts) is confirmed as on the job
+ *   page.
  * A company's own page with ?gh_jid= is not a Greenhouse host: the extension runs only in the form's frame inside it.
  * The EU hosts wait for a real posting (src/shared/hosts.ts). Greenhouse job ids are global, so the canonical URL folds
  * the board's case, and the embed and the job page share one canonical URL; an embed that names no board is keyed by
@@ -48,12 +52,15 @@ export function parseGreenhouseUrl(url: URL): ApplicationUrl | null {
   if (!matchesUrl(url)) return null;
   const path = url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
   const parts = path.split('/').slice(1);
-  if (parts.length === 2 && parts[0] === 'embed' && parts[1] === 'job_app') {
+  // v3.9.2 (X2): and the embed's confirmation page, keyed as its form.
+  if (parts[0] === 'embed' && parts[1] === 'job_app' && (parts.length === 2 || parts[2] === 'confirmation')
+    && parts.length < 4) {
     const jobId = queryValue(url, 'token');
     if (jobId === null || !JOB_ID.test(jobId)) return null;
     const named = queryValue(url, 'for');
     const board = named !== null && BOARD.test(named) ? named : null;
-    return { platform: 'greenhouse', board, jobId, page: 'application', applicationUrl: canonical(board, jobId) };
+    return { platform: 'greenhouse', board, jobId, page: parts.length === 3 ? 'confirmation' : 'application',
+      applicationUrl: canonical(board, jobId) };
   }
   const [board, jobs, jobId, tail] = parts;
   if ((parts.length !== 3 && !(parts.length === 4 && tail === 'confirmation')) || jobs !== 'jobs' || !board || !jobId
