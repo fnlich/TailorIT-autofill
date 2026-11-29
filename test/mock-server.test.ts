@@ -1454,3 +1454,29 @@ describe("the mock's automatic job adds (v3.9.1): POST /jobs/report, the extensi
   });
 });
 // ── end v3.9.1 ──
+
+// ── v3.9.2 (TailorIT's plan X-4, X-5) ──
+describe("the mock's AI usage and no-resume answers (v3.9.2)", () => {
+  const USAGE = '/api/autofill/ai/usage';
+
+  it('answers GET /ai/usage to the token, used up under ai-usage-used-up until the reset', async () => {
+    const answer = await call(USAGE, { headers: asToken() });
+    expect([answer.status, answer.headers.get(API)]).toEqual([200, V]);
+    expect(await answer.json()).toEqual({ usedUp: false, message: null });
+    // The Settings page (no token) may not ask it: a token route.
+    expect((await call(USAGE)).status).toBe(403);
+    await scenario('ai-usage-used-up');
+    for (let n = 0; n < 2; n += 1) {
+      expect(await (await call(USAGE, { headers: asToken() })).json())
+        .toEqual({ usedUp: true, message: "Today's AI use is used up: get extra credit, or use your own AI via MCP." });
+    }
+  });
+
+  it('lists no resume under resumes-none, and the golden ones otherwise', async () => {
+    const before = await (await call('/api/autofill/resumes', { headers: asToken() })).json() as { items: unknown[] };
+    expect(before.items.length).toBeGreaterThan(0);
+    await scenario('resumes-none');
+    expect(await (await call('/api/autofill/resumes', { headers: asToken() })).json()).toEqual({ items: [], defaultResumeId: null });
+  });
+});
+// ── end v3.9.2 ──

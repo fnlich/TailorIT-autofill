@@ -119,6 +119,9 @@
  *   autofill folder, src/contract/tailorit-extension) checks its body as TailorIT's strict schema does, keeps each
  *   report (GET /__mock/reports lists their bodies) and answers 202 { queued: true }; the scenario job-report-missing
  *   answers 404 as a TailorIT older than the route.
+ * - v3.9.2 (TailorIT's plan X-4, X-5): GET /ai/usage (the AI usage route TailorIT v3.9.2 adds, its token with any
+ *   scope; AHEAD_ROUTES until its record is pulled) answers { usedUp: false, message: null }, and under the scenario
+ *   ai-usage-used-up { usedUp: true, message: AI_USAGE_USED_UP }; the scenario resumes-none makes GET /resumes list none.
  * - Scripted answers per test (POST /__mock/scenario {name, times?, delayMs?, value?}): see MOCK_SCENARIOS.
  * - A request log with Authorization redacted (GET /__mock/requests), cleared with everything else by POST
  *   /__mock/reset, which every test calls first.
@@ -217,6 +220,14 @@ export const CONTRACT_ROUTES = CONTRACT_RECORD.routes;
 /** v3.9.1: the routes the extension's other record adds (POST /jobs/report), answered as the contract's are.
  *  @type {ContractRoute[]} */
 export const EXTENSION_ROUTES = readJson(join(EXTENSION_CONTRACT, 'contract.json')).routes;
+/** v3.9.2: the route TailorIT v3.9.2 adds (its plan X-5, GET /ai/usage), answered here until its record is pulled into
+ *  src/contract/tailorit-extension (then the record names it, and this list leaves out what the record names).
+ *  @type {ContractRoute[]} */
+const AHEAD_ROUTES = /** @type {ContractRoute[]} */ ([{ method: 'GET', path: '/api/autofill/ai/usage', caller: 'token',
+  scope: null, request: null, status: 200, response: 'AutofillAiUsageResponse' }])
+  .filter((route) => !EXTENSION_ROUTES.some((named) => named.method === route.method && named.path === route.path));
+/** v3.9.2: TailorIT's words for used-up AI usage (MSG_AI_USAGE_EXHAUSTED's default, the owner's). */
+export const AI_USAGE_USED_UP = "Today's AI use is used up: get extra credit, or use your own AI via MCP.";
 /** v2.0 P9 (API 8): where a submitted answer may say it came from (AUTOFILL_ANSWER_PROVENANCES: `prepared`, never
  *  v1.5's `prebuilt`); an answer naming another is refused with 400, as TailorIT's contract refuses it. @type {string[]} */
 const ANSWER_PROVENANCES = CONTRACT_RECORD.schemas.AutofillSubmissionRequest.properties.answers.items.properties.provenance
@@ -381,6 +392,10 @@ export const MOCK_SCENARIOS = Object.freeze({
     + '2017-03 to 2019-06, and Tidewater Works, 2015-06 to 2017-02: four, newest first), at the next revision (jr8: '
     + 'Workable adds, fills and keeps one entry a round).',
   'profile-unavailable': 'GET /profile gets 500.',
+  // v3.9.2 (TailorIT's plan X-3): the set-up view's second step, its GO TailorIT's Settings › Autofill.
+  'profile-no-phone': 'GET /profile answers the golden profile with no phone number (the set-up view’s step 2 shows '
+    + 'GO), at the next revision; a profile PUT since answers instead. It holds until the next reset (times does not '
+    + 'apply).',
   'lookup-slow': "POST /lookup answers after delayMs (default 30 s, past the worker's 25 s timeout).",
   'lookup-fails': 'POST /lookup gets 500.',
   'lookup-posting-text': 'POST /lookup answers with-posting-text.json: a stored copy that asks applicants not to use AI tools.',
@@ -486,6 +501,11 @@ export const MOCK_SCENARIOS = Object.freeze({
   'closed-report-closed': 'POST /jobs/:jobId/closed answers outcome closed: the job was the person’s own page job.',
   // v3.9.1 (TailorIT's v391 AUTO)
   'job-report-missing': 'POST /jobs/report gets 404 not_found, as a TailorIT older than the route answers.',
+  // v3.9.2 (TailorIT's plan X-4, X-5)
+  'ai-usage-used-up': 'GET /ai/usage answers { usedUp: true, message: AI_USAGE_USED_UP }: the person\u2019s AI use is used '
+    + 'up for today. It holds until the next reset (times does not apply).',
+  'resumes-none': 'GET /resumes lists no resume (the account holds none). It holds until the next reset (times does not '
+    + 'apply).',
   'lookup-held': 'POST /lookup answers its job held for review (job.held: only this person sees it until approved).',
   // v3.0 FIX-EXT (REQ-1)
   'job-credit': 'POST /lookup’s job and every job GET /jobs/search finds carry their source’s credit (JOB_CREDIT: '
@@ -717,7 +737,7 @@ const AI_TASK_PATH = /^\/api\/ai\/tasks\/[0-9a-f-]{36}$/;
 /** v5 p2-stream: a task's streamed view, GET only (TailorIT's tokenScope). */
 const AI_TASK_STREAM_PATH = /^\/api\/ai\/tasks\/[0-9a-f-]{36}\/stream$/;
 
-const ROUTE_MATCHERS = [...CONTRACT_ROUTES, ...EXTENSION_ROUTES].map((route) => ({ // v3.9.1: and the extension record's
+const ROUTE_MATCHERS = [...CONTRACT_ROUTES, ...EXTENSION_ROUTES, ...AHEAD_ROUTES].map((route) => ({ // v3.9.1: and the extension record's (v3.9.2: and AHEAD_ROUTES)
   route,
   // v3.0 X1-EXT: a parameter's name may hold capitals (version 9's :jobId).
   re: new RegExp(`^${route.path.replace(/:[A-Za-z]+/g, '([^/]+)')}$`),
@@ -883,7 +903,7 @@ export function createMock() {
 
   /** The scenarios that change what a profile route answers, which name the next revision. */
   const REVISED = /** @type {const} */ (['sensitive-not-authorized', 'sensitive-us-citizen', 'profile-phone-no-code',
-    'profile-canada', 'profile-uk', 'profile-start-date', 'profile-four-jobs']);
+    'profile-canada', 'profile-uk', 'profile-start-date', 'profile-four-jobs', 'profile-no-phone']); // v3.9.2: the last
 
   /** The revision an envelope carries: the contract example's, or the next one under a scenario that changes a profile
    *  route's answer (REVISED), so that both profile routes agree. @param {{ revision: number }} envelope */
@@ -904,6 +924,7 @@ export function createMock() {
     }
     if (isOn('profile-start-date')) profile.preferences = { ...profile.preferences, earliestStartDate: '2027-01-04' };
     if (isOn('profile-four-jobs')) profile.experience = [...profile.experience, ...FOUR_JOBS_MORE];
+    if (isOn('profile-no-phone')) contact.phone = { ...contact.phone, number: '' }; // v3.9.2
     const saved = state.savedProfile;
     if (saved !== null) return { ...envelope, revision: saved.revision, profile: saved.profile,
       anythingElseFlaggedLines: flaggedLinesOf(saved.profile) };
@@ -1928,7 +1949,11 @@ export function createMock() {
     'GET /api/autofill/sign-ins': () => jsonAnswer(200, example('AutofillSignInList')),
     'PUT /api/autofill/sign-ins': () => jsonAnswer(200, example('AutofillSignInItem')),
     'DELETE /api/autofill/sign-ins/:id': () => ({ status: 204 }),
-    'GET /api/autofill/resumes': () => jsonAnswer(200, resumeList()),
+    'GET /api/autofill/resumes': () => jsonAnswer(200, isOn('resumes-none') ? { items: [], defaultResumeId: null }
+      : resumeList()), // v3.9.2: resumes-none
+    // v3.9.2 (TailorIT's plan X-5): AHEAD_ROUTES' GET /ai/usage.
+    'GET /api/autofill/ai/usage': () => jsonAnswer(200, isOn('ai-usage-used-up')
+      ? { usedUp: true, message: AI_USAGE_USED_UP } : { usedUp: false, message: null }),
     'POST /api/autofill/ai/pick': ({ json }) => aiAnswer('autofill_pick', json),
     'POST /api/autofill/ai/classify': ({ json }) => aiAnswer('autofill_classify', json),
     'POST /api/autofill/ai/draft': ({ json }) => aiAnswer('autofill_draft', json),
@@ -1976,7 +2001,7 @@ export function createMock() {
       };
     },
   };
-  for (const route of [...CONTRACT_ROUTES, ...EXTENSION_ROUTES]) {
+  for (const route of [...CONTRACT_ROUTES, ...EXTENSION_ROUTES, ...AHEAD_ROUTES]) {
     if (!handlers[`${route.method} ${route.path}`]) throw new Error(`the mock has no answer for ${route.method} ${route.path}`);
   }
 

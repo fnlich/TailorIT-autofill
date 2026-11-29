@@ -79,6 +79,10 @@ test.describe('the side panel’s v3 Phase 3b', () => {
       const tabId = await ext.tabIdOf(page);
       const panel = await ext.reportPage(tabId);
       await expect(panel.locator('section[data-unsupported=""]')).toBeVisible();
+      // v3.9.2 (E-7, E-8): one row, "Autofill Not Supported" and Submit Request; no list of sites.
+      await expect(panel.locator('section[data-unsupported=""] .tia-unsupported-row'))
+        .toHaveText(`${COPY.panel.unsupported.heading}${COPY.panel.siteRequest.ask}`);
+      await expect(panel.locator('section[data-unsupported=""] ul')).toHaveCount(0);
       await panel.locator('button[data-action="site-request"]').click();
       await expect(panel.locator('[data-site-request="sent"]')).toContainText(COPY.panel.siteRequest.outcomes.sent);
       const sent = (await mock.requestsTo('POST /api/autofill/site-requests')).map((request) => JSON.parse(request.body) as

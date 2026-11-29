@@ -10,6 +10,8 @@
  *   frame takes the card, still by the same posting link (its token and validityToken never sent);
  * - an Ashby board's page alike (its loader, the page's ?ashby_jid=).
  * Autofill API 9 is unchanged: POST /jobs and /lookup carry the link in `url`.
+ * v3.9.2 (TailorIT's plan E5-d X-add): the posting such a page names is also sent for TailorIT to add by itself (POST
+ * /jobs/report), by the board's posting link alone, never the company page's address.
  */
 import type { BrowserContext, Page } from '@playwright/test';
 import { COPY } from '../../src/shared/copy';
@@ -48,6 +50,7 @@ const ROUTES = {
 
 const LOOKUP = 'POST /api/autofill/lookup';
 const ADD = 'POST /api/autofill/jobs';
+const REPORT = 'POST /api/autofill/jobs/report'; // v3.9.2
 /** How long a page may take to be recognised: the sentinel runs once the page and its frames are idle. */
 const RECOGNISED_WITHIN_MS = 15_000;
 
@@ -85,6 +88,9 @@ test.describe('a company page embedding a job board (v3.9 X1-X3)', () => {
     await expect(card).toHaveAttribute('data-job-state', 'found');
     expect(await bodies(LOOKUP)).toEqual([{ url: GREENHOUSE_LINK, includePostingText: false }]);
     expect(await bodies(ADD)).toEqual([{ url: GREENHOUSE_LINK }]);
+    // v3.9.2 (X-add): the automatic add sent the board's posting link alone.
+    await expect.poll(async () => mock.jobReports(), { timeout: 20_000 }).toEqual([{ url: GREENHOUSE_LINK }]);
+    expect(JSON.stringify(await mock.requestsTo(REPORT))).not.toMatch(/brindlewood-labs|gh_jid|utm_source/);
 
     // The loader draws the board's frame later, a validityToken in its address: its form's frame takes the card.
     await page.evaluate((src) => {
@@ -117,5 +123,8 @@ test.describe('a company page embedding a job board (v3.9 X1-X3)', () => {
     await expect(card.locator('[data-job-outcome]')).toHaveText(COPY.job.addOutcomes.added);
     expect(await bodies(LOOKUP)).toEqual([{ url: ASHBY_LINK, includePostingText: false }]);
     expect(await bodies(ADD)).toEqual([{ url: ASHBY_LINK }]);
+    // v3.9.2 (X-add): and its automatic add, by the Ashby posting link alone.
+    await expect.poll(async () => mock.jobReports(), { timeout: 20_000 }).toEqual([{ url: ASHBY_LINK }]);
+    expect(JSON.stringify(await mock.requestsTo(REPORT))).not.toMatch(/orchardvale\.example|ashby_jid/);
   });
 });

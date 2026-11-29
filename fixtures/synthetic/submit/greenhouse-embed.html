@@ -1,0 +1,49 @@
+<!doctype html>
+<!--
+  Synthetic (v3.9.2, TailorIT's plan E5-d X1 and X2): a Greenhouse board's embed form opened on its own, as the agent
+  opens a task TailorIT hands it for a board that lives on its company's own site: served at
+  https://job-boards.greenhouse.io/embed/job_app?for=<board>&token=<id>, the same form as the job page's
+  (form#application-form .application--form, its Submit in .application--submit), with the questions the golden profile
+  answers. The page's own script stands for Greenhouse's: on its form's submit event it posts nothing, counts the
+  submission on the body (data-submitted) and opens the embed's page after submitting, its loader's confirmationPath
+  /embed/job_app/confirmation?for=<board>&token=<id> (location.assign: a new document, served by
+  greenhouse-confirmation.html). It dispatches no event, and clicks, focuses or submits nothing itself. Made-up company.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Job Application for Robotics Engineer at Brindlewood Labs</title>
+  <style>
+    body { margin: 0; background: #fff; color: #222; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+    label { display: block; margin-top: 12px; font-weight: 600; }
+    input { display: block; width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid #888; }
+    .application--submit button { margin-top: 20px; padding: 10px 20px; }
+  </style>
+</head>
+<body data-submitted="0">
+  <main class="main">
+    <h1>Robotics Engineer</h1>
+    <form id="application-form" class="application--form">
+      <div class="field-wrapper"><label for="first_name">First Name<span aria-hidden="true">*</span></label>
+        <input id="first_name" name="first_name" type="text" aria-required="true"></div>
+      <div class="field-wrapper"><label for="last_name">Last Name<span aria-hidden="true">*</span></label>
+        <input id="last_name" name="last_name" type="text" aria-required="true"></div>
+      <div class="field-wrapper"><label for="email">Email<span aria-hidden="true">*</span></label>
+        <input id="email" name="email" type="email" aria-required="true"></div>
+      <div class="field-wrapper"><label for="website">Website</label>
+        <input id="website" name="website" type="text"></div>
+      <div class="application--submit"><button class="btn btn--pill" type="submit">Submit application</button></div>
+    </form>
+  </main>
+  <script>
+    (() => {
+      document.getElementById('application-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        document.body.dataset.submitted = String(Number(document.body.dataset.submitted) + 1);
+        location.assign(`/embed/job_app/confirmation${location.search}`);
+      });
+    })();
+  </script>
+</body>
+</html>

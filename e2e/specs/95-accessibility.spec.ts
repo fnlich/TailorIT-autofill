@@ -88,13 +88,16 @@ test('the side panel’s Settings view, a tooltip and its set-up view have no se
   await panel.locator('[data-setting-group="modes.afterPageTurn"] .tia-helptip__button').focus();
   await expect(panel.locator('[data-setting-group="modes.afterPageTurn"] [role="tooltip"]')).toBeVisible();
   expect(await seriousViolations(panel), 'the Settings view').toEqual([]);
-  // Not connected: the set-up view, its first step's disclosure unfolded. (The next test's fixture connects again.)
+  // Not connected: the set-up view, its first step's consent line (v3.9.2, E-1) and the notice it folds, opened. (The
+  // next test's fixture connects again.)
   await ext.data({ v: 1, type: 'auth/disconnect' });
   await panel.reload();
   await expect(panel.locator('[data-setup]')).toBeVisible();
-  await panel.locator('button[data-step-action="account"]').click();
-  await expect(panel.locator('[data-consent]')).toBeVisible();
+  await expect(panel.locator('[data-step="account"] [data-consent-fold] > summary')).toBeVisible();
   expect(await seriousViolations(panel), 'the set-up view').toEqual([]);
+  await panel.locator('[data-step="account"] [data-consent-fold] > summary').click();
+  await expect(panel.locator('[data-step="account"] [data-disclosure-summary]')).toBeVisible();
+  expect(await seriousViolations(panel), 'the set-up view, its notice open').toEqual([]);
 });
 
 test('the report page after a profile-only fill (v4: no policy card) has no serious or critical accessibility violation', async ({ extContext, connected: ext, routeLog, tailorit }) => {

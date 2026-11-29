@@ -17,6 +17,9 @@
  * - neither a page's own script nor TailorIT's own pages (the one origin that may message the extension) can start the
  *   agent, press its Submit or obtain the password (jr6: nor read or change Sign-up Information);
  * - Options shows Auto-apply and Sign-in, whose Auto needs a saved job-site password (jr6).
+ * - v3.9.2 (TailorIT's plan E5-d X1, X2): a task naming a Greenhouse board's embed form (a board on its company's own
+ *   site) is opened as given, its validityToken left out, filled and submitted; the embed's own page after submitting,
+ *   /embed/job_app/confirmation, is the sign it went through.
  */
 import type { Page } from '@playwright/test';
 import { DEFAULT_SETTINGS } from '../helpers/settings.ts';
@@ -36,6 +39,8 @@ const ASHBY = 'fixtures/synthetic/submit/ashby.html';
 const CAPTCHA = 'fixtures/synthetic/agent/greenhouse-captcha.html';
 const NO_AI = 'fixtures/synthetic/agent/greenhouse-no-ai.html';
 const SIGN_IN = 'fixtures/synthetic/signin/sign-in.html';
+const GREENHOUSE_EMBED = 'fixtures/synthetic/submit/greenhouse-embed.html'; // v3.9.2
+const GREENHOUSE_CONFIRMATION = 'fixtures/synthetic/submit/greenhouse-confirmation.html'; // v3.9.2
 const CREATE_ACCOUNT = 'fixtures/synthetic/signin/create-account.html';
 
 const greenhouseAt = (id: string) => `https://job-boards.greenhouse.io/tailoritfixture/jobs/38${id}`;
@@ -127,6 +132,26 @@ test.describe('the auto-apply agent (v3 Phase 5)', () => {
     const queue = await mock.agent();
     expect(queue.refused).toEqual([]);
     expect(queue.rows.map((row) => row.state)).toEqual(['submitted', 'submitted', 'submitted']);
+  });
+
+  // v3.9.2 (X1, X2). Undo proofs: drop agent.ts's givenForm and the window opens the job page (no route: never filled);
+  // drop greenhouse/url.ts's embed confirmation and the run waits, then ends needs-you, never submitted.
+  test('v3.9.2: opens a task’s Greenhouse embed form as given, submits it, and reads the embed’s confirmation', async ({ connected: ext, routeLog }) => {
+    const embed = 'https://job-boards.greenhouse.io/embed/job_app?for=tailoritfixture&token=3809';
+    routeLog.serve({
+      [embed]: GREENHOUSE_EMBED,
+      'https://job-boards.greenhouse.io/embed/job_app/confirmation?for=tailoritfixture&token=3809': GREENHOUSE_CONFIRMATION,
+    });
+    await mock.queueAgent([task(9, `${embed}&validityToken=bWFkZS11cC1lMmU`, 'Robotics Engineer')]);
+    const opened = agentPage(ext, embed);
+    await agentOn(ext);
+    // Opened at the embed form itself, its validityToken left out (any other address is aborted: routes.ts).
+    const page = await opened;
+    await expect.poll(async () => (await results()).length, { timeout: 45_000 }).toBe(1);
+    expect((await results())[0]).toEqual({ id: task(9, '', '').id, body: { state: 'submitted', reason: null, aiGuesses: 0,
+      submitPressed: true } });
+    await expect.poll(() => page.isClosed(), { timeout: 15_000 }).toBe(true);
+    expect(routeLog.submitted).toEqual([]);
   });
 
   test('leaves a CAPTCHA page for the person and skips a posting that forbids AI, submitting neither', async ({ connected: ext, routeLog }) => {

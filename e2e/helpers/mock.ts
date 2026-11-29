@@ -3,9 +3,11 @@
  * before each test, script its answers, and read its request log (Authorization redacted). It talks to 127.0.0.1, so
  * the test process never depends on how localhost resolves; the extension calls the same server as localhost.
  */
-import { CLOSED_LIMIT_MESSAGE, DAILY_LIMIT_MESSAGE, GOLDEN_LETTER, GOLDEN_RESUME, MOCK_SCENARIOS } from '../mock-server/mock.mjs';
+import {
+  AI_USAGE_USED_UP, CLOSED_LIMIT_MESSAGE, DAILY_LIMIT_MESSAGE, GOLDEN_LETTER, GOLDEN_RESUME, MOCK_SCENARIOS,
+} from '../mock-server/mock.mjs';
 
-export { CLOSED_LIMIT_MESSAGE, DAILY_LIMIT_MESSAGE, GOLDEN_LETTER, GOLDEN_RESUME, MOCK_SCENARIOS };
+export { AI_USAGE_USED_UP, CLOSED_LIMIT_MESSAGE, DAILY_LIMIT_MESSAGE, GOLDEN_LETTER, GOLDEN_RESUME, MOCK_SCENARIOS }; // v3.9.2: the first
 
 /** The mock's address for the test process. */
 export const MOCK_CONTROL = 'http://127.0.0.1:3190';

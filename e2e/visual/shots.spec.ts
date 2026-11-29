@@ -372,10 +372,11 @@ test('v3 Phase 3: the launcher’s tab at the page’s edge, its hide menu, an u
   const otherTab = (await tabIds()).find((id) => !before.includes(id))!;
   const unsupported = await sidePanel(ext, otherTab);
   await expect(unsupported.locator('[data-unsupported]')).toBeVisible();
-  await shoot(unsupported, '29-side-panel-unsupported.png', 'Side panel: "Autofill isn’t supported on this page"');
+  // v3.9.2 (E-7): one grey row, "Autofill Not Supported" and Submit Request.
+  await shoot(unsupported, '29-side-panel-unsupported.png', 'Side panel: "Autofill Not Supported", Submit Request');
   await unsupported.locator('button[data-action="site-request"]').click();
   await expect(unsupported.locator('[data-site-request]')).toBeVisible();
-  await shoot(unsupported, '29b-side-panel-site-request.png', 'Side panel: "Ask TailorIT to support this site", answered');
+  await shoot(unsupported, '29b-side-panel-site-request.png', 'Side panel: Submit Request, answered');
 });
 
 test('v3 Phase 4: the dock’s Submit, its question, Application submitted, and Continue to the next page', async ({ extContext, connected: ext, routeLog }) => {
@@ -580,7 +581,7 @@ test('the options page', async ({ extContext, connected: ext }) => {
     clip: (await options.locator('[data-card="modes"]').boundingBox()) ?? undefined });
 });
 
-test('v4 ui: the set-up view, not connected, and its first step\'s disclosure', async ({ extContext, connected: ext, routeLog }) => {
+test('v4 ui: the set-up view, not connected, and its first step\'s consent line (v3.9.2)', async ({ extContext, connected: ext, routeLog }) => {
   const page = await extContext.newPage();
   const { tabId } = await cardPanel(ext, page, routeLog, CARD_APPLY('099'));
   await ext.data({ v: 1, type: 'auth/disconnect' });
@@ -588,10 +589,11 @@ test('v4 ui: the set-up view, not connected, and its first step\'s disclosure', 
   await panel.reload();
   await expect(panel.locator('[data-setup]')).toBeVisible();
   await still(panel);
-  await shoot(panel, '30-setup-view.png', 'Side panel, not connected: the set-up view');
-  await panel.locator('button[data-step-action="account"]').click();
-  await expect(panel.locator('[data-consent]')).toBeVisible();
-  await shoot(panel, '31-setup-consent.png', 'Set-up view: what connecting means, before Connect');
+  await shoot(panel, '30-setup-view.png', 'Side panel, not connected: the set-up view, GO and its consent line');
+  // v3.9.2 (E-1): GO pairs at once; the notice is folded under its consent line, opened here.
+  await panel.locator('[data-step="account"] [data-consent-fold] > summary').click();
+  await expect(panel.locator('[data-step="account"] [data-disclosure-summary]')).toBeVisible();
+  await shoot(panel, '31-setup-consent.png', 'Set-up view: the notice under GO’s consent line, opened');
 });
 
 // v1.5 QX (PLAN decisions 9 and 10): the tab bar, the Queue tab before a run, running, held at the cap and paused, the
@@ -689,20 +691,22 @@ test('v3.2 EXT: brief words, each "?" from the keyboard, the disclosure summary 
   await panel.locator('.tia-setup__head .tia-helptip__button').focus();
   await expect(panel.locator('.tia-setup__head [role="tooltip"]')).toBeVisible();
   await shoot(panel, 'v32-04-setup-tip.png', 'v3.2: the set-up view, its heading’s "?" (the line it had) from the keyboard');
-  await panel.locator('button[data-step-action="account"]').click();
-  await expect(panel.locator('[data-consent] [data-disclosure-summary]')).toBeVisible();
-  await shoot(panel, 'v32-05-setup-summary.png', 'v3.2: before Connect, the disclosure’s summary; the full notice one click away');
-  await panel.locator('[data-consent] summary').focus();
+  // v3.9.2 (E-1): the summary under GO's consent line, opened; the full notice one more click away.
+  await panel.locator('[data-consent-fold] > summary').click();
+  await expect(panel.locator('[data-consent-fold] [data-disclosure-summary]')).toBeVisible();
+  await shoot(panel, 'v32-05-setup-summary.png', 'v3.2: before GO, the disclosure’s summary; the full notice one click away');
+  await panel.locator('[data-consent-fold] [data-disclosure-full] summary').focus();
   await panel.keyboard.press('Enter');
-  await expect(panel.locator('[data-consent] details[data-disclosure-full][open]')).toBeVisible();
+  await expect(panel.locator('[data-consent-fold] details[data-disclosure-full][open]')).toBeVisible();
   await shoot(panel, 'v32-06-setup-full-notice.png', 'v3.2: Read the full notice, opened from the keyboard');
   const disconnected = await extContext.newPage();
   await disconnected.setViewportSize({ width: 1000, height: 900 });
   await still(disconnected);
   await disconnected.goto(ext.url('options.html'));
   const connection = disconnected.locator('[data-card="connection"]');
-  await expect(connection.locator('[data-disclosure-summary]')).toBeVisible();
-  await shoot(disconnected, 'v32-07-options-connection.png', 'v3.2: Options › Connection, not connected: the summary, the full notice one click away',
+  // v3.9.2 (E-2): the consent line before Connect, the notice folded under it.
+  await expect(connection.locator('[data-consent-fold] > summary')).toBeVisible();
+  await shoot(disconnected, 'v32-07-options-connection.png', 'v3.9.2: Options › Connection, not connected: the consent line, the notice folded',
     { clip: (await connection.boundingBox()) ?? undefined });
   await disconnected.close();
 });
