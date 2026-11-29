@@ -237,11 +237,11 @@ describe('the address sent, by the report and by the card\'s Add (FIX-EXT D1)', 
     for (const { url } of LINKS.filter((link) => link.kind === null)) expect(reportAddressOf(url), url).toBeNull();
   });
 
+  // (SuccessFactors on sapsf.com was one; TailorIT's SP v391 FIXES D2 takes it out of the patterns: the no-leak test below
+  // holds either way.)
   it('keeps the parts that name the posting on the hosts tailoritAddressOf has no parser for (the review\'s probe 3)', () => {
     const extras = '&_s.crb=SECRETCRUMB&email=LEAKMAIL#LEAKFRAG';
     for (const [page, address] of [
-      ['https://career12.sapsf.com/career?career_ns=job_listing&company=AcmeCo&career_job_req_id=4821' + extras,
-        'https://career12.sapsf.com/career?career_ns=job_listing&company=AcmeCo&career_job_req_id=4821'],
       ['https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?org=ACME&cws=3&rid=2741&utm_source=LinkedIn' + extras,
         'https://chp.tbe.taleo.net/chp02/ats/careers/v2/viewRequisition?org=ACME&cws=3&rid=2741'],
       ['https://secure7.saashr.com/ta/AcmeCo21.careers?ShowJob=987654321' + extras,
