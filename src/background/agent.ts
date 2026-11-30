@@ -94,7 +94,7 @@ import type { FrameReport } from '../shared/report';
 import type { FrameEntry } from './frames';
 import { CLOSED_RUN_WAIT_MS, type ClosedRunHooks, type ClosedRunSignal } from './closed-reports'; // v3.0 X1-EXT
 import { createKeyedQueue } from './locks';
-import { embedFormAddress } from './ahead-contract'; // v3.9.2 (TailorIT's E5-a, until its pull)
+import { embedFormAddress } from '../contract/tailorit-extension'; // v3.9.2 (TailorIT's E5-a)
 import type { ServerClient, ServerFailure } from './server-client';
 import type { Timers } from './timers';
 

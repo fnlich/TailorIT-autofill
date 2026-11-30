@@ -2,12 +2,23 @@
   "apiVersion": 9,
   "zod": "4.6.7",
   "files": {
-    "index.ts": "f1bf05a76e16a5ddc318177525cf9136ad8e78d7edcb54c1101b972815994a49",
-    "posting-patterns.ts": "3a0fd796359e867d29ff17d8ade0d7a0c50db16fb7fd5f2756b7f91a7b8e1e9f",
+    "ai-usage.ts": "6caee514a8a3f27bf3a788e6bb8883d40806d319c590047ba072fd4f06d43696",
+    "apply-address.ts": "4ec004cb050487a4e10602c96ecdf18ec1476ba4e10d7716b792711e08afb6bb",
+    "index.ts": "29a77d55272469f5f2e86931b44c5e342addbd7f16ad26dca20833b11c4153ba",
+    "posting-patterns.ts": "5e8c203410d659d34e58d6c6848e05e1a137ba445aa2a4ee78d4e98e28ae2e57",
     "postings.ts": "ae612461bb615ef56a799819fec01a746ee46101246e332b936f6f83bd1597c9",
-    "report.ts": "cb08161eb4fa5d1041ad475930fc058ffca7cbec9467a92f019bf29febb9de5a"
+    "report.ts": "56d61b087456d83dc8b780dde42d643255c004c980f7f7243b83ac0c6aea6c6c"
   },
   "fixtures": {
+    "AutofillAiUsageResponse/invalid/empty-message.json": "4541815afed2ec389378864a423efb3bd4a881d141c935614729f1c99f48413d",
+    "AutofillAiUsageResponse/invalid/message-too-long.json": "637e30bda0f3208bcd11151be9599988670fe0439b6ced970b4ac002613d41d7",
+    "AutofillAiUsageResponse/invalid/message-when-not-used-up.json": "129bc6548b654c4aee5c0114278797e7ba03ced50faf8979dfc3293fe8c1d1fd",
+    "AutofillAiUsageResponse/invalid/no-used-up.json": "33ce7384eaab93b92c250ea6fa049595045a0991d7839982273846822e15a337",
+    "AutofillAiUsageResponse/invalid/used-up-not-boolean.json": "33d7eb4dd77a70655e2a59479e1d995e6f0c4541d14549459f22f50d23dae7df",
+    "AutofillAiUsageResponse/invalid/used-up-without-message.json": "85f773e560b7bbd95c132fec2eb69d5433b19f472382796068f42819fedd5393",
+    "AutofillAiUsageResponse/valid/admin-words.json": "594c0e6dd861b016aafba20c470dc7190f6fac22efd5a512a09a4bce0c02f0c1",
+    "AutofillAiUsageResponse/valid/golden.json": "d91f19df27988c3bcaaf68576f2c1801ba2cfefb85f65367eb43bb76cb309728",
+    "AutofillAiUsageResponse/valid/not-used-up.json": "ad2bb692c2d2475747a23ad2b63ac17dbf9869e5aecb9d931036ae3cd121b2ec",
     "AutofillJobReportRequest/invalid/empty-url.json": "f1928aa6e8d457480cd6177764fdc943720b90340a16dfd718c2c541471fd8bb",
     "AutofillJobReportRequest/invalid/no-url.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
     "AutofillJobReportRequest/invalid/unknown-key.json": "9bded822ab76979d096e62b19f0ee392657b255bb87f6109cb2f8b73970c7992",
@@ -17,7 +28,7 @@
     "AutofillJobReportResponse/invalid/queued-not-boolean.json": "9128025de78a41340d803116616eeb6be97feac957067b118dfe85bb6690100a",
     "AutofillJobReportResponse/valid/golden.json": "7e62ed33a5ab9b9482ebd5984be67ce91b933c2121b2cbe3f3b24b75a8a8a82c",
     "AutofillJobReportResponse/valid/not-queued.json": "14198d122f3a4e44c8736607daf37f2619359cbeabdf5a75efac29f7e06518f1",
-    "posting-links.json": "540a9fa5581ea0eb94d81545e8b9fac2ee05c5fdc4bdae3a22ad0264c1af9f27"
+    "posting-links.json": "b05dec2af6b703a7cf3844d5ac6fc1c13085131b62eebbe1d288f468082418ec"
   },
   "schemas": {
     "AutofillJobReportRequest": {
@@ -47,6 +58,47 @@
         "queued"
       ],
       "additionalProperties": false
+    },
+    "AutofillAiUsageResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "usedUp": {
+              "type": "boolean",
+              "const": true
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            }
+          },
+          "required": [
+            "usedUp",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "usedUp": {
+              "type": "boolean",
+              "const": false
+            },
+            "message": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "usedUp",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      ]
     }
   },
   "routes": [
@@ -59,6 +111,15 @@
       "status": 200,
       "accepted": 202,
       "response": "AutofillJobReportResponse"
+    },
+    {
+      "method": "GET",
+      "path": "/api/autofill/ai/usage",
+      "caller": "token",
+      "scope": null,
+      "request": null,
+      "status": 200,
+      "response": "AutofillAiUsageResponse"
     }
   ],
   "patterns": 43

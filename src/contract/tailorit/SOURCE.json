@@ -1,7 +1,7 @@
 {
   "repository": "TailorIT",
-  "branch": "wip391-fixs",
-  "commit": "6de820abe3a1c06aaca24438724781a922a518aa",
+  "branch": "v3.9.2",
+  "commit": "4715e504be14653004d01520a839e5fd845f9329",
   "folders": [
     "packages/shared/src/autofill",
     "packages/shared/contract/autofill/v1",

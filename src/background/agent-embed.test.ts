@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { applicationOf } from '../adapters';
 import { agentApplicationUrl, queueApplicationUrl } from '../contract/tailorit';
-import { embedFormAddress } from './ahead-contract';
+import { embedFormAddress } from '../contract/tailorit-extension';
 import { agentAddressOf, queueAddressOf } from './agent';
 
 const EMBED = 'https://job-boards.greenhouse.io/embed/job_app?for=northwindlabs&token=5540001';

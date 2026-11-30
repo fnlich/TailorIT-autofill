@@ -22,13 +22,13 @@
     },
     {
       "url": "https://boards.eu.greenhouse.io/embed/job_app?token=4012345680&for=acmerobotics",
-      "kind": null,
-      "address": null
+      "kind": "greenhouse",
+      "address": "https://boards.eu.greenhouse.io/embed/job_app?for=acmerobotics&token=4012345680"
     },
     {
       "url": "https://job-boards.eu.greenhouse.io/embed/job_app?for=acmerobotics&token=4012345680",
-      "kind": null,
-      "address": null
+      "kind": "greenhouse",
+      "address": "https://job-boards.eu.greenhouse.io/embed/job_app?for=acmerobotics&token=4012345680"
     },
     {
       "url": "https://jobs.lever.co/acmerobotics/0b9a5f7e-1c2d-4e3f-8a9b-0c1d2e3f4a5b?lever-source=LinkedIn",
@@ -851,7 +851,7 @@
       "address": null
     },
     {
-      "url": "https://job-boards.eu.greenhouse.io/acmerobotics/jobs/4012345678",
+      "url": "https://job-boards.eu.greenhouse.io/acmerobotics",
       "kind": null,
       "address": null
     },

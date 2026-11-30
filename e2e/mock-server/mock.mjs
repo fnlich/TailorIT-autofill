@@ -119,9 +119,9 @@
  *   autofill folder, src/contract/tailorit-extension) checks its body as TailorIT's strict schema does, keeps each
  *   report (GET /__mock/reports lists their bodies) and answers 202 { queued: true }; the scenario job-report-missing
  *   answers 404 as a TailorIT older than the route.
- * - v3.9.2 (TailorIT's plan X-4, X-5): GET /ai/usage (the AI usage route TailorIT v3.9.2 adds, its token with any
- *   scope; AHEAD_ROUTES until its record is pulled) answers { usedUp: false, message: null }, and under the scenario
- *   ai-usage-used-up { usedUp: true, message: AI_USAGE_USED_UP }; the scenario resumes-none makes GET /resumes list none.
+ * - v3.9.2 (TailorIT's plan X-4, X-5): GET /ai/usage (the route TailorIT v3.9.2 adds to the extension's record, its
+ *   token with any scope) answers { usedUp: false, message: null }, and under the scenario ai-usage-used-up
+ *   { usedUp: true, message: AI_USAGE_USED_UP }; the scenario resumes-none makes GET /resumes list none.
  * - Scripted answers per test (POST /__mock/scenario {name, times?, delayMs?, value?}): see MOCK_SCENARIOS.
  * - A request log with Authorization redacted (GET /__mock/requests), cleared with everything else by POST
  *   /__mock/reset, which every test calls first.
@@ -220,12 +220,6 @@ export const CONTRACT_ROUTES = CONTRACT_RECORD.routes;
 /** v3.9.1: the routes the extension's other record adds (POST /jobs/report), answered as the contract's are.
  *  @type {ContractRoute[]} */
 export const EXTENSION_ROUTES = readJson(join(EXTENSION_CONTRACT, 'contract.json')).routes;
-/** v3.9.2: the route TailorIT v3.9.2 adds (its plan X-5, GET /ai/usage), answered here until its record is pulled into
- *  src/contract/tailorit-extension (then the record names it, and this list leaves out what the record names).
- *  @type {ContractRoute[]} */
-const AHEAD_ROUTES = /** @type {ContractRoute[]} */ ([{ method: 'GET', path: '/api/autofill/ai/usage', caller: 'token',
-  scope: null, request: null, status: 200, response: 'AutofillAiUsageResponse' }])
-  .filter((route) => !EXTENSION_ROUTES.some((named) => named.method === route.method && named.path === route.path));
 /** v3.9.2: TailorIT's words for used-up AI usage (MSG_AI_USAGE_EXHAUSTED's default, the owner's). */
 export const AI_USAGE_USED_UP = "Today's AI use is used up: get extra credit, or use your own AI via MCP.";
 /** v2.0 P9 (API 8): where a submitted answer may say it came from (AUTOFILL_ANSWER_PROVENANCES: `prepared`, never
@@ -737,7 +731,7 @@ const AI_TASK_PATH = /^\/api\/ai\/tasks\/[0-9a-f-]{36}$/;
 /** v5 p2-stream: a task's streamed view, GET only (TailorIT's tokenScope). */
 const AI_TASK_STREAM_PATH = /^\/api\/ai\/tasks\/[0-9a-f-]{36}\/stream$/;
 
-const ROUTE_MATCHERS = [...CONTRACT_ROUTES, ...EXTENSION_ROUTES, ...AHEAD_ROUTES].map((route) => ({ // v3.9.1: and the extension record's (v3.9.2: and AHEAD_ROUTES)
+const ROUTE_MATCHERS = [...CONTRACT_ROUTES, ...EXTENSION_ROUTES].map((route) => ({ // v3.9.1: and the extension record's
   route,
   // v3.0 X1-EXT: a parameter's name may hold capitals (version 9's :jobId).
   re: new RegExp(`^${route.path.replace(/:[A-Za-z]+/g, '([^/]+)')}$`),
@@ -1951,7 +1945,7 @@ export function createMock() {
     'DELETE /api/autofill/sign-ins/:id': () => ({ status: 204 }),
     'GET /api/autofill/resumes': () => jsonAnswer(200, isOn('resumes-none') ? { items: [], defaultResumeId: null }
       : resumeList()), // v3.9.2: resumes-none
-    // v3.9.2 (TailorIT's plan X-5): AHEAD_ROUTES' GET /ai/usage.
+    // v3.9.2 (TailorIT's plan X-5): the extension record's GET /ai/usage.
     'GET /api/autofill/ai/usage': () => jsonAnswer(200, isOn('ai-usage-used-up')
       ? { usedUp: true, message: AI_USAGE_USED_UP } : { usedUp: false, message: null }),
     'POST /api/autofill/ai/pick': ({ json }) => aiAnswer('autofill_pick', json),
@@ -2001,7 +1995,7 @@ export function createMock() {
       };
     },
   };
-  for (const route of [...CONTRACT_ROUTES, ...EXTENSION_ROUTES, ...AHEAD_ROUTES]) {
+  for (const route of [...CONTRACT_ROUTES, ...EXTENSION_ROUTES]) {
     if (!handlers[`${route.method} ${route.path}`]) throw new Error(`the mock has no answer for ${route.method} ${route.path}`);
   }
 

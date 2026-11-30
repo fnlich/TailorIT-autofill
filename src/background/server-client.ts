@@ -122,9 +122,10 @@ import {
   AutofillJobReportResponseSchema,
   type AutofillJobReportRequest,
   type AutofillJobReportResponse,
+  // v3.9.2 (TailorIT's plan X-5): the AI usage route.
+  AutofillAiUsageResponseSchema,
+  type AutofillAiUsageResponse,
 } from '../contract/tailorit-extension';
-// v3.9.2 (TailorIT's plan X-5): the AI usage route, defined here until TailorIT's v3.9.2 contract is pulled.
-import { AutofillAiUsageResponseSchema, type AutofillAiUsageResponse } from './ahead-contract';
 // The snapshot build of 2026-11-06 (core-x, item 6): every address named to TailorIT goes through tailoritAddressOf, which
 // keeps v3 Phase 8's company-page rule (addressForTailorIT) and names iCIMS's, SmartRecruiters' and jobs.workable.com's
 // pages by their posting's canonical address.

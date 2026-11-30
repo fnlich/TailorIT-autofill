@@ -122,14 +122,18 @@ describe('v3.9 X1-X2: a company page embedding a board is TailorIT’s by the bo
     expect(bodies(LOOKUP).at(-1)).toEqual({ url: BOARD, includePostingText: false, resumeId: other });
   });
 
-  it('keeps the EU host, and offers no Add for it, as on its own pages', async () => {
+  // v3.9.2 (TailorIT's plan E5-e): TailorIT reads Greenhouse's EU boards now (its posting patterns name their hosts), so
+  // the card offers Add for an EU board's posting too, and sends its EU link as is (it was "no Add" before).
+  it('keeps the EU host, and offers Add for it now that TailorIT reads EU boards (v3.9.2)', async () => {
     const eu = 'https://job-boards.eu.greenhouse.io/brindlewood/jobs/4100000001';
     await onCompanyPage(eu);
-    expect(await card()).toMatchObject({ state: 'answered', addable: false });
+    worker.tailorit.reply(LOOKUP, { json: { ...golden, job: null, application: null, match: null } }, { once: true });
+    expect(await card()).toMatchObject({ state: 'answered', addable: true });
+    worker.tailorit.reply(ADD, { json: { created: true, lookup: golden } });
     expect(await worker.deliver({ v: 1, type: 'panel/addJob', tabId: 7 }, pageSender()))
-      .toEqual({ ok: true, data: { outcome: 'unsupported' } });
+      .toEqual({ ok: true, data: { outcome: 'added' } });
     expect(bodies(LOOKUP).map((body) => body.url)).toEqual([eu]);
-    expect(worker.tailorit.count(ADD)).toBe(0);
+    expect(bodies(ADD)).toEqual([{ url: eu }]);
   });
 
   it('refuses an embed’s own address or another platform’s: the page is no card frame, and nothing is asked', async () => {
