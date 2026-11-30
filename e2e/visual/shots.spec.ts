@@ -704,9 +704,10 @@ test('v3.2 EXT: brief words, each "?" from the keyboard, the disclosure summary 
   await still(disconnected);
   await disconnected.goto(ext.url('options.html'));
   const connection = disconnected.locator('[data-card="connection"]');
-  // v3.9.2 (E-2): the consent line before Connect, the notice folded under it.
-  await expect(connection.locator('[data-consent-fold] > summary')).toBeVisible();
-  await shoot(disconnected, 'v32-07-options-connection.png', 'v3.9.2: Options › Connection, not connected: the consent line, the notice folded',
+  // v392 FIX-EXT2 (DX1): the summary and its consent line before Connect, as before v3.9.2.
+  await expect(connection.locator('[data-disclosure-summary]')).toBeVisible();
+  await expect(connection.locator('[data-consent-line]')).toBeVisible();
+  await shoot(disconnected, 'v32-07-options-connection.png', 'v3.9.2 fixes: Options › Connection, not connected: the summary, its consent line',
     { clip: (await connection.boundingBox()) ?? undefined });
   await disconnected.close();
 });

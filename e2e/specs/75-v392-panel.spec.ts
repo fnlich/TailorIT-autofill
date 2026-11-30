@@ -6,6 +6,9 @@
  * - the Autofill tab's red strips: no resume yet (with Upload in TailorIT), and the AI use used up for today in
  *   TailorIT's words (GET /ai/usage, the route TailorIT v3.9.2 adds);
  * - a page Autofill does not work on: one grey row, "Autofill Not Supported" and Submit Request.
+ * v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX1, DX2): step 1's consent line names what is read and sent (the summary's
+ * line on what it tells TailorIT, word for word); Options › Connection shows the summary and its consent line again,
+ * before Connect and the typed code; disclosure 19 is shown again, with I understand, to a browser that acknowledged 18.
  * TIA_V392_SHOTS names a folder: the side panel's views at the panel's size (400 px), and Options › Connection at 1440
  * and 390 px wide, are saved there.
  */
@@ -52,6 +55,9 @@ test.describe('v3.9.2: the set-up view, the red strips, the unsupported row', ()
     // One visible line under step 1; the notice folded under it; no "Before you connect", no Connect button.
     const line = panel.locator('[data-step="account"] [data-consent-fold] > summary');
     await expect(line).toHaveText(COPY.options.connection.consentBy(COPY.setup.go));
+    // v392 FIX-EXT2 (DX1): that line names what is read and sent, in the summary's own words, before anything opens.
+    await expect(line).toContainText(COPY.options.connection.summary[2]!.slice(1));
+    await expect(line).toBeVisible();
     await expect(panel.locator('[data-step="account"] [data-disclosure-summary]')).toBeHidden();
     await expect(panel.getByRole('button', { name: COPY.options.connection.connect })).toHaveCount(0);
     await shoot(panel, 'v392-01-setup-consent-line');
@@ -144,14 +150,26 @@ test.describe('v3.9.2: the set-up view, the red strips, the unsupported row', ()
     }
   });
 
-  test('Options › Connection: the consent line before Connect, the notice folded', async ({ extContext, connected: ext }) => {
+  // v392 FIX-EXT2 (DX1; the ext review's HIGH-1, MEDIUM-2): as before v3.9.2, the summary in view and the consent line
+  // after it, which covers Connect to TailorIT and Connect with this code alike, both before either.
+  test('Options › Connection: the summary and its consent line before Connect and the typed code', async ({ extContext, connected: ext }) => {
     await ext.data({ v: 1, type: 'auth/disconnect' });
     const options = await extContext.newPage();
     await options.goto(ext.url('options.html'));
     const connection = options.locator('[data-card="connection"]');
-    await expect(connection.locator('[data-consent-fold] > summary'))
-      .toHaveText(COPY.options.connection.consentBy(COPY.options.connection.connect));
-    await expect(connection.locator('[data-disclosure-summary]')).toBeHidden();
+    const tells = connection.locator('[data-disclosure-summary] li', { hasText: COPY.options.connection.summary[2]! });
+    await expect(connection.locator('[data-disclosure-summary]')).toBeVisible();
+    await expect(tells).toBeVisible();
+    await expect(connection.locator('[data-consent-line]')).toHaveText(COPY.options.connection.consentLine);
+    await expect(connection.locator('[data-consent-fold]')).toHaveCount(0);
+    for (const control of [connection.getByRole('button', { name: COPY.options.connection.connect }),
+      connection.getByRole('button', { name: COPY.options.connection.codeSubmit })]) {
+      await expect(control).toBeVisible();
+      for (const said of [tells, connection.locator('[data-consent-line]')]) {
+        const [top, below] = [await said.boundingBox(), await control.boundingBox()];
+        expect(top !== null && below !== null && top.y + top.height <= below.y).toBe(true);
+      }
+    }
     if (SHOTS !== '') {
       for (const width of [1440, 390]) {
         await options.setViewportSize({ width, height: 900 });
@@ -160,5 +178,33 @@ test.describe('v3.9.2: the set-up view, the red strips, the unsupported row', ()
       }
     }
     await options.close();
+  });
+
+  // v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX2; the ext review's MEDIUM-1): disclosure 19 names the posting a careers
+  // page shows from its job board; a browser that acknowledged 18 sees the notice again, with I understand, once.
+  test('shows disclosure 19 again to a browser that acknowledged 18, with its new clause, until I understand', async ({
+    extContext, connected: ext }) => {
+    const setDisclosure = async (version: number) => (await ext.page()).evaluate(async (value) => {
+      await (globalThis as unknown as { chrome: { storage: { local: { set(items: object): Promise<void> } } } }).chrome
+        .storage.local.set({ disclosure: { version: value } });
+    }, version);
+    try {
+      await setDisclosure(18);
+      expect((await ext.authStatus()).disclosure).toBe('changed');
+      const { panel } = await panelFor(extContext, ext);
+      const changed = panel.locator('[data-disclosure-changed]');
+      await expect(changed).toBeVisible();
+      await expect(changed.locator('[data-disclosure-full] p', { hasText: 'careers page that shows a Greenhouse or Ashby '
+        + "job board's posting (with Company career sites on), it sends that posting's address on its board" })).toHaveCount(1);
+      await shoot(panel, 'v392-07-disclosure-19-understand');
+      await changed.locator('[data-disclosure-full] > summary').click();
+      await changed.locator('[data-disclosure-full] p', { hasText: 'careers page that shows a Greenhouse' }).scrollIntoViewIfNeeded();
+      await shoot(panel, 'v392-08-disclosure-19-clause');
+      await changed.locator('button[data-action="acknowledge-disclosure"]').click();
+      await expect(changed).toHaveCount(0);
+      expect((await ext.authStatus()).disclosure).toBe('current');
+    } finally {
+      await setDisclosure(19);
+    }
   });
 });

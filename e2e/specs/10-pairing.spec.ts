@@ -74,8 +74,9 @@ test.describe('pairing', () => {
 
   test('through the stand-in connect page: Connect, the person’s click, and the hand-off', async () => {
     const { ext, options, context } = fresh;
-    // v3.9.2 (E-2): the first-run disclosure is one consent line before Connect, the notice folded under it.
-    await expect(options.getByText(COPY.options.connection.consentBy(COPY.options.connection.connect))).toBeVisible();
+    // v392 FIX-EXT2 (DX1): the first-run disclosure's summary and its consent line show before Connect, as before v3.9.2.
+    await expect(options.getByText(COPY.options.connection.summary[2]!, { exact: true })).toBeVisible();
+    await expect(options.getByText(COPY.options.connection.consentLine, { exact: true })).toBeVisible();
     const opened = nextConnectPage(context);
     await options.getByRole('button', { name: COPY.options.connection.connect }).click();
     const connect = await opened;
