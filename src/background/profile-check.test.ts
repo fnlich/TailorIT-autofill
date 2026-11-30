@@ -97,9 +97,9 @@ describe('the profile check’s resumes and AI usage (v3.9.2)', () => {
   // Undo proof: drop profile-editor.ts's resumesOf and the 'none' goes.
   it('says none or some resumes, by a word only, never a resume’s name', async () => {
     const none = await editorWith(() => list(0), () => usage(false, null)).editor.check();
-    expect(none).toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'none' } });
+    expect(none).toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'none', aiUsedUp: false } });
     const some = await editorWith(() => list(2), () => usage(false, null)).editor.check();
-    expect(some).toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'some' } });
+    expect(some).toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'some', aiUsedUp: false } });
     expect(JSON.stringify(some)).not.toContain('Resume 0');
   });
 
@@ -110,13 +110,23 @@ describe('the profile check’s resumes and AI usage (v3.9.2)', () => {
     expect(await editorWith(() => list(1), () => usage(true, null)).editor.check())
       .toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'some', aiUsedUp: { message: null } } });
     const long = await editorWith(() => list(1), () => usage(true, `${'word '.repeat(120)}end`)).editor.check();
-    expect(long.ok && long.data.aiUsedUp?.message?.length).toBeLessThanOrEqual(400);
+    expect(long.ok && long.data.aiUsedUp !== false && long.data.aiUsedUp?.message?.length).toBeLessThanOrEqual(400);
   });
 
   it('leaves either out when TailorIT could not answer it; the check itself still answers', async () => {
     const failed: Answer = { ok: false, failure: 'unavailable', status: 503 };
     expect(await editorWith(() => failed, () => failed).editor.check())
       .toEqual({ ok: true, data: { gaps: [], history: [] } });
+  });
+
+  // v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX3; the ext review's LOW-2): a usage read that says it is not used up is
+  // told apart from one that could not be made, so the panel clears its strip on the first alone. Undo proof: answer
+  // undefined again for not used up and this fails.
+  it('answers aiUsedUp false when TailorIT says the AI use is not used up, and leaves it out when it could not be asked', async () => {
+    expect(await editorWith(() => list(1), () => usage(false, WORDS)).editor.check())
+      .toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'some', aiUsedUp: false } });
+    expect(await editorWith(() => list(1), () => ({ ok: false, failure: 'rate-limited', status: 429 })).editor.check())
+      .toEqual({ ok: true, data: { gaps: [], history: [], resumes: 'some' } });
   });
 
   // Undo proof: drop the usageMissing flag and the second check asks /ai/usage again.

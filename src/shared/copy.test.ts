@@ -41,6 +41,7 @@ const DISCLOSURE_HASHES: readonly { version: number; sha256: string }[] = [
   { version: 16, sha256: 'db3f71fc98b8c79f5449044fb2d4f6335c4002bab7b7be1f536d152506c08e88' }, // jr7 (its review fixes)
   { version: 17, sha256: '574ae5cf21149300f2ed23f424fb138d100c917c1ebe667f540abf2ca14934b6' }, // v3.0 X1-EXT (API 9)
   { version: 18, sha256: 'e4fb9eea14177cbdf3c8297a87ef37080343f1f2a67636d7b6e89e50732e47f8' }, // v3.9.1 (TailorIT's v391 AUTO: the automatic job adds)
+  { version: 19, sha256: 'e44f8690268661301bc4280611b7c05a1c3421f47a7c3c567aeac974f632cc24' }, // v392 FIX-EXT2 (DX2: the posting a careers page shows from its job board)
 ];
 
 /** The disclosure's words as DISCLOSURE_HASHES pins them: the paragraphs every page shows (v3.0 X1-EXT: copy.ts's with
@@ -263,6 +264,33 @@ describe('the copy', () => {
     expect(DISCLOSURE_VERSION, 'DISCLOSURE_VERSION is the last row\'s').toBe(last.version);
     expect(disclosureHash(), `the words of version ${last.version} changed: raise DISCLOSURE_VERSION and add a row`)
       .toBe(last.sha256);
+  });
+
+  // v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX2; the ext review's MEDIUM-1): version 19 is 18 with one clause on the
+  // automatic adds' line, every word of 18 kept: take the clause out and the words hash to 18's row again. The clause
+  // names the posting a careers page shows from its Greenhouse or Ashby job board, sent by the board's address as soon
+  // as the page shows it, never the careers page's.
+  it("keeps every word of disclosure 18 in 19, which adds one clause for a careers page's embedded board posting", () => {
+    const clause = "; and on an employer's careers page that shows a Greenhouse or Ashby job board's posting (with Company "
+      + "career sites on), it sends that posting's address on its board in the same way, as soon as the page shows it, "
+      + "never the careers page's own.";
+    expect(V391_COPY.disclosure.split(clause)).toHaveLength(2);
+    const v18 = DISCLOSURE_PARAGRAPHS.map((paragraph) => (paragraph === V391_COPY.disclosure ? paragraph.replace(clause, '.')
+      : paragraph));
+    const { consentLine } = COPY.options.connection;
+    expect(createHash('sha256').update(JSON.stringify([...v18, consentLine])).digest('hex'))
+      .toBe(DISCLOSURE_HASHES.find((row) => row.version === 18)!.sha256);
+    expect(DISCLOSURE_HASHES.at(-1)!.version).toBe(19);
+  });
+
+  // v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX1; the ext review's HIGH-1): the set-up view's one visible consent line
+  // names what is read and sent with the summary's own line on what it tells TailorIT (disclosure 18's, quoted in
+  // docs/PRIVACY.md), word for word: no disclosure words of its own.
+  it("names what is read and sent in GO's one consent line, in the summary's own words", () => {
+    const { consentBy, summary } = COPY.options.connection;
+    const tells = summary.find((line) => line.startsWith('Tells your TailorIT which job page you are on'))!;
+    expect(consentBy('GO')).toBe(`By pressing GO you agree to TailorIT Autofill's notice: it t${tells.slice(1)}`);
+    expect(consentBy('GO').split(/(?<=[.!?])\s+(?=["A-Z])/), 'one sentence').toHaveLength(1);
   });
 
   // The jr6 review (C3): where a site asks for the email first, Autofill goes on only on Sign-in Auto or with Sign up &

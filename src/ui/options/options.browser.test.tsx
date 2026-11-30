@@ -274,36 +274,51 @@ describe('the options page', () => {
     const optIn = setting(root, 'telemetry.optIn');
     expect(document.getElementById(optIn.getAttribute('aria-describedby')!)?.textContent).toBe(TEXT.telemetry.optInHelp);
   });
-  it('shows the first-run disclosure before Connect as one consent line, the notice folded, and Connect opens TailorIT with its countdown', async () => {
+  // v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX1; the ext review's HIGH-1, MEDIUM-2): as before v3.9.2, the summary in
+  // view (its line on what it tells TailorIT among it), the full notice one click away, then the consent line, all
+  // before Connect and the typed code's form; the line ("Choosing Connect means you agree to this.") names no one
+  // button, so it covers Connect to TailorIT and Connect with this code alike. Undo proof: draw ConsentFold here again
+  // and this fails (the summary folded, no consent line).
+  it("shows the first-run disclosure's summary and consent line before Connect, and Connect opens TailorIT with its countdown", async () => {
     const worker = createFakeWorker();
     const time = handFrames();
     worker.script.auth = authStatus({ connection: 'not-connected', account: null, scopes: [], expiresAt: null });
-    worker.on('auth/startPairing', () => {
-      worker.script.auth = { ...worker.script.auth, pairingExpiresAt: time.now() + 10 * 60 * 1000 };
-      return { ok: true, data: { expiresAt: worker.script.auth.pairingExpiresAt } };
-    });
     const root = await open(worker, time);
     const disclosure = root.querySelector('[data-disclosure]')!;
     const connect = button(root, TEXT.connection.connect)!;
-    expect(disclosure.textContent).toContain(TEXT.connection.disclosure[0]);
-    // v3.9.2 (E-2): one visible line, "By pressing Connect to TailorIT you agree to TailorIT Autofill's notice.", the
-    // notice folded under it: the summary, then the full notice one more click away. No heading, no other line.
-    const fold = disclosure.querySelector<HTMLDetailsElement>('details[data-consent-fold]')!;
-    expect([fold.open, fold.querySelector('summary')?.textContent])
-      .toEqual([false, "By pressing Connect to TailorIT you agree to TailorIT Autofill's notice."]);
-    expect(disclosure.querySelector('h3')).toBeNull();
-    expect([...fold.querySelectorAll('[data-disclosure-summary] li')].map((li) => li.textContent))
-      .toEqual([...TEXT.connection.summary]);
-    const full = fold.querySelector<HTMLDetailsElement>('details[data-disclosure-full]')!;
+    const consent = disclosure.querySelector<HTMLElement>('[data-consent-line]')!;
+    expect([disclosure.querySelector('h3')?.textContent, consent.textContent])
+      .toEqual([TEXT.connection.disclosureHeading, TEXT.connection.consentLine]);
+    expect(disclosure.querySelector('[data-consent-fold]')).toBeNull();
+    const lines = [...disclosure.querySelectorAll<HTMLElement>('[data-disclosure-summary] li')];
+    expect(lines.map((li) => li.textContent)).toEqual([...TEXT.connection.summary]);
+    const full = disclosure.querySelector<HTMLDetailsElement>('details[data-disclosure-full]')!;
     expect([full.open, full.querySelector('summary')?.textContent]).toEqual([false, TEXT.connection.fullNotice]);
-    expect(fold.querySelector<HTMLElement>('[data-disclosure-summary]')!.checkVisibility()).toBe(false);
-    await click(fold.querySelector('summary'));
-    expect(fold.open).toBe(true);
-    expect(fold.querySelector<HTMLElement>('[data-disclosure-summary]')!.checkVisibility()).toBe(true);
-    expect(disclosure.compareDocumentPosition(connect) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(disclosure.textContent).toContain(TEXT.connection.disclosure[0]);
+    expect(full.compareDocumentPosition(consent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // What is read and sent, in view before either pairing control: drawn, not in the folded part of a closed
+    // <details>, and earlier in the page than Connect and the typed code's form.
+    const inView = (element: Element) => element instanceof HTMLElement && element.checkVisibility()
+      && element.closest('details:not([open]) > :not(summary)') === null;
+    const says = lines.find((li) => li.textContent === TEXT.connection.summary[2])!;
+    const typed = button(root, TEXT.connection.codeSubmit)!;
+    for (const control of [connect, typed]) {
+      for (const element of [says, consent]) {
+        expect(inView(element)).toBe(true);
+        expect(element.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+    }
+    // Each button pairs (and pairing records the acknowledgement: auth.ts redeem) only while both are in view.
+    const shownAt: Record<string, boolean> = {};
+    worker.on('auth/startPairing', () => {
+      shownAt.connect = inView(says) && inView(consent);
+      worker.script.auth = { ...worker.script.auth, pairingExpiresAt: time.now() + 10 * 60 * 1000 };
+      return { ok: true, data: { expiresAt: worker.script.auth.pairingExpiresAt } };
+    });
 
     await click(connect);
     expect(worker.sentOfType('auth/startPairing')).toEqual([{ v: 1, type: 'auth/startPairing' }]);
+    expect(shownAt.connect).toBe(true);
     await time.advance(0);
     expect(root.querySelector('[data-pairing]')?.textContent).toBe(`${TEXT.connection.waiting} ${TEXT.connection.endsIn('10:00')}`);
     await time.advance(19_000);
@@ -315,9 +330,18 @@ describe('the options page', () => {
   it('connects with a typed code, and explains a code TailorIT refuses', async () => {
     const worker = createFakeWorker();
     worker.script.auth = authStatus({ connection: 'not-connected', account: null, scopes: [], expiresAt: null });
-    worker.on('auth/redeemCode', (message) => (message.code === 'K7QM-2XRD-9VHT-PA3C'
-      ? { ok: true, data: authStatus({ scopes: ['profile:read', 'resumes:read', 'jobs:lookup', 'ai:run', 'answers:write'] }) }
-      : { ok: false, error: 'expired' }));
+    // v392 FIX-EXT2 (DX1; the ext review's MEDIUM-2): Connect with this code pairs too (auth.ts redeem records the
+    // acknowledgement), so the summary's line on what it tells TailorIT and the consent line are in view at its press.
+    const inView = (element: Element | null | undefined) => element instanceof HTMLElement && element.checkVisibility()
+      && element.closest('details:not([open]) > :not(summary)') === null;
+    const shownAtRedeem: boolean[] = [];
+    worker.on('auth/redeemCode', (message) => {
+      shownAtRedeem.push(inView([...document.querySelectorAll('[data-disclosure-summary] li')]
+        .find((li) => li.textContent === TEXT.connection.summary[2])) && inView(document.querySelector('[data-consent-line]')));
+      return message.code === 'K7QM-2XRD-9VHT-PA3C'
+        ? { ok: true, data: authStatus({ scopes: ['profile:read', 'resumes:read', 'jobs:lookup', 'ai:run', 'answers:write'] }) }
+        : { ok: false, error: 'expired' };
+    });
     const root = await open(worker);
     const input = root.querySelector<HTMLInputElement>('input.tia-code__input')!;
 
@@ -334,6 +358,7 @@ describe('the options page', () => {
     await typeInto(input, 'k7qm 2xrd 9vht pa3c');
     await click(button(root, TEXT.connection.codeSubmit));
     expect(worker.sentOfType('auth/redeemCode').at(-1)).toEqual({ v: 1, type: 'auth/redeemCode', code: 'K7QM-2XRD-9VHT-PA3C' });
+    expect(shownAtRedeem.length > 0 && shownAtRedeem.every(Boolean)).toBe(true);
     expect(root.textContent).toContain(TEXT.connection.connectedAs('Morgan Lee', 'morgan@example.test'));
     expect(root.textContent).toContain(TEXT.connection.sensitiveNotShared);
     expect(root.querySelector('[data-disclosure]')).toBeNull();

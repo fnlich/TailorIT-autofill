@@ -78,8 +78,13 @@ describe('the set-up view (v4 ui)', () => {
     // v3.9.2 (E-1): the first-run disclosure is one visible line under the step, "By pressing GO you agree to …", the
     // notice folded under it: its summary, then the full notice one more click away. Nothing unfolds at GO.
     const fold = root.querySelector<HTMLDetailsElement>('[data-step="account"] details[data-consent-fold]')!;
-    expect([fold.open, fold.querySelector('summary')?.textContent])
-      .toEqual([false, "By pressing GO you agree to TailorIT Autofill's notice."]);
+    // v392 FIX-EXT2 (DX1): the line names what is read and sent, with the summary's own line on what it tells TailorIT,
+    // word for word. Undo proof: put consentBy back to "By pressing GO you agree to TailorIT Autofill's notice." and
+    // this fails.
+    expect([fold.open, fold.querySelector('summary')?.textContent]).toEqual([false, "By pressing GO you agree to TailorIT "
+      + "Autofill's notice: it tells your TailorIT which job page you are on, which postings look closed, and new job "
+      + 'postings you open for it to add (unless you turn those off).']);
+    expect(fold.querySelector('summary')!.textContent).toContain(COPY.options.connection.summary[2]!.slice(1));
     expect(fold.textContent).toContain(COPY.options.connection.disclosure[0]);
     expect([...fold.querySelectorAll('[data-disclosure-summary] li')].map((li) => li.textContent))
       .toEqual([...COPY.options.connection.summary]);
@@ -92,8 +97,21 @@ describe('the set-up view (v4 ui)', () => {
     const go = root.querySelector<HTMLButtonElement>('button[data-step-action="account"]')!;
     expect([go.textContent, go.getAttribute('aria-label'), go.hasAttribute('aria-expanded')])
       .toEqual([WORDS.go, WORDS.goLabel(WORDS.account), false]);
+    // v392 FIX-EXT2 (DX1): GO pairs (and pairing records the acknowledgement: auth.ts redeem) only while the line is in
+    // view: drawn, and not in the folded part of a closed <details>.
+    const consentShown = () => {
+      const line = root.querySelector<HTMLElement>('[data-step="account"] [data-consent-line]');
+      return line !== null && line.checkVisibility() && line.closest('details:not([open]) > :not(summary)') === null;
+    };
+    let shownAtPress: boolean | null = null;
+    worker.on('auth/startPairing', () => {
+      shownAtPress = consentShown();
+      worker.script.auth = { ...worker.script.auth, pairingExpiresAt: Date.now() + 600_000 };
+      return { ok: true, data: { expiresAt: worker.script.auth.pairingExpiresAt } };
+    });
     await click(go);
     expect(worker.sentOfType('auth/startPairing')).toEqual([{ v: 1, type: 'auth/startPairing' }]);
+    expect(shownAtPress).toBe(true);
     await settle();
     // While it waits, the consent line goes with GO.
     expect(root.querySelector('[data-consent-fold]')).toBeNull();
@@ -373,6 +391,47 @@ describe('the Autofill tab’s red strips (v3.9.2)', () => {
     await settle();
     expect(worker.sentOfType('panel/profileCheck').length).toBe(checks + 1);
     expect(strip(root, 'no-resume')).not.toBeNull();
+  });
+
+  // v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX3; the ext review's LOW-2): TailorIT blipping while the person comes back
+  // (a refused check, or a check that could not read the resumes or the usage) leaves both strips as they were, and the
+  // next return asks again; only a read that says otherwise clears one. Undo proof: let a failed re-check replace the
+  // last read with 'unreadable' again (profile-check.ts) and this fails.
+  it('keeps both red strips through a failed re-check, asks again at the next return, and clears each on a read alone', async () => {
+    const worker = createFakeWorker();
+    worker.script.resumes = [];
+    worker.script.aiUsedUp = { message: null };
+    const clock = { at: 1_000_000 };
+    const root = await openAt(worker, clock);
+    const shown = () => ['no-resume', 'ai-used-up'].filter((name) => strip(root, name) !== null);
+    expect(shown()).toEqual(['no-resume', 'ai-used-up']);
+    let checks = worker.sentOfType('panel/profileCheck').length;
+    // The check refused: both stay.
+    worker.script.checkFails = true;
+    clock.at += PROFILE_RECHECK_MS;
+    await comeBack();
+    expect(worker.sentOfType('panel/profileCheck').length).toBe(checks += 1);
+    expect(shown()).toEqual(['no-resume', 'ai-used-up']);
+    // Still watching: the next return asks again; this time the resumes and the usage could not be read: both stay.
+    worker.script.checkFails = false;
+    worker.script.checkResumes = false;
+    worker.script.aiUsedUp = undefined;
+    clock.at += PROFILE_RECHECK_MS;
+    await comeBack();
+    expect(worker.sentOfType('panel/profileCheck').length).toBe(checks += 1);
+    expect(shown()).toEqual(['no-resume', 'ai-used-up']);
+    // A read that says the AI use is not used up clears that strip alone; one that finds a resume clears the other.
+    worker.script.aiUsedUp = false;
+    clock.at += PROFILE_RECHECK_MS;
+    await comeBack();
+    expect(worker.sentOfType('panel/profileCheck').length).toBe(checks += 1);
+    expect(shown()).toEqual(['no-resume']);
+    worker.script.checkResumes = true;
+    worker.script.resumes = [{ id: 'resume-1', label: 'Backend resume', fileKind: 'pdf', kind: 'built', current: true }];
+    clock.at += PROFILE_RECHECK_MS;
+    await comeBack();
+    expect(worker.sentOfType('panel/profileCheck').length).toBe(checks += 1);
+    expect(shown()).toEqual([]);
   });
 
   it('shows nothing when the resumes could not be read, and nothing while the account holds one', async () => {

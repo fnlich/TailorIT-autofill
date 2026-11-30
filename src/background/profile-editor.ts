@@ -23,7 +23,9 @@
  *   check also asks, beside the profile, GET /resumes (whether the account holds none: `resumes`, never a resume's name)
  *   and GET /ai/usage (whether the person's AI use is used up for today, with TailorIT's words: `aiUsedUp`); either one
  *   that could not be read is left out of the answer, never a refusal of the check. An older TailorIT's 404 to
- *   /ai/usage stops that read until the worker restarts.
+ *   /ai/usage stops that read until the worker restarts. v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX3; the ext review's
+ *   LOW-2): a usage read that says it is not used up answers `aiUsedUp: false`, so the panel tells a read from a read
+ *   that failed (left out) and keeps its strip through a failure.
  * - At most PROFILE_EDIT_LIMIT reads and saves a minute (one key: the side panel is one person's); the check has its
  *   own key under the same limit.
  * No value is ever logged: statuses and counts only.
@@ -71,7 +73,8 @@ export function createProfileEditor(deps: ProfileEditorDeps) {
     return answer.value.items.length === 0 ? 'none' : 'some';
   };
 
-  /** v3.9.2 (X-5): TailorIT's words when the person's AI use is used up (null: it said none); undefined otherwise. */
+  /** v3.9.2 (X-5): TailorIT's words when the person's AI use is used up (null: it said none); v392 FIX-EXT2 (DX3): false
+   *  when it said it is not; undefined when it could not be asked. */
   const usageOf = async (): Promise<ProfileCheckAnswer['aiUsedUp']> => {
     if (usageMissing) return undefined;
     const answer = await deps.server.aiUsage?.();
@@ -80,7 +83,7 @@ export function createProfileEditor(deps: ProfileEditorDeps) {
       if (answer.failure === 'not-found') usageMissing = true;
       return undefined;
     }
-    if (!answer.value.usedUp) return undefined;
+    if (!answer.value.usedUp) return false;
     const words = cutAtWord((answer.value.message ?? '').trim(), 400);
     return { message: words === '' ? null : words };
   };

@@ -1042,7 +1042,8 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
           // it embeds (its tailoritUrl as checkedTailoritAddress took it: the board's own posting address, never the
           // page's) has that posting sent for TailorIT to add, under every rule of the automatic adds (auto-add.ts: the
           // setting, the connection's jobs:add, the disclosure, never a private window, once a day for each posting, four a
-          // minute), once for each posting a document names.
+          // minute), once for each posting a document names. v392 FIX-EXT2 (DX2): the disclosure is 19, whose clause says
+          // so: a browser that acknowledged 18 alone sends nothing here (nor by its tabs' addresses) until I understand.
           if (options.autoAdd !== false && from.frameId === 0 && entry.tailoritUrl !== undefined
             && (newDocument || previous?.tailoritUrl !== entry.tailoritUrl)
             && boardPostingAddress(entry.tailoritUrl) !== null) {

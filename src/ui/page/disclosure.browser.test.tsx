@@ -55,7 +55,12 @@ describe('the disclosure, brief (v3.2 EXT)', () => {
     const fold = root.querySelector<HTMLDetailsElement>('details[data-consent-fold]')!;
     const line = fold.querySelector('summary')!;
     expect([line.textContent, shown(line), fold.open]).toEqual([WORDS.consentBy('GO'), true, false]);
-    expect(WORDS.consentBy('GO')).toBe("By pressing GO you agree to TailorIT Autofill's notice.");
+    // v392 FIX-EXT2 (DX1; the ext review's HIGH-1): the one visible line names what is read and sent, in the summary's
+    // own words (its line on what it tells TailorIT), so the store's prominent disclosure needs no click.
+    expect(WORDS.consentBy('GO')).toBe("By pressing GO you agree to TailorIT Autofill's notice: it tells your TailorIT "
+      + 'which job page you are on, which postings look closed, and new job postings you open for it to add (unless you '
+      + 'turn those off).');
+    expect(line.hasAttribute('data-consent-line')).toBe(true);
     const lines = [...fold.querySelectorAll('[data-disclosure-summary] li')];
     expect(lines.map((each) => each.textContent)).toEqual([...WORDS.summary]);
     expect(lines.some(shown)).toBe(false);

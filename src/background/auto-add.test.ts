@@ -579,14 +579,45 @@ describe('v3.9.2: the posting a company page embeds, sent by the board’s own a
     expect(sent(worker)).toEqual([{ url: ASHBY }]);
   });
 
-  it('sends nothing from a private window, with the setting off, or for a page naming no posting', async () => {
-    expect(sent((await companyPage(BOARD, { incognito: true })).worker)).toEqual([]);
-    fakeBrowser.reset();
+  it('sends nothing with the setting off, or for a page naming no posting', async () => {
     expect(sent((await companyPage(BOARD, { before: async () => {
       await fakeBrowser.storage.local.set({ [AUTO_ADD_KEY]: false });
     } })).worker)).toEqual([]);
     fakeBrowser.reset();
     expect(sent((await companyPage(undefined)).worker)).toEqual([]);
+  });
+
+  // v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX3; the ext review's LOW-4): a private window's company page is never
+  // recognised (sites.ts), so its hello is refused before X-add; and X-add's own gate (index.ts frame/hello passes the
+  // sender's incognito to autoAdd.tabAddress) holds for a private sender of a document the worker did accept. Undo
+  // proof: pass false there instead of from.incognito === true and the second half fails.
+  it('sends nothing from a private window: its page is never recognised, and X-add checks the sender itself', async () => {
+    const outer = await companyPage(BOARD, { incognito: true });
+    expect(sent(outer.worker)).toEqual([]);
+    expect(await outer.worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, tailoritAddress: BOARD,
+      nav: 1 }, outer.page)).toMatchObject({ ok: false, error: 'bad_sender' });
+    fakeBrowser.reset();
+    const { worker, page } = await companyPage(undefined);
+    const accepted = await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, tailoritAddress: BOARD,
+      nav: 1 }, { ...page, tab: { ...page.tab, incognito: true } } as typeof page);
+    await settled();
+    // The worker took the private sender's hello (the document is one it injected), and X-add sent nothing for it.
+    expect(accepted).toMatchObject({ ok: true });
+    expect(sent(worker)).toEqual([]);
+    // The normal window's sender naming the board's next posting has it sent: the path itself is open.
+    const next = 'https://job-boards.greenhouse.io/brindlewood/jobs/4100000002';
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, tailoritAddress: next, nav: 2 }, page);
+    await settled();
+    expect(sent(worker)).toEqual([{ url: next }]);
+  });
+
+  // v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX2; the ext review's MEDIUM-1): disclosure 19 adds the clause that names
+  // the posting a careers page shows from its board; a browser that acknowledged 18 alone sends none until it presses
+  // I understand. Undo proof: leave DISCLOSURE_VERSION at 18 and the first half fails.
+  it('sends the embedded posting only once disclosure 19 is acknowledged, never on 18 alone', async () => {
+    expect(sent((await companyPage(BOARD, { disclosure: 18 })).worker)).toEqual([]);
+    fakeBrowser.reset();
+    expect(sent((await companyPage(BOARD, { disclosure: 19 })).worker)).toEqual([{ url: BOARD }]);
   });
 });
 // ── end v3.9.2 ──

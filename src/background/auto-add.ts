@@ -19,7 +19,8 @@
  *   with everyone who uses it: no tracker entry, no note of who opened it. A posting TailorIT already has is answered
  *   `queued: false` and adds nothing.
  * - When: only with Options › "Add new jobs I open to TailorIT automatically" on (auto-add-setting.ts, on by default),
- *   connected with a connection that holds jobs:add, the disclosure acknowledged as it reads now (version 18), never
+ *   connected with a connection that holds jobs:add, the disclosure acknowledged as it reads now (version 18; since
+ *   v3.9.2's fixes (v392 FIX-EXT2), 19, whose clause names the embedded board's posting: X-add sends nothing before it), never
  *   from a private window, at most once a day for each posting (AUTO_ADD_SEEN_MS; a posting's page and its
  *   application's page, or its locales, are one posting: postingKeyOf), not while a frame of the tab has looked the
  *   posting up and TailorIT answered with its job (job-cards.ts knownPosting; rare, as a tab's address usually comes

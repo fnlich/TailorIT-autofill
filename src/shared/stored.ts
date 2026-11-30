@@ -109,9 +109,13 @@ export const DISCLOSURE_KEY = 'disclosure';
  *  browser, without keeping it, against TailorIT's posting patterns, and a match's address alone goes to TailorIT, once a
  *  day per posting, never from a private window; TailorIT reads the posting and adds it to the jobs it shares, not to
  *  the person's tracker, keeping no note of who opened it; a fingerprint of each posting sent kept for a day at most;
- *  the summary's line on what it tells TailorIT too). Raise it whenever the disclosure's substance changes;
- *  copy.test.ts pins each version's words (DISCLOSURE_HASHES). */
-export const DISCLOSURE_VERSION = 18;
+ *  the summary's line on what it tells TailorIT too); 19, v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX2; the ext
+ *  review's MEDIUM-1: one clause on the automatic adds' line, every word of 18 kept: on an employer's careers page
+ *  that shows a Greenhouse or Ashby job board's posting, with Company career sites on, that posting's address on its
+ *  board goes the same way as soon as the page shows it, never the careers page's; background/index.ts frame/hello's
+ *  X-add sends nothing until 19 is acknowledged). Raise it whenever the disclosure's substance changes; copy.test.ts
+ *  pins each version's words (DISCLOSURE_HASHES). */
+export const DISCLOSURE_VERSION = 19;
 export const DisclosureRecordSchema = z.strictObject({ version: z.number().int().positive() });
 
 /** storage.session `pairing`: the single-use state a pairing waits for, 32 random bytes in base64url. */

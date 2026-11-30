@@ -14,6 +14,11 @@
  * v3.9.2 (E-1, E-2; the owner: GO "not showing description"): where one press pairs, ConsentFold draws it as one consent
  * line beside the button, the summary and the full notice folded under it; the words and DISCLOSURE_VERSION (18) are
  * unchanged.
+ * v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX1, DX2; the ext review's HIGH-1, MEDIUM-1, MEDIUM-2): ConsentFold's line
+ * names what is read and sent (it carries the summary's own line on what it tells TailorIT, word for word: consentBy),
+ * and only the set-up view's GO draws it; the options page draws DisclosureText and its consent line again, as before
+ * v3.9.2. The notice is version 19 (one clause on the automatic adds' line: the posting a careers page shows from its
+ * Greenhouse or Ashby job board), shown again here, with I understand, to every browser that acknowledged 18.
  */
 import { useId } from 'react';
 import { COPY } from '../../shared/copy';
@@ -43,14 +48,15 @@ export function DisclosureText({ scroll = false }: { scroll?: boolean }) {
   );
 }
 
-/** v3.9.2 (E-1, E-2): the first-run disclosure beside a button that pairs at once (the set-up view's GO, the options
- *  page's Connect to TailorIT): one visible line, "By pressing <button> you agree to TailorIT Autofill's notice.", the
- *  summary of a native <details> that a keyboard opens with Enter or Space; the notice under it, folded: its summary,
- *  then the full notice one more click away (DisclosureText). Closed, its words stay in the document. */
+/** v3.9.2 (E-1, E-2): the first-run disclosure beside a button that pairs at once (the set-up view's GO): one visible
+ *  line, the summary of a native <details> that a keyboard opens with Enter or Space; the notice under it, folded: its
+ *  summary, then the full notice one more click away (DisclosureText). Closed, its words stay in the document. v392
+ *  FIX-EXT2 (DX1): the line is "By pressing <button> you agree to TailorIT Autofill's notice: it tells your TailorIT
+ *  which job page you are on, …" (consentBy: the summary's line, word for word), drawn whether the fold is open or not. */
 export function ConsentFold({ button, scroll = false }: { button: string; scroll?: boolean }) {
   return (
     <details className="tia-consent-fold" data-consent-fold="">
-      <summary className="tia-consent-fold__line">{COPY.options.connection.consentBy(button)}</summary>
+      <summary className="tia-consent-fold__line" data-consent-line="">{COPY.options.connection.consentBy(button)}</summary>
       <div className="tia-consent-fold__notice">
         <DisclosureText scroll={scroll} />
       </div>

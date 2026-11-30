@@ -316,6 +316,7 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-disclosure__more:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 2px; }
 .tia-disclosure__full[open] > .tia-disclosure__more { margin: 0 0 6px; }
 .tia-disclosure__paragraphs { font-size: 13px; }
+.tia-disclosure__consent { font-weight: 600; } /* v392 FIX-EXT2 (DX1): the options page's consent line again */
 .tia-row-of-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; }
 .tia-row-of-buttons .tia-button { min-height: 36px; padding: 0 16px; }
 .tia-code { display: grid; gap: 4px; margin: 14px 0 0; }
@@ -465,7 +466,7 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-consent__text:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 1px; }
 .tia-consent__text p { margin: 0 0 8px; }
 /* v3.9.2 (E-1, E-2): the consent line beside a button that pairs at once, the notice folded under it
-   (ui/page/disclosure.tsx ConsentFold): the set-up view's step 1 and the options page's Connection card. */
+   (ui/page/disclosure.tsx ConsentFold): the set-up view's step 1 (v392 FIX-EXT2: the options page keeps its summary). */
 .tia-consent-fold { margin: 0 2px 2px; text-align: left; }
 .tia-consent-fold__line {
   width: fit-content; padding: 2px 0; border-radius: 4px; color: var(--tia-fg); font: 600 12.5px/1.45 var(--tia-font);

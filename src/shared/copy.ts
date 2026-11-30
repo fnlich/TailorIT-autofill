@@ -1041,6 +1041,13 @@ const CONSENT = {
   signature: { name: 'Signatures', help: 'Fields that ask you to type your full name as a signature: your profile\'s full name is typed.' },
 } as const satisfies Record<ConsentCategory, { name: string; help: string }>;
 
+// ── v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX1; the ext review's HIGH-1) ──
+/** The disclosure summary's line on what it tells TailorIT: disclosure 18's own (v3.9.1 wrote it for it; docs/PRIVACY.md
+ *  quotes it, copy.test.ts holds the two together). The set-up view's one visible consent sentence carries it word for
+ *  word (consentBy), so the line before GO names what is read and sent with no words outside the notice's own. */
+const SUMMARY_TELLS = 'Tells your TailorIT which job page you are on, which postings look closed, and new job postings you open for it to add (unless you turn those off).';
+// ── end v392 FIX-EXT2 ──
+
 /** The options page (src/ui/options). */
 const OPTIONS = {
   saved: 'Saved.',
@@ -1073,7 +1080,7 @@ const OPTIONS = {
     summary: [
       'Fills job applications on the sites you open, from your TailorIT profile (kept in memory only).',
       'Looks for application forms on the pages you open: why Chrome says it can read and change your data on all websites.',
-      'Tells your TailorIT which job page you are on, which postings look closed, and new job postings you open for it to add (unless you turn those off).',
+      SUMMARY_TELLS, // v392 FIX-EXT2 (DX1): named once, also in consentBy
       "Sends questions' visible text and the posting to your TailorIT's AI (Claude); your self-identification, legal, pay and consent answers never go to it.",
       'Sends your TailorIT the questions of applications you submit (shared with everyone on it) and your answers (yours alone; can be turned off).',
       'Submits only when you press Submit, set Submit to Auto or turn on auto-apply.',
@@ -1083,11 +1090,14 @@ const OPTIONS = {
     fullNotice: 'Read the full notice',
     // ── end v3.2 EXT ──
     // ── v3.9.2 (E-1, E-2; the owner: GO "turn on `connect with extension` on new tab (not showing description) (same
-    // with connect with tailorIT)"): where one press pairs (the set-up view's GO, this page's Connect to TailorIT), the
-    // one visible line beside the button; the notice (the summary, then the full notice) is folded under it
-    // (ui/page/disclosure.tsx ConsentFold). The notice's words, consentLine among them, and DISCLOSURE_VERSION 18 are
-    // unchanged: no connected browser is asked again. ──
-    consentBy: (button: string) => `By pressing ${button} you agree to TailorIT Autofill's notice.`,
+    // with connect with tailorIT)"): where one press pairs (the set-up view's GO), the one visible line beside the
+    // button; the notice (the summary, then the full notice) is folded under it (ui/page/disclosure.tsx ConsentFold).
+    // The notice's words and consentLine are unchanged. v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX1; the ext review's
+    // HIGH-1): the line names what is read and sent, with the summary's own line on what it tells TailorIT (disclosure
+    // 18's, SUMMARY_TELLS), word for word; the options page keeps its summary list and consentLine (as before v3.9.2),
+    // which cover both its Connect to TailorIT and its Connect with this code. ──
+    consentBy: (button: string) =>
+      `By pressing ${button} you agree to TailorIT Autofill's notice: it ${SUMMARY_TELLS.charAt(0).toLowerCase()}${SUMMARY_TELLS.slice(1)}`,
     connect: 'Connect to TailorIT',
     connectedAs: (name: string, email: string) => `Connected as ${name} (${email}).`,
     connectedNoAccount: 'Connected to TailorIT.',

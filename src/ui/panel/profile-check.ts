@@ -24,6 +24,11 @@
  *   AI use used up), and no sooner than PROFILE_RECHECK_MS after the last ask: one that comes sooner is asked once that
  *   time is up. The worker allows the check 20 times a minute
  *   (profile-editor.ts PROFILE_EDIT_LIMIT), and a refused check reads as unreadable.
+ * - v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX3; the ext review's LOW-2): a check asked again for the same connection
+ *   that fails (refused, a 5xx, a 429, the worker's limit) keeps the last read on show, its strips included, so the
+ *   watch above goes on asking on the person's next return; a read that could not ask GET /resumes or GET /ai/usage
+ *   (each left out of the answer) keeps that strip as the last read had it. Only a read that says otherwise clears a
+ *   strip: `resumes: 'some'`, or `aiUsedUp: false`.
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { ProfileCheckAnswer } from '../../messaging/page-schemas';
@@ -45,7 +50,7 @@ export type ProfileCheck =
   | { state: 'idle' }
   | { state: 'reading' }
   | { state: 'read'; gaps: readonly ProfileGap[]; history: readonly HistoryGap[];
-    resumes?: ProfileCheckAnswer['resumes']; aiUsedUp?: ProfileCheckAnswer['aiUsedUp'] }
+    resumes?: ProfileCheckAnswer['resumes']; aiUsedUp?: Exclude<ProfileCheckAnswer['aiUsedUp'], false | undefined> }
   | { state: 'unreadable' };
 
 /** v3.9.2: when the check is asked again by itself (module header). */
@@ -87,10 +92,16 @@ export function useProfileCheck(platform: PagePlatform, key: string | null, watc
     // The worker's check: names of what is missing, never the profile (S6).
     void request(platform, { v: 1, type: 'panel/profileCheck' }).then((reply) => {
       if (!still) return;
-      const check: ProfileCheck = reply.ok ? { state: 'read', gaps: reply.data.gaps, history: reply.data.history,
-        ...(reply.data.resumes === undefined ? {} : { resumes: reply.data.resumes }),
-        ...(reply.data.aiUsedUp === undefined ? {} : { aiUsedUp: reply.data.aiUsedUp }) } : { state: 'unreadable' };
-      setAnswer({ key, reads, check });
+      // v392 FIX-EXT2 (DX3): the last read for this connection, which a failed or partial check asked again keeps.
+      setAnswer((last) => {
+        const before = last !== null && last.key === key && last.check.state === 'read' ? last.check : null;
+        if (!reply.ok) return { key, reads, check: before ?? { state: 'unreadable' } };
+        const resumes = reply.data.resumes ?? before?.resumes;
+        const aiUsedUp = reply.data.aiUsedUp === undefined ? before?.aiUsedUp
+          : reply.data.aiUsedUp === false ? undefined : reply.data.aiUsedUp;
+        return { key, reads, check: { state: 'read', gaps: reply.data.gaps, history: reply.data.history,
+          ...(resumes === undefined ? {} : { resumes }), ...(aiUsedUp === undefined ? {} : { aiUsedUp }) } };
+      });
     });
     return () => {
       still = false;

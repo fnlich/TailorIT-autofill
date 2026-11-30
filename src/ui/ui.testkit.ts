@@ -186,9 +186,11 @@ export interface WorkerScript {
   addNewAuto: boolean;
   /** v3.9.2 (X-4, X-5): what the profile check says beside the gaps: `resumes` from the scripted resumes (none: 'none'),
    *  unless `checkResumes` is false (TailorIT could not be asked: left out); and the AI use used up (`aiUsedUp`, with
-   *  TailorIT's words or null), or not (undefined, the default). What panel/siteRequest answers. */
+   *  TailorIT's words or null), or not (undefined, the default: left out; v392 FIX-EXT2: false, read and not used up).
+   *  What panel/siteRequest answers. v392 FIX-EXT2 (DX3): `checkFails`, the check refused (TailorIT unavailable). */
   checkResumes: boolean;
-  aiUsedUp: { message: string | null } | undefined;
+  aiUsedUp: { message: string | null } | false | undefined;
+  checkFails?: boolean;
   siteRequest: SiteRequestOutcome;
 }
 
@@ -310,7 +312,7 @@ export function createFakeWorker(options: { activeTabId?: number | null; answerW
       return ok(script.agent);
     },
     // v5 p1-panel (S6): the worker's check, by name only, from the scripted profile and account.
-    'panel/profileCheck': () => (script.profile === null ? { ok: false, error: 'unavailable' }
+    'panel/profileCheck': () => (script.profile === null || script.checkFails === true ? { ok: false, error: 'unavailable' }
       : ok({ gaps: profileGaps(script.profile, script.auth.account?.email ?? null), history: historyGaps(script.profile),
         // v3.9.2 (X-4, X-5)
         ...(script.checkResumes ? { resumes: script.resumes.length === 0 ? 'none' : 'some' } : {}),

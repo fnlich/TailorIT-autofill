@@ -586,13 +586,15 @@ export const PanelSiteRequestAnswerSchema = z.strictObject({ outcome: z.enum(SIT
 /** v5 p1-panel (S6): panel/profileCheck's answer: the names of what the profile lacks, from closed lists, and nothing
  *  else. v3.9.2 (E-5, E-6): whether the account holds no resume (`resumes`, from GET /resumes: a word, never a resume's
  *  name) and, when its AI use is used up for today, TailorIT's words for it (`aiUsedUp`, from GET /ai/usage; message
- *  null: TailorIT said none); each left out when TailorIT could not be asked. */
+ *  null: TailorIT said none); each left out when TailorIT could not be asked. v392 FIX-EXT2 (TailorIT's SP v392 FIXES
+ *  DX3; the ext review's LOW-2): `aiUsedUp: false` when TailorIT was asked and said it is not used up, so a check that
+ *  could not ask (left out) is told apart from one that read it, and only a read clears the panel's strip. */
 export const PROFILE_RESUMES = ['none', 'some'] as const;
 export const ProfileCheckAnswerSchema = z.strictObject({
   gaps: z.array(z.enum(PROFILE_GAPS)).max(PROFILE_GAPS.length),
   history: z.array(z.enum(HISTORY_KINDS)).max(HISTORY_KINDS.length),
   resumes: z.enum(PROFILE_RESUMES).optional(),
-  aiUsedUp: z.strictObject({ message: Text(400).nullable() }).optional(),
+  aiUsedUp: z.union([z.literal(false), z.strictObject({ message: Text(400).nullable() })]).optional(),
 });
 export type ProfileCheckAnswer = z.infer<typeof ProfileCheckAnswerSchema>;
 

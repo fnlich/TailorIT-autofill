@@ -24,7 +24,11 @@
  * - Step 1's GO pairs at once (auth/startPairing: TailorIT's Settings › Autofill › Extension opens in a new tab, ready
  *   for its Connect the extension). The first-run disclosure stays before it as one visible line under the step, "By
  *   pressing GO you agree to TailorIT Autofill's notice.", the notice folded under that line (ConsentFold: the
- *   summary, then the full notice); pressing GO is the agreement, as Connect's was. Nothing unfolds first.
+ *   summary, then the full notice); pressing GO is the agreement, as Connect's was. Nothing unfolds first. v392
+ *   FIX-EXT2 (TailorIT's SP v392 FIXES DX1): that line goes on to name what is read and sent, with the summary's own
+ *   line ("…: it tells your TailorIT which job page you are on, which postings look closed, and new job postings you
+ *   open for it to add (unless you turn those off)."); the typed code's link opens the options page, whose summary and
+ *   consent line show before its Connect with this code.
  * - Step 2's GO, once connected, is a link: TailorIT's Settings › Autofill (the profile) in a new tab, as the editor's
  *   Open In TailorIT. The panel reads the profile check again when the person comes back (profile-check.ts).
  */
