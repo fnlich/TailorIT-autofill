@@ -1,0 +1,494 @@
+{
+  "selectorTables": {
+    "COUNTRY_BUTTON_XP": [
+      ".//button[@data-automation-id=\"countryDropdown\" or @data-automation-id=\"formField-country\" or @id=\"country--country\"]"
+    ],
+    "ACTIVE_LIST_CONTAINER_CSS": ["[data-automation-id=\"activeListContainer\"]"],
+    "SEARCH_ROOT_ANCESTOR_XP": [
+      ".//ancestor-or-self::*[@data-automation-id=\"multiselectInputContainer\" or @data-automation-id=\"multiSelectContainer\"]"
+    ],
+    "SELECTED_ITEM_REMOVE_CONTROLS_CSS": [
+      "[data-automation-id=\"selectedItemList\"] button",
+      "[data-automation-id=\"selectedItemList\"] [role=\"button\"]",
+      "[data-automation-id=\"selectedItemList\"] [aria-label*=\"Remove\" i]",
+      "[data-automation-id=\"selectedItemList\"] [title*=\"Remove\" i]",
+      "[data-automation-id=\"selectedItemList\"] [data-automation-id*=\"remove\" i]",
+      "[data-automation-id=\"selectedItemList\"] [data-automation-id*=\"delete\" i]"
+    ],
+    "SELECTED_ITEMS_XP": [
+      ".//*[@data-automation-id=\"selectedItemList\" and @role=\"listbox\"]//*[@data-automation-id=\"menuItem\"]"
+    ],
+    "SEARCH_PROMPT_BUTTON_CSS": [
+      "[data-automation-id=\"promptIcon\"], [data-automation-id=\"promptSearchButton\"]"
+    ],
+    "MAIN_CONTENT_XP": ["//*[@id=\"mainContent\"] | //main"],
+    "SEARCH_OPTION_ITEMS_XP": [".//*[@data-automation-id=\"menuItem\" and @role=\"option\"]"],
+    "ACTIVE_LIST_OPTION_ITEMS_XP": [
+      "//*[@data-automation-id=\"activeListContainer\" and @role=\"listbox\"]//*[@data-automation-id=\"menuItem\" and @role=\"option\"]"
+    ],
+    "LISTBOX_OPTIONS_XP": ["//ul[@role=\"listbox\"][@tabindex=\"-1\"]/li[@id!=\"select-one\"]"],
+    "LISTBOX_SELECTED_OPTION_XP": ["//li[@role=\"option\"][@aria-selected=\"true\"]"],
+    "LISTBOX_OPEN_NO_SELECTION_XP": [
+      "//ul[@role=\"listbox\" and @aria-activedescendant=\"select-one\"]"
+    ],
+    "APPLY_FLOW_PAGE_XP": ["//div[@data-automation-id=\"applyFlowPage\"]"],
+    "ACTIVE_STEP_TITLE_CSS": [
+      "[data-automation-id=\"progressBar\"] [data-automation-id=\"progressBarActiveStep\"] label:last-of-type"
+    ],
+    "LISTBOX_OPTION_CSS": ["li:not(#select-one), [role=\"option\"]:not(#select-one)"],
+    "OPENED_LISTBOX_CSS": ["ul[role=\"listbox\"][tabindex=\"-1\"]"],
+    "CLOSING_LISTBOX_OPTIONS_XP": [
+      "//div[@visibility=\"closing\"]/ul[@role=\"listbox\"][@tabindex=\"-1\"]/li[@id!=\"select-one\"]"
+    ],
+    "EXPANDED_LISTBOX_BUTTON_XP": [
+      "//button[@aria-expanded=\"true\" and @aria-haspopup=\"listbox\"]"
+    ],
+    "REQUIRED_ABBR_XP": [".//abbr"],
+    "REQUIRED_CONTROL_XP": [".//*[@aria-required=\"true\" or @required]"],
+    "MY_EXPERIENCE_SECTION_ID": ["My-Experience-section"],
+    "MY_EXPERIENCE_EMPLOYMENT_SECTION_XP_TPL": [
+      "@role=\"group\" and @aria-labelledby=\"{sectionId}\" and ./h4[@id=\"{sectionId}\"]"
+    ],
+    "EMPLOYMENT_GROUP_AUTOMATION_ID_PREFIX": ["workExperience-"],
+    "EDUCATION_GROUP_AUTOMATION_ID_PREFIX": ["education-"],
+    "GROUP_DESCENDANT_DIV_XP_TPL": [".//descendant-or-self::div[{group}]"],
+    "GROUP_ANY_XP_TPL": ["//*[{group}]"],
+    "EMPLOYMENT_SECTION_XP_TPL": [
+      "//*[@data-automation-id=\"workExperienceSection\" or ({myExperiencePredicate}) or {labelledByPredicates}]"
+    ],
+    "EDUCATION_ADD_BUTTON_XP_TPL": [
+      ".//button[(ancestor::*[{educationSectionPredicate}] and (@data-automation-id=\"add-button\" or @data-automation-id=\"Add\" or @data-automation-id=\"Add Another\")) or @aria-label=\"Add Another Education\" or @aria-label=\"Add Education\" or @aria-label=\"Add Schooling\" or @aria-label=\"Add Another Schooling\" or @aria-label=\"Add Schools Attended\" or @aria-label=\"Add Another Schools Attended\" or (starts-with(@aria-label, \"Add\") and contains(@aria-label, \"Education\")) or text()=\"Add Another\" or text()=\"Add\"]"
+    ],
+    "NO_MATCHES_NODE_XP_TPL": [".//*[normalize-space(.)=\"{text}\" or @title=\"{text}\"]"],
+    "ACTIVE_LIST_NO_MATCHES_NODE_XP_TPL": [
+      "//*[@data-automation-id=\"activeListContainer\"]//*[normalize-space(.)=\"{text}\" or @title=\"{text}\"]"
+    ],
+    "LISTBOX_OPTIONS_BY_ID_XP_TPL": [
+      "//ul[@role=\"listbox\"][@id=\"{listboxId}\"][@tabindex=\"-1\"]/li[@id!=\"select-one\"]"
+    ],
+    "LISTBOX_BUTTON_BY_CONTROLS_XP_TPL": [
+      "//button[@aria-haspopup=\"listbox\" and @aria-controls=\"{listboxId}\"]"
+    ],
+    "COMMIT_BEFORE_SUBMIT_INPUT_CSS": ["input, textarea"],
+    "ACCOUNT_EMAIL_INPUT_CSS": ["input[data-automation-id=\"email\"]"],
+    "ACCOUNT_PASSWORD_INPUT_CSS": ["input[data-automation-id=\"password\"]"],
+    "ACCOUNT_VERIFY_PASSWORD_INPUT_CSS": [
+      "input[data-automation-id=\"verifyPassword\"]",
+      "input[data-automation-id=\"confirmPassword\"]",
+      "input[data-automation-id=\"verifyNewPassword\"]"
+    ],
+    "ACCOUNT_PRIVACY_CHECKBOX_CSS": ["input[data-automation-id=\"createAccountCheckbox\"]"],
+    "ACCOUNT_CREATE_FIELD_SIGNAL_CSS": [
+      "input[data-automation-id=\"verifyPassword\"], input[data-automation-id=\"createAccountCheckbox\"]"
+    ],
+    "JD_APPLY_BUTTON_CSS": [
+      "[data-automation-id=\"adventureButton\"][role=\"button\"]",
+      "[data-automation-id=\"continueButton\"][role=\"button\"]"
+    ],
+    "APPLICATION_NAV_BUTTON_CSS": [
+      "button[data-automation-id=\"pageFooterNextButton\"]",
+      "button[data-automation-id=\"bottom-navigation-next-button\"]"
+    ],
+    "SIGN_IN_WITH_EMAIL_BUTTON_CSS": [
+      "button[data-automation-id=\"SignInWithEmailButton\"]",
+      "[data-automation-id=\"SignInWithEmailButton\"]"
+    ],
+    "CREATE_ACCOUNT_SUBMIT_CSS": [
+      "[data-automation-id=\"click_filter\"][aria-label=\"Create Account\"]",
+      "button[data-automation-id=\"createAccountSubmitButton\"]"
+    ],
+    "CREATE_ACCOUNT_DETECT_BUTTON_CSS": ["button[data-automation-id=\"createAccountSubmitButton\"]"],
+    "SIGN_IN_SUBMIT_CSS": [
+      "[data-automation-id=\"click_filter\"][aria-label=\"Sign In\"]",
+      "[data-automation-id=\"noCaptchaWrapper\"] [data-automation-id=\"click_filter\"][aria-label=\"Submit\"]",
+      "button[data-automation-id=\"signInSubmitButton\"]",
+      "[data-automation-id=\"signInSubmitButton\"]"
+    ],
+    "SIGN_IN_DETECT_BUTTON_CSS": [
+      "button[data-automation-id=\"signInSubmitButton\"], [data-automation-id=\"signInSubmitButton\"]"
+    ],
+    "FORGOT_PASSWORD_SUBMIT_CSS": [
+      "[data-automation-id=\"click_filter\"][aria-label=\"Reset Password\"]",
+      "button[data-automation-id=\"resetPasswordButton\"]",
+      "[data-automation-id=\"resetPasswordButton\"]"
+    ],
+    "RESET_PASSWORD_SUBMIT_CSS": [
+      "[data-automation-id=\"click_filter\"][aria-label=\"Submit\"]",
+      "button[data-automation-id=\"resetPasswordButton\"]",
+      "[data-automation-id=\"resetPasswordButton\"]"
+    ],
+    "FORGOT_PASSWORD_ALERT_CSS": [
+      "[data-automation-id=\"alertMessage\"][role=\"alert\"]",
+      "[data-automation-id=\"alertMessage\"]"
+    ],
+    "ACCOUNT_SUBMIT_ERROR_CSS": [
+      "[data-automation-id=\"errorMessage\"][role=\"alert\"]",
+      "[data-automation-id=\"errorMessage\"]"
+    ],
+    "CREATE_ACCOUNT_LINK_CSS": ["button[data-automation-id=\"createAccountLink\"]"],
+    "SIGN_IN_CONTENT_CSS": ["[data-automation-id=\"signInContent\"]"],
+    "SIGN_IN_FORM_CSS": ["[data-automation-id=\"signInForm\"]"],
+    "AUTH_VIEW_TITLE_CSS": ["#authViewTitle, [id=\"authViewTitle\"]"],
+    "ACCOUNT_PAGE_TEXT_ROOT_PRIMARY_CSS": ["[data-automation-id=\"applyFlowMyInfoPage\"]"],
+    "ACCOUNT_PAGE_TEXT_ROOT_FALLBACK_CSS": [
+      "[data-automation-id=\"applyFlowPage\"]", "[data-automation-id=\"applyFlowMyExpPage\"]",
+      "main", "body"
+    ],
+    "FORGOT_PASSWORD_HEADING_CSS": ["h1, h2, [role='heading']"],
+    "RESET_PASSWORD_HEADING_CSS": ["h1, h2, h3, [role='heading']"],
+    "CLICKABLE_CANDIDATE_CSS": ["button, a, [role='button']"],
+    "ACCOUNT_FORM_FIELD_WRAPPER_CSS": ["[data-automation-id^=\"formField-\"]"],
+    "ACCOUNT_FORM_FIELD_SIGNAL_CSS": ["div[data-automation-id^=\"formField-\"]"],
+    "APPLICATION_STEP_TITLE_CSS": [
+      "[data-automation-id=\"sectionTitle\"]", "[data-automation-id=\"pageTitle\"]",
+      "[data-automation-id=\"stepTitle\"]", "[id=\"sectionTitle\"]", "[id=\"pageTitle\"]",
+      "[id=\"stepTitle\"]"
+    ],
+    "PROGRESS_BAR_CSS": ["[data-automation-id=\"progressBar\"]"],
+    "PROGRESS_ACTIVE_STEP_CSS": [
+      "[data-automation-id=\"progressBar\"] [data-automation-id=\"progressBarActiveStep\"]"
+    ],
+    "PROGRESS_ACTIVE_STEP_LABEL_CSS": [
+      "[data-automation-id=\"progressBar\"] [data-automation-id=\"progressBarActiveStep\"] label:last-of-type"
+    ],
+    "PAGE_READY_FILLABLE_CONTROL_CSS": [
+      "input:not([type=\"hidden\"]):not([type=\"file\"]):not([type=\"button\"]):not([type=\"submit\"]):not([type=\"reset\"])",
+      "textarea", "select", "[role=\"combobox\"]", "button[aria-haspopup=\"listbox\"]",
+      "[data-automation-id=\"selectedItemList\"]"
+    ],
+    "PAGE_READY_EXPERIENCE_CONTROL_CSS": [
+      "button[data-automation-id=\"add-button\"]", "button[data-automation-id=\"select-files\"]",
+      "input[data-automation-id=\"file-upload-input-ref\"][type=\"file\"]"
+    ],
+    "NAV_CLICK_TARGET_CSS": [
+      "button, [role=\"button\"], input[type=\"button\"], input[type=\"submit\"]"
+    ]
+  },
+  "labelPatterns": {
+    "EDUCATION_SECTION_NAMES": [
+      "Education", "Schools Attended", "Schooling", "Academic Experience", "Education History",
+      "Education (Optional)", "Education/Schooling", "Schools You Went To"
+    ],
+    "EMPLOYMENT_SECTION_NAMES": [
+      "Employment", "Add a Job", "Relevant Experience", "Work Experience", "Employment Experience",
+      "Employment History", "Work History", "Work History (Optional)", "Work or Other Experience",
+      "Where have you worked?", "Professional Experience", "Professional Work Experience",
+      "Employment Detail", "Job History/Work Experience",
+      "Please provide details of your current role to enable us to better communicate with you.",
+      "Experience", "*Required Job History", "Current and Previous Employment", "Previous Position"
+    ],
+    "MY_EXPERIENCE_SECTION_ALIAS_NAME": ["My Experience"],
+    "MY_EXPERIENCE_PANEL_PREFIX": ["My-Experience-"],
+    "EMPLOYMENT_GROUP_ARIA_PREFIXES": [
+      "Work-Experience-", "Employment-", "Add-a-Job-", "Employment-Experience-",
+      "Professional-Experience-", "Professional-Work-Experience-", "Relevant-Experience-",
+      "Work-or-Other-Experience-", "Where-have-you-worked?-", "Employment-History-", "Work-History-",
+      "Please-provide-details-of-your-current-role-to-enable-us-to-better-communicate-with-you.-",
+      "Experience-", "*Required-Job-History-", "Current-and-Previous-Employment-",
+      "Previous-Position-"
+    ],
+    "STRUCTURED_GROUP_ARIA_PREFIXES": [
+      "Employment-", "Add-a-Job-", "Education-", "Schools-Attended-", "Work-Experience-",
+      "Employment-Experience-", "Professional-Experience-", "Professional-Work-Experience-",
+      "Relevant-Experience-", "Work-or-Other-Experience-", "Where-have-you-worked?-",
+      "Employment-History-", "Employment-Detail-", "Work-History-",
+      "Please-provide-details-of-your-current-role-to-enable-us-to-better-communicate-with-you.-",
+      "Experience-", "*Required-Job-History-", "Current-and-Previous-Employment-",
+      "Previous-Position-"
+    ],
+    "GROUP_PANEL_ARIA_SUFFIX": ["-panel"],
+    "EDUCATION_GROUP_ARIA_PREFIXES_LOWER": [
+      "education-", "schools-attended-", "schooling-", "academic-experience-",
+      "educational-background-", "educational-history-", "schools-you-went-to-"
+    ],
+    "EDUCATION_GROUP_ARIA_INFIXES_LOWER": ["-education-"],
+    "EDUCATION_SECTION_LABELLEDBY_KEYWORDS": ["education"],
+    "EMPLOYMENT_SECTION_DELETE_LABELLEDBY_IDS": [
+      "Add-a-Job-section", "Work-Experience-section", "Employment-section",
+      "Work-Experience-*-section", "Job-History/Work-Experience-section",
+      "Employment-Experience-section", "Professional-Experience-section",
+      "Professional-Work-Experience-section", "Relevant-Experience-section",
+      "Where-have-you-worked?-section", "Employment-History-section", "Employment-Detail-section",
+      "Please-provide-details-of-your-current-role-to-enable-us-to-better-communicate-with-you.-section",
+      "Experience-section", "*Required-Job-History-section",
+      "Current-and-Previous-Employment-section", "Previous-Position-section"
+    ],
+    "EMPLOYMENT_SECTION_ADD_LABELLEDBY_IDS": [
+      "Add-a-Job-section", "Work-Experience-section", "Employment-section",
+      "Work-Experience-*-section", "Job-History/Work-Experience-section",
+      "Employment-Experience-section", "Professional-Experience-section",
+      "Professional-Work-Experience-section", "Relevant-Experience-section",
+      "Where-have-you-worked?-section", "Work-or-Other-Experience-section",
+      "Employment-History-section", "Work-History-section", "Work-History-(Optional)-section",
+      "Employment-Detail-section",
+      "Please-provide-details-of-your-current-role-to-enable-us-to-better-communicate-with-you.-section",
+      "Experience-section", "*Required-Job-History-section",
+      "Current-and-Previous-Employment-section", "Previous-Position-section"
+    ],
+    "SECTION_HEADING_TAGS": ["H3", "H4"],
+    "EDUCATION_HEADING_KEYWORD": ["education"],
+    "MY_EXPERIENCE_STEP_KEYWORDS": ["my experience"],
+    "MY_EXPERIENCE_STEP_NAME": ["My Experience"],
+    "ACTIVE_STEP_PREFIX_PATTERN": ["^current\\s+step\\s+\\d+\\s+of\\s+\\d+\\s*"],
+    "DISCLOSURE_STEP_KEYWORDS": ["voluntary", "disclosure"],
+    "BROAD_CONTAINER_SKIP_TEXT": ["skip to main content"],
+    "AGREEMENT_AUTOMATION_ID_KEYWORDS": ["accepttermsandagreement", "agreement"],
+    "AGREEMENT_TEXT_KEYWORDS": ["i agree to and accept the terms"],
+    "ADD_BUTTON_TEXTS": ["add", "add another"],
+    "ADD_BUTTON_ARIA_LABEL_PATTERN": [
+      "^add( another)? (website|work experience|education|schooling|schools attended)$"
+    ],
+    "SKILLS_FIELD_LABELS": ["skills", "add skills", "type to add skills"],
+    "COUNTRY_PHONE_CODE_LABELS": [
+      "country phone code", "phone country code", "country region phone code"
+    ],
+    "COUNTRY_PHONE_CODE_COMPACT_LABELS": [
+      "countryphonecode", "phonecountrycode", "countryregionphonecode"
+    ],
+    "COUNTRY_PHONE_CODE_COMPACT_WORD_GROUPS": ["country|phone|code"],
+    "COUNTRY_PROGRESS_LABELS": ["country", "country territory", "country region"],
+    "COUNTRY_PROGRESS_COMPACT_LABELS": ["countryterritory", "countryregion"],
+    "COUNTRY_RULE_SECTION_LABELS": ["country", "country / territory"],
+    "DROPDOWN_UNSELECTED_TEXT_PATTERN": ["^(select( one)?|please select|not selected)$"],
+    "SELF_IDENTIFY_LABEL": ["Please check one of the boxes below:"],
+    "DEGREE_LABEL": ["degree"],
+    "FIELD_OF_STUDY_LABEL": ["field of study"],
+    "DATE_FORMAT_HINT_PATTERN": ["^current value is\\s+(.+?)\\s*$"],
+    "SALARY_LABEL_PATTERN": ["\\b(salary|compensation|pay)\\b"],
+    "SALARY_RANGE_LABEL_PATTERN": ["\\b(range|minimum and maximum|min and max)\\b"],
+    "WEBSITE_HEADING_LABELS": ["Website", "Websites", "Website (Optional)", "Websites (Optional)"],
+    "SKILLS_FIELD_KEY_KEYWORDS": ["skills"],
+    "SKILLS_FIELD_TEXT_KEYWORDS": ["type to add skills"],
+    "FIELD_OF_STUDY_KEY_KEYWORDS": ["fieldofstudy"],
+    "FIELD_OF_STUDY_TEXT_KEYWORDS": ["field of study"],
+    "SCHOOL_FIELD_KEY_KEYWORDS": ["school", "institution"],
+    "SCHOOL_FIELD_TEXT_KEYWORDS": ["school or university", "educational institution"],
+    "CHECKBOX_HAVE_READ_KEYWORD": ["have read"],
+    "CHECKBOX_CURRENT_KEYWORD": ["current"],
+    "CURRENT_JOB_CHECKBOX_LABEL_PATTERN": ["^i currently work here\\s*\\*?$"],
+    "CURRENT_JOB_CHECKBOX_LABEL": ["i currently work here"],
+    "EMPLOYMENT_END_DATE_LABEL": ["to"],
+    "QUESTIONNAIRE_ID_MARK": ["Questionnaire--"],
+    "LOADING_TEXT_PATTERN": ["loading"],
+    "SELF_IDENTIFY_STEP_TITLE_PATTERN": ["self identify"],
+    "DATE_REQUIRED_ERROR_PATTERN": ["required and must have a value"],
+    "WEBSITE_ADD_BUTTON_LABEL_PATTERN": ["^(add|add another|add website|add another website)$"],
+    "IGNORED_FILL_RULE_LABELS": [
+      "Security Code", "Country", "Country / Territory", "United States of America",
+      "Employee ID (if applicable)", "What is your date of availability?"
+    ],
+    "NAME_LABEL_PATTERN": [
+      "^(Legal\\s+|Preferred\\s+|Local\\s+|Arabic\\s+|Latin\\s+|Western\\s+)?(First Name|Last Name|Given Name(\\(s\\))?|Family Name|Surname)(\\s*-\\s*(Latin|Western|Arabic)(\\s+Script)?)?$"
+    ],
+    "STATE_FIELD_NAMES": [
+      "State", "State/Province", "State / Province", "State/Territory", "State / Territory",
+      "State/Region", "State / Region"
+    ],
+    "PHONE_DEVICE_TYPE_FIELD_NAMES": ["phonedevicetype"],
+    "PHONE_DEVICE_TYPE_FIELD_WORD_GROUPS": ["phone|device|type"],
+    "ANSWER_COUNTRY_PHONE_CODE_FIELD_NAMES": [
+      "country phone code", "phone country code", "country/region phone code"
+    ],
+    "ANSWER_COUNTRY_CODE_FIELD_NAMES": ["countrycode"],
+    "ANSWER_COUNTRY_FIELD_NAMES": [
+      "country", "country / territory", "country/territory", "country / region", "country/region"
+    ],
+    "ANSWER_COUNTRY_COMPACT_FIELD_NAMES": ["country", "countryterritory", "countryregion"],
+    "SOURCE_QUESTION_LABELS": ["How Did You Hear About Us?", "How did you hear about us?"],
+    "SUBMIT_BUTTON_TEXT_KEYWORDS": ["submit"],
+    "TRACKING_PHONE_KEY_KEYWORDS": ["phone", "mobile", "telephone"],
+    "TRACKING_PHONE_KEY_PATTERNS": ["(^|[^a-z])cell(ular)?([^a-z]|$)", "(^|[^a-z])tel([^a-z]|$)"],
+    "TRACKING_PHONE_COUNTRY_CODE_KEYS": [
+      "phonecountrycode", "countryphonecode", "countryregionphonecode", "countrycode"
+    ],
+    "APPLICATION_STEP_TITLE_PATTERN": [
+      "\\b(?:My Information|My Experience|Application Questions|Voluntary Disclosures|Self[-\\s]?Identify|Review)\\b"
+    ],
+    "APPLY_MANUALLY_BUTTON_TEXT_PATTERN": ["^Apply Manually$"],
+    "SIGN_IN_WITH_EMAIL_TEXT_PATTERN": ["^Sign in with email$"],
+    "SIGN_IN_TITLE_PATTERN": ["^Sign In$"],
+    "CREATE_ACCOUNT_TITLE_PATTERN": ["^Create Account$"],
+    "CREATE_ACCOUNT_TEXT_PATTERN": ["\\bCreate Account\\b"],
+    "CREATE_ACCOUNT_SECONDARY_TEXT_PATTERNS": [
+      "\\bVerify New Password\\b", "\\bPassword Requirements\\b",
+      "\\bAlready have an account\\?\\s*Sign In\\b"
+    ],
+    "PASSWORD_REQUIREMENTS_TEXT_PATTERN": ["\\bPassword Requirements\\b"],
+    "SIGN_IN_TEXT_PATTERNS": ["\\bSign In\\b", "\\bPassword\\b"],
+    "SOCIAL_SIGN_IN_TEXT_PATTERN": ["\\bSign in with (?:Google|LinkedIn|Apple)\\b"],
+    "SIGN_IN_OR_DIVIDER_PATTERN": ["\\bOR\\b"],
+    "FORGOT_PASSWORD_TEXT_PATTERN": ["\\bForgot Password\\b"],
+    "RESET_PASSWORD_TEXT_PATTERN": ["\\bReset Password\\b"],
+    "APPLY_BUTTON_TEXT_PATTERN": ["^Apply$"],
+    "CONTINUE_APPLICATION_BUTTON_TEXT_PATTERN": ["^Continue Application$"],
+    "URL_LOGIN_PATH_PATTERN": ["\\/login(?:[/?#]|$)"],
+    "URL_USER_HOME_PATH_PATTERN": ["\\/userHome(?:[/?#]|$)"],
+    "URL_PASSWORD_RESET_PATH_PATTERN": ["\\/passwordreset(?:[/?#]|$)"],
+    "URL_APPLY_MANUALLY_PATH_PATTERN": ["\\/apply\\/applyManually(?:[/?#]|$)"],
+    "URL_APPLY_PATH_PATTERN": ["\\/apply(?:[/?#]|$)"],
+    "URL_APPLY_CHAIN_SPLIT_PATTERN": ["\\/apply(?:\\/applyManually)?(?:\\/|$)"],
+    "URL_JOB_DETAIL_PATH_PATTERNS": ["\\/details\\/", "\\/job\\/"],
+    "EXPERIENCE_STEP_TITLE_KEYWORDS": ["my experience", "experience", "education"],
+    "MY_INFORMATION_STEP_TITLE_KEYWORD": ["my information"],
+    "EXPERIENCE_STEP_BODY_PATTERN": [
+      "\\b(work experience|education|resume\\/cv|upload a file|websites?|linkedin|social network urls?)\\b"
+    ],
+    "MY_INFORMATION_STEP_BODY_PATTERN": [
+      "\\b(how did you hear|legal name|address|phone|country)\\b"
+    ],
+    "REVIEW_STEP_TITLE_KEYWORD": ["review"],
+    "NAV_BUTTON_TEXTS": ["next", "continue", "save and continue"],
+    "NAV_BUTTON_TEXT_KEYWORDS": ["save and continue"]
+  },
+  "answerMaps": {
+    "MY_EXPERIENCE_EMPLOYMENT_FIELD_IDS": ["formField-jobTitle", "formField-companyName"],
+    "EDUCATION_SECTION_LABELLEDBY_IDS": [
+      "schools-attended-section", "academic-experience-section", "schooling-section",
+      "schools-you-went-to-section"
+    ],
+    "EDUCATION_SECTION_AUTOMATION_IDS": ["educationSection"],
+    "AGREEMENT_CHECKBOX_NAMES": ["acceptTermsAndAgreements"],
+    "AGREEMENT_CHECKBOX_AUTOMATION_IDS": ["agreementCheckbox"],
+    "ADD_BUTTON_AUTOMATION_IDS": ["add-button", "add", "add another"],
+    "SELECT_PLACEHOLDER_TEXT": ["select one"],
+    "MULTI_SELECT_ROOT_AUTOMATION_IDS": ["multiselectInputContainer", "multiSelectContainer"],
+    "NO_MATCHES_TEXT": ["No matches found"],
+    "NO_ITEMS_OPTION_TEXTS": ["no items", "no items.", "no matches found"],
+    "CHECKBOX_AFFIRMATIVE_OPTION_TEXTS": { "true": "yes", "false": "no" },
+    "COUNTRY_ALIAS_GROUPS": ["unitedstatesofamerica|unitedstates|usa|us", "canada|ca"],
+    "DEGREE_OPTIONS_URL_PATH": ["/values/educations/degrees"],
+    "PHONE_COUNTRY_CODES_URL_PATH": ["/values/phone/countryCodes"],
+    "COUNTRY_NAMES_URL_PATH": ["/values/names/countries"],
+    "COUNTRY_PHONE_CODE_URL_PATH_TPL": ["/countries/{countryId}/countryphonecode"],
+    "EDUCATION_SCHOOL_SEARCH_URL_PATH": ["/schools"],
+    "EDUCATION_FIELD_OF_STUDY_SEARCH_URL_PATH": ["/values/educations/fieldsOfStudy"],
+    "EDUCATION_SEARCH_PARAM_NAME": ["search"],
+    "EDUCATION_VALIDATION_RULE_LABELS": {
+      "school": "school|school or university",
+      "degree": "degree",
+      "discipline": "field of study|discipline"
+    },
+    "EDUCATION_FIELD_LABELS": {
+      "field of study": "discipline",
+      "degree": "degree",
+      "school": "school",
+      "school or university": "school"
+    },
+    "EDUCATION_RECORD_KEY_BY_LABEL": {
+      "field of study": "Field of Study",
+      "degree": "Degree",
+      "school": "School",
+      "school or university": "School or University"
+    },
+    "DISABILITY_ALIAS_KEYS": ["Disability", "disability", "disabilityStatus"],
+    "DEFAULT_SELECT_VALUES": ["select one", "select", "please select", "none", "not selected"],
+    "COUNTRY_VALUE_CANDIDATES": {
+      "canada": "Canada|CA",
+      "ca": "Canada|CA",
+      "united states": "United States of America|United States|USA|US",
+      "united states of america": "United States of America|United States|USA|US",
+      "us": "United States of America|United States|USA|US",
+      "usa": "United States of America|United States|USA|US",
+      "united kingdom": "United Kingdom|UK|GB",
+      "uk": "United Kingdom|UK|GB",
+      "gb": "United Kingdom|UK|GB",
+      "india": "India|IN",
+      "in": "India|IN",
+      "china": "China|CN",
+      "cn": "China|CN"
+    },
+    "PLUS_ONE_COUNTRY_NAMES": [
+      "us", "usa", "united states", "united states of america", "ca", "canada"
+    ],
+    "ACCOUNT_SUBMIT_ERROR_PATTERNS": {
+      "account_verification_required": "verify your account|verification email|account verification",
+      "password_reset_required": "reset your password|forgot password|administrator request",
+      "invalid_credentials_or_locked": "wrong email address or password|account might be locked"
+    },
+    "URL_REDIRECT_QUERY_PARAM": ["redirect"],
+    "APPLY_FLOW_READY_ROOT_AUTOMATION_IDS": ["applyFlowPage", "applyFlowMyExpPage"],
+    "NAV_BUTTON_AUTOMATION_IDS": ["pageFooterNextButton", "bottom-navigation-next-button"],
+    "NATIVE_ADVANCE_CHECK_DELAYS_MS": ["800", "1600", "3000", "6000", "10000", "14000"]
+  },
+  "fieldTypes": {},
+  "params": {
+    "JOB_COUNTRY_LOOKUP_TIMEOUT_MS": 1000,
+    "JOB_COUNTRY_CACHE_MS": 300000,
+    "JOB_COUNTRY_UNAVAILABLE_COOLDOWN_MS": 30000,
+    "FIBER_REQUEST_TIMEOUT_MS": 3000,
+    "CHECKBOX_FIBER_CONFIRM_WAIT_MS": 500,
+    "CHECKBOX_CLICK_CONFIRM_WAIT_MS": 250,
+    "CHECKBOX_CONFIRM_POLL_INTERVAL_MS": 25,
+    "CHECKBOX_STABLE_MS": 300,
+    "CHECKBOX_STABLE_TIMEOUT_MS": 1200,
+    "CHECKBOX_STABLE_POLL_INTERVAL_MS": 50,
+    "SEARCH_REMOVE_CLICK_DELAY_MS": 50,
+    "SEARCH_CLEAR_WAIT_TIMEOUT_MS": 1000,
+    "SEARCH_POLL_INTERVAL_MS": 50,
+    "SEARCH_PROMPT_ESCAPE_CLOSE_TIMEOUT_MS": 300,
+    "SEARCH_SETTLE_DELAY_MS": 50,
+    "SEARCH_PROMPT_OPEN_DELAY_MS": 100,
+    "SEARCH_ACTIVE_INPUT_WAIT_RETRY_STALE": 8,
+    "SEARCH_ACTIVE_INPUT_WAIT_RETRY": 1,
+    "SEARCH_MISMATCH_RETRY_LIMIT": 2,
+    "SEARCH_VIRTUAL_SCROLL_EVERY_N_RETRY": 4,
+    "SEARCH_CLICK_COMMIT_WAIT_MS": 250,
+    "SEARCH_MULTI_NEXT_VALUE_DELAY_MS": 200,
+    "SEARCH_CLOSE_AFTER_TAB_DELAY_MS": 200,
+    "SEARCH_PROMPT_CLOSE_TIMEOUT_MS": 800,
+    "LISTBOX_WAIT_POLL_INTERVAL_MS": 50,
+    "SECTION_ADD_WAIT_POLL_INTERVAL_MS": 50,
+    "WEBSITE_ADD_WAIT_POLL_INTERVAL_MS": 50,
+    "CONTAINER_BLUR_CLICK_REPEAT": 3,
+    "PAGE_LOADING_CLEAR_TIMEOUT_MS": 8000,
+    "PAGE_LOADING_CLEAR_INTERVAL_MS": 100,
+    "FORM_READY_TIMEOUT_MS": 15000,
+    "FORM_READY_INTERVAL_MS": 200,
+    "FIELD_COUNT_STABLE_MAX_ROUNDS": 10,
+    "FIELD_COUNT_STABLE_INTERVAL_MS": 300,
+    "PROMPT_OPTIONS_WAIT_INTERVAL_MS": 50,
+    "PROMPT_OPTIONS_SCROLL_DELAY_MS": 80,
+    "LISTBOX_OPEN_WAIT_TIMEOUT_MS": 600,
+    "LISTBOX_CLOSE_WAIT_TIMEOUT_MS": 600,
+    "LISTBOX_CLOSE_WAIT_INTERVAL_MS": 50,
+    "STALE_LISTBOX_DOUBLE_CLICK_GAP_MS": 20,
+    "RULES_MAX_RETRY": 3,
+    "RULES_RETRY_BASE_TIMEOUT_MS": 2000,
+    "RULES_RETRY_POLL_INTERVAL_MS": 200,
+    "FIBER_OPTIONS_RESPONSE_TIMEOUT_MS": 1000,
+    "FORWARD_STEP_WAIT_TIMEOUT_MS": 3500,
+    "SIGN_IN_CHOICE_WAIT_MAX_RETRY": 80,
+    "SUBMIT_MESSAGE_WAIT_MAX_RETRY": 80,
+    "STANDARD_AUTOFILL_START_DELAY_MS": 1000,
+    "WORKDAY_ACCOUNT_TRANSITION_TTL_MS": 60000,
+    "ACCOUNT_SUBMIT_ERROR_REFRESH_DELAY_MS": 500,
+    "DEFAULT_AUTOFILL_DELAY_MS": 200,
+    "EXPERIENCE_AUTOFILL_DELAY_MS": 1200,
+    "PROGRESS_POLL_INTERVAL_MS": 600,
+    "PROGRESS_BAR_WAIT_RETRY_INTERVAL_MS": 100,
+    "SEARCH_SLOW_OPTION_MAX_RETRY": 150,
+    "SEARCH_SKILLS_OPTION_MAX_RETRY": 30,
+    "SEARCH_DEFAULT_NO_MATCH_STABLE_RETRY": 1,
+    "SEARCH_EDUCATION_NO_MATCH_STABLE_RETRY": 8,
+    "SEARCH_DEFAULT_OPTION_STABLE_RETRY": 2,
+    "SEARCH_RESUBMIT_RETRY_INTERVAL": 12,
+    "SEARCH_MULTI_SELECT_COMMIT_RETRY_LIMIT": 2,
+    "SEARCH_MULTI_SELECT_COMMIT_WAIT_MS": 800,
+    "SEARCH_ACTIVE_LIST_WAIT_RETRY": 5,
+    "LISTBOX_OPTION_WAIT_MS": 500,
+    "LISTBOX_COMMIT_WAIT_MS": 250,
+    "LISTBOX_STABLE_COMMIT_WAIT_MS": 1200,
+    "LISTBOX_DOM_ATTEMPT_LIMIT": 3,
+    "DEGREE_LISTBOX_WAIT_TIMEOUT_MS": 2000,
+    "DEGREE_LISTBOX_WAIT_INTERVAL_MS": 100,
+    "LISTBOX_POPUP_MAX_DISTANCE_PX": 240,
+    "PROMPT_OPTIONS_WAIT_TIMEOUT_MS": 800,
+    "PROMPT_OPTIONS_SCROLL_MAX_STEPS": 40,
+    "COUNTRY_PHONE_CODE_API_COUNTRY_LIMIT": 40,
+    "COUNTRY_PHONE_CODE_FETCH_CONCURRENCY": 12,
+    "COMBO_QUESTION_SETTLE_DELAY_MS": 300,
+    "RULE_SECTION_SETTLE_TIMEOUT_MS": 2000,
+    "RULE_SECTION_SETTLE_INTERVAL_MS": 150,
+    "RULE_SECTION_STABLE_READS": 4
+  }
+}

@@ -665,6 +665,21 @@ const contentMessages = [
    *  (background/chain.ts leafPressed). Nothing else: no value, no address. From any other frame: `expired`. */
   z.strictObject({ v, type: z.literal('chain/pressed') }),
   // ── end jr7 CHAIN-7 ──
+  // ── The autofill engine's steps (engine/README.md "Steps of a run") ──
+  /** A run whose run/begin answered `engine` asks the worker to fill its step with the reference's site filler for
+   *  the sending frame (background/engine/service.ts fillStep), in place of its own fill loop: `started`, or
+   *  `unsupported` where no reference filler owns the frame (the run then fills the step itself). `noAi`: the run
+   *  fills from the profile only (a posting that forbids AI), so the filler's answers ask the AI nothing. */
+  z.strictObject({ v, type: z.literal('engine/fill'), runId: Id, noAi: z.literal(true).optional() }),
+  /** Asked once a run's run/begin answered `engine`, before its first step is read: the engine's driver injected into
+   *  the sending frame and asked whether a reference filler owns it (background/engine/service.ts attach). `attached`:
+   *  the run's adapter reads the reference's navigation from then on (content/engine-nav.ts), and its steps go to
+   *  engine/fill; otherwise the run is the extension's own throughout. */
+  z.strictObject({ v, type: z.literal('engine/attach'), runId: Id }),
+  /** How the step engine/fill started stands, read until it ends; `stop`: end it now (the run stopped, or the step
+   *  took past its cap). */
+  z.strictObject({ v, type: z.literal('engine/poll'), runId: Id, stop: z.literal(true).optional() }),
+  // ── end the autofill engine's steps ──
 ] as const;
 
 /** Only the e2e build compiles this in: the content script reports that storage.local refused it. */
@@ -860,6 +875,10 @@ export const FrameHelloAnswerSchema = z.strictObject({
 export const RunBeginAnswerSchema = z.strictObject({
   runId: Id,
   settings: ContentSettingsSchema,
+  /** The autofill engine (engine/README.md "Steps of a run"): each step of this run is filled by the reference's site
+   *  filler where one owns the frame (engine/fill, then engine/poll), never in a dry run; absent: the run fills its
+   *  steps itself. */
+  engine: z.literal(true).optional(),
   /** What the worker knows of the posting's AI policy before the frame reads its own visible text: a policy/hit from
    *  the posting page this browser session saw for this application ('unseen' when none was opened), and the policy
    *  patterns run over TailorIT's stored copy from the lookup ('unavailable' when there is none). States only, never
@@ -883,6 +902,22 @@ export const PlanAnswerSchema = z.strictObject({
   aiEditable: z.array(Key).max(500).optional(),
   /** The frame's scan holds an "I did not use AI" attestation: the frame fills from the profile only from now on. */
   aiAttestation: z.literal(true).optional(),
+});
+
+/** engine/fill's answer: the step's fill began in the reference's filler, or no reference filler owns the frame. */
+export const EngineFillAnswerSchema = z.strictObject({ state: z.enum(['started', 'unsupported']) });
+/** engine/attach's answer: whether a reference filler owns the sending frame. */
+export const EngineAttachAnswerSchema = z.strictObject({ attached: z.boolean() });
+/** The ends an engine step comes to: filled as far as the filler could; stopped (engine/poll's stop, the person's
+ *  Stop); failed (the filler threw); gone (the frame's document, or the worker's record of the step, went). */
+export const ENGINE_STEP_ENDS = ['done', 'stopped', 'failed', 'gone'] as const;
+/** engine/poll's answer: still filling, or how it ended, with the labels of the fields whose answer was the AI's guess
+ *  (page text, as a report's rows carry it; never a value) and whether one of them is a legal question (Submit mode
+ *  Auto's skip rule reads it). */
+export const EnginePollAnswerSchema = z.strictObject({
+  state: z.enum(['filling', ...ENGINE_STEP_ENDS]),
+  guesses: z.array(Text(300)).max(100).optional(),
+  legalGuess: z.literal(true).optional(),
 });
 
 /** An answer with nothing to report: runstate/clear, report/put, policy/hit, panel/open, panel/shown, panel/focus,
@@ -1072,6 +1107,10 @@ export const CONTENT_ANSWER_SCHEMAS = {
   'edit/confirmed': DoneAnswerSchema,
   'chain/facts': DoneAnswerSchema, // jr6 SHELL-B
   'chain/pressed': DoneAnswerSchema, // jr7 CHAIN-7
+  // The autofill engine's steps
+  'engine/fill': EngineFillAnswerSchema,
+  'engine/attach': EngineAttachAnswerSchema,
+  'engine/poll': EnginePollAnswerSchema,
 } as const satisfies Record<Exclude<ContentMessage['type'], 'e2e/probe'>, z.ZodType>;
 
 /** The data schema of a frame's answer to each message the worker sends it. */

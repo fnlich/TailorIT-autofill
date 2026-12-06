@@ -303,7 +303,7 @@ function sitesScripting(): SitesScripting {
     getRegisteredContentScripts(filter: { ids: string[] }): Promise<Array<Parameters<typeof registrationOf>[0]>>;
     registerContentScripts(scripts: unknown[]): Promise<void>;
     unregisterContentScripts(filter: { ids: string[] }): Promise<void>;
-    executeScript(injection: { target: { tabId: number; frameIds?: number[]; documentIds?: string[] }; files?: string[];
+    executeScript(injection: { target: { tabId: number; frameIds?: number[]; documentIds?: string[]; allFrames?: boolean }; files?: string[];
       func?: () => unknown; injectImmediately?: boolean; world?: 'MAIN' }): Promise<Array<{ documentId?: string; frameId?: number;
       result?: unknown }>>;
   };
@@ -332,6 +332,17 @@ function sitesScripting(): SitesScripting {
           ? { documentId: result.documentId, url: result.result } : null;
       } catch {
         return null;
+      }
+    },
+    // The autofill engine: the same function in every frame of the tab; each answer names its frame and document.
+    async frames(tabId) {
+      try {
+        const results = await scripting().executeScript({ target: { tabId, allFrames: true }, func: () => location.href });
+        return results.flatMap((result) => typeof result?.documentId === 'string' && typeof result.result === 'string'
+          && typeof result.frameId === 'number' ? [{ frameId: result.frameId, documentId: result.documentId,
+            url: result.result }] : []);
+      } catch {
+        return [];
       }
     },
   };

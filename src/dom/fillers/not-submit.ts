@@ -106,6 +106,9 @@ export function assertKeyTarget(el: Element, ctx: NotSubmitContext):
 /** Clicks `el` with an untrusted click() if assertNotSubmit allows it; returns whether it clicked. */
 export function clickIfAllowed(el: HTMLElement, ctx: NotSubmitContext): boolean {
   if (!assertNotSubmit(el, ctx).ok) return false;
+  // v3.9.2 engine: the step machine's Next, allowed above, pressed as the reference build pressed it where its engine
+  // names that very element (Adapter.pressOwn); any other element, or none named, takes the plain click.
+  if (ctx.allowNext === true && ctx.adapter?.pressOwn?.(el, 'next') === true) return true;
   el.click();
   return true;
 }
@@ -128,7 +131,8 @@ export function clickAdapterSubmit(adapter: Adapter, root: Element, facts?: Chai
   if (submit === null) return null;
   const ctx: SubmitPressContext = { adapter, root, ...(facts === undefined ? {} : { facts }), [SUBMIT_PRESS]: true }; // jr6 SHELL-B
   if (refusalOf(submit, ctx, 0) !== null) return null;
-  submit.click();
+  // v3.9.2 engine: the Submit, allowed above, pressed as the reference build pressed it (Adapter.pressOwn).
+  if (adapter.pressOwn?.(submit, 'submit') !== true) submit.click();
   return submit;
 }
 

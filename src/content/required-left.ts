@@ -36,14 +36,14 @@ const MISMATCH_REASONS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['verify-m
   'value-rejected-by-site']);
 
 /** The visibilities a person answers a field in (content/press.ts requiredLeftOf's). */
-const ANSWERABLE: ReadonlySet<ScannedField['visibility']> = new Set(['visible', 'hidden-file-with-visible-control',
+export const ANSWERABLE: ReadonlySet<ScannedField['visibility']> = new Set(['visible', 'hidden-file-with-visible-control',
   'hidden-native-with-visible-label']);
 
 /** Whether the person touched an element (the run's touch log: a trusted input, keydown, paste or drop). */
 export type Touched = (el: Element) => boolean;
 
 /** Whether a field's answer is empty as it reads now. */
-function emptyNow(current: ScannedField['current']): boolean {
+export function emptyNow(current: ScannedField['current']): boolean {
   switch (current.kind) {
     case 'empty':
       return true;

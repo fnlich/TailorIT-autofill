@@ -149,6 +149,8 @@ function project(change: (write: (path: string, text: string | Uint8Array) => vo
     write(`${dir}/sidebar-app.js`, 'var sidebarApp=(function(){return {}})();');
     // v5 p2-fill: the page patches the worker runs on page/patches, at the build's root.
     write(`${dir}/page-patches.js`, PATCHES_BUNDLE);
+    // The autofill engine's in-page bundle the worker injects on Autofill, at the build's root.
+    write(`${dir}/engine.js`, 'var engine=(function(){return {}})();');
     write(`${dir}/chunks/options-abc.js`, 'export const options = 1;');
     write(`${dir}/options.html`, '<!doctype html><title>Settings</title>');
     write(`${dir}/sidepanel.html`, '<!doctype html><title>Review</title>');
@@ -806,6 +808,27 @@ describe("check-build's v3 Phase 8 and v5 assertions: the hosts, the sentinel an
     expect(gone.output).toContain(".output/chrome-mv3: the sidebar's bundle sidebar-app.js is missing");
     expect(gone.status).toBe(1);
   });
+
+  // The autofill engine (engine/README.md): its in-page bundle ships in every build, at the root, listed nowhere in the
+  // manifest (the worker injects it on Autofill), within its budget, and neither it nor the worker names the reference
+  // extension's backend.
+  it('fail an engine bundle that is missing, listed in the manifest, or that names the reference backend', () => {
+    const gone = checkBuild(project(() => {
+      for (const dir of Object.values(BUILDS)) rmSync(join(folders.at(-1)!, dir, 'engine.js'));
+    }));
+    expect(gone.output).toContain('.output/chrome-mv3: engine.js is missing (engine/build.mjs)');
+    expect(gone.status).toBe(1);
+    const listed = checkBuild(project((write) => everyManifest(write, (changed) => {
+      changed.web_accessible_resources = [{ resources: ['engine.js'], matches: ['https://*/*'] }];
+    })));
+    expect(listed.output).toContain('.output/chrome-mv3: engine.js is listed in the manifest');
+    expect(listed.status).toBe(1);
+    const named = checkBuild(project((write) => {
+      for (const dir of Object.values(BUILDS)) write(`${dir}/engine.js`, 'var e="https://api.tailorit.org/v1/x";');
+    }));
+    expect(named.output).toContain('.output/chrome-mv3: engine.js names the reference backend "api.tailorit.org"');
+    expect(named.status).toBe(1);
+  }, 30_000);
 
   // The jr6 review (R16): Sign-up Information's password fields are drawn on the extension's own pages alone, never in
   // a bundle a job site's page loads (its page process hears what is typed there).

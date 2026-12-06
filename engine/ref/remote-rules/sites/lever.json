@@ -1,0 +1,81 @@
+{
+  "selectorTables": {
+    "SUBMIT_BUTTON_XP": [".//button[contains(@id, \"btn-submit\")]"],
+    "SUBMIT_EXACT_BUTTON_XP": [".//button[@id=\"btn-submit\"]"],
+    "SUBMIT_SUCCESS_XP": [
+      ".//h3[@data-qa=\"msg-submit-success\" and contains(., \"Application\")]",
+      ".//*[contains(translate(., \"APPLICATION RECEIVED\", \"application received\"), \"application received\") or contains(translate(., \"APPLICATION SUBMI\", \"application submi\"), \"application submi\") or contains(translate(., \"THANK YOU FOR SUBMIT\", \"thank you for submit\"), \"thank you for submit\") or contains(translate(., \"THANKS FOR SUBMIT\", \"thanks for submit\"), \"thanks for submit\")]"
+    ],
+    "QUESTION_BLOCK_XP": [
+      "//li[contains(@class, \"application-question\")] | //div[contains(@class, \"application-question\")] | //div[contains(@class, \"application-additional\")]"
+    ],
+    "APPLICATION_LABEL_XP": [".//div[contains(@class, \"application-label\")]"],
+    "APPLICATION_FIELD_XP": [".//div[contains(@class, \"application-field\")]"],
+    "ADDITIONAL_BLOCK_CLASS": ["application-additional"],
+    "ADDITIONAL_INFO_TEXTAREA_CSS": ["textarea#additional-information"],
+    "LABEL_TEXT_DIV_XP": [".//div[@class=\"text\"]"],
+    "LABEL_FIRST_TEXT_NODE_XP": ["./text()[1]"],
+    "REQUIRED_MARK_XP": [".//span[@class=\"required\"]"],
+    "COMPLEX_SECTION_XP": [".//*[text()=\"Add school\"]", ".//*[text()=\"Add work experience\"]"],
+    "CHECKBOX_INPUT_XP": [".//input[@type=\"checkbox\"]"],
+    "OPTION_LABEL_XP": [".//label"],
+    "TEXT_INPUT_XP": [
+      ".//input[@type=\"text\"] | .//input[@type=\"email\"] | .//input[@type=\"tel\"] | .//textarea"
+    ],
+    "SNAPSHOT_TEXT_INPUT_XP": [
+      ".//input[@type=\"text\" or @type=\"email\" or @type=\"tel\" or @type=\"url\"] | .//textarea"
+    ],
+    "FILE_INPUT_XP": [".//input[@type=\"file\"]"],
+    "SELECT_XP": [".//select"],
+    "OPTION_XP": [".//option"],
+    "RADIO_INPUT_XP": [".//input[@type=\"radio\"]"],
+    "RADIO_INPUT_CSS": ["input[type=\"radio\"]"],
+    "OPTION_TEXT_SIBLING_XP": ["./following-sibling::span[1]"],
+    "OPTION_TEXT_FALLBACK_XP": [
+      "./parent::label/span[1] | ./following-sibling::label[1]/span | ./following-sibling::label[1]"
+    ],
+    "EEO_OPTION_TEXT_CSS": ["span.eeo-option-text"],
+    "EEO_OPTION_DESC_CSS": [".eeo-option-description"],
+    "CUSTOM_PRONOUNS_TEXT_FIELD_ID": ["customPronounsTextField"],
+    "CUSTOM_PRONOUNS_OPTION_ID": ["customPronounsOption"],
+    "CUSTOM_PRONOUNS_TEXT_FIELD_XP": [".//input[@id=\"customPronounsTextField\"]"],
+    "APPLICATION_FORM_TAB_ID": ["job-application-form"],
+    "RESUME_UPLOAD_INPUT_CSS": ["input[type=\"file\"][id=\"resume-upload-input\"]"],
+    "RESUME_UPLOAD_INPUT_ALT_CSS": ["input#resume-upload-input"],
+    "RESUME_UPLOAD_CONTAINER_CSS": ["a.postings-btn"],
+    "RESUME_HAS_FILE_CLASS": ["has-file"],
+    "LOCATION_INPUT_CSS": ["input[data-qa=\"location-input\"]"],
+    "LOCATION_HIDDEN_INPUT_CSS": ["input[name=\"selectedLocation\"]"],
+    "SELECT_BY_LABEL_XP_TPL": [
+      "//*[contains(text(), {label})]/parent::div/parent::div//select | //*[contains(text(), {label})]/parent::div/parent::li//select"
+    ],
+    "CHECKBOX_ALT_TEXT_CSS": ["span.application-answer-alternative"]
+  },
+  "labelPatterns": {
+    "AUTOCHECK_CHECKBOX_KEYWORDS": [
+      "agree", "agreement", "accept", "authorize", "certify", "consent", "marketing", "privacy",
+      "terms", "notice", "future job"
+    ],
+    "CHECKBOX_TEXT_STRIP_PATTERN": ["[^a-z0-9\\s]"],
+    "REQUIRED_MARK_PATTERN": ["[✱*]$"],
+    "SNAPSHOT_REQUIRED_MARK_PATTERNS": ["\\s*✱\\s*$", "\\s*\\*\\s*$"],
+    "ADDITIONAL_INFO_FALLBACK_LABEL": ["Additional Information"],
+    "RESUME_FIELD_LABEL": ["Resume/CV"],
+    "SNAPSHOT_SKIP_LABELS": ["Resume/CV", "Current location"],
+    "DATE_FIELD_LABEL": ["Date"]
+  },
+  "answerMaps": {
+    "CHECKBOX_IGNORED_OPTION_TEXTS": ["Custom"],
+    "SELECT_IGNORED_OPTION_TEXTS": ["Select ...", "Select..."],
+    "CUSTOM_PRONOUNS_FALLBACK_TEXT": ["Custom"],
+    "AUTOCHECK_DEFAULT_VALUE": ["True"],
+    "DATE_FORMAT": ["MM/DD/YYYY"]
+  },
+  "fieldTypes": {},
+  "params": {
+    "PREFILL_TAB_CLICK_DELAY_MS": 500,
+    "SELECT_COMMIT_DELAY_MS": 500,
+    "RADIO_COMMIT_DELAY_MS": 500,
+    "CHECKBOX_CLICK_DELAY_MS": 200
+  }
+}

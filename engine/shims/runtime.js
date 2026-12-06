@@ -1,0 +1,100 @@
+// The engine's one line to the extension's worker: a port named "tia-engine" (src/background/engine/bridge.ts). The
+// vendored modules' sendToBackground (plasmo-messaging.js) asks through it, and the driver (entries/content.js) hears
+// the worker's commands on it. A worker the browser stopped drops the port; the next message opens a new one.
+const PORT_NAME = 'tia-engine';
+let port = null;
+let seq = 0;
+const pending = new Map();
+const listeners = new Set();
+const reconnects = new Set();
+const RECONNECT_MS = 1000;
+/** A worker that keeps closing the port at once (it does not know this frame) is not asked again after this many. */
+const MAX_REFUSALS = 5;
+let refusals = 0;
+
+function contextError() {
+  return new Error('Extension context invalidated.');
+}
+
+function connect() {
+  if (!globalThis.chrome?.runtime?.id) throw contextError();
+  const next = chrome.runtime.connect({ name: PORT_NAME });
+  let heard = false;
+  next.onMessage.addListener((message) => {
+    if (!message || typeof message !== 'object') return;
+    heard = true;
+    refusals = 0;
+    if (message.kind === 'res') {
+      const waiter = pending.get(message.id);
+      if (!waiter) return;
+      pending.delete(message.id);
+      if (message.error) waiter.reject(new Error(String(message.error)));
+      else waiter.resolve(message.data);
+      return;
+    }
+    for (const listener of listeners) {
+      try {
+        listener(message);
+      } catch (error) {
+        console.error('[tia-engine] listener failed', error);
+      }
+    }
+  });
+  next.onDisconnect.addListener(() => {
+    if (port === next) port = null;
+    for (const [, waiter] of pending) waiter.reject(new Error('The extension worker went away.'));
+    pending.clear();
+    // A frame that listens (the driver) opens a new port once the worker is back, and says so (onReconnect).
+    if (!heard) refusals += 1;
+    if (listeners.size > 0 && refusals < MAX_REFUSALS) setTimeout(reopen, RECONNECT_MS * (refusals + 1));
+  });
+  port = next;
+  return next;
+}
+
+function reopen() {
+  if (port || listeners.size === 0) return;
+  try {
+    connect();
+  } catch {
+    return;
+  }
+  for (const callback of reconnects) {
+    try {
+      callback();
+    } catch (error) {
+      console.error('[tia-engine] reconnect listener failed', error);
+    }
+  }
+}
+
+/** Called each time the port opens again after the worker dropped it. */
+export function onReconnect(callback) {
+  reconnects.add(callback);
+  return () => reconnects.delete(callback);
+}
+
+export function post(message) {
+  (port ?? connect()).postMessage(message);
+}
+
+/** Asks the worker `name` with `body` and resolves its answer (one of the reference's background messages). */
+export function request(name, body) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    try {
+      post({ kind: 'req', id, name, body: body === undefined ? null : body });
+    } catch (error) {
+      pending.delete(id);
+      reject(error);
+    }
+  });
+}
+
+/** Hears the worker's commands (anything but an answer). Opens the port if it is not open yet. */
+export function listen(listener) {
+  listeners.add(listener);
+  if (!port) connect();
+  return () => listeners.delete(listener);
+}

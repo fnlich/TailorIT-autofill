@@ -1,0 +1,325 @@
+/*
+ * getGptResults (engine/README.md): the reference's site fillers send the form's rules (each field's label, type,
+ * options, whether it is required, and for an education or employment section its child fields) and wait for
+ * `{ data: { fill_data_list, profile_data } }`: a value per label, and the person's records (contents/methods/answer.js
+ * initUserData and getElementRules). The reference's backend is not TailorIT's; this module answers in its place, from
+ * TailorIT:
+ *
+ * 1. The rules become the planner's field specs (the extension's own planner, planner.ts: the person's profile, saved
+ *    answers, earlier applications and TailorIT's AI for what those leave), the regular fields in one section, each
+ *    education and employment child field once per profile entry, in that entry's block (repeatables).
+ * 2. The planner's writes come back as the option texts the rules named (a choice is the option itself, never its
+ *    place), and the formats the rules' descriptions ask for (format.ts: "+1 United States", the national number,
+ *    YYYY-MM, digits only).
+ * 3. `profile_data` is the profile's records in the reference's shape (structured.ts), each education and employment
+ *    record keyed by the form's own child labels too, so the fillers' findValueInRecord reads them.
+ * Fields neither the profile nor the AI settle are left out of fill_data_list: the filler leaves them for the person,
+ * as it did when the reference's backend answered nothing.
+ */
+import type { FieldKind, Platform } from '../../core/enums';
+import { policyClassOf } from '../../core/resolver/categories';
+import { assignOrdinals, baseKey, fieldKey, labelSlug, OPTION_SET_NONE, optionSetHash } from '../../core/text/keys';
+import type { FieldKey, FieldSpec } from '../../core/types/field';
+import type { FieldCategory, WriteValue } from '../../core/types/intent';
+import type { Profile } from '../../core/types/profile';
+import { FieldSpecSchema, type ContentMessage } from '../../messaging/schemas';
+import type { Answer } from '../../messaging/envelope';
+import { log } from '../../shared/log';
+import type { FrameRef } from '../runs';
+import type { Timers } from '../timers';
+import { formatAnswer, presetAnswer } from './format';
+import { baseProfileData, putKey, type CountryName } from './structured';
+
+type PlanRequest = Extract<ContentMessage, { type: 'plan/request' }>;
+type PlanPoll = Extract<ContentMessage, { type: 'plan/poll' }>;
+interface PlanAnswerLike {
+  writes: Array<{ key: string; value: WriteValue }>;
+  awaiting: string[];
+  /** The planner's rows for the keys it settled (the AI's guesses marked `ai-guess`). */
+  results?: ReadonlyArray<{ label: string; category: string; reason: string }>;
+}
+
+/** One field as the reference's filler sends it (its serializeRuleForRequest: DOM handles and children dropped). */
+export interface EngineRule {
+  type?: unknown;
+  label?: unknown;
+  options?: unknown;
+  required?: unknown;
+  description?: unknown;
+  maxLength?: unknown;
+}
+
+export interface AnswererDeps {
+  planner: {
+    request(message: PlanRequest, from: FrameRef & { url: string }): Promise<Answer<PlanAnswerLike>>;
+    poll(message: PlanPoll, from: FrameRef & { url: string }): Promise<Answer<PlanAnswerLike>>;
+  };
+  countryName: CountryName;
+  timers: Timers;
+  now(): number;
+}
+
+/** The run a frame's fill belongs to (service.ts), and its count of passes so far. */
+export interface AnswerRun {
+  runId: string;
+  from: FrameRef & { url: string };
+  platform: Platform;
+  profile: Profile;
+  passes: number;
+  /** The run fills from the profile only (a posting that forbids AI, the person's setting): every plan says noAi. */
+  noAi?: boolean;
+  /** The labels of the fields whose answer was the AI's guess, each with whether it is a legal question (a content
+   *  run's engine step reads them: engine/poll). */
+  guessed?: Map<string, boolean>;
+}
+
+/** At most this many guessed labels are kept per run. */
+const MAX_GUESSED = 100;
+
+/** Notes the planner's rows that are the AI's guesses on the run. */
+function noteGuesses(run: AnswerRun, results: PlanAnswerLike['results']): void {
+  if (run.guessed === undefined || results === undefined) return;
+  for (const row of results) {
+    if (row.reason !== 'ai-guess' || row.label === '') continue;
+    const label = row.label.slice(0, 300);
+    if (!run.guessed.has(label) && run.guessed.size >= MAX_GUESSED) continue;
+    let legal = false;
+    try {
+      legal = policyClassOf(row.category as FieldCategory) === 'legal';
+    } catch {
+      legal = false;
+    }
+    run.guessed.set(label, run.guessed.get(label) === true || legal);
+  }
+}
+
+/** At most this many rules are planned per request (the planner's own cap is 500 specs). */
+export const MAX_ENGINE_RULES = 300;
+/** At most this many profile entries of one kind are planned as blocks. */
+export const MAX_ENGINE_BLOCKS = 10;
+/** How long the AI's answers are waited for, all polls together. */
+export const ANSWER_WAIT_MS = 150_000;
+/** Between two polls. */
+export const ANSWER_POLL_MS = 1_500;
+
+const GROUP_TYPES: Record<string, 'education' | 'experience'> = { education: 'education', school: 'education',
+  employment: 'experience', experience: 'experience' };
+/** Rule types the filler handles itself (uploads, buttons, a section's heading) or never asks a value for. */
+const SKIPPED_TYPES = new Set(['file', 'submit', 'continue', 'error', 'section', 'password']);
+
+const text = (value: unknown) => (typeof value === 'string' ? value : '');
+
+/** The option texts of a rule (strings only; a child rule list is not options). */
+export function optionsOf(rule: EngineRule): string[] {
+  return Array.isArray(rule.options) ? rule.options.filter((option): option is string => typeof option === 'string'
+    && option.trim() !== '').slice(0, 5000) : [];
+}
+
+/** The child rules of an education or employment rule (its `options`, as serializeRuleForRequest leaves them). */
+function childrenOf(rule: EngineRule): EngineRule[] {
+  return Array.isArray(rule.options) ? rule.options.filter((child): child is EngineRule => child !== null
+    && typeof child === 'object' && !Array.isArray(child)) : [];
+}
+
+/** The planner's kind for a rule's type (core/enums.ts FIELD_TYPE in the reference); null: not planned. */
+export function kindOf(rule: EngineRule): FieldKind | null {
+  const type = text(rule.type).toLowerCase();
+  const options = optionsOf(rule);
+  if (SKIPPED_TYPES.has(type) || type in GROUP_TYPES) return null;
+  if (type === 'checkbox') return options.length > 1 ? 'checkbox-group' : 'checkbox';
+  if (type === 'radio' || type === 'radio-group') return options.length > 0 ? 'radio' : 'text';
+  if (type === 'multi-select' || type === 'skill_set') return options.length > 0 ? 'multiselect' : 'typeahead-remote';
+  if (type === 'select' || type === 'dropdown' || type === 'select-original' || type === 'listbox'
+    || type === 'lyte-dropdown') return options.length > 0 ? 'select' : 'typeahead-remote';
+  if (type === 'search' || type === 'ashby-search' || type === 'location' || type === 'complex') {
+    return options.length > 0 ? 'select' : 'typeahead-remote';
+  }
+  if (type === 'date' || type === 'sdf-date-picker') return 'date';
+  if (type === 'cover-letter' || type === 'textarea') return 'textarea';
+  return options.length > 1 ? 'select' : 'text';
+}
+
+/** A rule's description when it is the page's own words, never one of the reference's instructions to its backend
+ *  (format.ts reads those). */
+function pageDescription(rule: EngineRule): string {
+  const description = text(rule.description).trim();
+  return /^(return|select the country calling code|answer|provide|output)\b/i.test(description) ? ''
+    : description.slice(0, 2000);
+}
+
+interface Planned {
+  spec: FieldSpec;
+  rule: EngineRule;
+  /** null: a regular field; else the block's kind and index. */
+  block: { kind: 'education' | 'experience'; index: number } | null;
+}
+
+function specsOf(rules: readonly EngineRule[], profile: Profile, platform: Platform): Planned[] {
+  const drafts: Array<Omit<Planned, 'spec'> & { kind: FieldKind; section: FieldSpec['section']; label: string;
+    options: string[] }> = [];
+  const templates: Partial<Record<'education' | 'experience', EngineRule[]>> = {};
+  for (const rule of rules.slice(0, MAX_ENGINE_RULES)) {
+    const group = GROUP_TYPES[text(rule.type).toLowerCase()];
+    if (group !== undefined) {
+      if (templates[group] === undefined && childrenOf(rule).length > 0) templates[group] = childrenOf(rule);
+      continue;
+    }
+    const kind = kindOf(rule);
+    const label = text(rule.label).trim();
+    if (kind === null || label === '') continue;
+    drafts.push({ rule, block: null, kind, section: { id: 'main' }, label, options: optionsOf(rule) });
+  }
+  for (const group of ['education', 'experience'] as const) {
+    const children = templates[group];
+    if (children === undefined) continue;
+    const count = Math.min(group === 'education' ? profile.education.length : profile.experience.length,
+      MAX_ENGINE_BLOCKS);
+    for (let index = 0; index < count; index += 1) {
+      for (const child of children) {
+        const kind = kindOf(child);
+        const label = text(child.label).trim();
+        if (kind === null || label === '') continue;
+        drafts.push({ rule: child, block: { kind: group, index }, kind, section: { id: group, block: index }, label,
+          options: optionsOf(child) });
+      }
+    }
+  }
+  const slugs = drafts.map((draft) => labelSlug({ label: draft.label, kind: draft.kind, nameAttr: '', idAttr: '' }));
+  const ordinals = assignOrdinals(drafts.map((draft, at) => ({ platform, section: draft.section, labelSlug: slugs[at]! })));
+  const planned: Planned[] = [];
+  drafts.forEach((draft, at) => {
+    const options = draft.options.map((label, index) => ({ index, label: label.slice(0, 300), disabled: false,
+      selected: false }));
+    const lazy = draft.kind === 'typeahead-remote';
+    const hash = lazy ? ('lazy' as FieldSpec['optionSetHash']) : options.length > 0
+      ? optionSetHash(options.map((option) => option.label)) : OPTION_SET_NONE;
+    const parts = { platform, section: draft.section, labelSlug: slugs[at]!, ordinal: ordinals[at]! };
+    const maxLength = typeof draft.rule.maxLength === 'number' && Number.isInteger(draft.rule.maxLength)
+      && draft.rule.maxLength > 0 ? draft.rule.maxLength : undefined;
+    const candidate = {
+      key: fieldKey({ ...parts, optionSetHash: hash }),
+      baseKey: baseKey(parts),
+      platform,
+      section: draft.section,
+      kind: draft.kind,
+      label: draft.label.slice(0, 300),
+      labelSource: 'adapter' as const,
+      labelVisible: true,
+      description: pageDescription(draft.rule),
+      required: draft.rule.required === true,
+      options: lazy ? ('lazy' as const) : options,
+      optionSetHash: hash,
+      constraints: {
+        ...(maxLength === undefined ? {} : { maxLength }),
+        ...(text(draft.rule.type).toLowerCase() === 'number' ? { format: 'number' as const } : {}),
+      },
+      autocomplete: [],
+      nameAttr: '',
+      idAttr: '',
+      ordinal: parts.ordinal,
+      domOrder: at,
+      visibility: 'visible' as const,
+      disabled: false,
+      readOnly: false,
+      current: { kind: 'empty' as const },
+    };
+    const parsed = FieldSpecSchema.safeParse(candidate);
+    if (parsed.success) planned.push({ spec: parsed.data as unknown as FieldSpec, rule: draft.rule, block: draft.block });
+  });
+  return planned;
+}
+
+/** A planned write as the value the reference's filler expects: the rule's own option texts for a choice. */
+export function valueOfWrite(write: WriteValue, rule: EngineRule): unknown {
+  const options = optionsOf(rule);
+  switch (write.kind) {
+    case 'text':
+      return write.text;
+    case 'option':
+      return options[write.index] ?? write.cleanLabel;
+    case 'options':
+      return write.indices.map((index, at) => options[index] ?? write.cleanLabels[at] ?? '').filter((label) => label !== '');
+    case 'query':
+      return write.queries[0] ?? '';
+    case 'check':
+      return [options[0] ?? text(rule.label)];
+    case 'date':
+      return write.iso;
+    case 'file':
+      return undefined;
+  }
+}
+
+function sleep(timers: Timers, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    timers.after(ms, resolve);
+  });
+}
+
+/** The answer to one getGptResults: `{ fill_data_list, profile_data }`, the reference backend's `result`. */
+export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: readonly EngineRule[]):
+  Promise<{ fill_data_list: Array<{ name: string; value: unknown }>; profile_data: Record<string, unknown> }> {
+  const { profile } = run;
+  const values = new Map<FieldKey, unknown>();
+  const presets = new Map<EngineRule, unknown>();
+  // The reference's own conventions first (the phone's country code, its national and international forms).
+  for (const rule of rules.slice(0, MAX_ENGINE_RULES)) {
+    const preset = presetAnswer(rule, profile, deps.countryName);
+    if (preset !== undefined) presets.set(rule, preset);
+  }
+  const planned = specsOf(rules.filter((rule) => !presets.has(rule)), profile, run.platform);
+  if (planned.length > 0) {
+    const specs = planned.map((entry) => entry.spec);
+    const keys = specs.map((spec) => spec.key);
+    const repeatables = (['education', 'experience'] as const).flatMap((kind) => {
+      const blocks = [...new Set(planned.filter((entry) => entry.block?.kind === kind).map((entry) => entry.block!.index))];
+      return blocks.length === 0 ? [] : [{ kind, entries: blocks.sort((a, b) => a - b) }];
+    });
+    run.passes += 1;
+    const message = { v: 1 as const, type: 'plan/request' as const, runId: run.runId, pass: run.passes,
+      specs: specs as unknown as PlanRequest['specs'], planKeys: keys as unknown as PlanRequest['planKeys'],
+      canaries: [], notices: [], ...(repeatables.length > 0 ? { repeatables } : {}),
+      ...(run.noAi === true ? { noAi: true as const } : {}) };
+    const first = await deps.planner.request(message, run.from);
+    if (!first.ok) {
+      log('engine.plan-refused');
+      throw new Error(`plan_${first.error}`);
+    }
+    for (const write of first.data.writes) values.set(write.key as FieldKey, write.value);
+    noteGuesses(run, first.data.results);
+    let awaiting = first.data.awaiting;
+    const started = deps.now();
+    while (awaiting.length > 0 && deps.now() - started < ANSWER_WAIT_MS) {
+      await sleep(deps.timers, ANSWER_POLL_MS);
+      const polled = await deps.planner.poll({ v: 1, type: 'plan/poll', runId: run.runId,
+        keys: awaiting as unknown as PlanPoll['keys'] }, run.from);
+      if (!polled.ok) break;
+      for (const write of polled.data.writes) values.set(write.key as FieldKey, write.value);
+      noteGuesses(run, polled.data.results);
+      awaiting = polled.data.awaiting;
+    }
+    if (awaiting.length > 0) log('engine.answers-timed-out', { left: awaiting.length });
+  }
+
+  const fillDataList: Array<{ name: string; value: unknown }> = [];
+  for (const [rule, value] of presets) fillDataList.push({ name: text(rule.label), value });
+  const profileData = baseProfileData(profile, deps.countryName);
+  const education = profileData.Education as Array<Record<string, unknown>>;
+  const employment = profileData.Employment as Array<Record<string, unknown>>;
+  for (const entry of planned) {
+    const write = values.get(entry.spec.key);
+    if (write === undefined) continue;
+    const raw = valueOfWrite(write as WriteValue, entry.rule);
+    const value = formatAnswer(entry.rule, raw, profile, deps.countryName);
+    if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) continue;
+    if (entry.block === null) {
+      fillDataList.push({ name: text(entry.rule.label), value });
+      continue;
+    }
+    const records = entry.block.kind === 'education' ? education : employment;
+    const record = records[entry.block.index];
+    if (record !== undefined) putKey(record, text(entry.rule.label), value);
+  }
+  log('engine.answered', { rules: rules.length, values: fillDataList.length });
+  return { fill_data_list: fillDataList, profile_data: profileData };
+}

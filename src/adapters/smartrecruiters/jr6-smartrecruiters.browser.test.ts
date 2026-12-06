@@ -20,6 +20,7 @@ import xplorOneClickHtml from '../../../fixtures/smartrecruiters/xplor-one-click
 import xplorPostingHtml from '../../../fixtures/smartrecruiters/xplor-posting.html?raw';
 import xplorScreeningHtml from '../../../fixtures/smartrecruiters/xplor-screening.html?raw';
 import type { AutofillProfile, AutofillSensitive } from '../../contract/tailorit';
+import { adapterBehind } from '../../content/engine-nav';
 import { createFakeWorker, fakePdf, GOLDEN_RESUME, goldenProfile, NOW, testVocab } from '../../content/content.testkit';
 import { lateAdapters, lateFormMs } from '../../content/late-form';
 import { writeField, type PassEnv, type PlanAnswer, type WidgetWriteEnv } from '../../content/pass';
@@ -166,7 +167,7 @@ describe('C3: the one-click form is waited for when the page draws it late', () 
     expect(fake.of('frame/hello').map((hello) => hello.hasForm)).toEqual([false]);
     fixture.view.setTimeout(() => parent.insertBefore(form, next), 600);
     expect(await until(fixture.view, doc, () => runtime.page !== null, 8_000)).toBe(true);
-    expect(runtime.page?.adapter).toBe(smartRecruitersAdapter);
+    expect(adapterBehind(runtime.page?.adapter)).toBe(smartRecruitersAdapter);
     expect(runtime.page?.root).toBe(form);
     expect(await until(fixture.view, doc, () => fake.of('frame/hello').length === 2)).toBe(true);
     expect(fake.of('frame/hello').map((hello) => hello.hasForm)).toEqual([false, true]);

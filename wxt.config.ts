@@ -14,6 +14,8 @@ import { CAPTURE_PAGE, captureCommands } from './src/background/capture';
 import { CAPTURE_COPY } from './src/shared/copy';
 import { tailoritOrigin } from './scripts/tailorit-origin.mjs';
 import { addZodPure } from './scripts/zod-pure.mjs';
+import { buildEngine, ENGINE_DIST } from './engine/build.mjs';
+import { ENGINE_FILE } from './src/background/engine/wire';
 
 const E2E = process.env.TAILORIT_BUILD === 'e2e';
 /** The fallback when Chromium injects no content script into routed pages: fixtures served from 127.0.0.1 instead. */
@@ -73,6 +75,15 @@ export default defineConfig({
       : {}),
   }),
   hooks: {
+    // The autofill engine (engine/README.md): built before anything reads it (the background entrypoint imports
+    // engine/dist/background.js; wxt prepare's types and every build see it), and its in-page bundle published as
+    // engine.js, which the worker injects on Autofill (src/background/engine/bridge.ts).
+    ready: async (wxt) => {
+      await buildEngine({ dev: wxt.config.mode === 'development', quiet: true });
+    },
+    'build:publicAssets': (_wxt, files) => {
+      files.push({ absoluteSrc: resolve(ENGINE_DIST, 'content.js'), relativeDest: ENGINE_FILE });
+    },
     // v3.0 FIX-EXT: the content script's build alone marks the zod schemas its modules build at their top level as
     // pure, so Rolldown drops the ones it never reads (scripts/zod-pure.mjs; the content script's budget). Every other
     // build is as before.

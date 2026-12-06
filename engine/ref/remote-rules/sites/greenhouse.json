@@ -1,0 +1,444 @@
+{
+  "selectorTables": {
+    "SUBMIT_BUTTON_XP": [".//*[@id=\"submit_app\" or text()=\"Submit application\"]"],
+    "SUBMIT_SUCCESS_XP": [
+      ".//div[@class=\"confirmation\"]/div[@class=\"confirmation__content\"]",
+      ".//h2[contains(@class, \"rich-text__title\") and contains(text(), \"We got your application\")]"
+    ],
+    "CURRENT_EMPLOYMENT_CHECKBOX": [
+      "input[type=\"checkbox\"].current[name*=\"[employments]\"][name*=\"[current]\"]",
+      "input[type=\"checkbox\"][name*=\"[employments]\"][name*=\"[current]\"]"
+    ],
+    "FILE_UPLOAD_CONTAINER": [
+      "[role=\"group\"][aria-labelledby]", ".file-upload", "#cover_letter_fieldset",
+      "#s3_upload_for_cover_letter", ".ant-form-item-row", ".field-wrapper"
+    ],
+    "REACT_SELECT_CONTAINER": [".select__container"],
+    "REACT_SELECT_CONTAINER_LOOSE": [".select__container", ".select"],
+    "REACT_SELECT_CONTROL": [".select__control"],
+    "REACT_SELECT_INPUT_PRIMARY": ["input[class*=\"select__input\"]"],
+    "REACT_SELECT_INPUT_PLAIN": ["input.select__input"],
+    "REACT_SELECT_INPUT_BY_ID_PREFIX": ["input[id^=\"react-select\"]"],
+    "REACT_SELECT_ANY": ["[class*=\"select__\"]"],
+    "REACT_SELECT_TOGGLE_CHAIN": [
+      "[aria-label=\"Toggle flyout\"]", ".select__dropdown-indicator", ".select__indicators",
+      ".select__control"
+    ],
+    "REACT_SELECT_INDICATORS": [".select__indicators"],
+    "REACT_SELECT_MENU": [".select__menu"],
+    "REACT_SELECT_OPTION": [".select__option"],
+    "REACT_SELECT_FIRST_ENABLED_OPTION": [
+      ".select__option:not([aria-disabled='true'])", ".select__option"
+    ],
+    "REACT_SELECT_OPTION_DISABLED_CLASS": ["select__option--is-disabled"],
+    "REACT_SELECT_VALUE_CONTAINER": [".select__value-container"],
+    "REACT_SELECT_SINGLE_VALUE": [".select__single-value"],
+    "REACT_SELECT_PLACEHOLDER": [".select__placeholder"],
+    "REACT_SELECT_CLEAR_INDICATOR": [".select__clear-indicator"],
+    "REACT_SELECT_NO_OPTIONS_NOTICE": [".select__menu-notice--no-options"],
+    "REACT_SELECT_LOADING_NOTICE": [".select__menu-notice--loading"],
+    "REACT_SELECT_INPUT_XP": [".//input[contains(@class, 'select__input')]"],
+    "REACT_SELECT_CONTAINER_XP": [".//div[contains(@class, 'select__container')]"],
+    "REACT_SELECT_MENU_LIST_XP": [".//div[contains(@class, 'select__menu-list')]"],
+    "REACT_SELECT_SINGLE_VALUE_XP": [".//div[contains(@class, 'select__single-value')]"],
+    "REACT_SELECT_MULTI_VALUE_LABEL_XP": [".//div[contains(@class, 'select__multi-value__label')]"],
+    "REACT_SELECT_CONTAINER_CLASS": ["select__container"],
+    "AUTOCOMPLETE_PROBE": [
+      ".select__container", ".select2-container", "[role=\"combobox\"]", "[role=\"listbox\"]"
+    ],
+    "SELECT2_CONTAINER_CLASS": ["select2-container"],
+    "SELECT2_CHOSEN": [".select2-chosen"],
+    "SELECT2_CONTAINER_XP": [
+      "following-sibling::*[contains(@class, 'select2-container')] | .//*[contains(@class, 'select2-container')]"
+    ],
+    "COUNTRY_IDENTITY_INPUT": [
+      "input[class*=\"select__input\"]", "input", "select", "[role=\"combobox\"]"
+    ],
+    "COUNTRY_MENU_LISTBOX": [".select__menu [role='listbox']", ".select__menu"],
+    "EDUCATION_SECTION_XP": [
+      "//div[(@id='education_section' or contains(@class, 'education--container'))]"
+    ],
+    "EMPLOYMENT_SECTION_XP": [
+      "//div[(@id='employment_section' or contains(@class, 'employment--container'))]"
+    ],
+    "EDUCATION_SECTION_SCOPED_XP": [
+      ".//div[(@id='education_section' or contains(@class, 'education--container'))]"
+    ],
+    "EMPLOYMENT_SECTION_SCOPED_XP": [
+      ".//div[(@id='employment_section' or contains(@class, 'employment--container'))]"
+    ],
+    "EDUCATION_SECTION_ITEM_XP": [
+      "//*[(@id='education_section' or contains(@class, 'education--container'))]//*[contains(@class, 'education') and not(contains(@class, 'container'))]"
+    ],
+    "EMPLOYMENT_SECTION_ITEM_XP": [
+      "//*[(@id='employment_section' or contains(@class, 'employment--container'))]//*[contains(@class, 'employment') and not(contains(@class, 'container'))]"
+    ],
+    "EDUCATION_CONTAINER_V2_XP": [".//div[contains(@class, 'education--container')]"],
+    "EMPLOYMENT_CONTAINER_V2_XP": [".//div[contains(@class, 'employment--container')]"],
+    "EDUCATION_FORM_V2_XP": [".//div[contains(@class, 'education--form')]"],
+    "EMPLOYMENT_FORM_V2_XP": [".//div[contains(@class, 'employment-form')]"],
+    "TEXT_INPUT_WRAPPER_XP": [".//div[contains(@class, 'text-input-wrapper')]"],
+    "EDUCATION_SECTION_CSS": ["#education_section"],
+    "EMPLOYMENT_SECTION_CSS": ["#employment_section"],
+    "EDUCATION_ROW_CSS": [".education"],
+    "EMPLOYMENT_ROW_CSS": [".employment"],
+    "EDUCATION_CONTAINER_V2_CSS": [".education--container"],
+    "EMPLOYMENT_CONTAINER_V2_CSS": [".employment--container"],
+    "EDUCATION_FORM_V2_CSS": [".education--form"],
+    "EMPLOYMENT_FORM_V2_CSS": [".employment-form"],
+    "ADD_ANOTHER_SECTION_CONTAINER": [
+      "#education_section", ".education--container", "#employment_section", ".employment--container"
+    ],
+    "PLANA_FIELD_LABEL_XP": [
+      "//div[contains(concat(' ', normalize-space(@class), ' '), ' field ') and not(contains(@class, 'hidden'))]/descendant::label[\n      not(ancestor::label)\n      and not(contains(@class, 'offscreen'))\n      and normalize-space(.) != ''\n      and not(contains(translate(parent::*/@style, ' ', ''), 'display:none'))\n      and not((following-sibling::input | preceding-sibling::input)[@disabled])\n      and not(ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' hidden ')])\n      and not(ancestor::div[starts-with(@class, \"field demographic_question\")])\n      and not(ancestor::*[@id='education_section' or contains(@class, 'education--container')])\n      and not(ancestor::*[@id='employment_section' or contains(@class, 'employment--container')])\n    ][1]"
+    ],
+    "DEMOGRAPHIC_CONTAINER_XP": ["//div[starts-with(@class, \"field demographic_question\")]"],
+    "RACE_CONTAINER_FALLBACK_XP": [
+      "//div[@id='race_dropdown_container'] | //div[contains(@class, 'field')][.//label[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'race')]]"
+    ],
+    "VISIBLE_LABEL_XP": [".//label[not(contains(@class, 'offscreen'))]"],
+    "SECTION_LABEL_XP": [
+      ".//label[not(ancestor::label) and not(contains(@class, 'offscreen')) and normalize-space(.) != '' and not(contains(translate(parent::*/@style, ' ', ''), 'display:none')) and not((following-sibling::input | preceding-sibling::input)[@disabled])]"
+    ],
+    "EDUCATION_FORM_NESTED_XP": [
+      ".//div[\n      (\n        (contains(@class, 'education') and not(contains(@class, 'container')))\n        or contains(@class, 'education--form')\n      )\n      and not(ancestor::div[\n        (contains(@class, 'education') and not(contains(@class, 'container')))\n        or contains(@class, 'education--form')\n      ])\n    ]"
+    ],
+    "EMPLOYMENT_FORM_FLAT_XP": [
+      ".//div[\n      (contains(@class, 'employment') and not(contains(@class, 'container')))\n      or contains(@class, 'employment-form')\n    ]"
+    ],
+    "DATE_INPUT_START_MONTH_XP": [
+      ".//input[contains(@class, 'start-date-month')] | .//input[contains(@class, 'start-date') and contains(@class, 'month')]"
+    ],
+    "DATE_INPUT_START_YEAR_XP": [
+      ".//input[contains(@class, 'start-date-year')] | .//input[contains(@class, 'start-date') and contains(@class, 'year')]"
+    ],
+    "DATE_INPUT_END_MONTH_XP": [
+      ".//input[contains(@class, 'end-date-month')] | .//input[contains(@class, 'end-date') and contains(@class, 'month')]"
+    ],
+    "DATE_INPUT_END_YEAR_XP": [
+      ".//input[contains(@class, 'end-date-year')] | .//input[contains(@class, 'end-date') and contains(@class, 'year')]"
+    ],
+    "LEGEND_LABEL_XP": [".//legend//label | .//label"],
+    "DATE_LABEL_FALLBACK_START_XP": [
+      "preceding::label[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'start')] | ancestor::*[contains(@class, 'field')]//label[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'start')]"
+    ],
+    "DATE_LABEL_FALLBACK_END_XP": [
+      "preceding::label[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'end')] | ancestor::*[contains(@class, 'field')]//label[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'end')]"
+    ],
+    "CURRENT_ROLE_LABEL_XP": [
+      ".//label[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'current')]"
+    ],
+    "CURRENT_ROLE_CHECKBOX_FALLBACK_XP": [
+      ".//input[@type='checkbox' and (contains(@id, 'current') or contains(@id, 'employment_current') or contains(@name, 'current'))]"
+    ],
+    "REQUIRED_ASTERISK_XP": [".//*[text()='*'] | .//*[@class='asterisk']"],
+    "OPTION_LABEL_BY_INPUT_XP": ["parent::label | //label[@for='{id}']"],
+    "SELECT_LOCATE_PRIMARY_XP": [".//select[not(ancestor::select)] | following-sibling::select"],
+    "SELECT_LOCATE_SCOPED_XP": [".//select[not(ancestor::select)]"],
+    "SELECT_LOCATE_WIDE_XP": [
+      "descendant::select | following-sibling::select | ancestor::div[@class='field']//select"
+    ],
+    "TEXT_INPUT_XP": [
+      "\n    following-sibling::input[not(@type='hidden' or @type='checkbox' or @type='radio' or @type='file' or @type='submit' or @type='button')] |\n    following-sibling::textarea |\n    .//input[not(@type='hidden' or @type='checkbox' or @type='radio' or @type='file' or @type='submit' or @type='button')] |\n    .//textarea\n  "
+    ],
+    "FIELD_CONTAINER_CSS": ["div.field"],
+    "CHECKBOX_GROUP_CONTAINER_CSS": ["fieldset, div.field"],
+    "RADIO_GROUP_CONTAINER_CSS": ["fieldset, div.field, div.demographic_question"],
+    "HISPANIC_LABEL_XP": [
+      ".//label[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'hispanic')]"
+    ],
+    "V2_SELECT_CONTAINER_SCOPED_XP": [
+      ".//div[contains(@class, 'select__container')\n    and not(ancestor::div[contains(@class, 'education--container')])\n    and not(ancestor::div[contains(@class, 'employment--container')])]"
+    ],
+    "V2_TEXT_WRAPPER_SCOPED_XP": [
+      ".//div[contains(@class, 'text-input-wrapper')\n     and not(ancestor::div[contains(@class, 'education--container')])\n     and not(ancestor::div[contains(@class, 'employment--container')])]"
+    ],
+    "V2_CHECKBOX_CANDIDATE_XP": [
+      ".//label[\n      not(ancestor::div[contains(@class, 'education--container')])\n      and not(ancestor::div[contains(@class, 'employment--container')])\n      and not(ancestor::div[contains(@class, 'text-input-wrapper')])\n      and not(ancestor::div[contains(@class, 'select__container')])\n      and (\n        following-sibling::input[@type='checkbox']\n        or parent::div//input[@type='checkbox']\n        or parent::label//input[@type='checkbox']\n        or .//input[@type='checkbox']\n      )\n    ] | .//fieldset[contains(@class, 'checkbox')]/legend"
+    ],
+    "ADD_ANOTHER_BUTTON_XP": [
+      ".//*[\n    self::a[@id='add_{section}'] or\n    self::a[\n      contains(\n        translate(normalize-space(.), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'),\n        'add another {section}'\n      )\n    ] or\n    self::button[contains(@class, 'add-another-button')]\n  ]"
+    ],
+    "ADD_ANOTHER_BUTTON_GLOBAL_XP": [
+      "//*[\n      self::a[@id='add_{section}'] or\n      self::a[\n        contains(\n          translate(normalize-space(.), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'),\n          'add another {section}'\n        )\n      ] or\n      self::button[contains(@class, 'add-another-button')]\n    ]"
+    ],
+    "PHONE_COUNTRY_CONTAINER": [".phone-input__country"],
+    "PHONE_INPUT_FIELDSET": ["fieldset.phone-input"],
+    "PHONE_COUNTRY_INPUT": ["input#country"],
+    "COUNTRY_LISTBOX_ID": ["react-select-country-listbox"],
+    "ITI_CONTAINER": [".iti"],
+    "ITI_SEARCH_INPUT_CLASS": ["iti__search-input"],
+    "ITI_REAL_INPUT": ["input[type='tel']", "input:not(.iti__search-input)"],
+    "ITI_REAL_INPUT_STRICT": ["input[type='tel']"],
+    "LOCATION_INPUT": ["#candidate-location", "input#candidate-location"],
+    "RESUME_UPLOAD_GROUP": ["[aria-labelledby=\"upload-label-resume\"]"],
+    "RESUME_FIELDSET": ["#resume_fieldset", "#s3_upload_for_resume"],
+    "RESUME_UPLOAD_CONTAINER": [
+      "[aria-labelledby=\"upload-label-resume\"]", "#resume_fieldset", "#s3_upload_for_resume"
+    ],
+    "REMOVE_FILE_BUTTON": ["button[aria-label=\"Remove file\"]"],
+    "RESUME_ATTACH_BUTTON_XP": [
+      "//*[@id=\"resume_fieldset\" or @id=\"s3_upload_for_resume\"]//button[@aria-describedby=\"resume-allowable-file-types\"]"
+    ],
+    "RESUME_FILE_INPUT_XP": [
+      ".//input[@type=\"file\" and\n        (ancestor::*[@id=\"resume_fieldset\" or @id=\"s3_upload_for_resume\" or @aria-labelledby=\"upload-label-resume\"]\n        or ancestor::*[contains(@class, 'ant-form-item-row')][.//label[text()='Resume/CV']]\n        )]\n      "
+    ],
+    "RESUME_FILE_INPUT_FALLBACK_XP": [".//input[@id = \"resume\"]"],
+    "COVER_LETTER_FILE_INPUT_XP": [
+      ".//input[@type=\"file\" and\n    (ancestor::*[@id=\"cover_letter_fieldset\" or @id=\"s3_upload_for_cover_letter\" or @aria-labelledby=\"upload-label-cover_letter\"]\n    or ancestor::*[contains(@class, 'ant-form-item-row')][.//label[text()='Cover Letter']]\n    )]\n  "
+    ],
+    "UPLOAD_LABEL": [".upload-label", "label"],
+    "CONSENT_LABEL_XP": ["//label[starts-with(normalize-space(.), \"{text}\")]"],
+    "ACKNOWLEDGE_LABEL_XP": [
+      "//label[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'acknowledge')]"
+    ],
+    "NESTED_ACKNOWLEDGE_LABEL_XP": [
+      "//label[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'candidate ai responsible use policy') or contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'acknowledge')]"
+    ],
+    "CHECKBOX_FIELDSET": ["fieldset.checkbox"],
+    "RACE_CONTAINER_BY_KEYWORD_XP": [
+      "//div[contains(@class, 'select__container')][.//label[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), '{keyword}')]]"
+    ],
+    "CHECKBOX_WRAPPER": ["div.checkbox__wrapper"],
+    "SNAPSHOT_SCHOOL_CSS": [".school-name"],
+    "SNAPSHOT_DEGREE_CSS": [".degree"],
+    "SNAPSHOT_DISCIPLINE_CSS": [".discipline"],
+    "SNAPSHOT_START_LEGEND_CSS": [".field:has(.start-date-month) legend label"],
+    "SNAPSHOT_END_LEGEND_CSS": [".field:has(.end-date-month) legend label"],
+    "DATE_START_MONTH_CSS": [".start-date-month"],
+    "DATE_START_YEAR_CSS": [".start-date-year"],
+    "DATE_END_MONTH_CSS": [".end-date-month"],
+    "DATE_END_YEAR_CSS": [".end-date-year"],
+    "SELECT2_ID_PREFIX": ["s2id_"],
+    "EMPLOYMENT_CURRENT_INPUT": ["input[id*=\"employment_current\"]"],
+    "LABEL_CURRENT_FOR_TPL": ["label.current[for=\"{id}\"]"],
+    "CURRENT_ROLE_CHECKBOX_V2": ["input[type=\"checkbox\"][id^=\"current-role\"]"],
+    "LABEL_BY_ID_PREFIX_TPL": ["label[id^=\"{id}\"]"],
+    "INPUT_BY_ID_PREFIX_TPL": ["input[id^=\"{id}\"]"],
+    "INPUT_BY_ID_SUBSTR_TPL": ["input[id*=\"{id}\"]"],
+    "CURRENT_ROLE_ID_TOKEN": ["current-role"],
+    "SECTION_REMOVE_EDUCATION_XP": [
+      ".//a[@class='remove-background-field'] |\n       .//button[contains(translate(@aria-label, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'remove education')] |\n       .//button[contains(translate(@aria-label, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'remove') and ancestor::*[contains(@class, 'education')]]"
+    ],
+    "V2_CHECKBOX_CONTAINER_XP": [".//div[contains(@class, 'checkbox')]"],
+    "SECTION_REMOVE_EMPLOYMENT_XP": [
+      ".//a[@class='remove-background-field'] |\n       .//button[contains(translate(@aria-label, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'remove employment')] |\n       .//button[contains(translate(@aria-label, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'remove') and ancestor::*[contains(@class, 'employment')]]"
+    ],
+    "REACT_SELECT_OPTION_CLASS": ["select__option"]
+  },
+  "labelPatterns": {
+    "EDUCATION_LABEL_KEYS": ["school", "degree", "discipline"],
+    "RESOLVABLE_EDUCATION_LABELS": ["school", "discipline"],
+    "EDUCATION_SKIP_OPTION_TEXTS": ["other"],
+    "DEFAULT_EDUCATION_RESOLVE_LABELS": ["School", "Discipline"],
+    "SEARCH_TERM_STRIP_PREFIX_PATTERN": ["^the\\s+"],
+    "COUNTRY_LABEL_TEXTS": ["country"],
+    "COUNTRY_LABEL_REQUIRED_MARK_PATTERN": ["[\\*\uff0a]+\\s*$"],
+    "COUNTRY_EXCLUDE_IDENTITY_PATTERN": ["(?:question|answer|custom)"],
+    "COUNTRY_NAME_EXACT": ["country"],
+    "COUNTRY_NAME_SUFFIX_PATTERN": ["\\[country\\]$"],
+    "COUNTRY_ID_PATTERN": [
+      "^(?:(?:job[_-]?application|application|candidate|address)[_-])?country(?:[_-](?:input|select|field|dropdown))?$"
+    ],
+    "PHONE_COUNTRY_CODE_CANONICAL_LABEL": ["Phone Country Code"],
+    "FIELD_CANONICAL_START_YEAR": [
+      "^start(?:-date)?-year\\b", "Start date year", "start year", "start date year"
+    ],
+    "FIELD_CANONICAL_END_YEAR": [
+      "^end(?:-date)?-year\\b", "End date year", "end year", "end date year"
+    ],
+    "FIELD_CANONICAL_START_MONTH": [
+      "^start(?:-date)?-month\\b", "Start date month", "start month", "start date month"
+    ],
+    "FIELD_CANONICAL_END_MONTH": [
+      "^end(?:-date)?-month\\b", "End date month", "end month", "end date month"
+    ],
+    "LOCATION_DEFAULT_LABEL": ["Location"],
+    "NAME_TITLE_CASE_LABELS": ["First Name", "First name", "Last Name", "Last name"],
+    "PHONE_FIELD_LABEL": ["Phone"],
+    "LOCATION_CITY_ANSWER_KEYS": ["Location (City)", "Location / City"],
+    "WEBSITE_FIELD_LABEL": ["website"],
+    "LINKEDIN_FIELD_KEYWORD": ["linkedin"],
+    "LINKEDIN_URL_KEYWORD": ["linkedin.com"],
+    "CURRENT_ROLE_ANSWER_LABEL": ["Current role"],
+    "DATE_MONTH_FIELD_PATTERN": ["\\bdate\\s+month\\b"],
+    "PHONE_CC_NORMALIZED_KEYS": ["phonecountrycode", "countryphonecode", "countryregionphonecode"],
+    "PHONE_CC_LOOSE_KEY": ["countrycode"],
+    "HISPANIC_KEYWORD": ["hispanic"],
+    "LOCATION_KEYWORD": ["location"],
+    "CURRENT_KEYWORD": ["current"],
+    "SYNTH_RACE_LABEL": ["Please identify your race"],
+    "EDUCATION_AGGREGATE_LABEL": ["Education"],
+    "EMPLOYMENT_AGGREGATE_LABEL_CLASSIC": ["employment"],
+    "EMPLOYMENT_AGGREGATE_LABEL_V2": ["Employment"],
+    "RACE_LABEL_KEYWORD": ["please identify your race"],
+    "CONSENT_LABEL_PREFIX": ["By checking this box"],
+    "ACKNOWLEDGE_KEYWORD": ["acknowledge"],
+    "COVER_LETTER_UPLOAD_KEYWORD": ["cover letter"],
+    "LOCATION_CITY_FALLBACK_LABELS": [
+      "Location (City)", "Location / City", "Location", "City", "city"
+    ],
+    "LOCATION_FIELD_LABELS": ["location", "location (city)", "location / city"],
+    "DATE_TEXT_FIELD_PATTERN": ["\\bdate\\b"],
+    "LOCATION_DEFAULT_FIELD_LABELS": ["Location", "School", "Discipline"]
+  },
+  "answerMaps": {
+    "DEGREE_FALLBACK_OPTIONS": [
+      "Associate's Degree", "Bachelor's Degree", "Doctor of Medicine (M.D.)",
+      "Doctor of Philosophy (Ph.D.)", "Engineer's Degree", "High School", "Juris Doctor (J.D.)",
+      "Master of Business Administration (M.B.A.)", "Master's Degree", "Other"
+    ],
+    "DISCIPLINE_FALLBACK_OPTIONS": [
+      "Accounting", "African Studies", "Agriculture", "Anthropology", "Applied Health Services",
+      "Architecture", "Art", "Asian Studies", "Biology", "Business", "Business Administration",
+      "Chemistry", "Classical Languages", "Communications & Film", "Computer Science", "Dentistry",
+      "Developing Nations", "Discipline Unknown", "Earth Sciences", "Economics", "Education",
+      "Electronics", "Engineering", "English Studies", "Environmental Studies", "European Studies",
+      "Fashion", "Finance", "Fine Arts", "General Studies", "Health Services", "History",
+      "Humanities", "Human Resources Management", "Industrial Arts & Carpentry",
+      "Information Systems", "International Relations", "Journalism", "Languages",
+      "Latin American Studies", "Law", "Linguistics", "Manufacturing & Mechanics", "Mathematics",
+      "Medicine", "Middle Eastern Studies", "Naval Science", "North American Studies",
+      "Nuclear Technics", "Operations Research & Strategy", "Organizational Theory", "Other",
+      "Philosophy", "Physical Education", "Physical Sciences", "Physics", "Political Science",
+      "Psychology", "Public Policy", "Public Service", "Religious Studies",
+      "Russian & Soviet Studies", "Scandinavian Studies", "Science", "Social Science",
+      "Social Sciences", "Sociology", "Speech", "Statistics & Decision Theory", "Urban Studies",
+      "Veterinary Medicine"
+    ],
+    "RACE_FALLBACK_OPTIONS": [
+      "American Indian or Alaskan Native", "Asian", "Black or African American", "White",
+      "Native Hawaiian or Other Pacific Islander", "Two or More Races", "Decline To Self Identify"
+    ],
+    "IGNORED_OPTION_TEXTS": ["", "--", "please select"],
+    "EXACT_MATCH_FIELD_LABELS": ["school", "discipline"],
+    "AUTOCOMPLETE_EXCLUDE_TEXTS": ["where is your permanent (city, state) work location?"],
+    "PHONE_COUNTRY_CODE_ANSWER_KEYS": [
+      "Phone Country Code", "Country Phone Code", "Country Code", "phoneCountryCode",
+      "phone_country_code"
+    ],
+    "V2_EDU_SNAPSHOT_ID_PREFIXES": [
+      "school", "degree", "discipline", "start-month", "start-year", "end-month", "end-year"
+    ],
+    "EMPLOYMENT_SNAPSHOT_INPUT_LABELS": { "company_name": "Company Name", "title": "Title" },
+    "V2_EMPLOYMENT_SNAPSHOT_INPUT_LABELS": { "company-name": "Company Name", "title": "Title" },
+    "COVER_LETTER_DETECTION_DELAYS_MS": ["500", "1500", "3000", "6000", "10000"],
+    "EDUCATION_RECORD_LABELS": {
+      "school": "School",
+      "degree": "Degree",
+      "discipline": "Discipline"
+    },
+    "EDUCATION_SEARCH_TYPES": {
+      "school": "schools",
+      "degree": "degrees",
+      "discipline": "disciplines"
+    },
+    "EDUCATION_RESOLVE_QUESTIONS": {
+      "school": "What school did you attend?",
+      "degree": "What degree did you earn?",
+      "discipline": "What was your discipline?"
+    },
+    "EDUCATION_RESOLVE_DESCRIPTIONS": {
+      "school": "Search and select your school.",
+      "degree": "Search and select your degree.",
+      "discipline": "Search and select your discipline."
+    },
+    "EDUCATION_RESOLVE_DESC_FALLBACK_TPL": ["Search and select your {label}."],
+    "REQUEST_HEADERS": {
+      "accept": "*/*",
+      "accept-language": "en",
+      "origin": "https://job-boards.greenhouse.io",
+      "referer": "https://job-boards.greenhouse.io/",
+      "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+    },
+    "URL_EDUCATION_SEARCH_API_TPL": [
+      "https://boards.greenhouse.io/v1/boards/{token}/education/{type}"
+    ],
+    "URL_BOARD_TOKEN_QUERY_PARAM": ["for"],
+    "URL_BOARD_TOKEN_PATH_PATTERNS": ["\\/embed\\/([^/]+)\\/jobs\\/", "^\\/([^/]+)\\/jobs\\/"],
+    "EDUCATION_TERM_PARAM_DESC_TPL": ["Search term for the {label} dropdown."],
+    "EDUCATION_PAGE_PARAM_DESC": ["Pagination for the dropdown search results."],
+    "EDUCATION_PAGE_DEFAULT": ["1"],
+    "URL_GEOCODE_PROXY_BASE": ["https://api-geocode-earth-proxy.greenhouse.io/"],
+    "URL_GEOCODE_AUTOCOMPLETE_PATH": ["v1/autocomplete"],
+    "LOCATION_CONTROL_DEFAULT_LAYER": ["locality"],
+    "LOCATION_RESOLVE_QUESTION": ["Where are you located?"],
+    "LOCATION_RESOLVE_DESCRIPTION": [
+      "Search and select the Greenhouse candidate Location option. For Pelias results, Greenhouse displays options as name, region, country when those fields are available."
+    ],
+    "LOCATION_TEXT_PARAM_DESC": ["Free-text location search query."],
+    "LOCATION_API_KEY_PARAM_DESC": ["Greenhouse location control API key."],
+    "LOCATION_LAYERS_PARAM_DESC": ["Greenhouse location control result layer filter."],
+    "SCRAPE_ENV_MARKER": ["LOCATION_CONTROL_"],
+    "SCRAPE_ENV_PATTERN": ["window\\.ENV\\s*=\\s*(\\{[\\s\\S]*?\\})\\s*;?"],
+    "COUNTRY_ALIAS_GROUPS": [
+      "us|usa|u s|u s a|united states|united states of america", "ca|canada",
+      "uk|gb|great britain|united kingdom"
+    ],
+    "SCHOOL_NAME_STRIP_PREFIXES": ["The "],
+    "SCHOOL_NAME_CONNECTORS": [" at ", " - ", ", "],
+    "SCHOOL_FALLBACK_OPTION": ["Other"],
+    "MONTH_ABBREVIATIONS": [
+      "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    ],
+    "BOOLEAN_OPTION_TEXTS": ["True", "False"],
+    "LOCATION_COUNTRY_SUFFIX_PATTERN": [",\\s*(USA|United States?)$"],
+    "PHONE_CC_VALUE_PATTERNS": ["(?:^|\\s)\\+\\d{1,4}\\b", "^\\d{1,4}$"],
+    "MONTH_INPUT_TWO_DIGIT_PLACEHOLDER": ["MM"],
+    "SYNTH_DATE_LABELS": {
+      "start-month": "Start date month",
+      "start-year": "Start date year",
+      "end-month": "End date month",
+      "end-year": "End date year"
+    },
+    "PLACEHOLDER_VALUE_PREFIXES": ["Select a"],
+    "REACT_SELECT_PLACEHOLDER_TEXTS": ["Select..."],
+    "PHONE_COUNTRY_SEARCH_MAP": { "Canada": "Canada" },
+    "PHONE_COUNTRY_SEARCH_DEFAULT": ["United States"],
+    "PLAN_B_HOST_PREFIXES": ["job-boards."],
+    "PHONE_COMBINED_VALUE_PATTERN": ["^\\s*\\(\\s*(\\+\\d{1,4})\\s*\\)\\s*(.+)$"],
+    "PHONE_PLUS_CODE_PATTERN": ["\\+(\\d{1,4})"],
+    "PHONE_PREFIX_SPLIT_PATTERN": ["^\\s*(\\+\\d{1,4})\\D+(.+)$"]
+  },
+  "fieldTypes": {},
+  "params": {
+    "REACT_SELECT_WAIT_TIMEOUT_MS": 5000,
+    "REACT_SELECT_INJECT_TIMEOUT_MS": 1000,
+    "COUNTRY_OPTION_POLL_COUNT": 16,
+    "COUNTRY_COMMIT_POLL_COUNT": 12,
+    "COUNTRY_POLL_INTERVAL_MS": 50,
+    "FIBER_RESPONSE_TIMEOUT_MS": 3000,
+    "INPUT_CLEAR_DELAY_MS": 50,
+    "INPUT_SETTLE_DELAY_MS": 300,
+    "CLEAR_SETTLE_DELAY_MS": 100,
+    "RS_POLL_INTERVAL_MS": 50,
+    "RS_MENU_POLL_INTERVAL_MS": 100,
+    "RS_RECHECK_DELAY_MS": 200,
+    "RS_COMMIT_DELAY_MS": 100,
+    "RS_CLOSE_TIMEOUT_MS": 300,
+    "RS_MENU_APPEAR_TIMEOUT_MS": 500,
+    "NATIVE_SELECT_COMMIT_DELAY_MS": 50,
+    "SECTION_REMOVE_DELAY_MS": 200,
+    "SECTION_REMOVE_SETTLE_MS": 100,
+    "ADD_SECTION_RENDER_DELAY_MS": 300,
+    "ADD_SECTION_SETTLE_MS": 200,
+    "CHECKBOX_CLICK_DELAY_MS": 50,
+    "ACKNOWLEDGE_CLICK_DELAY_MS": 100,
+    "PHONE_LISTBOX_POLL_INTERVAL_MS": 100,
+    "PHONE_COUNTRY_COMMIT_DELAY_MS": 200,
+    "INPUT_RETRY_COUNT": 5,
+    "INPUT_RETRY_DELAY_MS": 100,
+    "RESUME_ATTACH_WAIT_TIMEOUT_MS": 2000,
+    "RESUME_ATTACH_WAIT_INTERVAL_MS": 100,
+    "RESUME_ATTACH_DELAY_MS": 200,
+    "PLANB_LOADING_DELAY_MS": 3000,
+    "PLANB_MENU_APPEAR_TIMEOUT_MS": 1000,
+    "PLANB_MENU_APPEAR_INTERVAL_MS": 50,
+    "PLANB_MENU_RETRY_DELAY_MS": 200,
+    "PLANB_OPTIONS_TIMEOUT_MS": 2000,
+    "PLANB_OPTIONS_INTERVAL_MS": 100,
+    "PLANB_MENU_CLOSE_STEP_DELAY_MS": 50,
+    "COVER_LETTER_OBSERVER_TIMEOUT_MS": 10000,
+    "PHONE_CC_MAX_DIGITS": 4
+  }
+}

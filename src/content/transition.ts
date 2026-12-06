@@ -104,6 +104,14 @@ export function awaitTransition(watch: TransitionWatch): Promise<TransitionOutco
     });
     observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
     watchLocation(view, () => doc.location.href, () => void look(), stop);
+    // v3.9.2 engine: a page change the reference build's own watch saw (Adapter.onPageTurn) is a reason to look too.
+    let turnOff: (() => void) | null = null;
+    try {
+      turnOff = adapter.onPageTurn?.(() => void look()) ?? null;
+    } catch {
+      turnOff = null;
+    }
+    if (turnOff !== null) stop.addEventListener('abort', turnOff, { once: true });
     if (watch.watchNext) {
       doc.addEventListener('click', (event) => {
         if (!event.isTrusted) return;

@@ -221,6 +221,7 @@ import { signInFormOf } from '../dom/sign-in-form'; // jr6 SHELL-A
 import { claimsApplication, wrapperOf, wrapsApplication } from './chain-frame';
 import { chainFactsOf, claimFrameFacts, holdChainFacts, saysChainFacts, watchChainFacts } from './chain-frame'; // jr6 SHELL-B
 import { declaredChildOrigins, leafAdapter, parentOriginOf, watchLeafPress } from './chain-frame'; // jr7 CHAIN-7
+import { withEngineNav } from './engine-nav';
 import { claimFrameSeen, formsFrameShown, withFormsShown } from './claim-seen'; // jr8 ICIMS (r2: the forms frame)
 import { createReportLimiter } from './report';
 // v1.3 B
@@ -1611,7 +1612,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       ? pickAdapter(doc, url, atPosting ? postingClaim : claim) : null;
     // jr7 CHAIN-7 (ICIMS7-V2; chain-frame.ts leafAdapter): an IForm leaf's adapter is read with the facts it holds.
     page = picked === null || app === null ? null
-      : { app, adapter: leafAdapter(picked.adapter, { isTop, href }), root: picked.root }; // jr7 CHAIN-7
+      // v3.9.2 engine: read through the reference's navigation wherever the engine owns the frame (engine-nav.ts).
+      : { app, adapter: withEngineNav(leafAdapter(picked.adapter, { isTop, href })), root: picked.root }; // jr7 CHAIN-7
     // ── v5 p2-detect, the P2 review (security 1): on an employer's own domain the Oracle adapter claims a page only where
     // the document shows the app's own markup (adapters/index.ts adaptersFor) and its detect found the app's form; only
     // then, once per document, is the worker asked for the page-world submit watcher here (background/sites.ts watch). ──

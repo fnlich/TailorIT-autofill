@@ -45,8 +45,25 @@ import type { Reports } from './reports';
 type Of<T extends PageMessage['type']> = Extract<PageMessage, { type: T }>;
 type FieldDescription = { options: Array<{ index: number; label: string }> };
 
+/** The autofill engine (background/engine/service.ts): the reference's site fillers, which fill a tab's frames they own
+ *  in place of the content script's run. */
+export interface PanelEngine {
+  /** The tab's frames a reference filler owns, and how many of them it started itself (every owned frame but those in
+   *  `except`, whose content script runs the fill: its steps filled by the engine, its Next and Submit the reference's);
+   *  null when it owns none (the content script fills then). */
+  fill(tabId: number, except?: ReadonlySet<number>): Promise<{ owned: number[]; started: number } | null>;
+  cancel(tabId: number): number;
+  skip(tabId: number, frameId: number): boolean;
+  /** An engine run the press started fills the frame (the panel's Stop tells it, not the frame's content script). */
+  owns(tabId: number, frameId: number): boolean;
+  /** A content run's engine step fills the frame (Skip reaches the filler; Stop still reaches the run). */
+  stepping?(tabId: number, frameId: number): boolean;
+}
+
 /** What the panel's handlers need. */
 export interface PanelDeps {
+  /** The autofill engine: tried first on every Autofill (a dry run and Sign up & Autofill excepted). */
+  engine?: PanelEngine;
   platform: Pick<WorkerPlatform, 'tabs' | 'sidePanel' | 'storage'>;
   reports: Reports;
   connected(): Promise<boolean>;
@@ -125,6 +142,26 @@ export function createPanelHandlers(deps: PanelDeps) {
       // of how to apply, the site's own Apply, or nothing yet: it looks again, waits for a late Apply, presses it or
       // says why not), and the tab's next form is started once it shows (module header).
       const application = wallFrameOf(all);
+      // The autofill engine: a frame a reference site filler owns is filled by that filler (engine/README.md). A frame
+      // whose content script shows the form runs the fill itself (run/start below): its run attaches the engine, which
+      // fills its steps, and its Next, Submit and confirmation are the reference's (content/engine-nav.ts). Any other
+      // frame the engine owns, it fills on its own. Not at a page whose application frame shows a way in and no form
+      // (the posting's own Apply, a choice of how to apply, a wall): its entry is pressed below, and the form it leads
+      // to is a run whose steps the engine fills.
+      const atEntry = forms.length === 0 && application !== null && (application.wall !== undefined
+        || application.choice === true || application.entry === true || application.entering === true);
+      if (deps.engine !== undefined && !message.dryRun && message.signIn !== true && !atEntry) {
+        const own = new Set(forms.map((frame) => frame.frameId));
+        const engine = await deps.engine.fill(message.tabId, own).catch(() => null);
+        if (engine !== null) {
+          // Every frame that shows a form runs, as the press runs it without the engine: an owned one's steps the engine.
+          const reached = forms.length === 0 ? 0 : await sendTo(message.tabId, forms, { v: 1, type: 'run/start',
+            dryRun: false });
+          log('panel.sent', { frames: engine.started + reached });
+          deps.check?.(message.tabId);
+          return ok({ frames: engine.started + reached });
+        }
+      }
       const target = forms.length === 0 ? application : null;
       const atWall = target !== null && (target.wall !== undefined || target.choice === true);
       const signIn = message.signIn === true && !message.dryRun;
@@ -157,9 +194,12 @@ export function createPanelHandlers(deps: PanelDeps) {
       const entering = application !== null && application.entering === true
         && !reporting.some((frame) => frame.frameId === application.frameId) ? [application] : [];
       await deps.endEntry?.(message.tabId);
-      const reached = await sendTo(message.tabId, [...reporting, ...entering], { v: 1, type: 'run/cancel' });
+      const stopped = deps.engine?.cancel(message.tabId) ?? 0;
+      const engineFrames = (frame: FrameEntry) => deps.engine?.owns(message.tabId, frame.frameId) === true;
+      const reached = await sendTo(message.tabId, [...reporting, ...entering].filter((frame) => !engineFrames(frame)),
+        { v: 1, type: 'run/cancel' });
       deps.check?.(message.tabId);
-      return ok({ frames: reached });
+      return ok({ frames: reached + stopped });
     },
     /** The side panel's policy card: the decision for the one named frame, while its report waits at policy-notice.
      *  `expired`: that frame is not registered, its run is not at the card, or the frame says nothing waits there.
@@ -187,6 +227,11 @@ export function createPanelHandlers(deps: PanelDeps) {
     /** v3 Phase 3: Skip on the field one frame's run writes now (the side panel's, after 2 s on it): run/skip to that
      *  frame alone, which gives that one write up. `expired`: the frame is gone, or writes another field, or none. */
     async skip(message: Of<'panel/skip'>): Promise<Answer<Record<string, never>>> {
+      // An engine run gives up the field it is on (the reference's own Skip), a content run's engine step's included.
+      if (deps.engine?.owns(message.tabId, message.frameId) === true
+        || deps.engine?.stepping?.(message.tabId, message.frameId) === true) {
+        return deps.engine.skip(message.tabId, message.frameId) ? ok({}) : refuse('expired');
+      }
       const frame = await frameOf(message.tabId, message.frameId);
       if (frame === null) return refuse('expired');
       let answer: unknown;

@@ -191,6 +191,7 @@ import { rawScan, type RawPassage } from '../dom/raw-scan';
 import { isUsableOption } from '../dom/option-hash';
 import { newScanCache } from '../dom/scan-cache';
 import { scan, toFieldSpec } from '../dom/scan';
+import { settle } from '../dom/settle';
 import { deadline, monotonicNow, startDeadline } from '../dom/time';
 import type { FieldTarget, ScannedField, ScanResult, WidgetReading } from '../dom/types';
 import { visibleText, visibleTextWithout } from '../dom/visible-text';
@@ -228,6 +229,7 @@ import { postingNamesOf } from './job-relay';
 import { chainFactsOf } from './chain-frame'; // jr6 SHELL-B (ICIMS-17)
 import { pressStep, refusalAfter, refusalNow, requiredLeftOf, stepButtonsOf, type PressPage } from './press';
 import { countedAsShown, requiredUnfilledOf, type Touched } from './required-left'; // jr8 WORKDAY
+import { engineStepRows } from './engine-step';
 import {
   accountConsentsOf, signInChallenged, signInDetailOf, signInHandedOver, signInRefusalWaits, ticksUploadConsent,
   type AccountConsents, type SignInDetail, type SignInOutcome,
@@ -314,6 +316,8 @@ export interface RunOptions {
   transition?: { capMs?: number };
   /** jr6 SHELL-A (WD-04): how long a sign-in that found no job-site password saved waits for one (PASSWORD_WAIT_MS). */
   signIn?: { passwordWaitMs?: number };
+  /** An engine step's poll interval and cap (ENGINE_POLL_MS, ENGINE_STEP_MAX_MS). */
+  engine?: { pollMs?: number; capMs?: number };
 }
 
 /** jr6 SHELL-A (FIXPLAN §6.12 item 5; WD-04, jr6-password's R5 remainder): how long a sign-in at a wall that found no
@@ -493,6 +497,13 @@ type LoopCut = { kind: 'hidden' } | { kind: 'pause'; signal: PauseSignal } | { k
 export const PAUSE_LOOK_MS = 250;
 /** v4 (D10): how long a run resting at a pause watches for it to go, at most (RunState's own resume window). */
 export const PAUSE_WATCH_MS = 30 * 60 * 1000;
+
+/** The autofill engine's steps (engine/README.md "Steps of a run"): how often a step the reference's filler fills is
+ *  read (engine/poll), the most one may take before it is stopped and the step judged as the page shows it (the AI's
+ *  answers alone may take two and a half minutes), and how many reads after a stop its end is waited for. */
+export const ENGINE_POLL_MS = 1_000;
+export const ENGINE_STEP_MAX_MS = 6 * 60_000;
+const ENGINE_STOP_POLLS = 10;
 
 /** A passage's identity: a new one is one the run has not read. */
 const passageId = (passage: RawPassage) => `${passage.origin}\u{0}${passage.text}`;
@@ -743,6 +754,11 @@ export class FillRun {
   /** The run fills from the profile only (the owner's amendments): its posting forbids AI, or its form holds an "I did
    *  not use AI" attestation. Every plan/request says so; Edit with AI is offered nowhere. */
   private noAi = false;
+  /** The autofill engine fills this run's steps where a reference filler owns the frame (run/begin's `engine`). */
+  private engineFill = false;
+  /** The step the engine filled holds a legal answer that was the AI's guess (engine/poll's `legalGuess`): Submit mode
+   *  Auto's skip rule reads it beside the rows'. */
+  private engineLegalGuess = false;
   /** The planned fields the page may offer Edit with AI on, by base key: each plan answer's `aiEditable`. */
   private readonly aiEditable = new Set<BaseKey>();
   /** The field whose Edit with AI is on its way (one at a time). */
@@ -1766,6 +1782,7 @@ export class FillRun {
     if (answer.ok) {
       this.id = answer.data.runId;
       this.policy ??= answer.data.policy;
+      this.engineFill = answer.data.engine === true && !this.request.dryRun;
       // A settings/changed that arrived meanwhile may be newer than the answer: both must say on.
       this.autoAdvance = answer.data.settings.modes.next === 'auto' && (this.pushes === pushes || this.pushedAutoAdvance);
       if (this.pushes === pushes) {
@@ -1777,6 +1794,15 @@ export class FillRun {
         this.signInAuto = answer.data.settings.modes.signIn === 'auto';
         this.signInTypes = answer.data.settings.typeSignIn === true;
         this.consents = accountConsentsOf(answer.data.settings); // jr7 AUTO-7
+      }
+      // The autofill engine (engine/README.md "Steps of a run"): attached before the run first reads its step, so the
+      // step's Next, Submit, signature and confirmation are the reference's from the first look on (engine-nav.ts);
+      // a frame no reference filler owns keeps the run the extension's own.
+      if (this.engineFill) {
+        const attached = await channel.request({ v: 1, type: 'engine/attach', runId: answer.data.runId })
+          .catch(() => null);
+        this.alive();
+        this.engineFill = attached !== null && attached.ok && attached.data.attached;
       }
       return;
     }
@@ -2479,6 +2505,13 @@ export class FillRun {
     await this.signInAccountSection();
     this.alive();
     if (this.stopRequested) return { type: 'USER_STOPPED' };
+    this.engineLegalGuess = false;
+    // The autofill engine (engine/README.md "Steps of a run"): the step is filled by the reference's site filler where
+    // one owns this frame; by the run's own loop where none does, and for an email gate the run fills as a step.
+    if (this.engineFill && !this.request.dryRun && !this.gateFilling) {
+      const filled = await this.engineFillStep();
+      if (filled !== null) return filled;
+    }
     this.loopCut = null;
     this.fillStartedAt = monotonicNow();
     this.rows = [];
@@ -2644,6 +2677,73 @@ export class FillRun {
     }
   }
 
+  /**
+   * The step filled by the reference's site filler (engine/README.md "Steps of a run"): engine/fill, then engine/poll
+   * every ENGINE_POLL_MS until it ends, stopped at the person's Stop or once ENGINE_STEP_MAX_MS passed (the step is
+   * then judged as it stands). The page then settles, a pause it shows is the person's, and the step's rows are what
+   * its fresh scan shows (engine-step.ts), the AI's guesses marked; validation reads the page again as for any step.
+   * Null: no reference filler owns this frame (or the worker could not start it), and the run's own loop fills it.
+   */
+  private async engineFillStep(): Promise<RunEvent | null> {
+    const { env } = this;
+    const started = await this.call((runId) => ({ v: 1, type: 'engine/fill', runId,
+      ...(this.noAi ? { noAi: true as const } : {}) }));
+    if ('failed' in started || started.state !== 'started') {
+      log('content.engine-step', { started: false });
+      return null;
+    }
+    this.fillStartedAt = monotonicNow();
+    this.rows = [];
+    this.savedBlocks = new Set();
+    this.addsLeft = 0;
+    this.repeatableCounts = [];
+    this.drawAiEdits();
+    const pollMs = env.options.engine?.pollMs ?? ENGINE_POLL_MS;
+    const capMs = env.options.engine?.capMs ?? ENGINE_STEP_MAX_MS;
+    let capped = false;
+    let stopReads = 0;
+    let end: AnswerData<'engine/poll'> = { state: 'gone' };
+    for (;;) {
+      await deadline(pollMs, this.controller.signal);
+      if (!this.stopRequested && !capped && monotonicNow() - this.fillStartedAt >= capMs) capped = true;
+      const stop = this.stopRequested || capped;
+      const read = await this.call((runId) => ({ v: 1, type: 'engine/poll', runId,
+        ...(stop ? { stop: true as const } : {}) }));
+      if ('failed' in read) break;
+      if (read.state !== 'filling') {
+        end = read;
+        break;
+      }
+      if (stop && (stopReads += 1) > ENGINE_STOP_POLLS) break;
+    }
+    log('content.engine-step', { started: true, done: end.state === 'done', capped });
+    if (this.stopRequested || (end.state === 'stopped' && !capped)) {
+      // A stopped step reports what the filler had written by then, as a stopped loop keeps the rows it reached.
+      this.rows = engineStepRows(this.scanNow(), end.guesses ?? []);
+      env.onRows(this.rows);
+      return { type: 'USER_STOPPED' };
+    }
+    const settled = await settle(this.rootNow(), { adapter: env.page.adapter, signal: this.controller.signal,
+      ...(env.options.settle ?? {}) });
+    this.alive();
+    if (this.stopRequested) return { type: 'USER_STOPPED' };
+    const paused = this.pauseNow();
+    if (paused !== null) return pauseEventOf(paused);
+    const after = this.scanNow();
+    const rows = engineStepRows(after, end.guesses ?? []);
+    this.engineLegalGuess = end.legalGuess === true;
+    this.noticesFromRows(rows);
+    this.counters = { passes: 1, hiddenControlsIgnored: after.counters.hiddenControlsIgnored,
+      deferredFields: after.counters.deferredFields };
+    this.rows = rows;
+    this.settledStep = settled.settled;
+    env.onRows(this.rows);
+    this.drawAiEdits();
+    const counts = lastFillOf(countedAsShown(after, rows, this.touchedEver));
+    return { type: 'FILLED', filledKeys: rows.filter((row) => row.wrote).map((row) => row.key), flagged: counts.flagged,
+      blocked: counts.blocked, unresolved: counts.unresolved };
+  }
+
   /** What the loop found that RunState keeps beyond the machine's own events: the reveal edges (keys only), and the
    *  tripwire hits a later pass's check found. */
   private recordFindings(loop: LoopResult): void {
@@ -2737,7 +2837,8 @@ export class FillRun {
     const buttons = stepButtonsOf({ doc: this.env.doc, adapter: this.env.page.adapter, root: this.rootNow(),
       facts: chainFactsOf(this.env.doc) }); // jr6 SHELL-B (ICIMS-17): an IForm leaf's portal step facts, else null
     const noAi = this.hiddenPolicy || POSTING_NO_AI.some((code) => this.notices.has(code));
-    const legalGuess = this.rows.some((row) => row.reason === 'ai-guess' && policyClassOf(row.category) === 'legal');
+    const legalGuess = this.engineLegalGuess
+      || this.rows.some((row) => row.reason === 'ai-guess' && policyClassOf(row.category) === 'legal');
     // v4: an attention check the run never answers (the posting's phrase) and left empty: the hard rule's hold.
     const attentionLeft = this.rows.some((row) => row.reason === 'attention-check' && notFilled(row));
     // core-x, item 2: an account section's required boxes still empty count as required fields left (they are no rows).

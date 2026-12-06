@@ -2,6 +2,8 @@ node_modules/
 # The builds (.output, .output-e2e), and any older build folder still on disk.
 .output*/
 .wxt/
+# The autofill engine's bundles, built from engine/ref by engine/build.mjs (wxt.config.ts runs it).
+engine/dist/
 e2e/artifacts/
 test-results/
 # Vitest browser mode's failure screenshots.

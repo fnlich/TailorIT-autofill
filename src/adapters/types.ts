@@ -486,6 +486,16 @@ export interface Adapter {
    *  Submit, found by its portal's step facts): `facts` as for nextButton, which SHELL passes where the leaf's Submit is
    *  asked (FIXPLAN §6.12 item 2); absent or null elsewhere, and no caller passes them yet. */
   submitButton?(root: Element, facts?: ChainStepFacts | null): HTMLElement | null; // jr6 ENGINE
+  /** v3.9.2 engine: presses `el`, the step's own Next ('next') or Submit ('submit') this adapter named, the way the
+   *  reference build pressed it (engine/entries/navigation.js, its per-site click and the page-change checks after
+   *  it), once the press's own door allowed it (dom/fillers/not-submit.ts: the step machine's Next, the Submit
+   *  exception); answers whether it clicked. False: not this hook's element, and the door's own click() is
+   *  made. Only the engine's wrapper (content/engine-nav.ts) declares it. */
+  pressOwn?(el: HTMLElement, kind: 'next' | 'submit'): boolean;
+  /** v3.9.2 engine: hears each page change the reference build's own watch sees (core/pagenation.js OBSERVER_LIST), a
+   *  reason for the wait for the next step to look again (content/transition.ts); answers the unsubscribe. Only the
+   *  engine's wrapper (content/engine-nav.ts) declares it. */
+  onPageTurn?(listener: () => void): () => void;
   /** Buttons beside the fields that do something else (fill the form from another service, locate the person, clear an
    *  answer, import a file from a drive): identified so they are never clicked, as Submit is not. */
   neverPress?(root: Element): Element[];

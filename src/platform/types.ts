@@ -236,6 +236,10 @@ export interface SitesScripting {
    *  injection can be recorded before its script runs, and its address as the frame itself reads it (location.href, in
    *  the extension's isolated world: never the page's word); null where Chrome refused or named no document. */
   topDocument(tabId: number): Promise<{ documentId: string; url: string } | null>;
+  /** The autofill engine (background/engine): every frame of a tab Chrome lets the extension into now, each with its
+   *  document id and its address as the frame itself reads it (location.href, in the isolated world); [] where Chrome
+   *  refused the tab. Absent on a platform without it (the engine then reaches the top frame alone). */
+  frames?(tabId: number): Promise<Array<{ frameId: number; documentId: string; url: string }>>;
 }
 
 /** v3 Phase 8: the optional host permissions, as Chrome holds them. Asking for one is an extension page's, on the

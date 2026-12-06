@@ -385,6 +385,26 @@ export const LOG_CODES = [
   // r3 (UP7-07): a hand-over drawn after an armed Submit, said once in a hello of its own.
   'content.hand-over',
   // ── end jr7 AUTO-7 ──
+  // ── The autofill engine (background/engine): the reference's site fillers, injected on Autofill. Counts only. ──
+  'engine.claimed',
+  'engine.inject-refused',
+  'engine.port-refused',
+  'engine.bad-message',
+  'engine.answer-failed',
+  'engine.unanswered',
+  'engine.plan-refused',
+  'engine.answers-timed-out',
+  'engine.answered',
+  'engine.resume-unavailable',
+  'engine.run-started',
+  'engine.run-ended',
+  'engine.run-refused',
+  // A content run's step filled by the engine (engine/README.md "Steps of a run"): begun or not, and its end.
+  'engine.step-started',
+  'engine.attached',
+  'engine.step-unsupported',
+  'content.engine-step',
+  // ── end the autofill engine ──
 ] as const;
 export type LogCode = (typeof LOG_CODES)[number];
 

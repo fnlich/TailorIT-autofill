@@ -217,7 +217,7 @@ const namesHost = (text, host) =>
  * spellings of 127.0.0.1. A production TailorIT at 127.0.0.1 (TAILORIT_ORIGIN) names the plain spelling itself, so its
  * bundles are held to the escaped one alone.
  */
-const E2E_ONLY = ['e2e:events', 'e2e/probe', 'storage-local-probe', 'localhost:3190', '127.0.0.1', String.raw`127\.0\.0\.1`,
+const E2E_ONLY = ['e2e:events', 'e2e:engine', 'e2e/probe', 'storage-local-probe', 'localhost:3190', '127.0.0.1', String.raw`127\.0\.0\.1`,
   'tailorit-e2e-test-adapter'].filter((needle) => !PRODUCTION_ORIGIN.includes(needle));
 /**
  * Strings only a development build holds: the snapshot hotkeys' marker, which both command names begin with
@@ -926,6 +926,31 @@ function checkNoWxtContext(build, dir, manifest) {
 
 /** Each content script's budget: ours (no React since v5 p1-shell: the sidebar's bundle holds it), the page-world
  *  bridge's and (v5 p2-detect) the submit watcher's. */
+// ── The autofill engine (engine/README.md) ──
+/** The engine's in-page bundle, published at the build's root; injected by the worker on Autofill, never listed. */
+const ENGINE_FILE = 'engine.js';
+/** Its budget: the reference's site fillers, every one, in one classic script. */
+const ENGINE_BUDGET = 8_000_000;
+/** The reference backend's hosts: no engine file may name one (every request goes through the worker to TailorIT). */
+const REFERENCE_BACKEND_HOSTS = ['api.tailorit.org', 'engine.invalid/dd/'];
+
+function checkEngine(build, dir, manifest) {
+  const file = join(dir, ENGINE_FILE);
+  if (!existsSync(file)) {
+    fail(build, `${ENGINE_FILE} is missing (engine/build.mjs)`);
+    return;
+  }
+  const size = statSync(file).size;
+  if (size > ENGINE_BUDGET) fail(build, `${ENGINE_FILE} is ${size} bytes, over its ${ENGINE_BUDGET}`);
+  const listed = JSON.stringify(manifest.content_scripts ?? []) + JSON.stringify(manifest.web_accessible_resources ?? []);
+  if (listed.includes(ENGINE_FILE)) fail(build, `${ENGINE_FILE} is listed in the manifest: the worker injects it on Autofill`);
+  for (const name of [ENGINE_FILE, 'background.js']) {
+    const text = readFileSync(join(dir, name), 'utf8');
+    for (const host of REFERENCE_BACKEND_HOSTS) if (text.includes(host)) fail(build, `${name} names the reference backend "${host}"`);
+  }
+}
+// ── end the autofill engine ──
+
 async function checkContentScriptSize(build, dir, manifest) {
   const { ours, bridge, watcher } = contentScripts(manifest);
   if (ours) checkScriptSize(build, dir, ours, 'the content script', CONTENT_SCRIPT_BUDGET);
@@ -977,6 +1002,7 @@ for (const build of BUILDS) {
   // v5 p2-fill
   checkPagePatches(build, dir, manifest);
   checkIcons(build, dir, manifest);
+  checkEngine(build, dir, manifest);
   checked.push({ build, sizes: all.map((file) => [relative(dir, file), statSync(file).size]) });
 }
 

@@ -1,0 +1,273 @@
+[
+  {
+    "source": "paylocity",
+    "host": "^recruiting\\.paylocity\\.com$",
+    "path": "^/[Rr]ecruiting/[Jj]obs/(?:Details|Apply)/([0-9]+)(?:/[^/]+)?/?$",
+    "scope": ["host"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "dayforce",
+    "host": "^jobs\\.dayforcehcm\\.com$",
+    "path": "^/[a-z]{2}-[A-Z]{2}/([^/]+)/([^/]+)/jobs/([0-9]+)(?:/apply(?:/.*)?)?/?$",
+    "scope": ["p1", "p2"],
+    "id": "p3",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "oraclecloud",
+    "host": "^([a-z0-9.-]+)\\.oraclecloud\\.com$",
+    "path": "^/hcmUI/CandidateExperience/(?:[a-z]{2}/)?sites/([^/]+)/(?:job|requisitions/preview|jobs/preview)/([A-Za-z0-9_-]+)(?:/apply(?:/.*)?)?/?$",
+    "scope": ["host", "p1"],
+    "id": "p2",
+    "kind": "requisition",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "taleo",
+    "host": "^([a-z0-9.-]+)\\.taleo\\.net$",
+    "path": "^/careersection/([^/]+)/(?:jobdetail\\.ftl|jobapply\\.ftl|jobapply\\.ftl\\.jss)/?$",
+    "scope": ["host", "p1"],
+    "id": "q:job",
+    "kind": "requisition",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "successfactors",
+    "host": "^(?:[a-z0-9-]+\\.)*(?:successfactors\\.(?:com|eu)|sapsf\\.com)$",
+    "path": "^/career/?$",
+    "scope": ["q:company"],
+    "id": "q:career_job_req_id",
+    "kind": "requisition",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "ukg",
+    "host": "^(?:[a-z0-9-]+\\.)+(?:ultipro\\.(?:com|ca)|rec\\.pro\\.ukg\\.net)$",
+    "path": "^/([^/]+)/JobBoard/([^/]+)/(?:OpportunityDetail|OpportunityApply)/?$",
+    "scope": ["host", "p1", "p2"],
+    "id": "q:opportunityId",
+    "kind": "opportunity-uuid",
+    "idPattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "adp",
+    "host": "^workforcenow\\.adp\\.com$",
+    "path": "^/mascsr/default/mdf/recruitment/recruitment\\.html/?$",
+    "scope": ["q:cid", "q:ccId"],
+    "id": "q:jobId",
+    "kind": "wfn-posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "adp",
+    "host": "^myjobs\\.adp\\.com$",
+    "path": "^/([^/]+)/cx/job-details/?$",
+    "scope": ["p1"],
+    "id": "q:reqId",
+    "kind": "requisition",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "adp",
+    "host": "^recruiting\\.adp\\.com$",
+    "path": "^/srcc(?:ar|sa)/public/RTI\\.home/?$",
+    "scope": ["q:c"],
+    "id": "q:r",
+    "kind": "rti-posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "brassring",
+    "host": "^(?:[a-z0-9-]+\\.)+brassring\\.com$",
+    "path": "^/TGnewUI/Search/home/HomeWithPreLoad/?$",
+    "scope": ["host", "q:partnerid", "q:siteid"],
+    "id": "q:jobDetails",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)(?:_[0-9]+)?$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "brassring",
+    "host": "^(?:[a-z0-9-]+\\.)+brassring\\.com$",
+    "path": "^/TGnewUI/Search/home/HomeWithPreLoad/?$",
+    "scope": ["host", "q:partnerid", "q:siteid"],
+    "id": "q:jobid",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "avature",
+    "host": "^([a-z0-9-]+)\\.avature\\.net$",
+    "path": "^/(?:[a-z]{2}_[A-Z]{2}/)?(?:careers|externalCareers|Careers)/JobDetail/(?:[^/]+/)?([0-9]+)/?$",
+    "scope": ["host"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "avature",
+    "host": "^([a-z0-9-]+)\\.avature\\.net$",
+    "path": "^/(?:[a-z]{2}_[A-Z]{2}/)?(?:careers|externalCareers|Careers)/(?:Register|RegisterEdit|JobApplication)/?$",
+    "scope": ["host"],
+    "id": "q:jobId",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "avature",
+    "host": "^apply\\.deloitte\\.com$",
+    "path": "^/(?:[a-z]{2}_[A-Z]{2}/)?careers/JobDetail/(?:[^/]+/)?([0-9]+)/?$",
+    "scope": ["host"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "avature",
+    "host": "^apply\\.deloitte\\.com$",
+    "path": "^/(?:[a-z]{2}_[A-Z]{2}/)?careers/(?:Register|RegisterEdit|JobApplication)/?$",
+    "scope": ["host"],
+    "id": "q:jobId",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "paycom",
+    "host": "^www\\.paycomonline\\.net$",
+    "path": "^/v4/ats/web\\.php/portal/([0-9A-Fa-f]{32})/jobs/([0-9]+)/?$",
+    "scope": ["lower:p1"],
+    "id": "p2",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "jobdiva",
+    "host": "^www1\\.jobdiva\\.com$",
+    "path": "^/portal/?$",
+    "fragment": "^/jobs/([0-9]+)/?$",
+    "scope": ["q:a"],
+    "id": "f1",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "paycor",
+    "host": "^recruitingbypaycor\\.com$",
+    "path": "^/career/JobIntroduction\\.action$",
+    "scope": ["lower:q:clientId"],
+    "id": "lower:q:id",
+    "kind": "posting",
+    "idPattern": "^([0-9a-f]{32})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "recruiterflow",
+    "host": "^recruiterflow\\.com$",
+    "path": "^/([A-Za-z0-9_-]+)/jobs/([0-9]+)/?$",
+    "scope": ["lower:p1"],
+    "id": "p2",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "governmentjobs",
+    "host": "^www\\.governmentjobs\\.com$",
+    "path": "^/jobs/([0-9]+)(?:-[0-9]+)?(?:/[^/]+)?/?$",
+    "scope": ["literal:governmentjobs"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "governmentjobs",
+    "host": "^www\\.governmentjobs\\.com$",
+    "path": "^/careers/[^/]+(?:/careers)?/jobs/([0-9]+)(?:-[0-9]+)?(?:/[^/]+)?/?$",
+    "scope": ["literal:governmentjobs"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "careerplug",
+    "host": "^([a-z0-9-]+)\\.careerplug\\.com$",
+    "path": "^/jobs/([0-9]+)(?:/apps/new)?/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "clearcompany",
+    "host": "^([a-z0-9-]+)\\.clearcompany\\.com$",
+    "path": "^/careers/jobs/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:/apply)?/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting-uuid",
+    "idPattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "icims",
+    "host": "^([a-z0-9-]+)\\.icims\\.com$",
+    "path": "^/jobs/([0-9]+)(?:/[^/]+)?/(?:job|candidate|login)/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "jobvite",
+    "host": "^jobs\\.jobvite\\.com$",
+    "path": "^/([A-Za-z0-9_-]+)/job/([A-Za-z0-9_-]+)(?:/apply)?/?$",
+    "scope": ["lower:p1"],
+    "id": "p2",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "bamboohr",
+    "host": "^([a-z0-9-]+)\\.bamboohr\\.com$",
+    "path": "^/careers/(?:[^/]*-)?([0-9]+)(?:/application)?/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "workable",
+    "host": "^apply\\.workable\\.com$",
+    "path": "^/([A-Za-z0-9_-]+)/j/([A-Za-z0-9]{10})(?:/apply)?/?$",
+    "scope": ["lower:p1"],
+    "id": "p2",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9]{10})$",
+    "recallHosts": ["host"]
+  }
+]

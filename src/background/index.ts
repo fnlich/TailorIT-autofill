@@ -83,6 +83,9 @@ import { createSites, RECOGNISED_LIMIT } from './sites';
 import { createTelemetry } from './telemetry';
 import { systemTimers, type Timers } from './timers';
 import { bundledVocab } from './vocab';
+import { createEngineService, type EngineService } from './engine/service';
+import type { EngineHandlerDeps } from './engine/handlers';
+import { ENGINE_PORT } from './engine/wire';
 import { createCaptureWorkerPlatform, createClosedScripting } from '../platform/chrome';
 import type { CaptureWorkerPlatform } from '../platform/types';
 import { registerCaptureHotkeys } from './capture';
@@ -114,6 +117,25 @@ export interface WorkerOptions {
    *  by itself (auto-add.ts; true by default; the worker's tests of other messages turn it off, so they see only the
    *  requests those set off). */
   autoAdd?: boolean;
+  /** The autofill engine's own browser-only handlers (engine/dist/background.js handleReferenceMessage), which the
+   *  background entrypoint hands in; absent (the worker's tests), the engine's other handlers answer alone. */
+  engineReference?: EngineHandlerDeps['reference'];
+  /** Whether the panel's Autofill tries the autofill engine first: by default, when the entrypoint handed in its
+   *  handlers (`engineReference`); the worker's tests of the content script's runs leave it off. */
+  engine?: boolean;
+}
+
+/** A country's English name from its ISO 3166-1 alpha-2 code: the vocabulary's, else the browser's own (Intl). */
+function countryNameOf(core: CoreFunctions, alpha2: string): string {
+  const code = alpha2.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) return '';
+  const named = core.vocab().countries.byAlpha2(code)?.name;
+  if (named !== undefined && named !== '') return named;
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? '';
+  } catch {
+    return '';
+  }
 }
 
 /** The real core. */
@@ -121,6 +143,8 @@ const CORE: CoreFunctions = { planFrame, canonicalizeProfile, attachResume, pers
 
 /** The e2e build only: how long the agent's new window rests on its empty page (agent.ts windowSettleMs). */
 const AGENT_E2E_SETTLE_MS = 750;
+/** The e2e build only: the storage.session key whose `true` lets a press run the autofill engine (e2e/specs/96-engine). */
+const E2E_ENGINE_KEY = 'e2e:engine';
 /** v5 p1-shell: the toolbar icon's sidebar/open, asked again while a content script it injected starts (about 1.2 s). */
 const ICON_OPEN_TRIES = 8;
 const ICON_OPEN_GAP_MS = 150;
@@ -363,7 +387,22 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
    *  no claim frame could be named (the top's registered document wrapped nothing yet), until the top's next document
    *  says hello. Memory only: ids, never an address. */
   const claimsWaiting = new Map<number, { frameId: number; documentId: string | null }>();
+  // The autofill engine (background/engine): set below, once the run's begin is wired; the panel reaches it then.
+  let engineService: EngineService | null = null;
+  const engineOn = options.engine ?? options.engineReference !== undefined;
+  // The e2e build alone: the engine fills where a spec turned it on (storage.session `e2e:engine`), so the specs of the
+  // extension's own adapters, which still fill every frame no reference filler claims, keep reaching them on the
+  // platforms the engine owns. Every other build runs the engine on every press.
+  const engineAllowed = async () => !__E2E__ || (await session.get(E2E_ENGINE_KEY).catch(() => undefined)) === true;
   const panel = createPanelHandlers({ platform, reports, connected: () => auth.connected(), check: (tabId) => checkTab(tabId),
+    ...(engineOn ? { engine: {
+      fill: async (tabId: number, except?: ReadonlySet<number>) => (engineService !== null && await engineAllowed()
+        ? engineService.fill(tabId, except) : null),
+      cancel: (tabId: number) => engineService?.cancel(tabId) ?? 0,
+      skip: (tabId: number, frameId: number) => engineService?.skip(tabId, frameId) ?? false,
+      owns: (tabId: number, frameId: number) => engineService?.owns(tabId, frameId) ?? false,
+      stepping: (tabId: number, frameId: number) => engineService?.stepping(tabId, frameId) ?? false,
+    } } : {}),
     // v4: Sign up & Autofill grants the tab Sign-in Auto for one run, for its application frame's site (the v4 review,
     // M1); its frames hear the settings as they act then.
     signUp: async (tabId, grant, place) => {
@@ -587,8 +626,10 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     online: () => (globalThis as { navigator?: { onLine?: boolean } }).navigator?.onLine !== false,
     send: (tabId, message, target) => platform.tabs.sendToFrame(tabId, message, target),
     nonce: () => toBase64Url(platform.randomBytes(16)),
-    // The tab it lets go of: every frame of ours there stops its run and hears the person's own settings.
+    // The tab it lets go of: every frame of ours there stops its run and hears the person's own settings (and the
+    // engine's steps there stop).
     release: async (tabId) => {
+      engineService?.cancel(tabId);
       const frames = await framesOfTab(session, tabId);
       await Promise.all(frames.map(async (frame) => {
         try {
@@ -743,6 +784,31 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     settings,
     core,
   };
+  // The autofill engine: the reference's site fillers (engine/README.md), begun as run/begin begins a content script's
+  // run, answered by the planner under that run, its files and searches from TailorIT and the site.
+  engineService = createEngineService({
+    scripting: platform.scripting,
+    session,
+    timers,
+    now,
+    newId: () => toBase64Url(platform.randomBytes(16)),
+    begin: async (from, applicationKey) => {
+      const begun = await beginRun({ ...beginDeps, settings: { ...settings,
+        content: () => contentSettingsFor(from.tabId, applicationKey, from.documentId, originOf(from.url)) } },
+        { v: 1, type: 'run/begin', applicationKey, trigger: 'panel', dryRun: false }, from);
+      return begun.ok ? { ok: true, data: { runId: begun.data.runId } } : begun;
+    },
+    runs,
+    profiles: profileCache,
+    planner,
+    server,
+    letters,
+    countryName: (alpha2) => countryNameOf(core, alpha2),
+    chooseResume,
+    putReport: (message, from) => reports.put(message, from),
+    ...(options.engineReference === undefined ? {} : { reference: options.engineReference }),
+    search: { fetch: (input, init) => fetch(input, init), timers },
+  });
   const ownId = platform.runtime.id;
   const ownPagesPrefix = platform.runtime.getURL('/');
   /** Settles once Chrome answered the access-level call (set below, before anything can be delivered). */
@@ -1132,11 +1198,37 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
             return refuse('bad_message');
           }
           if (task !== null) jobs.assign(from.tabId, message.applicationKey, task.jobId, task.resumeId);
-          return beginRun({ ...beginDeps, settings: { ...settings,
+          const begun = await beginRun({ ...beginDeps, settings: { ...settings,
             content: () => contentSettingsFor(from.tabId, message.applicationKey, from.documentId, originOf(from.url)) } },
             message,
             // core-x, items 6 and 7: a chain page is looked up by its application's canonical address.
             await tailoritFromNow(from));
+          // The autofill engine (engine/README.md "Steps of a run"): every run's steps, the auto-apply agent's and the
+          // queue's included, are filled by the reference's site filler where one owns the frame; never a dry run's.
+          if (!begun.ok || message.dryRun || engineService === null || !engineOn || !(await engineAllowed())) return begun;
+          return ok({ ...begun.data, engine: true as const });
+        },
+        // The autofill engine's steps: only for the sender's own run, in its own document.
+        'engine/fill': async (message, from) => {
+          if (engineService === null || from.documentId === undefined || !(await engineAllowed())) {
+            return ok({ state: 'unsupported' as const });
+          }
+          if ((await runs.find(message.runId, from)) === null) return refuse('expired');
+          return ok({ state: await engineService.fillStep({ tabId: from.tabId, frameId: from.frameId,
+            documentId: from.documentId, url: from.url }, message.runId, { noAi: message.noAi === true }) });
+        },
+        'engine/attach': async (message, from) => {
+          if (engineService === null || from.documentId === undefined || !(await engineAllowed())) {
+            return ok({ attached: false });
+          }
+          if ((await runs.find(message.runId, from)) === null) return refuse('expired');
+          return ok({ attached: await engineService.attach({ tabId: from.tabId, frameId: from.frameId,
+            documentId: from.documentId, url: from.url }) });
+        },
+        'engine/poll': async (message, from) => {
+          if (engineService === null || from.documentId === undefined) return ok({ state: 'gone' as const });
+          return ok(engineService.pollStep({ tabId: from.tabId, frameId: from.frameId, documentId: from.documentId },
+            message.runId, message.stop === true));
         },
         'plan/request': (message, from) => planner.request(message, from),
         'plan/poll': (message, from) => planner.poll(message, from),
@@ -1584,6 +1676,12 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   });
 
   platform.runtime.onConnect((port) => {
+    // The autofill engine's frames: only a document the worker injected it into is heard (engine/bridge.ts).
+    if (port.name === ENGINE_PORT) {
+      if (port.sender?.id === ownId && engineService !== null) engineService.accept(port);
+      else port.disconnect();
+      return;
+    }
     const channel = port.sender ? channelOf(port.sender, ownId, ownPagesPrefix) : null;
     if (port.name === 'resume' && channel?.kind === 'content') {
       // Listening starts at once (a message posted before the access level settles is not lost); the request is
@@ -1731,6 +1829,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   }
 
   platform.tabs.onRemoved((tabId) => {
+    void engineService?.forgetTab(tabId).catch(() => undefined);
     void agent.tabRemoved(tabId).catch(() => undefined);
     void queueRunner.tabRemoved(tabId).catch(() => undefined); // v1.5 QX
     signUps.end(tabId);

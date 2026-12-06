@@ -160,7 +160,9 @@ const TIMERS = ['setTimeout', 'setInterval'].map((name) => ({
 const restrictImports = (patterns) => ['error', { patterns }];
 
 export default tseslint.config(
-  { ignores: ['node_modules/**', '.output*/**', '.wxt/**', 'e2e/artifacts/**', 'test-results/**'] },
+  // engine/ref is the reference extension's code, vendored as it was; engine/dist is built from it (engine/README.md).
+  { ignores: ['node_modules/**', '.output*/**', '.wxt/**', 'e2e/artifacts/**', 'test-results/**', 'engine/ref/**',
+    'engine/dist/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -357,6 +359,34 @@ export default tseslint.config(
     languageOptions: {
       globals: { process: 'readonly', console: 'readonly', URL: 'readonly', Buffer: 'readonly', setTimeout: 'readonly',
         clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly', fetch: 'readonly', AbortSignal: 'readonly' },
+    },
+  },
+  {
+    // The autofill engine's driver and shims (engine/README.md): plain scripts of a page's frame (content.js) or of the
+    // worker (chrome-background.js), and the CommonJS stand-ins the vendored modules require.
+    files: ['engine/entries/**/*.js', 'engine/shims/**/*.js'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: { window: 'readonly', document: 'readonly', location: 'readonly', console: 'readonly', chrome: 'readonly',
+        setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly',
+        AbortController: 'readonly', URL: 'readonly', URLSearchParams: 'readonly', module: 'writable', exports: 'writable',
+        require: 'readonly' },
+    },
+  },
+  {
+    // The reference's Next and Submit (engine/README.md "Next, Submit and the confirmation"): its helper button's code
+    // copied verbatim from the reference build (its compiled style: `(0, fn)()` calls, `a && b()` statements, empty
+    // catches, helpers the copy keeps whole), as engine/ref is kept as it was.
+    files: ['engine/entries/navigation.js'],
+    languageOptions: {
+      globals: { MouseEvent: 'readonly', CustomEvent: 'readonly', Event: 'readonly', KeyboardEvent: 'readonly',
+        PointerEvent: 'readonly', HTMLElement: 'readonly', HTMLButtonElement: 'readonly', HTMLInputElement: 'readonly', Element: 'readonly', Node: 'readonly',
+        MutationObserver: 'readonly', getComputedStyle: 'readonly' },
+    },
+    rules: {
+      '@typescript-eslint/no-unused-expressions': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
+      'no-empty': 'off',
     },
   },
 );

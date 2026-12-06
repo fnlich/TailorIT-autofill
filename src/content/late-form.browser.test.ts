@@ -18,6 +18,7 @@ import { createFakeWorker, testVocab } from './content.testkit';
 import { LATE_FORM_CAP_MS, LATE_FORM_LOOK_MS, lateAdapters, lateFormMs, watchForLateForm,
   // jr6 apply F2 item 5
   ATTRIBUTE_RECORDS_READ, attributesShow, FORM_PARTS, PROMPT_PARTS, watchForSiteForm } from './late-form';
+import { adapterBehind } from './engine-nav';
 import { startContentRuntime, type ContentRuntime } from './runtime';
 
 const ASHBY = 'https://jobs.ashbyhq.com/tailorit-fixture/00000000-0000-4000-8000-00000000a5b1/application';
@@ -127,7 +128,7 @@ describe('the content runtime on a page that draws its form late', () => {
     expect(runtime.page).toBeNull();
     expect(fake.of('frame/hello').map((hello) => hello.hasForm)).toEqual([false]);
     expect(await until(fixture.view, fixture.doc, () => runtime.page !== null)).toBe(true);
-    expect(runtime.page?.adapter).toBe(ashbyAdapter);
+    expect(adapterBehind(runtime.page?.adapter)).toBe(ashbyAdapter);
     expect(runtime.page?.root).toBe(fixture.doc.getElementById('form'));
     expect(await until(fixture.view, fixture.doc, () => fake.of('frame/hello').length === 2)).toBe(true);
     expect(fake.of('frame/hello').map((hello) => hello.hasForm)).toEqual([false, true]);

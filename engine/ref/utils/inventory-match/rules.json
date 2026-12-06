@@ -1,0 +1,202 @@
+[
+  {
+    "source": "smartrecruiters",
+    "host": "^jobs\\.smartrecruiters\\.com$",
+    "path": "^/([^/]+)/([0-9]+)(?:-[^/]+)?(?:/apply)?/?$",
+    "scope": ["p1"],
+    "id": "p2",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "smartrecruiters",
+    "host": "^jobs\\.smartrecruiters\\.com$",
+    "path": "^/oneclick-ui/company/([^/]+)/publication/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:/.*)?$",
+    "scope": ["p1"],
+    "id": "p2",
+    "kind": "publication-uuid",
+    "idPattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "jazzhr",
+    "host": "^([a-z0-9-]+)\\.applytojob\\.com$",
+    "path": "^/apply/([A-Za-z0-9]{6,})(?:/[^/]+)?/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "breezy",
+    "host": "^([a-z0-9-]+)\\.breezy\\.hr$",
+    "path": "^/p/([a-fA-F0-9]{6,})-[^/]+(?:/apply)?/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "catsone",
+    "host": "^([a-z0-9-]+)\\.catsone\\.com$",
+    "path": "^/careers/([0-9]+)(?:-[^/]+)?/jobs/([0-9]+)(?:-[^/]+)?(?:/apply)?/?$",
+    "scope": ["h1", "p1"],
+    "id": "p2",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "teamtailor",
+    "host": "^([a-z0-9-]+)\\.teamtailor\\.com$",
+    "path": "^/jobs/([0-9]+)(?:-[^/]+)?(?:/applications/new)?/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "personio",
+    "host": "^([a-z0-9-]+)\\.jobs\\.personio\\.(?:de|com)$",
+    "path": "^/job/([0-9]+)(?:/apply)?/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["{h1}.jobs.personio.de", "{h1}.jobs.personio.com"]
+  },
+  {
+    "source": "pinpoint",
+    "host": "^([a-z0-9-]+)\\.pinpointhq\\.com$",
+    "path": "^/(?:[a-z]{2}(?:-[A-Za-z]{2})?/)?postings/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:/applications/new)?/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting-uuid",
+    "idPattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "jobscore",
+    "host": "^careers\\.jobscore\\.com$",
+    "path": "^/careers/([^/]+)/jobs/[^/]+-([A-Za-z0-9_-]{22})(?:/apply)?/?$",
+    "scope": ["host"],
+    "id": "p2",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "jobscore",
+    "host": "^careers\\.jobscore\\.com$",
+    "path": "^/apply_flow/(?:applications/(?:go|apply)|standard_applications/apply)/?$",
+    "scope": ["host"],
+    "id": "q:job_id",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{22})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "rippling",
+    "host": "^ats\\.rippling\\.com$",
+    "path": "^/(?:[a-z]{2}-[A-Z]{2}/)?([^/]+)/jobs/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:/apply(?:/.*)?)?/?$",
+    "scope": ["p1"],
+    "id": "p2",
+    "kind": "posting-uuid",
+    "idPattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "gohire",
+    "host": "^jobs\\.gohire\\.io$",
+    "path": "^/(?:[A-Za-z0-9-]+-)?([A-Za-z0-9]{8})/(?:[^/]+-)?([0-9]+)/?$",
+    "scope": ["lower:p1"],
+    "id": "p2",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "metacareers",
+    "host": "^(?:www\\.)?metacareers\\.com$",
+    "path": "^/(?:jobs|profile/(?:job_details|create_application))/([0-9]+)/?$",
+    "scope": ["literal:meta"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["metacareers.com", "www.metacareers.com"]
+  },
+  {
+    "source": "eightfold",
+    "host": "^([a-z0-9-]+)\\.eightfold\\.ai$",
+    "path": "^/careers/(?:job|apply)/([0-9]+)(?:/apply)?/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "eightfold",
+    "host": "^([a-z0-9-]+)\\.eightfold\\.ai$",
+    "path": "^/(?:careers(?:/(?:apply|job/[0-9]+))?|careerhub/explore/jobs/apply)/?$",
+    "scope": ["h1"],
+    "id": "q:pid",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "eightfold",
+    "host": "^([a-z0-9-]+)\\.eightfold\\.ai$",
+    "path": "^/careerhub/explore/jobs/([0-9]+)(?:/apply)?/?$",
+    "scope": ["h1"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["host"]
+  },
+  {
+    "source": "google",
+    "host": "^(?:www\\.)?google\\.com$",
+    "path": "^/about/careers/applications/jobs/results/([0-9]+)(?:-[^/]+)?/?$",
+    "scope": ["literal:google"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["google.com", "www.google.com"]
+  },
+  {
+    "source": "google",
+    "host": "^(?:www\\.)?google\\.com$",
+    "path": "^/about/careers/applications/(?:u/[0-9]+/)?apply/([0-9]+)/?$",
+    "scope": ["literal:google"],
+    "id": "p1",
+    "kind": "posting",
+    "idPattern": "^([A-Za-z0-9_-]{1,160})$",
+    "recallHosts": ["google.com", "www.google.com"]
+  },
+  {
+    "source": "google",
+    "host": "^(?:www\\.)?google\\.com$",
+    "path": "^/about/careers/applications/(?:u/[0-9]+/)?apply/?$",
+    "scope": ["literal:google"],
+    "id": "q:jobId",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["google.com", "www.google.com"]
+  },
+  {
+    "source": "google",
+    "host": "^(?:www\\.)?google\\.com$",
+    "path": "^/about/careers/applications/jobs/results/?$",
+    "scope": ["literal:google"],
+    "id": "q:jid",
+    "kind": "posting",
+    "idPattern": "^([0-9]+)$",
+    "recallHosts": ["google.com", "www.google.com"]
+  }
+]

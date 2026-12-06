@@ -30,6 +30,7 @@ import {
   createFakeWorker, FAKE_DRAFT, fakePdf, GOLDEN_RESUME, goldenProfile, sentinelsIn, testVocab, type FakeWorker,
   type FakeWorkerOptions,
 } from './content.testkit';
+import { adapterBehind } from './engine-nav';
 import { startContentRuntime, type ContentRuntime } from './runtime';
 
 const POSTING = 'https://jobs.ashbyhq.com/tailorit-fixture/00000000-0000-4000-8000-00000000a5b2';
@@ -194,7 +195,7 @@ describe("Ashby's late form and its route change", () => {
     opened.show('application');
     opened.fixture.view.dispatchEvent(new PopStateEvent('popstate'));
     await until(() => started.runtime.page !== null);
-    expect(started.runtime.page?.adapter).toBe(ashbyAdapter);
+    expect(adapterBehind(started.runtime.page?.adapter)).toBe(ashbyAdapter);
     await until(() => started.worker.of('frame/hello').some((hello) => hello.hasForm === true));
     expect(started.runtime.ui).not.toBeNull();
   });
@@ -234,7 +235,7 @@ describe("Ashby's late form and its route change", () => {
     const drawn = await start(await open({ drawAfterMs: 400, before: search }), {}, () => APPLICATION, both);
     expect(drawn.runtime.page).toBeNull();
     await until(() => drawn.runtime.page !== null);
-    expect(drawn.runtime.page?.adapter).toBe(quick);
+    expect(adapterBehind(drawn.runtime.page?.adapter)).toBe(quick);
     drawn.runtime.stop();
     for (const unmount of mounted.splice(0)) unmount();
     removeFixtures(document);
@@ -243,7 +244,7 @@ describe("Ashby's late form and its route change", () => {
     const never = await start(await open({ drawAfterMs: 60_000, before: search }), {}, () => APPLICATION, both);
     expect(never.runtime.page).toBeNull();
     await until(() => never.runtime.page !== null, 4_000);
-    expect(never.runtime.page?.adapter).toBe(genericAdapter);
+    expect(adapterBehind(never.runtime.page?.adapter)).toBe(genericAdapter);
   });
 });
 

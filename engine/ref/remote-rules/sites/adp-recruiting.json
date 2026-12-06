@@ -1,0 +1,15 @@
+{
+  "selectorTables": {
+    "CLEAR_PROFILE_XP": [
+      ".//a[@aria-label=\"Clear Profile\" and (not(@aria-disabled) or @aria-disabled != \"true\")]"
+    ],
+    "EDUCATION_SECTION_XP": ["//*[@data-ui='education']"],
+    "ADD_EDUCATION_XP": [".//*[@data-ui='add-section' and @aria-label='Add Education']"],
+    "EXPERIENCE_SECTION_XP": ["//*[@data-ui='experience']"],
+    "ADD_EXPERIENCE_XP": [".//*[@data-ui='add-section' and @aria-label='Add Experience']"]
+  },
+  "labelPatterns": {},
+  "answerMaps": {},
+  "fieldTypes": {},
+  "params": {}
+}

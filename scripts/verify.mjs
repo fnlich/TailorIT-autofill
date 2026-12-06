@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { paint } from './proc.mjs';
 
-const ROOT = resolve(import.meta.dirname, '..');
+// An upper-case drive letter: Vitest run from "f:\..." loads two copies of itself (scripts/vitest.mjs says why).
+const ROOT = resolve(import.meta.dirname, '..').replace(/^[a-z]:/, (drive) => drive.toUpperCase());
 
 function bin(pkg, name) {
   // Read from node_modules directly: some packages (wxt) do not export their package.json.

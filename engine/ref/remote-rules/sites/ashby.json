@@ -1,0 +1,267 @@
+{
+  "selectorTables": {
+    "SUBMIT_BUTTON_XP": [".//button[contains(@class, \"ashby-application-form-submit-button\")]"],
+    "SUBMIT_SUCCESS_XP": [
+      ".//div[contains(@class, \"application-form-success-container\") and contains(translate(., \"SUCCESS\", \"success\"), \"success\")]"
+    ],
+    "SUCCESS_CONTAINER_CLASS": ["ashby-application-form-success-container"],
+    "APPLICATION_FORM_TAB_ID": ["job-application-form"],
+    "COUNTRY_FIELD_PATH_CSS": ["[data-field-path=\"_systemfield_country\"]"],
+    "LOCATION_SYSTEM_FIELD_PATH_CSS": ["[data-field-path=\"_systemfield_location\"]"],
+    "SECTION_HEADER_PROBE_XP": [
+      "//div[.//h2[contains(@class, \"ashby-application-form-section-header-title\")]]"
+    ],
+    "SECTION_CONTAINER_XP": [
+      "//div[contains(@class, \"ashby-application-form-section-container\")]"
+    ],
+    "SECTION_TITLE_TEXT_XP": [
+      ".//h2[contains(@class, \"ashby-application-form-section-header-title\")]/text()"
+    ],
+    "FIELD_ENTRY_SCOPED_XP": [
+      ".//div[contains(@class, \"ashby-application-form-field-entry\")] | .//fieldset[contains(@class, \"_container_\")]"
+    ],
+    "FIELD_ENTRY_GLOBAL_XP": [
+      "//div[contains(@class, \"ashby-application-form-field-entry\")] | .//fieldset[contains(@class, \"_container_\")]"
+    ],
+    "QUESTION_TITLE_LABEL_XP": [
+      ".//label[contains(@class, \"ashby-application-form-question-title\")]"
+    ],
+    "QUESTION_DESCRIPTION_XP": [
+      "./*[contains(concat(' ', normalize-space(@class), ' '), ' ashby-application-form-question-description ')]"
+    ],
+    "GENERIC_LABEL_XP": [".//label[contains(@class, \"_label_\")]"],
+    "LABEL_CLASS_ATTR_XP": [".//label/@class"],
+    "COMBOBOX_INPUT_XP": [".//input[@role=\"combobox\"]"],
+    "TEXT_INPUT_XP_CHAIN": [
+      ".//input[@type=\"text\"]", ".//input[@type=\"email\"]", ".//input[@type=\"tel\"]",
+      ".//input[@type=\"number\"]", ".//input[@type=\"url\"]", ".//textarea"
+    ],
+    "LOCATION_INPUT_CONTAINER_XP": [".//div[contains(@class, \"location-input-container\")]"],
+    "ANY_INPUT_XP": [".//input"],
+    "YESNO_CONTAINER_XP": [".//div[contains(@class, \"yesno\")]"],
+    "OPTION_BUTTON_TEXT_XP": [".//button/text()"],
+    "FIELDSET_XP": [".//fieldset"],
+    "OPTION_CONTAINER_XP": [".//div[contains(@class, \"_option_\")]"],
+    "OPTION_LABEL_TEXT_XP": [
+      ".//div[contains(@class, \"_option_\")]/label/text() | .//fieldset//label/text()"
+    ],
+    "CHECKBOX_INPUT_XP": [".//input[@type=\"checkbox\"]"],
+    "EDUCATION_ROW_CSS": ["[class*=\"repeatableEducationEntry\"]"],
+    "FIELD_ENTRY_CLOSEST_CSS": [".ashby-application-form-field-entry"],
+    "EDUCATION_COMBOBOX_INPUT_CSS": ["input[role=\"combobox\"]"],
+    "EDUCATION_TEXT_INPUT_CSS": [
+      "input:not([type=\"file\"]):not([type=\"hidden\"]):not([role=\"combobox\"])", "textarea"
+    ],
+    "EDUCATION_CONTROL_CSS": [
+      "input:not([type=\"file\"]):not([type=\"hidden\"]):not([role=\"combobox\"])", "select",
+      "textarea"
+    ],
+    "FIELD_CONTAINER_PROBE_CSS": ["input", "select", "textarea"],
+    "ADD_EDUCATION_BUTTON_CSS": ["button[class*=\"_repeatableEducationButton_\"]"],
+    "SNAPSHOT_TEXT_INPUT_XP": [
+      ".//input[@type=\"text\" or @type=\"email\" or @type=\"tel\" or @type=\"number\" or @type=\"url\"] | .//textarea"
+    ],
+    "PRECEDING_LABEL_XP": ["./preceding::label[1]"],
+    "SNAPSHOT_FIELDSET_XP": [
+      ".//fieldset[contains(concat(' ', normalize-space(@class), ' '), ' ashby-application-form-input-radio-group ') or .//input[@type='checkbox']]"
+    ],
+    "RADIO_INPUT_XP": [".//input[@type='radio']"],
+    "RADIO_TRUE_LABEL_XP": ["./div[contains(@class, 'true')]//label"],
+    "SNAPSHOT_CHECKBOX_INPUT_XP": [".//input[@type='checkbox']"],
+    "CHECKED_SPAN_XP": [".//span[contains(@class, '_checked')]"],
+    "FOLLOWING_SIBLING_LABEL_XP": ["following-sibling::label"],
+    "BUTTON_XP": [".//button"],
+    "INPUT_CONTAINER_CLOSEST_CSS": ["div[class*=\"_container_\"]"],
+    "PRECEDING_SIBLING_ANY_XP": ["./preceding-sibling::*[1]"],
+    "LABEL_FOR_TPL": ["label[for=\"{id}\"]"],
+    "TOGGLE_BUTTON_CSS": ["button[class*=\"_toggleButton_\"]"],
+    "LISTBOX_OPTIONS_CSS": ["div[role=\"listbox\"] div[role=\"option\"]"],
+    "LISTBOX_SCOPED_OPTION_CSS": ["div[role=\"option\"]"],
+    "CONTROLLED_OPTION_CSS": ["[role=\"option\"]"],
+    "RESUME_SYSTEM_FILE_INPUT_CSS": ["input[type=\"file\"][id=\"_systemfield_resume\"]"],
+    "FIELD_ENTRY_CONTAINER_CSS": [
+      ".ashby-application-form-field-entry", "[class*=\"ashby-application-form-field-entry\"]"
+    ],
+    "FILE_INPUT_CSS": ["input[type=\"file\"]"],
+    "FIELD_PROBE_WITH_FILE_CSS": ["input[type=\"file\"]", "input", "textarea", "select"],
+    "TEXT_CONTROL_CSS": ["textarea", "input:not([type])", "input[type=\"text\"]"],
+    "DELETE_FILE_BUTTON_XP": [".//button[@title=\"Delete file\"]"],
+    "CHECKBOX_OPTION_BUTTON_XP_TPL": ["./button[text()=\"{value}\"]"],
+    "SELECT_OPTION_LABEL_XP_TPL": [
+      "following-sibling::div[contains(@class, \"_option_\")]//label[normalize-space()={value}]"
+    ],
+    "SELECT_OPTION_INPUT_XP": ["preceding-sibling::span//input"],
+    "DATEPICKER_POPPER_CSS": [".react-datepicker-popper"],
+    "DATEPICKER_WRAPPER_CSS": [".react-datepicker-wrapper"]
+  },
+  "labelPatterns": {
+    "EDUCATION_TRACK_PREFIXES": [
+      "school (", "graduation date (", "degree (", "discipline (", "major (", "gpa ("
+    ],
+    "SCHOOL_TRACK_PREFIX": ["school ("],
+    "TRACK_SUFFIX_PATTERN": ["\\(([^)]+)\\)\\s*$"],
+    "COUNTRY_LABEL_TEXTS": ["country"],
+    "REQUIRED_MARK_STRIP_PATTERN": ["(?:\\s*\\*)+\\s*$"],
+    "REQUIRED_MARK_CHAR": ["✱"],
+    "REQUIRED_CLASS_TOKEN": ["required"],
+    "ACTIVE_CLASS_TOKEN": ["active"],
+    "RECAPTCHA_CLASS_TOKEN": ["g-recaptcha-response"],
+    "EDUCATION_HISTORY_LABEL": ["Education History"],
+    "EDUCATION_SCHOOL_LABEL": ["School"],
+    "EDUCATION_DEGREE_LABEL": ["Degree"],
+    "EDUCATION_FIELD_OF_STUDY_LABELS": ["Field of Study", "Major"],
+    "EDUCATION_START_DATE_LABEL": ["Start Date"],
+    "EDUCATION_END_DATE_LABEL": ["End Date"],
+    "DATE_YEAR_LABEL_SUFFIX": [" - Year"],
+    "DATE_MONTH_LABEL_SUFFIX": [" - Month"],
+    "MONTH_OPTION_NAME_PATTERN": [
+      "^(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)$"
+    ],
+    "MONTH_KEYWORD": ["month"],
+    "YEAR_OPTION_PATTERN": ["^\\d{4}$"],
+    "MONTH_PLACEHOLDER_PATTERN": ["^\\s*month\\.\\.\\.\\s*$"],
+    "SCHOOL_LABEL_KEYWORDS": ["school"],
+    "LOCATION_LABEL_KEYWORDS": ["location", "city"],
+    "PREFERRED_LOCATION_INTENT_PATTERN": ["\\b(?:prefer(?:red|ence)?|desired)\\b"],
+    "WORK_FROM_LOCATION_INTENT_PATTERN": ["\\b(?:intend|plan|expect)\\s+to\\s+work\\s+from\\b"],
+    "FUTURE_WORK_FROM_LOCATION_INTENT_PATTERN": ["\\bwill\\s+you\\s+work\\s+from\\b"],
+    "PREFERRED_LOCATION_GEO_PATTERN": [
+      "\\b(?:locations?|cities|city|regions?|states?|countries|country)\\b"
+    ],
+    "SEARCH_EXPAND_KEYWORDS": ["school", "location"],
+    "SCHOOL_COMBOBOX_KEYWORDS": ["school", "university"],
+    "SELECT_PLACEHOLDER_TEXT": ["Select..."],
+    "RESUME_LABEL_PATTERN": ["\\bresume\\b"],
+    "COVER_LETTER_LABEL_PATTERN": ["\\bcover\\s+letter\\b"],
+    "COVER_LETTER_FILE_INPUT_PATTERN": ["\\bcover[\\s_-]*letter\\b|coverletter"],
+    "DATE_FIELD_LABEL_PATTERN": ["\\b(start|end|graduation)\\s+date\\b"],
+    "AVAILABLE_START_DATE_TEXT": ["available start date"],
+    "PICK_DATE_PLACEHOLDER": ["Pick date..."],
+    "EDUCATION_ADD_KEYWORD": ["add"],
+    "EDUCATION_DELETE_KEYWORDS": ["delete", "remove"],
+    "EDUCATION_KEYWORD": ["education"],
+    "ASHBY_FIELD_TYPE_LOCATION": ["Location"],
+    "ASHBY_SERIALIZATION_LOCATION_FIELD": ["LocationField"]
+  },
+  "answerMaps": {
+    "COUNTRY_ALIAS_GROUPS": [
+      "us|usa|u s|u s a|united states|united states of america", "ca|canada",
+      "uk|gb|great britain|united kingdom"
+    ],
+    "MONTH_NAME_TO_NUMBER": {
+      "jan": "1",
+      "january": "1",
+      "feb": "2",
+      "february": "2",
+      "mar": "3",
+      "march": "3",
+      "apr": "4",
+      "april": "4",
+      "may": "5",
+      "jun": "6",
+      "june": "6",
+      "jul": "7",
+      "july": "7",
+      "aug": "8",
+      "august": "8",
+      "sep": "9",
+      "sept": "9",
+      "september": "9",
+      "oct": "10",
+      "october": "10",
+      "nov": "11",
+      "november": "11",
+      "dec": "12",
+      "december": "12"
+    },
+    "PRESENT_LIKE_VALUES": [
+      "present", "current", "now", "till now", "to present", "to-present", "to current",
+      "to-current", "to now", "to-now"
+    ],
+    "PRESENT_KEYWORD": ["present"],
+    "BOOLEAN_TRUE_TOKENS": ["true", "1", "yes", "y"],
+    "SCHOOL_ANSWER_KEYS": [
+      "School", "school", "schoolName", "School Name", "Institution", "Institution Name",
+      "University", "College", "organization"
+    ],
+    "DEGREE_ANSWER_KEYS": ["Degree", "degree", "Accreditation", "accreditation"],
+    "FIELD_OF_STUDY_ANSWER_KEYS": [
+      "Field of Study", "Field Of Study", "fieldOfStudy", "Major", "major", "Study", "study",
+      "Discipline", "discipline"
+    ],
+    "START_MONTH_KEYS": ["Start Date - Month"],
+    "START_YEAR_KEYS": ["Start Date - Year"],
+    "END_MONTH_KEYS": ["End Date - Month"],
+    "END_YEAR_KEYS": ["End Date - Year"],
+    "CURRENT_ANSWER_KEYS": ["Current", "current", "isCurrent", "is_current"],
+    "DATE_INPUT_WRITE_TPL": ["{year}-{month}-01"],
+    "SCHOOL_PROBE_QUERIES": [" "],
+    "LOCATION_PROBE_QUERIES": ["a"],
+    "DEFAULT_PROBE_QUERIES": [" "],
+    "OPTION_FORMAT_EXAMPLE_TPL": ["Option format example: {option}"],
+    "URL_GRAPHQL_ENDPOINT_PATH": ["/api/non-user-graphql"],
+    "URL_GRAPHQL_OP_PARAM": ["op"],
+    "SCHOOL_SEARCH_OPERATION_NAME": ["ApiSearchSchoolByCanonicalName"],
+    "SCHOOL_SEARCH_QUERY_TPL": [
+      "query {operationName}($name: String!, $organizationHostedJobsPageName: String!) {\n  result: searchCanonicalSchools(name: $name, organizationHostedJobsPageName: $organizationHostedJobsPageName) {\n    id\n    name\n    domain\n    country\n    __typename\n  }\n}"
+    ],
+    "SCHOOL_SEARCH_HEADERS": { "Content-Type": "application/json" },
+    "ASHBY_DOMAIN_SUFFIX": ["ashbyhq.com"],
+    "SCHOOL_NAME_STRIP_PREFIX_PATTERN": ["^the\\s+"],
+    "LOCATION_OPERATION_NAME": ["ApiAutocompleteGeoLocation"],
+    "LOCATION_TYPES": ["Country", "Region", "City"],
+    "LOCATION_QUERY_TPL": [
+      "\n  query {operationName}($text: String!, $locationTypes: [GeoLocationType!]) {\n    autocompleteGeoLocation(text: $text, locationTypes: $locationTypes) {\n      suggestions {\n        name\n      }\n    }\n  }\n"
+    ],
+    "LOCATION_RESOLVE_QUESTION": ["Location"],
+    "LOCATION_RESOLVE_DESCRIPTION": [
+      "Search Ashby's GeoLocation options and select a suggestion by name."
+    ],
+    "LOCATION_OPERATION_NAME_PARAM_DESC": ["Ashby GraphQL operation name."],
+    "LOCATION_VARIABLES_PARAM_DESC_TPL": [
+      "Keep this parameter as valid JSON while changing only \"text\"; preserve the fixed locationTypes {types}."
+    ],
+    "LOCATION_QUERY_PARAM_DESC": ["Ashby location autocomplete GraphQL query."],
+    "COVER_LETTER_DETECTION_DELAYS_MS": ["500", "1500", "3000", "6000", "10000"]
+  },
+  "fieldTypes": {},
+  "params": {
+    "PREFILL_TAB_CLICK_DELAY_MS": 500,
+    "COVER_LETTER_OBSERVER_TIMEOUT_MS": 10000,
+    "FIELD_METADATA_TIMEOUT_MS": 1000,
+    "OPTIONS_POLL_MAX_RETRY": 8,
+    "OPTIONS_POLL_INTERVAL_MS": 100,
+    "SEARCH_PROBE_ESCAPE_DELAY_MS": 50,
+    "LOCATION_OPTION_COLLECT_LIMIT": 20,
+    "EDUCATION_ADD_BUTTON_WAIT_MS": 1500,
+    "EDUCATION_ROW_CHANGE_WAIT_MS": 2000,
+    "EDUCATION_ROW_CHANGE_INTERVAL_MS": 100,
+    "EDUCATION_BUTTON_POLL_INTERVAL_MS": 100,
+    "EDUCATION_DELETE_DELAY_MS": 300,
+    "CHECKBOX_CLICK_DELAY_MS": 500,
+    "SELECT_OPTION_CLICK_DELAY_MS": 200,
+    "TEXT_COMMIT_DELAY_MS": 300,
+    "TEXT_VERIFY_RETRY_COUNT": 5,
+    "TEXT_VERIFY_INTERVAL_MS": 100,
+    "NATIVE_SELECT_MAX_ATTEMPTS": 3,
+    "NATIVE_SELECT_FIRST_DELAY_MS": 150,
+    "NATIVE_SELECT_RETRY_DELAY_MS": 250,
+    "COMBOBOX_POLL_MAX_TRY": 12,
+    "COMBOBOX_POLL_INTERVAL_MS": 100,
+    "COMBOBOX_COMMIT_DELAY_MS": 200,
+    "SEARCH_INPUT_FOCUS_DELAY_MS": 50,
+    "SEARCH_INPUT_SETTLE_DELAY_MS": 300,
+    "LOCATION_OPTION_WAIT_MS": 8000,
+    "LOCATION_COMMIT_WAIT_MS": 2000,
+    "RESUME_DELETE_DELAY_MS": 200,
+    "COUNTRY_OPTION_POLL_COUNT": 12,
+    "COUNTRY_POLL_INTERVAL_MS": 100,
+    "COUNTRY_COMMIT_DELAY_MS": 200,
+    "COUNTRY_COMMIT_POLL_COUNT": 6,
+    "COUNTRY_CLEAR_DELAY_MS": 50,
+    "CANONICAL_MATCH_TOKEN_SLACK": 1,
+    "CANONICAL_MATCH_MIN_TOKENS": 2,
+    "CANONICAL_ROUND2_MAX_TOKENS": 4,
+    "CANONICAL_ROUND2_MIN_TOKENS": 2
+  }
+}
