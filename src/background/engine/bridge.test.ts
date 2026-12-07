@@ -219,6 +219,25 @@ describe('the engine bridge', () => {
     expect((await claiming).map((frame) => frame.frameId)).toEqual([3]);
   });
 
+  // 2026-12-07 (RippleHire's Apply, drawn about 9 s after its page loads): the driver waits for the control, so the
+  // panel's Cancel meanwhile reaches the top frame, which then never presses it; once it answered, Cancel leaves it.
+  it('tells the top frame of a Cancel while it waits to enter, and only then', async () => {
+    const tab = fakeTab({ quietEnter: true });
+    const claiming = tab.bridge.claim(TAB);
+    await flush();
+    expect(tab.frames[0]!.commands.map((command) => command.cmd)).toEqual(['support', 'enter']);
+    expect(tab.bridge.cancel(TAB)).toBe(1);
+    await flush();
+    expect(tab.frames[0]!.commands.at(-1)).toEqual({ kind: 'cmd', cmd: 'cancel' });
+    tab.timers.advance(ENGINE_ENTER_MS);
+    await flush();
+    await claiming;
+    const commands = tab.frames[0]!.commands.length;
+    expect(tab.bridge.cancel(TAB)).toBe(0);
+    await flush();
+    expect(tab.frames[0]!.commands).toHaveLength(commands);
+  });
+
   it('claims nothing when no frame fills, and never injects twice into a document that answers', async () => {
     const tab = fakeTab({ subframes: false });
     expect(await tab.bridge.claim(TAB)).toEqual([]);

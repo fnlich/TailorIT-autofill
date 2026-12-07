@@ -84,9 +84,10 @@ export interface EngineBridge {
 export const ENGINE_READY_MS = 10_000;
 /** How long a driver may take to answer `probe` or `support`. */
 export const ENGINE_ASK_MS = 4_000;
-/** How long the top frame's driver may take to open the application (`enter`: its own wait, ENTER_WAIT_MS in
- *  engine/entries/content.js, and the answer's way back). */
-export const ENGINE_ENTER_MS = 12_000;
+/** How long the top frame's driver may take to open the application (`enter`: its own waits in
+ *  engine/entries/content.js, ENTER_FIND_MS for the control to be drawn, ENTER_WAIT_MS for the application and
+ *  ENTER_LOAD_MS for its load, and the answer's way back). */
+export const ENGINE_ENTER_MS = 28_000;
 /** After a press that opened the application, how long the tab's frames are read again for the frame it drew, and how
  *  often. */
 export const ENGINE_ENTER_FRAMES_MS = 5_000;
@@ -126,6 +127,9 @@ export function engineMayEnter(url: string): boolean {
 
 export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
   const connections = new Map<string, Connection>();
+  /** The top frames asked to `enter` that have not answered yet: a cancel of their tab tells them too, so a control
+   *  drawn after the panel's Cancel is never pressed. */
+  const entering = new Set<Connection>();
   /** Documents the worker injected, by frame key: the document id it injected into. */
   const injected = new Map<string, string>();
   /** Whoever waits for a frame's `ready`, by frame key. */
@@ -309,7 +313,13 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
    *  supported subframes then, read again after such a press until one it did not list before is there. */
   async function enterAndRead(tabId: number, top: Connection) {
     const before = await supportedSubframes(tabId, top);
-    const entered = await ask<EngineEnter>(top, (ref) => ({ kind: 'cmd', cmd: 'enter', ref }), ENGINE_ENTER_MS);
+    entering.add(top);
+    let entered: EngineEnter | null;
+    try {
+      entered = await ask<EngineEnter>(top, (ref) => ({ kind: 'cmd', cmd: 'enter', ref }), ENGINE_ENTER_MS);
+    } finally {
+      entering.delete(top);
+    }
     if (entered === null || !entered.pressed) return before;
     log('engine.entered', { open: entered.open });
     const known = new Set(before.map((frame) => `${frame.frameId}:${frame.documentId}`));
@@ -397,8 +407,9 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
     cancel(tabId) {
       let told = 0;
       for (const connection of ofTab(tabId)) {
-        if (connection.runId === null) continue;
-        if (post(connection, { kind: 'cmd', cmd: 'cancel', runId: connection.runId })) told += 1;
+        if (connection.runId !== null) {
+          if (post(connection, { kind: 'cmd', cmd: 'cancel', runId: connection.runId })) told += 1;
+        } else if (entering.has(connection) && post(connection, { kind: 'cmd', cmd: 'cancel' })) told += 1;
       }
       return told;
     },

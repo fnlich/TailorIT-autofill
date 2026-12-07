@@ -25,6 +25,13 @@ const ENTER_WAIT_MS = 10_000;
 const ENTER_POLL_MS = 100;
 /** Once the application's iframe is drawn, how long `enter` waits for its load, at most. */
 const ENTER_LOAD_MS = 4_000;
+/** How long `enter` waits for the site's control to be drawn: a single-page posting draws it late (RippleHire's at
+ *  Mphasis, 2026-12-07: about 9 s after its document loaded, in each of three loads), and the person may press Autofill
+ *  before. The worker's ENGINE_ENTER_MS covers this wait, ENTER_WAIT_MS and ENTER_LOAD_MS. */
+const ENTER_FIND_MS = 12_000;
+/** The `enter` waiting for its control now, or null: a `cancel` (the panel's Cancel) ends the wait, and the control is
+ *  then never pressed. */
+let entering = null;
 
 /**
  * 2026-12-06 (the owner: "Apply is not working on comeet"): the sites whose reference filler fills only an application
@@ -43,6 +50,12 @@ const ENTER_LOAD_MS = 4_000;
  *   the drawn frame then holds no engine to answer it (gohire/index.js fillFormInWidgetIframe). Its control is the
  *   reference's own APPLY_BUTTON_XPATH (an <a> or <button> reading "Apply Now", or whose onclick calls apply(), the first
  *   in the document), as `xpath`.
+ * - ripplehire (2026-12-07, the owner: "fix RippleHire too"): a posting, <tenant>.ripplehire.com/candidate/#detail/job/
+ *   <id>, opens its application (#apply/job/<id>: its terms, then form#savecandidate) on <button type="button"
+ *   id="btn-apply">. The reference's filler presses it itself only while it reads "Apply now"
+ *   (ripplehire/entry-navigation.js findUniqueButton); a tenant's own words differ (Mphasis's public posting of that
+ *   day: "APPLY"), and the filler then waited its 15 s and filled nothing. Pressed here by its id alone; the filler
+ *   goes on from the application's step as it reads it.
  */
 const ENTRIES = {
   comeet: { control: 'button#showApplyForm', open: '#applyFormWrapper iframe' },
@@ -51,6 +64,7 @@ const ENTRIES = {
       + ' | //button[contains(normalize-space(.), "Apply Now") or contains(@onclick, "apply(")]',
     open: 'iframe[src*="app.gohire.io/widget/"]',
   },
+  ripplehire: { control: 'button#btn-apply', open: 'form#savecandidate, button#accept' },
 };
 
 if (!globalThis[DRIVER_KEY]) {
@@ -121,10 +135,13 @@ function startDriver() {
     if (message.cmd === 'probe') post({ kind: 'event', event: 'probe', ref: message.ref, data: probe() });
     else if (message.cmd === 'support') post({ kind: 'event', event: 'support', ref: message.ref, data: support(message.urls) });
     else if (message.cmd === 'enter') {
-      void enter().then((data) => post({ kind: 'event', event: 'enter', ref: message.ref, data }));
+      void enterOnce().then((data) => post({ kind: 'event', event: 'enter', ref: message.ref, data }));
     }
     else if (message.cmd === 'start') start(message);
-    else if (message.cmd === 'cancel') cancel(message.runId);
+    else if (message.cmd === 'cancel') {
+      if (entering !== null) entering.cancelled = true;
+      cancel(message.runId);
+    }
     else if (message.cmd === 'skip') skip(message.runId);
   });
   // The worker learns of this frame at once (its port is open), so it can ask without waiting; and again on every new
@@ -222,7 +239,7 @@ function shown(element) {
 /** The first element an XPath names in the document (an entry's `xpath`), or null; never a throw. */
 function firstByXpath(xpath) {
   try {
-    return document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+    return document.evaluate(xpath, document, null, window.XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
   } catch {
     return null;
   }
@@ -247,12 +264,27 @@ function loaded(frame) {
   });
 }
 
+/** One `enter` at a time: one asked while another goes on answers as that one does, since two would press the control
+ *  twice (a second press closes Comeet's application). */
+function enterOnce() {
+  if (entering === null) {
+    const ticket = { cancelled: false, done: null };
+    ticket.done = enter(ticket).finally(() => {
+      if (entering === ticket) entering = null;
+    });
+    entering = ticket;
+  }
+  return entering.done;
+}
+
 /**
  * Opens the application where the page's site is in ENTRIES (see there): in the top frame alone, while no run goes on
- * and the application is not drawn yet, presses the site's control once (shown and enabled) and waits ENTER_WAIT_MS at
- * most for the application to be drawn and load. `pressed`: the control was pressed; `open`: the application shows.
+ * and the application is not drawn yet, waits ENTER_FIND_MS at most for the site's control to be drawn (shown and
+ * enabled), presses it once and waits ENTER_WAIT_MS at most for the application to be drawn and load. A cancel while it
+ * waits for the control ends the wait, unpressed (`ticket.cancelled`). `pressed`: the control was pressed; `open`: the
+ * application shows.
  */
-async function enter() {
+async function enter(ticket) {
   const none = { pressed: false, open: false };
   if (!isTop()) return none;
   let site = null;
@@ -264,10 +296,16 @@ async function enter() {
   const entry = typeof site === 'string' && Object.prototype.hasOwnProperty.call(ENTRIES, site) ? ENTRIES[site] : null;
   if (entry === null) return none;
   const application = () => document.querySelector(entry.open);
-  if (application() !== null) return { pressed: false, open: true };
-  const running = globalThis[DRIVER_KEY]?.probe?.().running === true;
-  const control = entry.xpath ? firstByXpath(entry.xpath) : document.querySelector(entry.control);
-  if (running || !shown(control) || control.disabled) return none;
+  const controlOf = () => (entry.xpath ? firstByXpath(entry.xpath) : document.querySelector(entry.control));
+  let control = null;
+  for (let waited = 0; ; waited += ENTER_POLL_MS) {
+    if (application() !== null) return { pressed: false, open: true };
+    if (ticket.cancelled || globalThis[DRIVER_KEY]?.probe?.().running === true) return none;
+    control = controlOf();
+    if (shown(control) && !control.disabled) break;
+    if (waited >= ENTER_FIND_MS) return none;
+    await wait(ENTER_POLL_MS);
+  }
   control.click();
   for (let waited = 0; waited < ENTER_WAIT_MS; waited += ENTER_POLL_MS) {
     const frame = application();

@@ -1397,6 +1397,10 @@ const FACEBOOK = /^(?:your\s+)?facebook(?:\s+(?:profile|page|url|link|username|u
  *  beside its Email; SmartRecruiters' "Confirm your email", SuccessFactors' "Retype Email Address" alike): the email
  *  typed again, anchored, so a code sent to the email ("Email verification code") is never it. */
 const EMAIL_AGAIN = /^(?:please\s+)?(?:confirm|verify|re\s?enter|re\s?type|repeat)\s+(?:your\s+)?e\s?mail(?:\s+address)?(?:\s+again)?$|^e\s?mail(?:\s+address)?\s+(?:verification|confirmation|again)$/;
+/** API 10 (2026-12-07, RippleHire's application at Mphasis: a required "Email ID", the Indian-English name of an email
+ *  address, which label.email never read, so the person's email was left for them): the email itself, anchored, so
+ *  another's ("Email ID of your referrer") or an employee number is never it. */
+const EMAIL_ID = /^(?:your\s+)?(?:personal\s+)?e\s?mail\s+id$/;
 
 /** A jr6 label rule: its pattern, the category (or none, for a section or kind it does not fit). */
 interface Jr6Rule {
@@ -1460,6 +1464,8 @@ const JR6_RULES: readonly Jr6Rule[] = [
   { id: 'label.facebook', re: FACEBOOK, category: 'links.facebook', strength: 'strong' },
   // jr8 ICIMS: the email typed again is the email, never the AI's.
   { id: 'label.email-again', re: EMAIL_AGAIN, category: 'contact.email', strength: 'strong' },
+  // API 10 RippleHire: "Email ID" is the email.
+  { id: 'label.email-id', re: EMAIL_ID, category: 'contact.email', strength: 'strong' },
 ];
 
 /** The first jr6 rule that reads `text` on a field of this kind, or null. */

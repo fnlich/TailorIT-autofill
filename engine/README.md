@@ -60,12 +60,19 @@ the person's Next and Submit modes, the agent's skips, and the TailorIT agent an
    `shouldSkipAutofillIframeSrc`) are filled by the engine on its own (`service.ts fill`). For each, the worker begins a
    run exactly as `run/begin` does. Not at a page whose application frame shows only a way in.
 4. Panel presses only, before 3: the worker asks the top frame's driver to `enter` (`ENGINE_ENTER_MS`). Where the
-   page's site (`getTargetName`) is in `ENTRIES` (`entries/content.js`) and no run is going on, the driver presses that
-   site's own control once, if it is shown and enabled and the application is not drawn yet. It then waits for the
-   application to be drawn and load, and the worker reads the tab's frames again for it (`ENGINE_ENTER_FRAMES_MS`).
-   The one entry so far is Comeet (2026-12-06): a posting on www.comeet.com draws its application iframe only once its
-   "Apply for this job" (`button#showApplyForm`) is pressed, and the reference's Comeet filler fills only that frame. A
-   second press closes the application, so the control is never pressed while it shows.
+   page's site (`getTargetName`) is in `ENTRIES` (`entries/content.js`) and no run is going on, the driver waits for
+   that site's own control to be drawn (`ENTER_FIND_MS`; a Cancel meanwhile ends the wait, unpressed) and presses it
+   once, if it is shown and enabled and the application is not drawn yet. It then waits for the application to be drawn
+   and load, and the worker reads the tab's frames again for it (`ENGINE_ENTER_FRAMES_MS`). One `enter` runs at a time.
+   The entries:
+   - Comeet (2026-12-06): a posting on www.comeet.com draws its application iframe only once its "Apply for this job"
+     (`button#showApplyForm`) is pressed, and the reference's Comeet filler fills only that frame. A second press closes
+     the application, so the control is never pressed while it shows.
+   - GoHire (2026-12-07): a posting on jobs.gohire.io draws its application in an app.gohire.io/widget/ iframe only once
+     its "Apply Now" is pressed (the reference's own XPath, `xpath`).
+   - RippleHire (2026-12-07): the reference's filler presses a posting's Apply (`button#btn-apply`) only while it reads
+     "Apply now"; a tenant's own words differ (Mphasis's "APPLY"), so the entry presses it by its id. The posting draws
+     it about 9 s after its page loads, hence the wait for the control.
 
 ## Steps of a run
 
