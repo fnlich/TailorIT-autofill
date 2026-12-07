@@ -1,9 +1,9 @@
 import '../shared/zod-setup';
 import { defineBackground } from 'wxt/utils/define-background';
-import { handleReferenceMessage } from '../../engine/dist/background.js';
+import { engineSupportsAddress, handleReferenceMessage } from '../../engine/dist/background.js';
 import { startWorker } from '../background';
 
 export default defineBackground(() => {
   // The autofill engine's own browser-only handlers (engine/README.md), handed to the worker.
-  startWorker({ engineReference: handleReferenceMessage });
+  startWorker({ engineReference: handleReferenceMessage, engineSupports: engineSupportsAddress });
 });

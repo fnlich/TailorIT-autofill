@@ -1,6 +1,6 @@
 /*
  * The Phase 6 review's findings on the worker side, end to end in Node: Save my answer for free text after a worker
- * restart (E5), a row counted once per run (E8), the lookup's stored posting text never in a draft (E11), Save my
+ * restart (E5), the lookup's stored posting text never in a draft (E11), Save my
  * answer screening the question's section and the answer's own words (T6-1), and the planner's pass-through of the
  * reveal edges and the savable keys (E2, T6-1). The core is scripted where it decides nothing here.
  */
@@ -12,9 +12,7 @@ import type { FieldKey, FieldSpec } from '../core/types/field';
 import { DEFAULT_SETTINGS } from '../core/types/settings';
 import type { UntrustedText } from '../core/types/text';
 import { bundledVocab } from '../core/vocab/bundled.testkit';
-import type { FrameReport } from '../shared/report';
 import type { CoreFunctions } from './core';
-import { TELEMETRY_COUNTED_KEY } from './telemetry';
 import {
   beginRun, contentSender, fieldSpec, frameReport, goldens, pageSender, restartTestWorker, sentToFrames, skippedRow,
   startTestWorker, tokenRecord, typeOfSent, type TestWorker,
@@ -69,35 +67,6 @@ describe('E5: Save my answer for free text after a worker restart', () => {
     expect(await again.deliver({ v: 1, type: 'panel/saveAnswer', tabId: 7, frameId: 0, fieldKey: free.key }, PANEL))
       .toEqual({ ok: true, data: { outcome: 'company-unknown' } });
     expect(again.tailorit.count(PUT)).toBe(0);
-  });
-});
-
-describe('E8: a row is counted once per run', () => {
-  type Row = FrameReport['fields'][number];
-  const written = (key: string): Row => ({ key, label: `Label ${key}`, kind: 'text', category: 'contact.email',
-    section: 'contact', required: true, status: 'verified', provenance: 'profile', matcherStage: 'not-applicable',
-    confidence: 1, reason: 'ok', wrote: true, verification: 'verified', needsUserAction: false });
-  const total = async (worker: TestWorker) => ((await worker.deliver({ v: 1, type: 'telemetry/get' },
-    pageSender('options.html'))) as { data: { counts: Array<{ count: number }> } }).data.counts
-    .reduce((sum, count) => sum + count.count, 0);
-
-  it('counts a step the person comes Back to once, and once more after a worker restart', async () => {
-    const worker = await startTestWorker({ token: tokenRecord() });
-    await worker.deliver({ v: 1, type: 'settings/save', settings: { ...DEFAULT_SETTINGS, telemetry: { optIn: true } } },
-      pageSender('options.html'));
-    const runId = await beginRun(worker);
-    const put = (target: TestWorker, fields: Row[], index: number) => target.deliver({ v: 1, type: 'report/put', runId,
-      report: frameReport(runId, 0, { fields, step: { index } }) }, contentSender());
-    await put(worker, [written('workday|a|email|none|0')], 0);
-    await put(worker, [written('workday|b|phone|none|0')], 1);
-    await put(worker, [written('workday|a|email|none|0')], 0);
-    expect(await total(worker)).toBe(2);
-    const again = await restartTestWorker(worker);
-    await put(again, [written('workday|b|phone|none|0')], 1);
-    expect(await total(again)).toBe(2);
-    // Keys only.
-    expect(JSON.stringify((await fakeBrowser.storage.session.get(TELEMETRY_COUNTED_KEY))[TELEMETRY_COUNTED_KEY]))
-      .not.toContain('Label');
   });
 });
 

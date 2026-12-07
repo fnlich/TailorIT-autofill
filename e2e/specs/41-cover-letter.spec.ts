@@ -201,8 +201,11 @@ test.describe('cover letters', () => {
     expect(letter).toMatchObject({ category: 'file.coverLetter', status: 'verified', reason: 'cover-letter-written', wrote: true });
     const panel = await ext.reportPage(tabId);
     await panel.bringToFront();
-    // No row on the card: the letter is the review's.
-    await expect(panel.locator('[data-job-letter]')).toHaveCount(0);
+    // 2026-12-06: the Cover Letter card says TailorIT holds the letter the fill wrote for this job; the preview here is
+    // the review row's, the run's own letter.
+    const card = panel.locator('[data-job-letter]');
+    await expect(card).toHaveAttribute('data-letter-state', 'ready');
+    await expect(card.locator('[data-letter-label]')).toHaveText(COPY.docCards.letterStates.written);
     const drawn = panel.locator(`li[data-field-key="${letter.key}"]`);
     await expect(drawn).toHaveAttribute('data-file', 'coverLetter');
     const written = (await bodies()).filter((body) => body.generate === true).length;

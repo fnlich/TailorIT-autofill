@@ -4,8 +4,10 @@
  * (v3.9.2: step 1's pairs at once under its one consent line, the notice folded, then Waiting…; step 2's opens
  * TailorIT's Settings › Autofill in a new tab, and the check is read again as the person comes back), Start applying
  * grey until both are done; a panel that opens complete goes straight to the main view, one completed during the
- * session shows both ticks and Start applying. v3.9.2: the Autofill tab's red strips (no resume, AI used up). The Settings view in place of everything under the head: ✕ back, Save grey until something
- * changed, Save with its base, ✕ discarding, Autofill information opening the editor whose Back returns there.
+ * session shows both ticks and Start applying. v3.9.2: the Autofill tab's red strips (no resume, AI used up). The
+ * Settings view in place of everything under the head: ✕ back, Save grey until something changed, Save with its base,
+ * ✕ discarding; 2026-12-06: the connection, Autofill Information (a dialog over it, closed by ✕, Escape or a click
+ * outside), Autofill Settings as switches and boxes, Queue Settings.
  */
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,7 +15,7 @@ import { PROFILE_RECHECK_MS } from './profile-check';
 import { COPY } from '../../shared/copy';
 import { adoptPageStyles } from '../page/styles';
 import {
-  authStatus, button, click, completeProfile, createFakeWorker, formPage, frameReport, mount, row, SEEN_AT_ONCE, settle,
+  authStatus, click, completeProfile, createFakeWorker, formPage, frameReport, mount, row, SEEN_AT_ONCE, settle,
   unmountAll, type FakeWorker,
 } from '../ui.testkit';
 import { Panel } from './Panel';
@@ -222,10 +224,10 @@ describe('the set-up view (v4 ui)', () => {
   });
 });
 
-describe('the Settings view (v4 ui)', () => {
+describe('the Settings view (v4 ui; 2026-12-06: switches and boxes)', () => {
   afterEach(() => unmountAll());
 
-  it('replaces everything under the head; ✕ returns to the main view', async () => {
+  it('replaces everything under the head: the connection, Autofill Information, Autofill Settings, Queue Settings; ✕ returns', async () => {
     const worker = createFakeWorker();
     worker.script.reports.set(5, [frameReport(0, { fields: [row('a')] })]);
     const root = await open(worker);
@@ -235,14 +237,28 @@ describe('the Settings view (v4 ui)', () => {
     expect(viewOf(root)).toBe('settings');
     expect(root.querySelector('.tia-settings__heading')?.textContent).toBe(COPY.settingsView.heading);
     expect(root.querySelector('li[data-field-key], .tia-cta[data-main-action], [data-ask]')).toBeNull();
-    // Jobright's groups, each title with its "?" holding its explanation.
-    // v1.5 QX (PLAN decision 10): the modes under Autofill Settings, after Queue Settings.
-    const titles = [...root.querySelectorAll('[data-settings-section="autofill"] .tia-mode__name')]
-      .map((name) => name.textContent);
-    expect(titles.slice(0, 2)).toEqual([COPY.options.modes.afterPageTurn.name, COPY.options.modes.view.name]);
+    // The owner's order, and no All Settings link any more.
+    expect([...root.querySelectorAll<HTMLElement>('.tia-settings__body > [data-settings-section]')]
+      .map((section) => section.dataset.settingsSection)).toEqual(['connection', 'autofill-info', 'autofill', 'queue']);
+    expect(root.querySelector('a[data-open-settings]')).toBeNull();
+    expect(root.querySelector('[data-settings-section="connection"]')?.textContent)
+      .toContain(COPY.settingsView.connectedWith('Morgan Lee'));
+    // A Manual/Auto choice: its name and "?", then the hand, a switch (on is Auto) and the robot.
     const afterPageTurn = root.querySelector('[data-setting-group="modes.afterPageTurn"]')!;
+    expect(afterPageTurn.querySelector('.tia-setrow__name')?.textContent).toBe(COPY.options.modes.afterPageTurn.name);
     expect(afterPageTurn.querySelector('[role="tooltip"]')?.textContent).toBe(COPY.options.modes.afterPageTurn.help);
-    expect(afterPageTurn.getAttribute('role')).toBe('radiogroup');
+    const sides = [...afterPageTurn.querySelectorAll<HTMLElement>('.tia-modeswitch > *')]
+      .map((part) => part.dataset.side ?? part.getAttribute('role'));
+    expect(sides).toEqual(['manual', 'switch', 'auto']);
+    expect(afterPageTurn.querySelector<HTMLInputElement>('input[data-setting="modes.afterPageTurn"]')!.checked).toBe(true);
+    expect(root.querySelector<HTMLInputElement>('input[data-setting="modes.next"]')!.checked).toBe(false);
+    // Every other setting a box named for what it does when ticked.
+    const view = root.querySelector<HTMLInputElement>('input[data-setting="view"]')!;
+    expect([view.type, view.checked]).toEqual(['checkbox', true]);
+    // The groups, each under its title.
+    expect([...root.querySelectorAll<HTMLElement>('[data-settings-section="autofill"] [data-setting-section]')]
+      .map((group) => group.dataset.settingSection))
+      .toEqual(['filling', 'panel', 'answers', 'consents', 'auto-apply', 'tailorit', 'data']);
     await click(root.querySelector('button[data-action="close-settings"]'));
     expect(viewOf(root)).toBe('main');
     expect(root.querySelector('li[data-field-key="a"]')).not.toBeNull();
@@ -256,8 +272,9 @@ describe('the Settings view (v4 ui)', () => {
     const save = () => root.querySelector<HTMLButtonElement>('button[data-action="save-settings"]')!;
     expect([save().textContent, save().disabled]).toEqual([COPY.settingsView.save, true]);
     const base = structuredClone(worker.script.settings);
-    await click(root.querySelector('input[data-setting="view.minimized"]'));
-    await click(root.querySelector('input[data-setting="modes.afterPageTurn.manual"]'));
+    await click(root.querySelector('input[data-setting="view"]'));
+    await click(root.querySelector('input[data-setting="modes.afterPageTurn"]'));
+    await click(root.querySelector('input[data-setting="llm.drafts"]'));
     expect(save().disabled).toBe(false);
     // Nothing is sent before Save.
     expect(worker.sentOfType('settings/save')).toEqual([]);
@@ -265,11 +282,10 @@ describe('the Settings view (v4 ui)', () => {
     const sent = worker.sentOfType('settings/save');
     expect(sent).toHaveLength(1);
     expect(sent[0]!.base).toEqual(base);
-    expect(sent[0]!.settings).toMatchObject({ view: 'minimized', modes: { afterPageTurn: 'manual' } });
+    expect(sent[0]!.settings).toMatchObject({ view: 'minimized', modes: { afterPageTurn: 'manual' },
+      llm: { drafts: false } });
     expect(root.querySelector('.tia-settings__note')?.textContent).toBe(COPY.settingsView.saved);
     expect(save().disabled).toBe(true);
-    // v5 p1-panel: the view setting no longer folds the lists (it is whether the on-page sidebar opens by itself); the
-    // progress sheet folds itself (Sheet.tsx).
     await click(root.querySelector('button[data-action="close-settings"]'));
     expect(root.querySelector('li[data-field-key="a"]')).not.toBeNull();
   });
@@ -278,40 +294,62 @@ describe('the Settings view (v4 ui)', () => {
     const worker = createFakeWorker();
     const root = await open(worker);
     await click(root.querySelector('button[data-panel-settings]'));
-    await click(root.querySelector('input[data-setting="modes.next.auto"]'));
-    expect(root.querySelector<HTMLInputElement>('input[data-setting="modes.next.auto"]')!.checked).toBe(true);
+    await click(root.querySelector('input[data-setting="modes.next"]'));
+    expect(root.querySelector<HTMLInputElement>('input[data-setting="modes.next"]')!.checked).toBe(true);
     await click(root.querySelector('button[data-action="close-settings"]'));
     await click(root.querySelector('button[data-panel-settings]'));
-    expect(root.querySelector<HTMLInputElement>('input[data-setting="modes.next.manual"]')!.checked).toBe(true);
+    expect(root.querySelector<HTMLInputElement>('input[data-setting="modes.next"]')!.checked).toBe(false);
     expect(root.querySelector<HTMLButtonElement>('button[data-action="save-settings"]')!.disabled).toBe(true);
     expect(worker.sentOfType('settings/save')).toEqual([]);
   });
 
-  it('opens Autofill information in the editor, whose Back returns to the Settings view', async () => {
+  it('opens Autofill Information as a dialog over Settings, closed by ✕, Escape or a click outside it', async () => {
     const worker = createFakeWorker();
     const root = await open(worker);
     await click(root.querySelector('button[data-panel-settings]'));
     const row = root.querySelector<HTMLButtonElement>('.tia-settings button[data-open-profile]')!;
-    expect(row.textContent).toBe(COPY.settingsView.autofillInfo);
-    await click(row);
-    expect(viewOf(root)).toBe('editor');
-    await settle();
-    await click(button(root, COPY.profile.back));
-    expect(viewOf(root)).toBe('settings');
-    expect(root.querySelector('a[data-open-settings]')?.getAttribute('href')).toBe('chrome-extension://memory-extension/options.html');
+    expect([row.textContent, row.getAttribute('aria-haspopup')]).toEqual([COPY.settingsView.autofillInfo, 'dialog']);
+    const dialog = () => root.querySelector<HTMLElement>('[data-modal="autofill-info"]');
+    for (const close of ['button', 'escape', 'scrim'] as const) {
+      await click(row);
+      await settle();
+      // 2026-12-06: a native modal <dialog> (the top layer: over the page in the sidebar).
+      expect(dialog()?.matches('dialog:modal')).toBe(true);
+      // The Settings view stays under it.
+      expect(viewOf(root)).toBe('settings');
+      expect(root.querySelector('main')?.hasAttribute('data-info-open')).toBe(true);
+      if (close === 'button') await click(dialog()!.querySelector('button[data-profile-action="close"]'));
+      if (close === 'scrim') await click(dialog()!.querySelector('[data-modal-scrim]'));
+      if (close === 'escape') {
+        await act(async () => {
+          dialog()!.querySelector('[data-dialog-box]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape',
+            bubbles: true }));
+        });
+        await settle();
+      }
+      expect(dialog(), close).toBeNull();
+      expect(viewOf(root)).toBe('settings');
+      expect(root.querySelector('main')?.hasAttribute('data-info-open')).toBe(false);
+    }
   });
 
-  it('holds Sign-in Auto disabled, saying why in its "?", and offers no "Ask me" and no draft confirmation', async () => {
+  it('holds Sign-in Auto off, saying why in its "?", and offers the AI switches with no "Ask me" and no draft confirmation', async () => {
     const worker = createFakeWorker();
     const root = await open(worker);
     await click(root.querySelector('button[data-panel-settings]'));
     const signIn = root.querySelector('[data-setting-group="modes.signIn"]')!;
-    expect(signIn.querySelector<HTMLInputElement>('input[data-setting="modes.signIn.auto"]')!.disabled).toBe(true);
+    expect(signIn.getAttribute('data-mode-blocked')).toBe('auto');
+    expect(signIn.querySelector<HTMLInputElement>('input[data-setting="modes.signIn"]')!.disabled).toBe(true);
     expect(signIn.querySelector('[role="tooltip"]')?.textContent)
       .toBe(`${COPY.options.modes.signIn.help} ${COPY.options.modes.signIn.needsPassword}`);
-    expect(root.querySelector('[data-setting^="llm."], [data-setting="offerToSaveAnswers"]')).toBeNull();
+    // 2026-12-06: the AI switches moved here from the options page.
+    for (const name of ['llm.tiebreak', 'llm.classify', 'llm.drafts', 'llm.answers', 'llm.whenForbidden']) {
+      expect(root.querySelector(`input[data-setting="${name}"]`), name).not.toBeNull();
+    }
+    expect(root.querySelector('[data-setting="llm.confirmDrafts"], [data-setting="offerToSaveAnswers"]')).toBeNull();
     expect(root.textContent).not.toContain(COPY.options.ai.whenForbidden.ask);
     expect(root.textContent).not.toContain(COPY.options.ai.confirmDrafts);
+    expect(root.querySelector('[data-ai-never]')?.textContent).toBe(COPY.options.ai.never);
   });
 });
 

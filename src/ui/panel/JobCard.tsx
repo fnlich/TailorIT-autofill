@@ -1,50 +1,53 @@
 /*
  * The side panel's job card (v2; v4 ui in Jobright's layout, the owner's screenshots 2 and 3): what TailorIT knows of
- * the job in the tab's form. Presentational: the view comes in (job.ts), and Add and the job's choice go out as
- * callbacks.
+ * the job in the tab's form. Presentational: the view comes in (job.ts), and Add goes out as a callback.
  *
  * - The job: a square tile with the company's initial, the company (bold) and under it its industry (grey; none when
- *   TailorIT names none), the match pill on the right ("75%", its outline filled to the percentage; pointing at it or
- *   focusing it shows "9 of 12 keywords in this posting are in your resume…" in a black bubble, also its description
- *   for a screen reader); the title, bold and large, with an "Applied" badge from the tracker's Applied on; then "2 days
- *   ago · Austin, TX" (the posting's date and its location). No chips and no "Already in your tracker" sentence (D1:
- *   the badge says it). Under it, "Not this job?" opens "Autofill for another job" (AnotherJob.tsx).
- * - Not found: the tile "?", "Not in your TailorIT jobs"; under the card, "+ Add this job in one click", a mint pill
- *   with a sparkle (screenshot 2), where TailorIT can add from this site (`addable`), and what came of it.
+ *   TailorIT names none); the title, bold and large, with an "Applied" badge from the tracker's Applied on; then "2 days
+ *   ago · $120k - $150k/yr · Austin, TX". No chips and no "Already in your tracker" sentence (D1: the badge says it).
+ * - Not found: "+ Add this job in one click", a mint pill with a sparkle (screenshot 2), where TailorIT can add from
+ *   this site (`addable`), and what came of it.
  * - Loading (a busy skeleton), and unavailable.
+ * - MatchRing, the match pill ("75%", its outline filled to the percentage; pointing at it or focusing it shows "9 of
+ *   12 keywords in this posting are in your resume…" in a black bubble), drawn by the Resume card.
  *
- * ResumeLine (v4 ui): "Résumé: Backend resume · Preview · Edit · Change", before the first run (the panel shows it), with
- * the account's resumes to choose from and "Apply without resume" (v3 Phase 3b) under Change (ResumePicker, which the
- * review's résumé row offers after a run). v1.4 F (PLAN decision 17): Preview opens the full-window preview page (an
- * extension page, never the job page) and Edit TailorIT's editor, each in a tab of its own (panel/openDocument); the
- * tailoring's row (tailor.tsx) comes under the line.
+ * 2026-12-06 (the owner's spec for the Autofill tab: "top: company logo, company name, job title, post date, salary,
+ * location (if this job link is not registered on tailorit server, only show `Add with 1-click` button)"):
+ * - the meta line names the salary too (TailorIT's display text); the tile holds the company's initial, as TailorIT's
+ *   lookup sends no logo;
+ * - the match moved to the Resume card (DocumentCards.tsx), under the resume it scores;
+ * - a job TailorIT does not have shows no card: only "+ Add This Job In One Click" where TailorIT can add from the
+ *   page (`addable`), and what came of it;
+ * - the résumé line went to the Resume card, which offers Change's picker (ResumePicker, here: the review's résumé
+ *   row offers it after a run too).
  *
  * v3.0 FIX-EXT (REQ-1): the job's source credit under its date and location, "Source: Himalayas" (credit.tsx), when
  * the source's terms ask for one.
  *
  * v3.0 X1-EXT (autofill API 9; background/closed-check.ts, closed-reports.ts), for a job TailorIT shows as open: "This
  * posting looks closed." when the extension's look in the page found a closed sign, then "Reported to TailorIT." when it
- * went by itself, or the Report as closed button; "You reported this posting as closed." once the person did (or
- * TailorIT says this account did); Report as closed as a quiet link under the card at any other time it may be offered
- * (`reportable`); and, for a job held for review, "Only you see this job in TailorIT until it is approved."
+ * went by itself; "You reported this posting as closed." once TailorIT says this account did; and, for a job held for
+ * review, "Only you see this job in TailorIT until it is approved."
+ *
+ * 2026-12-06 (the owner: "Remove `Not This Job?` and `Report as Closed`. If the job on link is expired, extension will
+ * report it automatically"): the card offers neither "Not this job?" ("Autofill for another job") nor Report as closed,
+ * under it or after "This posting looks closed.": a closed posting is reported by itself (Settings, "Report closed jobs
+ * to TailorIT automatically", on unless turned off).
  *
  * It never shows an id, an address, the posting text or a file name: the card holds none (the credit's link is the
  * job's source's own). The resume's title is the
  * person's own and may be their name; it is shown on purpose, as the resume the fill attaches.
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AUTOFILL_TRACKER_STATUSES } from '../../contract/tailorit/lookup';
 import type {
-  AddJobOutcome, JobCard as Card, PanelJobSearchAnswer, ResumeListAnswer,
+  AddJobOutcome, JobCard as Card, ResumeListAnswer,
 } from '../../messaging/schemas';
 import { COPY } from '../../shared/copy';
 import { Icon } from '../brand/Icon';
-import { AnotherJob } from './AnotherJob';
 import type { JobView } from './job';
 import { postedDaysAgo } from './posted';
-import { DocumentLinks } from './tailor';
 import { dayLabel, folderOf, foldersOf, type ResumeFolder } from './resume-folders'; // v1.5 X
-import type { ReportClosedAnswer, TailorKind } from '../../messaging/page-schemas';
 import { API9_COPY } from '../options/copy-api9'; // v3.0 X1-EXT
 import { CreditLine } from './credit'; // v3.0 FIX-EXT (REQ-1)
 
@@ -77,11 +80,6 @@ export function matchBandOf(percentage: number): MatchBand {
 export interface JobCardActions {
   /** Add this job to TailorIT. */
   onAdd(): void;
-  /** v3 Phase 3b: "Autofill for another job"'s search and choice (absent: not offered). */
-  searchJobs?(query: string): Promise<PanelJobSearchAnswer | null>;
-  chooseJob?(ref: string | null): void;
-  /** v3.0 X1-EXT: Report as closed (absent: not offered). */
-  onReportClosed?(): void;
 }
 
 export interface JobCardProps extends JobCardActions {
@@ -92,11 +90,6 @@ export interface JobCardProps extends JobCardActions {
   outcome: AddJobOutcome | null;
   /** The clock (ms), for "2 days ago". */
   now: number;
-  /** A run works: "Not this job?" waits until it rests. */
-  working?: boolean;
-  /** v3.0 X1-EXT: Report as closed is on its way, and what came of the last one (null: none for this page). */
-  reporting?: boolean;
-  reportOutcome?: ReportClosedAnswer | null;
 }
 
 export function JobCard(props: JobCardProps) {
@@ -136,89 +129,68 @@ export function JobCard(props: JobCardProps) {
   return <AnsweredCard {...props} card={view.card} />;
 }
 
-/** "2 days ago · Austin, TX": the posting's date and its location, each when known; null for neither. */
+/** "2 days ago · $120k - $150k/yr · Austin, TX": the posting's date, its salary (2026-12-06) and its location, each when
+ *  known; null for none. */
 function metaOf(job: NonNullable<Answered['job']>, now: number): string | null {
-  const parts = [job.postedAt === null ? '' : COPY.mainView.ago(postedDaysAgo(job.postedAt, now)), job.location.trim()]
-    .filter((part) => part !== '');
+  const parts = [job.postedAt === null ? '' : COPY.mainView.ago(postedDaysAgo(job.postedAt, now)),
+    (job.salary ?? '').trim(), job.location.trim()].filter((part) => part !== '');
   return parts.length === 0 ? null : parts.join(' · ');
 }
 
-function AnsweredCard({ card, adding, outcome, now, onAdd, working = false, searchJobs, chooseJob, onReportClosed,
-  reporting = false, reportOutcome = null }: JobCardProps & { card: Answered }) {
+function AnsweredCard({ card, adding, outcome, now, onAdd }: JobCardProps & { card: Answered }) {
   const { job, tracked } = card;
+  const outcomeLine = outcome !== null
+    && <p className="tia-job__note" role="status" data-job-outcome={outcome}>{COPY.job.addOutcomes[outcome]}</p>;
+  // 2026-12-06: a job TailorIT does not have: Add alone, where TailorIT can add from the page (module header).
+  if (job === null) {
+    return (
+      <section className="tia-jobcol" data-job-card="" data-job-state="not-found" aria-label={COPY.job.region}>
+        {card.addable && (
+          <div className="tia-addjob">
+            <button type="button" className="tia-addpill" disabled={adding} data-job-action="add" onClick={onAdd}>
+              {adding ? <Icon name="spinner" size={16} className="tia-icon tia-spin" /> : <Icon name="plus" size={16} />}
+              {adding ? COPY.job.adding : COPY.mainView.addJob}
+              <Icon name="sparkle" size={18} className="tia-icon tia-addpill__spark" />
+            </button>
+          </div>
+        )}
+        {outcomeLine}
+      </section>
+    );
+  }
   const applied = tracked !== null && tracked.status >= APPLIED_STATUS;
-  const ok = card.match?.state === 'ok' ? card.match : null;
-  const industry = job?.industry?.trim() ?? '';
-  const meta = job === null ? null : metaOf(job, now);
+  const industry = job.industry?.trim() ?? '';
+  const meta = metaOf(job, now);
   return (
-    <section className="tia-jobcol" data-job-card="" data-job-state={job === null ? 'not-found' : 'found'}
-      aria-label={COPY.job.region}>
+    <section className="tia-jobcol" data-job-card="" data-job-state="found" aria-label={COPY.job.region}>
       <div className="tia-job">
         <div className="tia-job__top">
-          <span className={`tia-job__tile${job === null ? ' tia-job__tile--unknown' : ''}`} aria-hidden="true">
-            {job === null ? '?' : [...job.company.trim()][0]?.toUpperCase() ?? '?'}
-          </span>
+          <span className="tia-job__tile" aria-hidden="true">{[...job.company.trim()][0]?.toUpperCase() ?? '?'}</span>
           <span className="tia-job__who">
-            <span className="tia-job__company" title={job?.company}>{job === null ? COPY.job.notFound : job.company}</span>
+            <span className="tia-job__company" title={job.company}>{job.company}</span>
             {industry !== '' && <span className="tia-job__industry" data-job-industry="">{industry}</span>}
           </span>
-          {ok !== null && <MatchRing percentage={ok.percentage} matched={ok.matchedCount} total={ok.total} />}
         </div>
-        {job !== null && (
-          <p className="tia-job__title">
-            {job.title}
-            {applied && (
-              <span className="tia-job__applied" data-job-applied="">
-                <Icon name="tick" size={12} className="tia-icon" />
-                {COPY.job.applied}
-              </span>
-            )}
-          </p>
-        )}
-        {meta !== null && <p className="tia-job__meta" data-job-meta="">{meta}</p>}
-        {job !== null && <CreditLine credit={job.credit} className="tia-job__credit" />}
-        {job !== null && !job.closed && (
-          <ClosedLines card={card} reporting={reporting} {...(onReportClosed === undefined ? {} : { onReport: onReportClosed })} />
-        )}
-        {searchJobs !== undefined && chooseJob !== undefined && !working && (
-          <div className="tia-job__foot">
-            <AnotherJob search={searchJobs} choose={chooseJob} chosen={card.chosen === true} />
-          </div>
-        )}
-        {/* v3.0 X1-EXT: Report as closed, at any time it may be offered and nothing closed was seen or reported. */}
-        {job !== null && !job.closed && card.reportable === true && card.closedSeen !== true && card.reported === undefined
-          && onReportClosed !== undefined && (
-          <div className="tia-job__foot">
-            <button type="button" className="tia-linkbutton" data-job-action="report-closed" disabled={reporting}
-              onClick={onReportClosed}>{reporting ? API9_COPY.card.reporting : API9_COPY.card.report}</button>
-          </div>
-        )}
-      </div>
-      {job === null && card.addable && (
-        <div className="tia-addjob">
-          <button type="button" className="tia-addpill" disabled={adding} data-job-action="add" onClick={onAdd}>
-            {adding ? <Icon name="spinner" size={16} className="tia-icon tia-spin" /> : <Icon name="plus" size={16} />}
-            {adding ? COPY.job.adding : COPY.mainView.addJob}
-            <Icon name="sparkle" size={18} className="tia-icon tia-addpill__spark" />
-          </button>
-        </div>
-      )}
-      {outcome !== null && <p className="tia-job__note" role="status" data-job-outcome={outcome}>{COPY.job.addOutcomes[outcome]}</p>}
-      {/* v3.0 X1-EXT: what came of Report as closed (its card line says 'reported' already); TailorIT's own words for
-          its daily cap. */}
-      {reportOutcome !== null && reportOutcome.outcome !== 'reported' && (
-        <p className="tia-job__note" role="status" data-report-outcome={reportOutcome.outcome}>
-          {reportOutcome.outcome === 'limited' && reportOutcome.message !== undefined && reportOutcome.message.trim() !== ''
-            ? reportOutcome.message : API9_COPY.card.outcomes[reportOutcome.outcome]}
+        <p className="tia-job__title">
+          {job.title}
+          {applied && (
+            <span className="tia-job__applied" data-job-applied="">
+              <Icon name="tick" size={12} className="tia-icon" />
+              {COPY.job.applied}
+            </span>
+          )}
         </p>
-      )}
+        {meta !== null && <p className="tia-job__meta" data-job-meta="">{meta}</p>}
+        <CreditLine credit={job.credit} className="tia-job__credit" />
+        {!job.closed && <ClosedLines card={card} />}
+      </div>
+      {outcomeLine}
     </section>
   );
 }
 
-/** v3.0 X1-EXT: the card's lines about a closed posting and a held job, with Report as closed after "This posting looks
- *  closed." when it did not go by itself. */
-function ClosedLines({ card, reporting, onReport }: { card: Answered; reporting: boolean; onReport?: () => void }) {
+/** v3.0 X1-EXT: the card's lines about a closed posting and a held job (2026-12-06: no Report as closed among them). */
+function ClosedLines({ card }: { card: Answered }) {
   const words = API9_COPY.card;
   const yours = card.reported === 'person';
   const auto = card.reported === 'auto';
@@ -228,10 +200,6 @@ function ClosedLines({ card, reporting, onReport }: { card: Answered; reporting:
       {!yours && card.closedSeen === true && (
         <div className="tia-job__closed" data-job-closed={auto ? 'reported' : 'seen'}>
           <p className="tia-job__note">{auto ? `${words.looksClosed} ${words.reportedAuto}` : words.looksClosed}</p>
-          {!auto && card.reportable === true && onReport !== undefined && (
-            <button type="button" className="tia-button tia-button--quiet" data-job-action="report-closed"
-              disabled={reporting} onClick={onReport}>{reporting ? words.reporting : words.report}</button>
-          )}
         </div>
       )}
       {!yours && card.closedSeen !== true && auto && (
@@ -272,7 +240,7 @@ export function MatchRing({ percentage, matched, total }: { percentage: number; 
   );
 }
 
-/** What the résumé line asks the panel to do. */
+/** What Change's picker asks the panel to do (the Resume card's, and the review's résumé row's after a run). */
 export interface ResumeLineActions {
   /** The resumes the picker lists, or null when they could not be read. */
   loadResumes(): Promise<readonly ResumeItem[] | null>;
@@ -280,43 +248,6 @@ export interface ResumeLineActions {
   chooseResume(resumeId: string | null): void;
   /** v3 Phase 3b: "Apply without resume" (true), or attach one again (false). */
   setWithout?(without: boolean): void;
-  /** v1.4 F: Preview (a PDF's, in the full-window preview page) and Edit (TailorIT's editor); absent: neither. */
-  openDocument?(kind: TailorKind, how: 'preview' | 'edit'): void;
-}
-
-/** v4 ui: "Résumé: <label> · Preview · Edit · Change", the résumé a fill attaches, before the first run, with Change
- *  (the account's resumes and "Apply without resume": ResumePicker), for a PDF Preview, and Edit; v1.4 F: the
- *  tailoring's row under it (`children`). */
-export function ResumeLine({ card, loadResumes, chooseResume, setWithout, openDocument, children }: { card: Answered;
-  children?: ReactNode } & ResumeLineActions) {
-  const [picking, setPicking] = useState(false);
-  const pickerId = useId();
-  const { resume } = card;
-  const without = card.withoutResume === true;
-  const closePicker = useCallback(() => setPicking(false), []);
-  const label = without ? COPY.mainView.withoutResume : resume === null ? COPY.mainView.noResume : resume.label;
-
-  return (
-    <div className="tia-resumeline" data-job-resume="" data-without-resume={without ? '' : undefined}>
-      <p className="tia-resumeline__line">
-        <Icon name="doc" size={16} className="tia-icon tia-resumeline__icon" />
-        <span className="tia-resumeline__text">
-          {COPY.mainView.resume}{' '}
-          <strong className="tia-resumeline__label" data-resume-label="">{label}</strong>
-        </span>
-        {openDocument !== undefined && !without && resume !== null && (
-          <DocumentLinks kind="resume" preview={resume.fileKind === 'pdf'} onOpen={openDocument} />
-        )}
-        <button type="button" className="tia-linkbutton" aria-expanded={picking} aria-controls={pickerId}
-          data-job-action="change" onClick={() => setPicking((open) => !open)}>{COPY.job.change}</button>
-      </p>
-      {picking && (
-        <ResumePicker id={pickerId} card={card} loadResumes={loadResumes} chooseResume={chooseResume} onClose={closePicker}
-          {...(setWithout === undefined ? {} : { setWithout })} />
-      )}
-      {children}
-    </div>
-  );
 }
 
 // ── v1.5 X (PLAN decision 6): the list in folders (resume-folders.ts) ──

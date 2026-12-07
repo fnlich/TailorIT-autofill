@@ -1,7 +1,7 @@
 /*
  * v3 Phase 3b end to end, against the mock's version 3 routes:
- * - "Autofill for another job": the person's tracked jobs searched by the words they type, answered by reference; the
- *   job chosen is the card's (its lookup names it as `jobId`) and the fill's (run/begin's lookup too);
+ * - (2026-12-06, the owner: "Remove `Not This Job?`") the card offers no "Not this job?", and nothing searches the
+ *   person's tracked jobs;
  * - "Ask TailorIT to support this site" on a page Autofill does not work on: without the toolbar icon's grant the browser
  *   names no host, so the panel says so and nothing is sent;
  * - "Your autofill information": the profile editor reads the profile, saves from its revision (PUT /profile), names the
@@ -31,7 +31,7 @@ const bodies = async (route: string) => (await mock.requestsTo(route)).map((requ
 const WHY = 'Why do you want to work here?';
 
 test.describe('the side panel’s v3 Phase 3b', () => {
-  test('Autofill for another job: searched, chosen by reference, and the card’s and the fill’s job', async ({ extContext, connected: ext, routeLog }) => {
+  test('the card offers no "Not this job?", and nothing searches the tracked jobs (2026-12-06)', async ({ extContext, connected: ext, routeLog }) => {
     const url = `${at('a1')}/apply`;
     routeLog.serve({ [url]: FORM });
     const page = await extContext.newPage();
@@ -41,25 +41,11 @@ test.describe('the side panel’s v3 Phase 3b', () => {
     const panel = await ext.reportPage(tabId);
     const card = panel.locator('[data-job-card]');
     await expect(card).toHaveAttribute('data-job-state', 'found');
-    await panel.locator('button[data-job-action="another"]').click();
-    await expect(panel.locator('button[data-job-choice]')).toHaveCount(2);
-    const searched = await mock.requestsTo('GET /api/autofill/jobs/search');
-    expect(searched.map((request) => request.query)).toEqual(['?q=']);
-    // The words typed go in the query string; the jobs come back by reference only.
-    await panel.getByPlaceholder(COPY.job.another.placeholder).fill('payments');
-    await panel.getByRole('button', { name: COPY.job.another.label, exact: true }).click();
-    await expect(panel.locator('button[data-job-choice]')).toHaveCount(1);
-    expect((await mock.requestsTo('GET /api/autofill/jobs/search')).at(-1)!.query).toBe('?q=payments');
-    expect(await panel.locator('[data-job-choice]').getAttribute('data-job-choice')).toBe('j0');
-    await panel.locator('button[data-job-choice="j0"]').click();
-    await expect(card.locator('[data-job-chosen]')).toContainText(COPY.job.another.chosen);
-    await expect.poll(async () => (await bodies(LOOKUP)).at(-1)).toMatchObject({ jobId: 1077, includePostingText: false });
+    await expect(panel.locator('[data-job-action="another"], [data-another-job]')).toHaveCount(0);
+    await expect(card).not.toContainText('Not This Job?');
     await ext.fill(page);
     await ext.settled(tabId);
-    expect((await bodies(LOOKUP)).filter((body) => body.includePostingText === true).at(-1)).toMatchObject({ jobId: 1077 });
-    // Back to the page's own job.
-    await panel.locator('button[data-job-action="page-job"]').click();
-    await expect(card.locator('[data-job-chosen]')).toHaveCount(0);
+    expect(await mock.requestsTo('GET /api/autofill/jobs/search')).toEqual([]);
   });
 
   // v5 p1-rules (PLAN decision 10, like Jobright): every https and http page is granted at install, so the worker knows
@@ -67,17 +53,20 @@ test.describe('the side panel’s v3 Phase 3b', () => {
   // hint on a company's page instead), the panel's "Ask TailorIT to support this site" sends that host alone, on the
   // person's click.
   test('Ask TailorIT to support this site: the tab’s host alone, on the person’s click', async ({ extContext, connected: ext }) => {
-    const options = await ext.page();
-    await options.reload();
-    const toggle = options.locator('input[data-setting="sites.on"]');
+    const page = await extContext.newPage();
+    await page.goto('https://example.com/');
+    const tabId = await ext.tabIdOf(page);
+    const panel = await ext.reportPage(tabId);
+    // 2026-12-06: Company career sites is in the panel's Settings › Autofill Settings › TailorIT.
+    await panel.locator('button[data-panel-settings]').click();
+    const toggle = panel.locator('input[data-setting="sites.on"]');
     await expect(toggle).toBeChecked();
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     try {
-      const page = await extContext.newPage();
-      await page.goto('https://example.com/');
-      const tabId = await ext.tabIdOf(page);
-      const panel = await ext.reportPage(tabId);
+      await panel.locator('button[data-action="close-settings"]').click();
+      await page.reload();
+      await panel.reload();
       await expect(panel.locator('section[data-unsupported=""]')).toBeVisible();
       // v3.9.2 (E-7, E-8): one row, "Autofill Not Supported" and Submit Request; no list of sites.
       await expect(panel.locator('section[data-unsupported=""] .tia-unsupported-row'))
@@ -90,9 +79,8 @@ test.describe('the side panel’s v3 Phase 3b', () => {
       expect(sent.at(-1)).toEqual({ host: 'example.com' });
       await page.close();
     } finally {
-      await options.reload();
-      await options.locator('input[data-setting="sites.on"]').click();
-      await expect(options.locator('input[data-setting="sites.on"]')).toBeChecked();
+      // Back on, as the worker keeps it (Chrome already holds the sites: granted at install).
+      expect(await ext.data<{ on: boolean }>({ v: 1, type: 'sites/set', on: true })).toMatchObject({ on: true });
     }
   });
 
@@ -104,11 +92,12 @@ test.describe('the side panel’s v3 Phase 3b', () => {
     const tabId = await ext.tabIdOf(page);
     await ext.frameWithForm(tabId);
     const panel = await ext.reportPage(tabId);
-    // v4 ui: Settings (the gear) › Autofill information.
+    // v4 ui: Settings (the gear) › Autofill information; 2026-12-06: a dialog, "Anything else" under Preference.
     await panel.locator('button[data-panel-settings]').click();
     await panel.locator('[data-settings-view] button[data-open-profile]').click();
     const editor = panel.locator('[data-profile]');
     await expect(editor).toBeVisible();
+    await editor.locator('[data-info-tab="preference"]').click();
     const note = editor.getByRole('textbox', { name: COPY.profile.fields.anythingElse });
     await note.fill('I prefer remote work.\nMy visa expires in May.');
     await editor.locator('button[data-profile-save]').click();
@@ -120,8 +109,9 @@ test.describe('the side panel’s v3 Phase 3b', () => {
     expect((saved[0]!.profile as { anythingElse: string }).anythingElse).toBe('I prefer remote work.\nMy visa expires in May.');
     // The worker's copy went: a fill reads the profile again, at its new revision.
     const reads = (await mock.requestsTo('GET /api/autofill/profile')).length;
-    await editor.getByRole('button', { name: COPY.profile.back }).first().click();
-    // Back returns to the Settings view; its ✕ to the main view and its Autofill.
+    await editor.locator('button[data-profile-action="close"]').click();
+    await expect(editor).toHaveCount(0);
+    // Closing the dialog leaves the Settings view; its ✕ returns to the main view and its Autofill.
     await panel.locator('button[data-action="close-settings"]').click();
     await ext.fill(page);
     await ext.settled(tabId);
@@ -142,6 +132,7 @@ test.describe('the side panel’s v3 Phase 3b', () => {
     await panel.locator('button[data-panel-settings]').click();
     await panel.locator('[data-settings-view] button[data-open-profile]').click();
     const editor = panel.locator('[data-profile]');
+    await editor.locator('[data-info-tab="preference"]').click();
     await editor.getByRole('textbox', { name: COPY.profile.fields.anythingElse }).fill('Open to relocation.');
     await editor.locator('button[data-profile-save]').click();
     await expect(editor.locator('[data-profile-outcome="conflict"]')).toBeVisible();
@@ -191,7 +182,7 @@ test.describe('the side panel’s v3 Phase 3b', () => {
     const panel = await ext.reportPage(tabId);
     await panel.locator('button[data-job-action="change"]').click();
     await panel.locator('button[data-resume-choice="without"]').click();
-    await expect(panel.locator('[data-job-resume][data-without-resume]')).toContainText(COPY.mainView.withoutResume);
+    await expect(panel.locator('[data-job-resume][data-without-resume]')).toContainText(COPY.docCards.withoutResume);
     await ext.fill(page);
     const report = await ext.settled(tabId);
     const resume = report.fields.find((field) => field.category === 'file.resume')!;

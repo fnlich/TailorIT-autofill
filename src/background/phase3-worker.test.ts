@@ -6,7 +6,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { DEFAULT_SETTINGS } from '../core/types/settings';
 import { JOB_RELAY_LIMIT, LOOKUP_ON_LOAD_LIMIT } from './job-cards';
 import {
   createLauncherStore, LAUNCHER_KEY, LAUNCHER_LIMIT, MAX_LAUNCHER_SITES, registrableDomainOf, siteKeyOf,
@@ -188,9 +187,8 @@ describe('Skip, the live report and the cover letter’s flag (v3 Phase 3)', () 
     ]);
   });
 
-  it('stores a live report and shows it, but never counts it: the next report is counted as if it had not been', async () => {
+  it('stores a live report and shows it; one built before the stored report never replaces it', async () => {
     const worker = await startTestWorker({ token: tokenRecord() });
-    await page(worker, { type: 'settings/save', settings: { ...DEFAULT_SETTINGS, telemetry: { optIn: true } } });
     const runId = await beginRun(worker);
     // One field written and verified, as the run's own report has it; while it fills, the same row still waits.
     const done = frameReport(runId).fields.map((field) => ({ ...field, status: 'verified' as const, provenance: 'profile' as const,
@@ -204,11 +202,8 @@ describe('Skip, the live report and the cover letter’s flag (v3 Phase 3)', () 
       filling: { current: keys[0], pending: keys } } }, LEVER_FRAME)).toEqual({ ok: true, data: {} });
     expect(await page(worker, { type: 'panel/reports', tabId: 7 })).toMatchObject({ ok: true, data: { reports: [{
       status: 'fill-step', filling: { current: keys[0] } }] } });
-    expect(await page(worker, { type: 'telemetry/get' })).toEqual({ ok: true, data: { counts: [] } });
-    // The run's own report, after it: counted, every row once.
+    // The run's own report, after it.
     await worker.deliver({ v: 1, type: 'report/put', runId, report: final }, LEVER_FRAME);
-    const counted = (await page(worker, { type: 'telemetry/get' })) as { data: { counts: Array<{ count: number }> } };
-    expect(counted.data.counts.reduce((sum, each) => sum + each.count, 0)).toBe(done.length);
     // A live report built before the stored one (on its way while the run's own report went) never replaces it.
     expect(await worker.deliver({ v: 1, type: 'report/live', runId, report: { ...pending, updatedAt: final.updatedAt - 1,
       filling: { current: keys[0], pending: keys } } }, LEVER_FRAME)).toEqual({ ok: true, data: {} });

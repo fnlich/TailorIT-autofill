@@ -60,11 +60,13 @@ const bodies = async (route: string) => (await mock.requestsTo(route)).map((requ
 async function open(extContext: BrowserContext, routeLog: RouteLog, ext: Extension, url: string, link: string):
   Promise<{ page: Page; tabId: number }> {
   routeLog.serve(ROUTES);
-  const options = await ext.page();
-  await options.reload();
-  const toggle = options.locator('input[data-setting="sites.on"]');
+  // Company career sites on, in the panel's Settings (2026-12-06; Options until then).
+  const settings = await ext.settings();
+  const toggle = settings.locator('input[data-setting="sites.on"]');
   await expect(toggle).toBeEnabled();
   if (!(await toggle.isChecked())) await toggle.click();
+  await expect(toggle).toBeChecked();
+  await settings.close();
   const page = await extContext.newPage();
   await page.goto(url);
   const tabId = await ext.tabIdOf(page);

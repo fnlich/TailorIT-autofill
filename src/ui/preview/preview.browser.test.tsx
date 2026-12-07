@@ -33,11 +33,15 @@ async function sendPdf(worker: FakeWorker): Promise<void> {
 
 describe('the full-window preview page (v1.4 F)', () => {
   it('reads its tab and its first document from its address, and nothing else', () => {
-    expect(previewTargetOf('?tabId=12&kind=coverLetter')).toEqual({ tabId: 12, kind: 'coverLetter', grant: null });
-    expect(previewTargetOf('?tabId=3')).toEqual({ tabId: 3, kind: 'resume', grant: null });
-    expect(previewTargetOf('?tabId=x&kind=letter')).toEqual({ tabId: null, kind: 'resume', grant: null });
+    expect(previewTargetOf('?tabId=12&kind=coverLetter')).toEqual({ tabId: 12, kind: 'coverLetter', grant: null,
+      download: false });
+    expect(previewTargetOf('?tabId=3')).toEqual({ tabId: 3, kind: 'resume', grant: null, download: false });
+    expect(previewTargetOf('?tabId=x&kind=letter')).toEqual({ tabId: null, kind: 'resume', grant: null, download: false });
     // v1.5 X: the page's dialog's grant, 32 hex digits, else none.
     expect(previewTargetOf(`?tabId=3&grant=${'a1'.repeat(16)}`).grant).toBe('a1'.repeat(16));
+    // 2026-12-06: the sidebar's Download, never with a grant (a framed page saves nothing).
+    expect(previewTargetOf('?tabId=3&download=1').download).toBe(true);
+    expect(previewTargetOf(`?tabId=3&download=1&grant=${'a1'.repeat(16)}`).download).toBe(false);
     expect(previewTargetOf('?tabId=3&grant=XYZ').grant).toBeNull();
   });
 

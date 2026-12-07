@@ -122,6 +122,41 @@ export const ICONS = {
   /** Stop: a square. */
   stop: { viewBox: GRID, stroked: false, parts: [{ tag: 'rect', attrs: { x: '4.5', y: '4.5', width: '11', height: '11', rx: '1.6' } }] },
   // ── end v1.5 QX ──
+  // ── 2026-12-06: the Resume and Cover Letter cards' icon buttons (Download; the template list) ──
+  /** Download: an arrow down onto a tray. */
+  download: { viewBox: GRID, stroked: true, parts: [line('M10 3.5v9M6.25 8.75L10 12.5l3.75-3.75'),
+    line('M3.75 13.5v2.25h12.5V13.5')] },
+  /** The template list: a page of four tiles. */
+  templates: { viewBox: GRID, stroked: true, parts: [
+    { tag: 'rect', attrs: { x: '3.25', y: '3.25', width: '5.75', height: '5.75', rx: '1.2' } },
+    { tag: 'rect', attrs: { x: '11', y: '3.25', width: '5.75', height: '5.75', rx: '1.2' } },
+    { tag: 'rect', attrs: { x: '3.25', y: '11', width: '5.75', height: '5.75', rx: '1.2' } },
+    { tag: 'rect', attrs: { x: '11', y: '11', width: '5.75', height: '5.75', rx: '1.2' } }] },
+  // ── 2026-12-06: the Autofill Information dialog's categories (Personal is `person`, Cover Letter & Resume `doc`) ──
+  /** Work Experience & Education: a briefcase. */
+  briefcase: { viewBox: GRID, stroked: true, parts: [
+    { tag: 'rect', attrs: { x: '2.75', y: '6', width: '14.5', height: '10.5', rx: '1.8' } },
+    line('M7.25 6V4.6a1.1 1.1 0 0 1 1.1-1.1h3.3a1.1 1.1 0 0 1 1.1 1.1V6'), line('M2.75 10.75h14.5')] },
+  /** Language, Certification: a globe. */
+  globe: { viewBox: GRID, stroked: true, parts: [ring(), line('M2.5 10h15'),
+    line('M10 2.5c2.1 2.2 3.1 4.7 3.1 7.5s-1 5.3-3.1 7.5c-2.1-2.2-3.1-4.7-3.1-7.5s1-5.3 3.1-7.5z')] },
+  /** Preference: three sliders. */
+  sliders: { viewBox: GRID, stroked: true, parts: [line('M3.5 5.5h13M3.5 10h13M3.5 14.5h13'),
+    { tag: 'circle', attrs: { cx: '7', cy: '5.5', r: '1.6', fill: '#ffffff' } },
+    { tag: 'circle', attrs: { cx: '13', cy: '10', r: '1.6', fill: '#ffffff' } },
+    { tag: 'circle', attrs: { cx: '8.5', cy: '14.5', r: '1.6', fill: '#ffffff' } }] },
+  /** A setting's manual side (the owner's picture of 2026-12-06: a hand left of the switch): an open hand. */
+  hand: { viewBox: GRID, stroked: true, parts: [line('M6.4 10.6V5.2a1.15 1.15 0 0 1 2.3 0V9.4M8.7 9.4V3.9a1.15 1.15 0 0 1 '
+    + '2.3 0v5.5M11 9.4V4.6a1.15 1.15 0 0 1 2.3 0v5.6M13.3 10.2V7.1a1.15 1.15 0 0 1 2.3 0v4.6c0 3.4-2.3 5.8-5.4 5.8-2 0-3.3-.9-4.4-2.5'
+    + 'l-2.3-3.4a1.2 1.2 0 0 1 1.9-1.4l1.3 1.5')] },
+  /** A setting's automatic side (a robot right of the switch): a robot's head with its aerial. */
+  robot: { viewBox: GRID, stroked: true, parts: [{ tag: 'rect', attrs: { x: '3.75', y: '6.5', width: '12.5', height: '9.5', rx: '2.6' } },
+    line('M10 6.5V3.9'), dot('10', '3.1'), dot('7.4', '11'), dot('12.6', '11'), line('M8.2 13.6h3.6'),
+    line('M2.25 10v2.5M17.75 10v2.5')] },
+  /** Sign-up Information: a key. */
+  key: { viewBox: GRID, stroked: true, parts: [{ tag: 'circle', attrs: { cx: '6.5', cy: '13.5', r: '3.25' } },
+    line('M8.8 11.2l7.2-7.2M13.25 6.75l2 2M11.5 8.5l1.5 1.5')] },
+  // ── end 2026-12-06 ──
 } as const satisfies Record<string, IconDef>;
 
 /** An icon's name. */

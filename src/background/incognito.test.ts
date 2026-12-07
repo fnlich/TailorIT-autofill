@@ -1,18 +1,16 @@
 /*
  * The audit of 2026-11-06 (S-6): nothing of a private (incognito) tab's runs outlives the private session. Its RunState
- * stays in a storage.session record of that tab alone, gone when the tab closes; its launcher drags and hides, its
- * telemetry and its accepted matches are never written.
+ * stays in a storage.session record of that tab alone, gone when the tab closes; its launcher drags and hides and its
+ * accepted matches are never written.
  */
 import { describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FieldKey } from '../core/types/field';
-import { DEFAULT_SETTINGS } from '../core/types/settings';
 import { LAUNCHER_KEY } from './launcher';
 import { MATCH_CACHE_KEY } from './match-cache';
 import type { StorageArea } from '../platform/types';
 import { AI_TASKS_KEY } from '../shared/stored';
 import { createRunStateStore, PRIVATE_RUN_PREFIX } from './runstate-store';
-import { TELEMETRY_COUNTED_KEY, TELEMETRY_KEY } from './telemetry';
 import {
   beginRun, contentSender, fieldSpec, frameReport, LEVER_KEY, pageSender, runState, skippedRow, START_MS, startTestWorker,
   TASK_ID, tokenRecord, type TestWorker,
@@ -113,18 +111,6 @@ describe('a private tab writes nothing that outlives it (the audit, S-6)', () =>
     await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, normal);
     await worker.deliver({ v: 1, type: 'launcher/hide', scope: 'site' }, normal);
     expect((await local())[LAUNCHER_KEY]).toBeDefined();
-  });
-
-  it('counts no telemetry, even opted in', async () => {
-    const worker = await privateFrame({ before: async () => {
-      await fakeBrowser.storage.local.set({ 'settings:v1': { ...DEFAULT_SETTINGS, telemetry: { optIn: true } } });
-    } });
-    const runId = await beginRun(worker, {}, PRIVATE);
-    const report = frameReport(runId, 0, { fields: [{ ...skippedRow(fieldSpec(1)), status: 'verified', wrote: true,
-      verification: 'verified', provenance: 'profile', needsUserAction: false, reason: 'ok' } as never] });
-    expect(await worker.deliver({ v: 1, type: 'report/put', runId, report }, PRIVATE)).toEqual({ ok: true, data: {} });
-    expect((await local())[TELEMETRY_KEY]).toBeUndefined();
-    expect((await session())[TELEMETRY_COUNTED_KEY]).toBeUndefined();
   });
 
   it('accepts no match into the cache when its application is done', async () => {

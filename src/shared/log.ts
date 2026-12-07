@@ -51,6 +51,9 @@ export const LOG_CODES = [
   'server.lookup-match-dropped',
   'job.looked-up',
   'job.added',
+  // 2026-12-06: the side panel's "Add this job" on a page Autofill does not work on (page-jobs.ts): its outcome's place
+  // in ADD_JOB_OUTCOMES, never the page or the job.
+  'job.from-page',
   'job.relay-refused',
   'job.ask-answered',
   'plan.answered',
@@ -133,14 +136,11 @@ export const LOG_CODES = [
   'content.next-withheld',
   'content.watch-ended',
   'content.pause-cancelled',
-  // Phase 6: the in-page panel shown or closed in a frame (the worker's record of it, as flags), its report/update, the
-  // panel's open refused in a frame too small for it (the side panel opened instead), and the anonymous counters
-  // (event counts only, never what was counted).
+  // Phase 6: the in-page panel shown or closed in a frame (the worker's record of it, as flags), its report/update, and
+  // the panel's open refused in a frame too small for it (the side panel opened instead).
   'panel.shown',
   'panel.updated',
   'content.panel-collapsed',
-  'telemetry.counted',
-  'telemetry.cleared',
   // Phase 6, wave 2: the accepted-match cache (entry counts only, never a key or a label), Save my answer and
   // Confirm draft (outcomes as flags, never the question or the answer), and the person's own edit of a field the run
   // left (the row's status only).
@@ -337,6 +337,8 @@ export const LOG_CODES = [
   'tailor.failed',
   'tailor.opened',
   'profile.documents',
+  // 2026-12-06: the Autofill Information dialog's resumes and roles read (a status and whether it read, never a value).
+  'profile.resume-facts',
   // ── end v1.4 F ──
   // v1.3 B (counts only): the form capture failed in a frame; a submitted form held, refused or dropped by the worker;
   // sent to TailorIT (its status, how many questions and answers); its 400 fell back to POST /applied; the job's known
@@ -404,6 +406,8 @@ export const LOG_CODES = [
   'engine.attached',
   'engine.step-unsupported',
   'content.engine-step',
+  // 2026-12-06: the top frame pressed its site's own control to open the application (bridge.ts enterAndRead).
+  'engine.entered',
   // ── end the autofill engine ──
 ] as const;
 export type LogCode = (typeof LOG_CODES)[number];

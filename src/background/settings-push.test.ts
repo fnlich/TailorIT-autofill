@@ -81,12 +81,12 @@ describe('a page\'s save applies only its own change (the audit, M4)', () => {
     // The gear turns Next page to Auto.
     const gear = { ...base, modes: { ...base.modes, next: 'auto' as const } };
     await worker.deliver({ v: 1, type: 'settings/save', settings: gear, base }, PANEL);
-    // The options page, still showing what it read, turns on the anonymous counters.
-    const options = { ...base, telemetry: { optIn: true } };
+    // The options page, still showing what it read, turns off the offer to save fixes.
+    const options = { ...base, offerToSaveAnswers: false };
     expect(await worker.deliver({ v: 1, type: 'settings/save', settings: options, base }, OPTIONS)).toEqual({ ok: true,
-      data: { settings: { ...base, modes: { ...base.modes, next: 'auto' }, telemetry: { optIn: true } } } });
+      data: { settings: { ...base, modes: { ...base.modes, next: 'auto' }, offerToSaveAnswers: false } } });
     expect(await fakeBrowser.storage.local.get('settings:v1')).toMatchObject({ 'settings:v1': {
-      modes: { next: 'auto' }, telemetry: { optIn: true } } });
+      modes: { next: 'auto' }, offerToSaveAnswers: false } });
   });
 
   it('merges leaf by leaf: what the page changed wins, everything else is what is stored now', () => {

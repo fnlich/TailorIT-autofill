@@ -3,18 +3,18 @@
  * parsed before anything reads it: a page's frame is never trusted. Two kinds:
  * - `req`: one of the reference's background messages (Plasmo's sendToBackground), its name and body, answered `res`
  *   with the same id (bridge.ts);
- * - `event`: the driver's word about the frame (`ready`, `probe`, `support`) or its run (`started`, `progress`, `done`).
+ * - `event`: the driver's word about the frame (`ready`, `probe`, `support`, `enter`) or its run (`started`, `progress`,
+ *   `done`).
  * A run's snapshot holds labels and statuses only (the driver's snapshotOf): never a value.
  */
 import { z } from 'zod';
+import { EngineProgressSchema, type EngineProgress } from '../../shared/engine-progress';
 
 /** The port's name, as engine/shims/runtime.js opens it. */
 export const ENGINE_PORT = 'tia-engine';
 
 /** The public file the worker injects (wxt.config.ts publishes engine/dist/content.js under it). */
 export const ENGINE_FILE = 'engine.js';
-
-const Label = z.string().max(300);
 
 export const EngineProbeSchema = z.object({
   site: z.string().max(80).nullable(),
@@ -25,18 +25,15 @@ export const EngineProbeSchema = z.object({
 });
 export type EngineProbe = z.infer<typeof EngineProbeSchema>;
 
-export const EngineSnapshotSchema = z.object({
-  fields: z.array(z.object({ label: Label, required: z.boolean() })).max(500),
-  filled: z.array(Label).max(1000),
-  missing: z.array(Label).max(1000),
-  current: Label.nullable(),
-  sections: z.array(z.object({
-    type: z.string().max(40),
-    label: Label,
-    rows: z.array(z.object({ title: Label, status: z.string().max(20) })).max(100),
-  })).max(20),
-});
-export type EngineSnapshot = z.infer<typeof EngineSnapshotSchema>;
+/** The filler's progress: messaging/schemas.ts EngineProgressSchema, which engine/poll hands a content run as it is. */
+export const EngineSnapshotSchema = EngineProgressSchema;
+export type EngineSnapshot = EngineProgress;
+
+/** 2026-12-06 (the owner: "Apply is not working on comeet"): what the top frame's driver did when asked to open the
+ *  application (engine/entries/content.js enter): whether it pressed the site's own control, and whether the
+ *  application shows now. */
+export const EngineEnterSchema = z.object({ pressed: z.boolean(), open: z.boolean() });
+export type EngineEnter = z.infer<typeof EngineEnterSchema>;
 
 export const ENGINE_OUTCOMES = ['done', 'cancelled', 'failed', 'not-supported', 'busy'] as const;
 export type EngineOutcome = (typeof ENGINE_OUTCOMES)[number];
@@ -56,6 +53,7 @@ const EngineEventSchema = z.discriminatedUnion('event', [
   z.object({ kind: z.literal('event'), event: z.literal('ready'), data: EngineProbeSchema }),
   z.object({ kind: z.literal('event'), event: z.literal('probe'), ref: Ref, data: EngineProbeSchema }),
   z.object({ kind: z.literal('event'), event: z.literal('support'), ref: Ref, data: z.array(z.boolean()).max(200) }),
+  z.object({ kind: z.literal('event'), event: z.literal('enter'), ref: Ref, data: EngineEnterSchema }),
   z.object({ kind: z.literal('event'), event: z.literal('started'), runId: RunId, data: EngineProbeSchema }),
   z.object({ kind: z.literal('event'), event: z.literal('progress'), runId: RunId, data: EngineSnapshotSchema }),
   z.object({ kind: z.literal('event'), event: z.literal('done'), runId: RunId, data: EngineDoneSchema }),
@@ -73,6 +71,7 @@ export type EngineMessage = z.infer<typeof EngineMessageSchema>;
 export type EngineCommand =
   | { kind: 'cmd'; cmd: 'probe'; ref: number }
   | { kind: 'cmd'; cmd: 'support'; ref: number; urls: string[] }
+  | { kind: 'cmd'; cmd: 'enter'; ref: number }
   | { kind: 'cmd'; cmd: 'start'; runId: string; resumeInfo?: Record<string, unknown> | null; disableUploadResume?: boolean;
     coverLetter?: Record<string, unknown> | null; jobId?: string; autofillInfo?: unknown }
   | { kind: 'cmd'; cmd: 'cancel'; runId?: string }

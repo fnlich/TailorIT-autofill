@@ -138,7 +138,8 @@ test.describe('Submit, pressed for the person (v3 Phase 4)', () => {
     await expect(panel.getByRole('button', { name: COPY.panel.fill, exact: true })).toHaveCount(0);
   });
 
-  test('names to the tracker the job chosen for the page and the resume the fill attached', async ({ extContext, connected: ext, routeLog }) => {
+  // 2026-12-06: "Autofill for another job" is gone with the card's "Not this job?": the page's own job is named.
+  test('names to the tracker the page’s job and the resume the fill attached', async ({ extContext, connected: ext, routeLog }) => {
     const page = await extContext.newPage();
     const url = `${greenhouseAt('07')}?resume`;
     routeLog.serve({ [url]: GREENHOUSE });
@@ -146,18 +147,14 @@ test.describe('Submit, pressed for the person (v3 Phase 4)', () => {
     const tabId = await ext.tabIdOf(page);
     await ext.frameWithForm(tabId);
     const panel = await ext.reportPage(tabId);
-    // "Autofill for another job": the tracked job about payments.
-    await panel.locator('button[data-job-action="another"]').click();
-    await panel.getByPlaceholder(COPY.job.another.placeholder).fill('payments');
-    await panel.getByRole('button', { name: COPY.job.another.label, exact: true }).click();
-    await panel.locator('button[data-job-choice="j0"]').click();
-    await expect(panel.locator('[data-job-card] [data-job-chosen]')).toBeVisible();
+    await expect(panel.locator('[data-job-card]')).toHaveAttribute('data-job-state', 'found');
+    await expect(panel.locator('[data-job-card] [data-job-action="another"]')).toHaveCount(0);
     await ext.fill(page);
     const report = await ext.settled(tabId);
     expect(report.fields.find((field) => field.category === 'file.resume')).toMatchObject({ status: 'verified', wrote: true });
     await panel.locator('button[data-step-action="submit"]').click();
     await expect.poll(async () => (await bodies(APPLIED)).length).toBe(1);
-    expect((await bodies(APPLIED))[0]).toEqual({ jobId: 1077, resumeId: GOLDEN_RESUME.id });
+    expect((await bodies(APPLIED))[0]).toEqual({ jobId: expect.any(Number), resumeId: GOLDEN_RESUME.id });
   });
 
   test('asks the person first while required fields are empty', async ({ extContext, connected: ext, routeLog }) => {
@@ -261,13 +258,14 @@ test.describe('Submit mode Auto (v3 Phase 4)', () => {
     await expect(panel.locator('button[data-step-action="submit"]')).toBeVisible();
   });
 
-  test('Modes shows Submit, Manual by default, and (since v3 Phase 5) Sign-in, Manual by default', async ({ ext }) => {
-    const options = await ext.page();
-    await options.goto(ext.url('options.html'));
-    const group = options.locator('[data-setting-group="modes.submit"]');
+  test('Modes shows Submit, Manual by default, and (since v3 Phase 5) Sign-in, Manual by default', async ({ connected: ext }) => {
+    // 2026-12-06: in the panel's Settings, each a switch (on is Auto).
+    const settings = await ext.settings();
+    const group = settings.locator('[data-setting-group="modes.submit"]');
     await expect(group).toBeVisible();
-    await expect(group.locator('input[data-setting="modes.submit.manual"]')).toBeChecked();
-    await expect(options.locator('[data-setting-group="modes.signIn"] input[data-setting="modes.signIn.manual"]'))
-      .toBeChecked();
+    await expect(group.locator('input[data-setting="modes.submit"]')).not.toBeChecked();
+    await expect(settings.locator('[data-setting-group="modes.signIn"] input[data-setting="modes.signIn"]'))
+      .not.toBeChecked();
+    await settings.close();
   });
 });

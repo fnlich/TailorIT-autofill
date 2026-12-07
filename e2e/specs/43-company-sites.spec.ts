@@ -52,14 +52,15 @@ const RECOGNISED_WITHIN_MS = 15_000;
 type E2eEvent = { type: string; tabId?: number; reason?: string; injected?: boolean };
 const events = async (ext: Extension) => ((await ext.session())['e2e:events'] as E2eEvent[] | undefined) ?? [];
 
-/** Turns the company career sites on in Options, as the person does: a click on the toggle. */
+/** Turns the company career sites on in the panel's Settings (2026-12-06; Options until then), as the person does: a
+ *  click on the box. */
 async function turnOn(ext: Extension): Promise<void> {
-  const options = await ext.page();
-  await options.reload();
-  const toggle = options.locator('input[data-setting="sites.on"]');
+  const settings = await ext.settings();
+  const toggle = settings.locator('input[data-setting="sites.on"]');
   await expect(toggle).toBeEnabled();
   if (!(await toggle.isChecked())) await toggle.click();
   await expect(toggle).toBeChecked();
+  await settings.close();
 }
 
 /** Chrome's registrations, as the options page reads them. */
@@ -180,8 +181,10 @@ test.describe('company career sites', () => {
       // Off: the registration goes; Chrome's permission stays, the install's own (v5 p1-rules, PLAN decision 10). This
       // test comes last all the same.
       const options = await ext.page();
-      await options.locator('input[data-setting="sites.on"]').click();
+      const settings = await ext.settings();
+      await settings.locator('input[data-setting="sites.on"]').click();
       await expect.poll(async () => (await registrations(ext)).map((each) => each.id)).toEqual([]);
+      await settings.close();
       expect(await options.evaluate(() => (globalThis as unknown as { chrome: { permissions: {
         contains(query: { origins: string[] }): Promise<boolean> } } }).chrome.permissions.contains({ origins: ['https://*/*',
         'http://*/*'] }))).toBe(true);

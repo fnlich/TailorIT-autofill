@@ -48,6 +48,7 @@ import {
   type AutofillCoverLetterStatus,
   AutofillLookupMatchSchema,
   type AutofillAddJobRequest,
+  type AutofillFromPageRequest,
   type AutofillAddJobResponse,
   AUTOFILL_API_HEADER,
   AUTOFILL_API_VERSION,
@@ -98,11 +99,13 @@ import {
   AutofillTailorAcceptedSchema,
   AutofillTailorTaskSchema,
   AutofillTemplateListSchema,
+  AutofillSeedSchema, // 2026-12-06
   TailorTaskIdSchema,
   type AutofillTailorAccepted,
   type AutofillTailorRequest,
   type AutofillTailorTask,
   type AutofillTemplateList,
+  type AutofillSeed, // 2026-12-06
   // v1.3 B
   AutofillFormsKnownResponseSchema,
   AutofillSubmissionResponseSchema,
@@ -237,6 +240,10 @@ export interface ServerClient {
    *  (D1): a page TailorIT's posting patterns name goes by the pattern's address (posting-address.ts addAddressOf: the
    *  posting as its link writes it, cut to what names it), any other by tailoritAddressOf, as before. */
   addJob(body: AutofillAddJobRequest): Promise<ServerResult<AutofillAddJobResponse>>;
+  /** POST /jobs/from-page (2026-12-06, the side panel's "Add this job" on a page Autofill does not work on): the job
+   *  the page shows, as the extension read it there (page-jobs.ts), to TailorIT's jobs and the person's tracker as
+   *  Saved; its lookup is read as lookup()'s. Absent on a test double without it. */
+  addFromPage?(body: AutofillFromPageRequest): Promise<ServerResult<AutofillAddJobResponse>>;
   resumes(): Promise<ServerResult<AutofillResumeList>>;
   /** GET /resumes/:id/file, refused above `maxBytes` (TailorIT's 10 MiB cap) before or while reading. */
   resumeFile(id: string, maxBytes?: number): Promise<ServerResult<ResumeFile>>;
@@ -317,6 +324,11 @@ export interface ServerClient {
   tailorTask(id: string): Promise<ServerResult<AutofillTailorTask>>;
   /** GET /templates: the resume and cover-letter templates the profile's documents may name. */
   templates(): Promise<ServerResult<AutofillTemplateList>>;
+  /** 2026-12-06 (the Autofill Information dialog's roles and skills): GET /profile/seed?resumeId=, what TailorIT reads
+   *  from that resume (else its default, else the last) as a whole profile. TailorIT's contract keeps the route for its
+   *  Settings page (caller `session`) until it lets the token read it (profile:read): a 403 (forbidden) until then. It
+   *  writes nothing and never starts the AI's reading. Absent on a test double without it. */
+  profileSeed?(resumeId?: string): Promise<ServerResult<AutofillSeed>>;
   // ── end v1.4 F ──
   // ── v1.5 QX (PLAN decision 6; queue-source.ts) ──
   /** GET /agent/queue?state=queued (API 6, v1.5 Q2, scope agent:run): a page of the person's queued jobs, oldest
@@ -807,6 +819,11 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
         json: { ...body, url: addAddressOf(body.url) } }, AddJobWireSchema); // v3.9.1 FIX-EXT (D1)
       return raw.ok ? { ok: true, value: { created: raw.value.created, lookup: lookupOf(raw.value.lookup) } } : raw;
     },
+    async addFromPage(body) {
+      const raw = await json({ method: 'POST', path: '/api/autofill/jobs/from-page', token: 'current', json: body },
+        AddJobWireSchema);
+      return raw.ok ? { ok: true, value: { created: raw.value.created, lookup: lookupOf(raw.value.lookup) } } : raw;
+    },
     resumes: () => json({ method: 'GET', path: '/api/autofill/resumes', token: 'current' }, AutofillResumeListSchema),
     async resumeFile(id, maxBytes = AUTOFILL_RESUME_MAX_BYTES) {
       if (!RESUME_ID.test(id)) {
@@ -936,6 +953,8 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
       return json({ method: 'GET', path: `/api/autofill/tailor/${id}`, token: 'current' }, AutofillTailorTaskSchema);
     },
     templates: () => json({ method: 'GET', path: '/api/autofill/templates', token: 'current' }, AutofillTemplateListSchema),
+    profileSeed: (resumeId) => json({ method: 'GET', path: '/api/autofill/profile/seed', token: 'current',
+      ...(resumeId === undefined ? {} : { query: { resumeId } }) }, AutofillSeedSchema),
     // ── end v1.4 F ──
     // ── v1.5 QX ──
     queuePage(cursor) {

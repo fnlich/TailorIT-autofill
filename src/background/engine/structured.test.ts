@@ -51,6 +51,10 @@ describe("the profile in the reference's shapes", () => {
       phoneCountryCode: '+1 United States', skills: ['TypeScript', 'PostgreSQL', 'Kubernetes'] });
     expect(data.Education).toHaveLength(1);
     expect(data.Employment).toHaveLength(2);
+    // The reference backend's location: its parts and its postal code (Zoho Recruit's city search names it).
+    expect(data.location).toEqual({ city: 'Austin', state: 'Texas', country: 'United States', postCode: '78701',
+      postalCode: '78701', zipCode: '78701', text: 'Austin, Texas, United States' });
+    expect(data.greenhouseLocation).toBe('Austin, Texas, United States');
   });
 
   it('never leaves two keys the reference would read as the same label', () => {
@@ -87,6 +91,7 @@ describe("the reference's answer formats", () => {
   });
 
   it('puts a planned answer in the form its description names', () => {
+    expect(formatAnswer({ description: 'Return the date as MM/YYYY' }, '2019-05-01', profile, countryName)).toBe('05/2019');
     expect(formatAnswer({ description: 'Return the date in YYYY-MM format' }, '2019-05-01', profile, countryName))
       .toBe('2019-05');
     expect(formatAnswer({ description: 'Return the date as MM/DD/YYYY' }, '2019-05', profile, countryName))

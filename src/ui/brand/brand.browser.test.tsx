@@ -48,8 +48,8 @@ describe("TailorIT's brand in the extension's pages", () => {
     const head = root.querySelector('header.tia-options__head')!;
     expect(head.querySelector('svg.tia-mark')).not.toBeNull();
     expect(head.querySelector('h1')?.textContent).toBe(COPY.optionsTitle);
-    // Native checkboxes in TailorIT's ink.
-    const box = root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    expect(getComputedStyle(box).accentColor).toBe('rgb(8, 117, 140)');
+    // 2026-12-06: its settings moved to the panel's Settings, whose boxes and switches are in TailorIT's ink
+    // (look.browser.test.tsx); here the wordmark's "IT" is.
+    expect(getComputedStyle(head.querySelector('.tia-wordmark__it')!).color).toBe('rgb(8, 117, 140)');
   });
 });

@@ -9,10 +9,11 @@
  *   on which every filler keeps the person's own words (its fallback in the reference too).
  * - resolveAutofillClientSearchStep: the round-trip protocol (api/autofill-client-search.js) where the filler types a
  *   search the worker names (REQUEST_SEARCH), reports what the list showed, and the worker picks (SELECT_OPTIONS) or
- *   names a shorter search, at most MAX_SEARCHES, never one twice, then RETURN_EMPTY.
+ *   names a shorter search, at most MAX_SEARCHES, never one twice, then RETURN_EMPTY. A list still loading is read
+ *   again first (RETRYABLE_FAILURE with CLIENT_SEARCH_PENDING, as the reference's backend answered).
  */
 import type { Timers } from '../timers';
-import { bestOption, words } from './match';
+import { bestDegree, bestOption, bestPlace, words } from './match';
 
 /** The result shapes the reference's fillers read (resolveAutofillOperation's `result`). */
 export type OperationResult =
@@ -87,6 +88,32 @@ interface SearchParam {
   isMetaParam?: unknown;
 }
 
+/** A search parameter's own keys that hold the words searched for, when its default is a JSON object (searchValue). */
+const SEARCH_TEXT_KEY = /^(text|query|q|search|searchText|term|keyword|keywords|input|name)$/i;
+
+/**
+ * The search parameter's value for `term`. 2026-12-06 (the owner, from Chrome's Errors page, on jobs.ashbyhq.com:
+ * Location found no city): most sites take the words alone, but Ashby's location search takes a GraphQL `variables`
+ * object, whose default names the words' key and the rest of the request (`{"text":"","locationTypes":[...]}`); the
+ * words alone there made Ashby answer 500, so no Location was ever chosen. A default that is a JSON object keeps its
+ * keys, with the term in its words' key (SEARCH_TEXT_KEY, else its one empty text); any other default gives the term.
+ */
+function searchValue(defaultValue: unknown, term: string): string {
+  if (typeof defaultValue !== 'string' || !defaultValue.trim().startsWith('{')) return term;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(defaultValue);
+  } catch {
+    return term;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return term;
+  const record = parsed as Record<string, unknown>;
+  const texts = Object.keys(record).filter((key) => typeof record[key] === 'string');
+  const key = texts.find((each) => SEARCH_TEXT_KEY.test(each))
+    ?? (texts.filter((each) => record[each] === '').length === 1 ? texts.find((each) => record[each] === '') : undefined);
+  return key === undefined ? term : JSON.stringify({ ...record, [key]: term });
+}
+
 /** The site's search address for one term, as the operation's schema describes it; null when it describes none the
  *  worker may call (an https or http GET address). */
 export function searchUrl(schema: unknown, term: string): { url: string; headers: Record<string, string> } | null {
@@ -105,7 +132,7 @@ export function searchUrl(schema: unknown, term: string): { url: string; headers
   for (const param of (Array.isArray(params) ? params : []) as SearchParam[]) {
     const name = text(param.name);
     if (name === '' || (param.location !== undefined && param.location !== 'query')) continue;
-    if (param.isSearchParam === true) address.searchParams.set(name, term);
+    if (param.isSearchParam === true) address.searchParams.set(name, searchValue(param.default_value, term));
     else if (param.default_value !== undefined && param.default_value !== null && param.default_value !== '') {
       address.searchParams.set(name, String(param.default_value));
     }
@@ -154,27 +181,41 @@ export async function resolveOperation(deps: SearchDeps, operation: unknown):
   const answer = text(record.original_answer) || (Array.isArray(record.original_answer)
     ? text(record.original_answer.find((item) => text(item) !== '')) : '');
   if (answer === '') return { operation, result: { action: 'RETURN_EMPTY', selected_values: [] } };
+  const fieldType = text(record.field_type);
   const inline = [...optionTexts(record.options), ...optionTexts(record.candidates)];
   if (inline.length > 0) {
-    const chosen = bestOption(answer, inline);
+    const chosen = chooseOption(answer, inline, fieldType);
     return { operation, result: chosen === null ? { action: 'RETURN_EMPTY', selected_values: [] }
       : { action: 'SELECT_OPTIONS', selected_values: [chosen] } };
   }
   let searched = false;
-  for (const term of searchTerms(answer, text(record.field_type))) {
+  for (const term of searchTerms(answer, fieldType)) {
     const request = searchUrl(record.search_request_schema, term);
     if (request === null) break;
     const options = await fetchOptions(deps, request);
     if (options === null) continue;
     searched = true;
-    const chosen = bestOption(answer, options);
+    const chosen = chooseOption(answer, options, fieldType);
     if (chosen !== null) return { operation, result: { action: 'SELECT_OPTIONS', selected_values: [chosen] } };
   }
   return { operation, result: searched ? { action: 'RETURN_EMPTY', selected_values: [] } : failure };
 }
 
+/** Whether a filler's `field_type` names a place (a city, a location, an address): its answer is matched as one. */
+export function isPlaceType(fieldType: string): boolean {
+  return /location|city|place|address|region|state|country/i.test(fieldType);
+}
+
+/** The option that is the answer: as a place for a place's field type (match.ts bestPlace), as a degree for a
+ *  degree's (bestDegree: a list of levels), else by its words. */
+function chooseOption(answer: string, options: readonly string[], fieldType: string): string | null {
+  if (isPlaceType(fieldType)) return bestPlace(answer, options);
+  return /degree|qualification/i.test(fieldType) ? bestDegree(answer, options) : bestOption(answer, options);
+}
+
 interface ClientSession {
   answer: string;
+  fieldType: string;
   terms: string[];
   next: number;
   round: number;
@@ -185,6 +226,8 @@ interface ClientSession {
 const MAX_SESSIONS = 50;
 /** A session not continued within this long is forgotten. */
 const SESSION_TTL_MS = 10 * 60_000;
+/** How many times the page reads a search's list again while it still loads, before the next search. */
+const MAX_EXECUTION_READS = 2;
 
 /** The client-search protocol's sessions, in the worker's memory only. */
 export function createClientSearch(now: () => number, newId: () => string) {
@@ -217,7 +260,8 @@ export function createClientSearch(now: () => number, newId: () => string) {
         const answer = text(body.original_answer).slice(0, 512);
         if (answer === '') return { action: 'RETURN_EMPTY' };
         const id = newId();
-        const session: ClientSession = { answer, terms: searchTerms(answer, text(body.field_type)), next: 0, round: 0,
+        const fieldType = text(body.field_type);
+        const session: ClientSession = { answer, fieldType, terms: searchTerms(answer, fieldType), next: 0, round: 0,
           started: now() };
         sessions.set(id, session);
         return nextSearch(id, session);
@@ -233,9 +277,21 @@ export function createClientSearch(now: () => number, newId: () => string) {
       });
       const status = text(body.execution_status);
       if (status !== '' && status !== 'COMPLETED' && options.length === 0) {
-        return status === 'PERMANENT_ERROR' ? (sessions.delete(id), { action: 'RETURN_EMPTY' }) : nextSearch(id, session);
+        if (status === 'PERMANENT_ERROR') {
+          sessions.delete(id);
+          return { action: 'RETURN_EMPTY' };
+        }
+        // The list still loading (or a passing error): the page reads it again without typing again, as the
+        // reference's backend asked (client-search-execution.js: CLIENT_SEARCH_PENDING, at most two more reads);
+        // after those, the next search.
+        const attempt = typeof body.execution_attempt === 'number' ? body.execution_attempt : 0;
+        if ((status === 'PENDING' || status === 'TRANSIENT_ERROR') && attempt < MAX_EXECUTION_READS) {
+          return { action: 'RETRYABLE_FAILURE', retryable: true, retry_after_ms: 700,
+            failure_code: status === 'PENDING' ? 'CLIENT_SEARCH_PENDING' : 'CLIENT_SEARCH_TRANSIENT_ERROR' };
+        }
+        return nextSearch(id, session);
       }
-      const chosen = bestOption(session.answer, options.map((option) => option.text));
+      const chosen = chooseOption(session.answer, options.map((option) => option.text), session.fieldType);
       if (chosen !== null) {
         const matching = options.filter((option) => option.text === chosen);
         sessions.delete(id);

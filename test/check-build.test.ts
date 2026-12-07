@@ -7,7 +7,8 @@
  * budget: docs/SPEC-AMENDMENTS.md §12), whose bundle is one anonymous function that names no extension API and no
  * window messaging, adds no global and listens for its command alone, and (v1.5 X) no web-accessible resource but the
  * preview page at its dynamic address on every web page; and every
- * build ships its four icons as PNGs of their sizes. v5 p1-rules (PLAN decisions 9 and 10): the host permissions are
+ * build ships its four icons as PNGs of their sizes (2026-12-06: and the template pictures, each a WebP of its size
+ * within its limit, and nothing else in templates/). v5 p1-rules (PLAN decisions 9 and 10): the host permissions are
  * exactly every https and http page plus TailorIT, with no optional ones, and neither the sentinel's registration nor
  * a static content script reaches a CAPTCHA or anti-bot vendor's frame. v5 p1-shell: the sidebar's bundle is in every
  * build, listed nowhere in the manifest, within its budget, and holds no WXT content-script context. v5 p2-detect: a
@@ -28,6 +29,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MatchPattern } from 'wxt/utils/match-patterns';
 import { CAPTURE_MARKER } from '../src/background/capture';
 import { ATS_MATCHES, HR_HOST_MATCHES, isCompanySiteUrl, isHrHost, onAtsMatch, SUBMIT_WATCH_MATCHES } from '../src/shared/hosts';
+import { TEMPLATE_PICTURE_MAX_BYTES, TEMPLATE_PICTURE_SIZE, TEMPLATE_PICTURES } from '../src/shared/template-pictures';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const KEY = readFileSync(join(ROOT, 'keys', 'manifest-key.txt'), 'utf8').trim();
@@ -47,6 +49,19 @@ function png(width: number, height = width): Uint8Array {
   view.setUint32(16, width);
   view.setUint32(20, height);
   bytes.set([8, 6, 0, 0, 0], 24);
+  return bytes;
+}
+
+/** 2026-12-06: the smallest file check-build reads as a WebP of this size (RIFF, WEBP and a VP8X chunk naming its
+ *  canvas, as Chromium's pictures with a colour profile begin), `length` bytes long. */
+function webp(width: number, height: number, length = 30): Uint8Array {
+  const bytes = Buffer.alloc(length);
+  bytes.write('RIFF', 0, 'latin1');
+  bytes.writeUInt32LE(length - 8, 4);
+  bytes.write('WEBPVP8X', 8, 'latin1');
+  bytes.writeUInt32LE(10, 16);
+  bytes.writeUIntLE(width - 1, 24, 3);
+  bytes.writeUIntLE(height - 1, 27, 3);
   return bytes;
 }
 
@@ -130,7 +145,7 @@ function project(change: (write: (path: string, text: string | Uint8Array) => vo
     writeFileSync(join(root, path), text);
   };
   for (const path of ['scripts/check-build.mjs', 'scripts/proc.mjs', 'scripts/tailorit-origin.mjs', 'src/shared/hosts.ts',
-    'src/shared/sidebar.ts', 'keys/manifest-key.txt', 'scripts/provenance-values.json']) {
+    'src/shared/sidebar.ts', 'src/shared/template-pictures.ts', 'keys/manifest-key.txt', 'scripts/provenance-values.json']) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     copyFileSync(join(ROOT, path), join(root, path));
   }
@@ -157,6 +172,10 @@ function project(change: (write: (path: string, text: string | Uint8Array) => vo
     // v1.5 X: the web-accessible preview page.
     write(`${dir}/preview.html`, '<!doctype html><title>TailorIT Preview</title>');
     for (const [size, path] of Object.entries(ICONS)) write(`${dir}/${path}`, png(Number(size)));
+    // 2026-12-06: the template pictures.
+    for (const name of TEMPLATE_PICTURES) {
+      write(`${dir}/templates/${name}.webp`, webp(TEMPLATE_PICTURE_SIZE.width, TEMPLATE_PICTURE_SIZE.height));
+    }
   }
   change(write);
   return root;
@@ -417,6 +436,25 @@ describe("check-build's manifest and bundle assertions", () => {
     expect(keys.output).toContain('.output/chrome-mv3: icons are ["16","32","48"], not 16, 32, 48 and 128');
     expect(keys.output).toContain(".output/chrome-mv3: the action's icons are not the 16 and 32 px icons");
     expect(keys.status).toBe(1);
+  });
+
+  // 2026-12-06 (the owner: the templates "store them as image").
+  it('fail a build whose template pictures are missing, extra, no WebP, the wrong size or too large', () => {
+    const { width, height } = TEMPLATE_PICTURE_SIZE;
+    const [first, second, third, fourth] = TEMPLATE_PICTURES;
+    const broken = checkBuild(project((write) => {
+      write(`${BUILDS.chrome}/templates/extra.webp`, webp(width, height));
+      write(`${BUILDS.edge}/templates/${first}.webp`, webp(width, height - 1));
+      write(`${BUILDS.e2e}/templates/${second}.webp`, '<svg></svg>');
+      write(`${BUILDS.e2e}/templates/${third}.webp`, webp(width, height, TEMPLATE_PICTURE_MAX_BYTES + 1));
+    }));
+    expect(broken.output).toContain(`.output/chrome-mv3: templates/ holds `);
+    expect(broken.output).toContain(`not the ${TEMPLATE_PICTURES.length} listed pictures`);
+    expect(broken.output).toContain(`.output/edge-mv3: templates/${first}.webp is ${width}×${height - 1}, not ${width}×${height}`);
+    expect(broken.output).toContain(`.output-e2e/chrome-mv3: templates/${second}.webp is not a WebP`);
+    expect(broken.output).toContain(`.output-e2e/chrome-mv3: templates/${third}.webp is ${TEMPLATE_PICTURE_MAX_BYTES + 1} bytes`);
+    expect(broken.output).not.toContain(`templates/${fourth}.webp`);
+    expect(broken.status).toBe(1);
   });
 });
 
@@ -786,7 +824,7 @@ describe("check-build's v3 Phase 8 and v5 assertions: the hosts, the sentinel an
 
   it("fail a sidebar bundle that is missing, listed in the manifest, over its budget, or holds WXT's context", () => {
     const cases: Array<[string, string]> = [
-      [`var big="${'a'.repeat(800 * 1024)}";`, "the sidebar's bundle is 819211 bytes, over the 819200-byte budget"],
+      [`var big="${'a'.repeat(864 * 1024)}";`, "the sidebar's bundle is 884747 bytes, over the 884736-byte budget"],
       ['(function(){var stopOldScripts=1})();', `the sidebar's bundle names "stopOldScripts"`],
     ];
     for (const [bundle, message] of cases) {

@@ -8,7 +8,10 @@
  * job page's, never stored, and the address is revoked when the preview closes.
  * v4 ui: the cover letter's too (preview/request {tabId, kind: 'coverLetter'}): the letter the tab's fill attached or
  * would attach, a PDF only, over the same port and checks.
+ * 2026-12-06: Download (preview/request `download`): the same transfer and checks, a Word resume accepted too, the
+ * file then saved from the extension page (saveFile), never from a job page.
  */
+import { AUTOFILL_FILE_MIME_TYPES } from '../../contract/tailorit/resumes';
 import { RESUME_CHUNK_BYTES, RESUME_MAX_BYTES, ResumePortMessageSchema } from '../../messaging/schemas';
 import type { PagePlatform, PortLike } from '../../platform/types';
 import type { PreviewKind } from '../report/Report';
@@ -16,8 +19,12 @@ import type { PreviewKind } from '../report/Report';
 /** Why there is no preview: none to show (no resume, or none could be fetched), not a PDF, or the transfer failed. */
 export type PreviewFailure = 'unavailable' | 'not-pdf' | 'failed';
 
-/** The preview's bytes as a PDF Blob, or why there are none. */
-export type PreviewResult = { ok: true; blob: Blob } | { ok: false; reason: PreviewFailure };
+/** The preview's bytes as a PDF Blob (2026-12-06: for Download, a Word file's too) and the file's name, or why there are
+ *  none. */
+export type PreviewResult = { ok: true; blob: Blob; name: string } | { ok: false; reason: PreviewFailure };
+
+/** 2026-12-06: the kinds of file Download saves (a PDF, a Word resume); a preview shows a PDF alone. */
+const SAVED_TYPES: ReadonlySet<string> = new Set([AUTOFILL_FILE_MIME_TYPES.pdf, AUTOFILL_FILE_MIME_TYPES.docx]);
 
 /** The lower-case hex SHA-256 of `bytes`. */
 async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
@@ -30,7 +37,7 @@ async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
  *  `signal` (the review): the preview went (closed, another resume or tab) before the bytes came: the port is
  *  disconnected and nothing is kept. */
 export function receivePreview(platform: PagePlatform, tabId: number, signal?: AbortSignal,
-  kind: PreviewKind = 'resume', grant?: string): Promise<PreviewResult> {
+  kind: PreviewKind = 'resume', grant?: string, download = false): Promise<PreviewResult> {
   return new Promise((resolve) => {
     if (signal?.aborted === true) {
       resolve({ ok: false, reason: 'failed' });
@@ -44,7 +51,7 @@ export function receivePreview(platform: PagePlatform, tabId: number, signal?: A
       return;
     }
     let settled = false;
-    let header: { size: number; sha256: string; chunkCount: number } | null = null;
+    let header: { size: number; sha256: string; chunkCount: number; mime: string; name: string } | null = null;
     let buffer: Uint8Array<ArrayBuffer> | null = null;
     let next = 0;
     const finish = (result: PreviewResult, farewell?: unknown) => {
@@ -71,9 +78,11 @@ export function receivePreview(platform: PagePlatform, tabId: number, signal?: A
           : message.reason === 'resume-unavailable' ? 'unavailable' : 'failed' });
       }
       if (message.type === 'resume/header') {
-        if (header !== null || message.mime !== 'application/pdf' || message.size === 0 || message.size > RESUME_MAX_BYTES
+        const typed = download ? SAVED_TYPES.has(message.mime) : message.mime === 'application/pdf';
+        if (header !== null || !typed || message.size === 0 || message.size > RESUME_MAX_BYTES
           || message.chunkCount !== Math.ceil(message.size / RESUME_CHUNK_BYTES)) return failed();
-        header = { size: message.size, sha256: message.sha256, chunkCount: message.chunkCount };
+        header = { size: message.size, sha256: message.sha256, chunkCount: message.chunkCount, mime: message.mime,
+          name: message.name };
         buffer = new Uint8Array(message.size);
         return;
       }
@@ -98,7 +107,8 @@ export function receivePreview(platform: PagePlatform, tabId: number, signal?: A
         const own = header;
         void sha256Hex(bytes).then((digest) => {
           if (digest !== own.sha256) return failed();
-          finish({ ok: true, blob: new Blob([bytes], { type: 'application/pdf' }) }, { v: 1, type: 'resume/done', ok: true });
+          finish({ ok: true, blob: new Blob([bytes], { type: own.mime }), name: own.name },
+            { v: 1, type: 'resume/done', ok: true });
         }, failed);
         return;
       }
@@ -111,9 +121,26 @@ export function receivePreview(platform: PagePlatform, tabId: number, signal?: A
     try {
       port.post({ v: 1, type: 'preview/request', tabId, ...(kind === 'coverLetter' ? { kind } : {}),
         // v1.5 X: the page's dialog's grant, from the embedded preview page's address.
-        ...(grant === undefined ? {} : { grant }) });
+        ...(grant === undefined ? {} : { grant }),
+        // 2026-12-06: Download (never with a grant: a framed page saves nothing).
+        ...(download && grant === undefined ? { download: true } : {}) });
     } catch {
       finish({ ok: false, reason: 'failed' });
     }
   });
+}
+
+/** 2026-12-06: saves a received file (Download) from this extension page: a blob: address of its own origin, clicked as
+ *  a link with the file's name, revoked a minute later. Never a job page's document. */
+export function saveFile(doc: Document, blob: Blob, name: string): void {
+  const view = doc.defaultView ?? globalThis;
+  const url = view.URL.createObjectURL(blob);
+  const link = doc.createElement('a');
+  link.href = url;
+  link.download = name.trim() === '' ? 'document' : name;
+  link.hidden = true;
+  doc.body.append(link);
+  link.click();
+  link.remove();
+  view.setTimeout(() => view.URL.revokeObjectURL(url), 60_000);
 }

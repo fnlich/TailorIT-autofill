@@ -395,11 +395,10 @@ test.describe('a page cannot reach the agent or the password (v3 Phase 5)', () =
   });
 });
 
-test.describe('Options: Auto-apply and Sign-in (v3 Phase 5)', () => {
+test.describe('Settings: Auto-apply and Sign-in (v3 Phase 5; 2026-12-06: in the panel\'s Settings)', () => {
   test('shows Run auto-apply and its status, Sign-in with its Auto needing a saved job-site password (jr6), and the skip rules', async ({ connected: ext }) => {
-    const options = await ext.page();
-    await options.goto(ext.url('options.html'));
-    const card = options.locator('[data-card="agent"]');
+    const options = await ext.settings();
+    const card = options.locator('[data-settings-auto-apply]');
     await expect(card).toBeVisible();
     const run = card.locator('input[data-setting="agent.on"]');
     await expect(run).not.toBeChecked();
@@ -425,13 +424,14 @@ test.describe('Options: Auto-apply and Sign-in (v3 Phase 5)', () => {
     await card.locator('button[data-action="agent-stop"]').click();
     await expect(run).not.toBeChecked();
     const signIn = options.locator('[data-setting-group="modes.signIn"]');
-    await expect(signIn.locator('input[data-setting="modes.signIn.manual"]')).toBeChecked();
-    // jr6: no job-site password is saved in this browser: Auto cannot be chosen, and the group says why.
-    await expect(signIn.locator('input[data-setting="modes.signIn.auto"]')).toBeDisabled();
+    // 2026-12-06: a switch, off (Manual).
+    await expect(signIn.locator('input[data-setting="modes.signIn"]')).not.toBeChecked();
+    // jr6: no job-site password is saved in this browser: Auto cannot be chosen, and the row says why.
+    await expect(signIn.locator('input[data-setting="modes.signIn"]')).toBeDisabled();
     // v4 ui: why, in the group's "?".
     await expect(signIn).toHaveAttribute('data-mode-blocked', 'auto');
     await expect(signIn.locator('[role="tooltip"]')).toContainText(COPY.options.modes.signIn.needsPassword);
-    const skips = options.locator('[data-setting-group="modes.agentSkip"]');
+    const skips = options.locator('.tia-setrow--rules');
     await expect(skips.locator('input[data-setting="modes.agentSkip.requiredEmpty"]')).toBeChecked();
     await expect(skips.locator('input[data-setting="modes.agentSkip.noAi"]')).toBeChecked();
     await expect(skips.locator('input[data-setting="modes.agentSkip.legalGuess"]')).not.toBeChecked();

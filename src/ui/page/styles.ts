@@ -153,7 +153,6 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 /* v3.0 FIX-EXT (REQ-1): the job's source credit ("Source: Himalayas"), on the card and in the search's list. */
 .tia-job__credit { margin: -6px 0 0; font-size: 12px; color: var(--tia-muted); overflow-wrap: anywhere; }
 /* v4 ui: "Not this job?" under a rule at the card's foot (where Jobright puts its connections row). */
-.tia-job__foot { margin: 2px -16px -4px; padding: 8px 16px 0; border-top: 1px solid var(--tia-line); }
 /* v4 ui: "+ Add this job in one click", a mint pill with a sparkle on its corner (screenshot 2). */
 .tia-addjob { display: flex; justify-content: center; padding: 6px 0 2px; }
 .tia-addpill {
@@ -352,21 +351,6 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
   font: inherit; color: var(--tia-fg); background: var(--tia-bg);
 }
 .tia-input:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 1px; }
-.tia-another { display: grid; gap: 8px; }
-.tia-another__chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
-.tia-another__box { display: grid; gap: 8px; padding: 12px; border-radius: var(--tia-r-row); background: var(--tia-track); }
-.tia-another__box .tia-help { margin: 0; }
-.tia-another__form { display: grid; gap: 8px; }
-.tia-another__form .tia-button { justify-self: start; }
-.tia-another__list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.tia-another__item {
-  display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--tia-r-control);
-  background: var(--tia-bg);
-}
-.tia-another__what { display: grid; flex: 1 1 auto; min-width: 0; }
-.tia-another__title { overflow-wrap: anywhere; }
-.tia-another__where { font-size: 12px; color: var(--tia-muted); overflow-wrap: anywhere; }
-.tia-another__credit { font-size: 12px; color: var(--tia-muted); overflow-wrap: anywhere; }
 .tia-preview { display: grid; gap: 8px; }
 .tia-preview__frame {
   width: 100%; height: 520px; border: 1px solid var(--tia-line); border-radius: var(--tia-r-control); background: var(--tia-bg);
@@ -520,6 +504,72 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-connection--off::before { background: var(--tia-input); }
 .tia-settings__section { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--tia-line); }
 .tia-settings__section > .tia-card__title { margin: 0; }
+/* 2026-12-06 (the owner's picture: "Autofill after page turn ? [hand] [switch] [robot]", and "checkbox for settings"):
+   the settings as rows (setting-rows.tsx). A Manual/Auto row: its name and "?" left, the hand, a switch and the robot
+   right, the side chosen in ink, the other muted. A box row: the box, then its name and "?". Groups under a small
+   title; the connection's row at the top. */
+.tia-setgroup { display: grid; gap: 2px; min-width: 0; }
+.tia-setgroup + .tia-setgroup { margin-top: 10px; }
+.tia-setgroup__title {
+  margin: 0 0 4px; font: 700 12px/1.3 var(--tia-font); letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--tia-muted);
+}
+.tia-setgroup__note { margin: 4px 0 0; }
+.tia-setrows { display: grid; gap: 2px; }
+.tia-setrow {
+  display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 6px 0;
+  border-bottom: 1px solid var(--tia-line);
+}
+.tia-setgroup > .tia-setrow:last-child, .tia-setrows > .tia-setrow:last-child { border-bottom: 0; }
+.tia-setrow__head { display: inline-flex; flex: 1 1 auto; align-items: center; gap: 2px; min-width: 0; }
+.tia-setrow__name { font: 600 14px/1.35 var(--tia-font); color: var(--tia-fg); }
+label.tia-setrow__name { cursor: pointer; }
+.tia-setrow--check { align-items: flex-start; }
+.tia-setrow--check .tia-setrow__box { margin-top: 3px; }
+.tia-setrow__box {
+  flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--tia-ink); cursor: pointer;
+}
+.tia-setrow__box:disabled { cursor: default; }
+.tia-setrow__body { display: grid; flex: 1 1 auto; gap: 4px; min-width: 0; }
+.tia-setrow__body > .tia-setrow__head { flex: none; }
+.tia-setrow__body > .tia-note, .tia-setrow__body > .tia-error, .tia-setrow__body > .tia-warning { margin: 0; }
+.tia-setrow__select {
+  flex: none; max-width: 52%; min-height: 34px; padding: 0 8px; border: 1px solid var(--tia-input);
+  border-radius: var(--tia-r-control); background: var(--tia-bg); color: var(--tia-fg); font: 500 13px/1.3 var(--tia-font);
+}
+.tia-setrow__select:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 1px; }
+.tia-setrow--rules { flex-wrap: wrap; }
+.tia-setrow--rules > .tia-setrow__head { flex-basis: 100%; }
+.tia-setrow__rule { display: inline-flex; align-items: center; gap: 8px; min-width: 45%; font-size: 13px; }
+.tia-setrow--action { gap: 12px; }
+.tia-modeswitch { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+.tia-modeswitch__side { display: inline-flex; color: var(--tia-muted); transition: color 0.15s; }
+.tia-setrow--switch:has(.tia-switch:not(:checked)) .tia-modeswitch__side[data-side="manual"],
+.tia-setrow--switch:has(.tia-switch:checked) .tia-modeswitch__side[data-side="auto"] { color: var(--tia-ink); }
+.tia-switch {
+  position: relative; flex: none; width: 38px; height: 22px; margin: 0; border-radius: 999px; background: var(--tia-input);
+  appearance: none; -webkit-appearance: none; cursor: pointer; transition: background 0.15s;
+}
+.tia-switch::before {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--tia-bg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); transition: transform 0.15s;
+}
+.tia-switch:checked { background: var(--tia-ink); }
+.tia-switch:checked::before { transform: translateX(16px); }
+.tia-switch:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 2px; }
+.tia-switch:disabled { opacity: 0.45; cursor: default; }
+.tia-setrow[data-mode-blocked] .tia-modeswitch__side[data-side="auto"] { opacity: 0.45; }
+.tia-connrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.tia-connrow > .tia-connection { flex: 1 1 auto; margin: 0; font-size: 14px; font-weight: 600; color: var(--tia-fg); }
+.tia-connrow__action { flex: none; }
+.tia-connrow > .tia-consent-fold, .tia-connrow > .tia-disclosure, .tia-connrow > p { flex-basis: 100%; margin: 0; }
+/* 2026-12-06: the Autofill Information dialog over the view (Profile.tsx): the view under it holds the panel's height
+   while it is open, so the dialog fills that and scrolls inside. */
+.tia-panel[data-info-open] { position: relative; height: var(--tia-panel-height, 100vh); min-height: 0; overflow: hidden; }
+@media (forced-colors: active) {
+  .tia-switch { border: 1px solid CanvasText; }
+  .tia-switch:checked { background: Highlight; }
+}
 .tia-numberfield__row { display: flex; align-items: center; gap: 8px; }
 .tia-numberfield__input {
   width: 96px; min-height: 40px; margin: 0; padding: 0 10px; border: 1px solid var(--tia-input);
@@ -534,6 +584,114 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-queue-settings__waits { margin: -10px 0 0; font-size: 12px; }
 
 /* The résumé line, under the buttons before the first run: "Résumé: <label> · Preview · Change". */
+/* 2026-12-06 (the owner's spec; Jobright's images 1 and 2 in TailorIT's look): the Resume and Cover Letter cards
+   (DocumentCards.tsx): a head that folds the card, the document's grey row with its icon buttons (each one's word a
+   black tooltip over it), the match beside its pill, and the tailoring's row with the template list's button. */
+/* 2026-12-06 (the owner: "If length of name is big, it is over"): one column that may be narrower than its content, in
+   the card and its body, so a long resume name ends in "…" and its icons stay in the row. */
+.tia-doccard {
+  display: grid; grid-template-columns: minmax(0, 1fr); padding: 2px 16px; border: 1px solid var(--tia-line); border-radius: var(--tia-r-card);
+  background: var(--tia-bg); box-shadow: var(--tia-shadow-card);
+}
+.tia-doccard__heading { margin: 0; font: inherit; }
+.tia-doccard__head {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 46px; margin: 0; padding: 6px 0; border: 0;
+  background: none; color: var(--tia-fg); font: 800 15px/1.3 var(--tia-font); text-align: left; cursor: pointer;
+}
+.tia-doccard__head:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 2px; border-radius: 6px; }
+.tia-doccard__title { flex: 1 1 auto; min-width: 0; }
+.tia-doccard__aside { flex: none; color: var(--tia-muted); font: 500 13px/1.3 var(--tia-font); }
+.tia-doccard__chev { flex: none; color: var(--tia-muted); }
+.tia-doccard__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0 0 14px; }
+.tia-doccard__lead { margin: 0; font: 600 13.5px/1.4 var(--tia-font); }
+.tia-doccard__link { justify-self: start; font-size: 13px; }
+.tia-docrow {
+  display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 6px 4px 12px;
+  border-radius: var(--tia-r-control); background: var(--tia-track);
+}
+.tia-docrow__name {
+  display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 6px 0; border: 0;
+  background: none; color: var(--tia-fg); font: 600 13.5px/1.35 var(--tia-font); text-align: left; cursor: pointer;
+}
+.tia-docrow__name--static { cursor: default; }
+.tia-docrow__name:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 2px; border-radius: 6px; }
+.tia-docrow__icon { flex: none; color: var(--tia-ink); }
+.tia-docrow__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tia-docrow__chev { flex: none; color: var(--tia-muted); }
+.tia-docrow__tools { display: inline-flex; flex: none; gap: 2px; }
+/* 2026-12-06 (the owner's picture: "search box will be shown ... dropdown size should also be fixed"): the resume's
+   search in its row (ResumeSearch.tsx). The box takes the name's place, white with its border, the arrow inside it at
+   the right and the resume's icons beside it; the dropdown hangs under the box over what follows, exactly as wide as
+   the box and at most six resumes tall (scrolling beyond), each resume one line ending in "…", the one attached now
+   in TailorIT's teal. */
+.tia-docrow[data-picking] { padding: 0; background: none; }
+.tia-combo { position: relative; flex: 1 1 auto; min-width: 0; }
+.tia-combo__box {
+  display: flex; align-items: center; min-height: 40px; padding: 0 2px 0 12px; border: 1px solid var(--tia-input);
+  border-radius: var(--tia-r-control); background: var(--tia-bg);
+}
+.tia-combo__box:focus-within { border-color: var(--tia-ink); box-shadow: 0 0 0 1px var(--tia-ink); }
+.tia-combo__input {
+  flex: 1 1 auto; min-width: 0; height: 36px; margin: 0; padding: 0; border: 0; outline: none; background: none;
+  color: var(--tia-fg); font: 500 13.5px/1.35 var(--tia-font);
+}
+.tia-combo__input::placeholder { color: var(--tia-muted); }
+.tia-combo__arrow {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; margin: 0;
+  padding: 0; border: 0; border-radius: 8px; background: none; color: var(--tia-muted); cursor: pointer;
+}
+.tia-combo__arrow:hover { background: var(--tia-track); color: var(--tia-fg); }
+.tia-combo__arrow:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 1px; }
+.tia-combo__pop {
+  position: absolute; top: calc(100% + 4px); right: 0; left: 0; z-index: 6; display: grid; overflow: hidden;
+  border: 1px solid var(--tia-line); border-radius: var(--tia-r-control); background: var(--tia-bg);
+  box-shadow: var(--tia-shadow-pop);
+}
+.tia-combo__list {
+  max-height: 216px; margin: 0; padding: 4px; overflow-x: hidden; overflow-y: auto; list-style: none;
+  overscroll-behavior: contain;
+}
+.tia-combo__list:empty { display: none; }
+.tia-combo__option {
+  display: flex; align-items: center; min-width: 0; height: 36px; padding: 0 10px; border-radius: 6px;
+  color: var(--tia-fg); font: 500 13.5px/1.35 var(--tia-font); cursor: pointer;
+}
+.tia-combo__option[data-active] { background: var(--tia-brand-wash); }
+.tia-combo__option[aria-selected="true"] { background: var(--tia-ink); color: var(--tia-on-ink); font-weight: 700; }
+.tia-combo__option[aria-selected="true"][data-active] { background: var(--tia-ink-hover); }
+.tia-combo__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tia-combo__default { flex: none; white-space: pre; }
+.tia-combo__note { margin: 0; padding: 10px 12px; font-size: 13px; color: var(--tia-muted); }
+.tia-combo__actions { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-top: 1px solid var(--tia-line); }
+.tia-combo__action {
+  min-height: 32px; margin: 0; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--tia-ink);
+  font: 600 13px/1.3 var(--tia-font); cursor: pointer;
+}
+.tia-combo__action:hover { background: var(--tia-track); }
+.tia-combo__action:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 1px; }
+.tia-iconaction {
+  position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px;
+  height: 32px; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--tia-fg);
+  cursor: pointer;
+}
+.tia-iconaction:hover { background: var(--tia-line); }
+.tia-iconaction:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 1px; }
+.tia-iconaction[data-tip]:hover::after, .tia-iconaction[data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 3; padding: 5px 8px;
+  border-radius: 6px; background: var(--tia-fg); color: var(--tia-on-ink); font: 600 12px/1.2 var(--tia-font);
+  white-space: nowrap; pointer-events: none; box-shadow: var(--tia-shadow-pop);
+}
+.tia-matchline { display: flex; align-items: center; gap: 12px; }
+.tia-matchline .tia-ring__tip { right: auto; left: 0; }
+.tia-matchline .tia-ring__tip::after { right: auto; left: 27px; }
+.tia-matchline__text { display: grid; gap: 2px; min-width: 0; }
+.tia-matchline__band { font: 800 14px/1.3 var(--tia-font); }
+.tia-matchline[data-match-band="poor"] .tia-matchline__band { color: var(--tia-tone-danger-fg); }
+.tia-matchline__keywords { font-size: 13px; color: var(--tia-muted); }
+.tia-matchline__note { margin: 0; font-size: 13px; color: var(--tia-muted); }
+.tia-tailor__template { margin: 0; font-size: 12.5px; color: var(--tia-muted); }
+.tia-unsupported-view .tia-addjob { justify-content: flex-start; }
+
 .tia-resumeline { display: grid; gap: 6px; }
 .tia-resumeline__line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; font-size: 13px; }
 .tia-resumeline__icon { color: var(--tia-ink); }
@@ -557,7 +715,6 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-card__head { margin: 0 0 8px; }
 .tia-card__head .tia-card__title { margin: 0; }
 .tia-field__head, .tia-profile__labelrow { display: inline-flex; align-items: center; gap: 2px; }
-.tia-another__heading { display: flex; align-items: center; gap: 4px; margin: 0; font: 700 13px/1.4 var(--tia-font); }
 /* v5 p1-shell (PLAN decision 8): the head's tools (the gear, the sidebar's minimise) and Workday's note over it. */
 .tia-panel__tools { display: inline-flex; flex: none; align-items: center; gap: 8px; }
 .tia-shellnote { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 10px 8px 12px;
@@ -579,6 +736,8 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
   .tia-job, .tia-ask__body, .tia-outline, .tia-radiocard, .tia-step { border: 1px solid CanvasText; }
   .tia-radiocard__input:checked { background: Highlight; }
   .tia-helptip__bubble { border: 1px solid CanvasText; }
+  .tia-combo__option[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .tia-combo__option[data-active] { outline: 1px solid CanvasText; }
 }
 `;
 

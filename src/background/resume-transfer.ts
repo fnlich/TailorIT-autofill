@@ -276,8 +276,8 @@ export function createResumeTransfer(deps: ResumeTransferDeps) {
   /**
    * v3 Phase 3b: serves the side panel's `preview` port (an extension page; the caller checked its sender): the resume a
    * fill of the tab would attach (`resumeFor`: the person's choice, else the card's), fetched and checked as the
-   * resume port's, a PDF only (a Word file is resume-format-unsupported: the panel says it has no preview), and sent the
-   * same way. The bytes go to the side panel alone, never a page's process, and are released as the resume port's.
+   * resume port's, a PDF only (a Word file is resume-format-unsupported: the panel says it has no preview; 2026-12-06:
+   * but for Download, `download`, which saves it), and sent the same way. The bytes go to the side panel alone, never a page's process, and are released as the resume port's.
    * v4 ui: preview/request {kind: 'coverLetter'} sends the cover letter the tab's fill attached or would attach
    * (`letterFor`, index.ts: a run of the tab's ready letter, else the person's own for the tab's job), checked as the
    * resume port's letter is; none (or no `letterFor`) is resume-unavailable.
@@ -294,7 +294,8 @@ export function createResumeTransfer(deps: ResumeTransferDeps) {
     serve(port, (raw): PreviewAsk | null => {
       const message = parse(raw);
       return message?.type === 'preview/request' ? { tabId: message.tabId, kind: message.kind ?? 'resume',
-        ...(message.grant === undefined ? {} : { grant: message.grant }) } : null;
+        ...(message.grant === undefined ? {} : { grant: message.grant }),
+        ...(message.download === true ? { download: true as const } : {}) } : null;
     }, async (request, active) => {
       if (admits !== undefined && !admits(request)) {
         log('resume.preview', { sent: false, refused: true });
@@ -319,9 +320,10 @@ export function createResumeTransfer(deps: ResumeTransferDeps) {
         log('resume.preview', { sent: false });
         return 'resume-unavailable';
       }
-      if (choice.fileKind !== 'pdf') return 'resume-format-unsupported';
+      // 2026-12-06: a Word resume is saved (Download), never shown.
+      if (choice.fileKind !== 'pdf' && request.download !== true) return 'resume-format-unsupported';
       const prepared = await prepareResume(choice);
-      log('resume.preview', { sent: typeof prepared !== 'string' });
+      log('resume.preview', { sent: typeof prepared !== 'string', ...(request.download === true ? { saved: true } : {}) });
       return prepared;
     }, ready, parse);
   }
@@ -334,6 +336,8 @@ export interface PreviewAsk {
   tabId: number;
   kind: 'resume' | 'coverLetter';
   grant?: string;
+  /** 2026-12-06: Download (the side panel's, or the full-window preview page's): the file is saved, a Word one too. */
+  download?: true;
 }
 
 /** The resume transfer, as index.ts wires it. */

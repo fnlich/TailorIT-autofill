@@ -20,6 +20,27 @@ import { createNavigation } from './navigation.js';
 const DRIVER_KEY = Symbol.for('tailorit-autofill.engine');
 const GET_AUTOFILL_INSTANCE_KEY = '__tailoritGetAutofillInstance';
 const PROGRESS_EVERY_MS = 300;
+/** How long `enter` waits for the application its press draws (the worker's ENGINE_ENTER_MS covers it). */
+const ENTER_WAIT_MS = 10_000;
+const ENTER_POLL_MS = 100;
+/** Once the application's iframe is drawn, how long `enter` waits for its load, at most. */
+const ENTER_LOAD_MS = 4_000;
+
+/**
+ * 2026-12-06 (the owner: "Apply is not working on comeet"): the sites whose reference filler fills only an application
+ * already open, and the site's own control that opens it, by the filler's site name (crawler/target.js getTargetName).
+ * The person's Autofill presses it first (`enter`, asked of the top frame by the worker: src/background/engine/bridge.ts),
+ * as the extension presses an Apply on the sites it reads itself (src/adapters/*: entryControl).
+ * - comeet: a posting on www.comeet.com draws no application until its <button id="showApplyForm" ng-click=
+ *   "state.showApplyForm = !state.showApplyForm;">Apply for this job</button> is pressed; the press draws
+ *   <div id="applyFormWrapper"><iframe title="Job Application form" src="https://www.comeet.co/jobs/<company>/<id>/apply?...">
+ *   in place (the public posting of that day), the frame the Comeet filler fills (comeet/rules.js
+ *   isRunningInComeetIframe); its top frame waits for that frame's result (comeet/index.js doFillForm). Pressed again,
+ *   the button closes the application: never pressed while the iframe shows.
+ */
+const ENTRIES = {
+  comeet: { control: 'button#showApplyForm', open: '#applyFormWrapper iframe' },
+};
 
 if (!globalThis[DRIVER_KEY]) {
   globalThis[DRIVER_KEY] = startDriver();
@@ -78,7 +99,9 @@ function startDriver() {
     } catch {
       site = null;
     }
-    return { site: typeof site === 'string' ? site.slice(0, 80) : null, top: isTop(), fills: frameFills(),
+    // A frame whose address names no site filler (crawler/target.js getTargetName) never gets one (factory.create), as
+    // in the reference: a Google sign-in or file-picker frame whose address names the ATS page is no frame that fills.
+    return { site: typeof site === 'string' ? site.slice(0, 80) : null, top: isTop(), fills: !!site && frameFills(),
       url: window.location.href.slice(0, 4096), running: !!run };
   }
 
@@ -86,6 +109,9 @@ function startDriver() {
     if (message.kind !== 'cmd') return;
     if (message.cmd === 'probe') post({ kind: 'event', event: 'probe', ref: message.ref, data: probe() });
     else if (message.cmd === 'support') post({ kind: 'event', event: 'support', ref: message.ref, data: support(message.urls) });
+    else if (message.cmd === 'enter') {
+      void enter().then((data) => post({ kind: 'event', event: 'enter', ref: message.ref, data }));
+    }
     else if (message.cmd === 'start') start(message);
     else if (message.cmd === 'cancel') cancel(message.runId);
     else if (message.cmd === 'skip') skip(message.runId);
@@ -174,6 +200,66 @@ function startDriver() {
     announce: () => post({ kind: 'event', event: 'ready', data: probe() }) };
 }
 
+function shown(element) {
+  if (!(element instanceof window.HTMLElement) || !element.isConnected) return false;
+  const box = element.getBoundingClientRect();
+  if (box.width <= 0 || box.height <= 0) return false;
+  const style = window.getComputedStyle(element);
+  return style.visibility !== 'hidden' && style.display !== 'none';
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** The application its press drew, once its document loaded (or ENTER_LOAD_MS after it was drawn). */
+function loaded(frame) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      frame.removeEventListener('load', finish);
+      resolve();
+    };
+    frame.addEventListener('load', finish);
+    setTimeout(finish, ENTER_LOAD_MS);
+  });
+}
+
+/**
+ * Opens the application where the page's site is in ENTRIES (see there): in the top frame alone, while no run goes on
+ * and the application is not drawn yet, presses the site's control once (shown and enabled) and waits ENTER_WAIT_MS at
+ * most for the application to be drawn and load. `pressed`: the control was pressed; `open`: the application shows.
+ */
+async function enter() {
+  const none = { pressed: false, open: false };
+  if (!isTop()) return none;
+  let site = null;
+  try {
+    site = getTargetName() || null;
+  } catch {
+    site = null;
+  }
+  const entry = typeof site === 'string' && Object.prototype.hasOwnProperty.call(ENTRIES, site) ? ENTRIES[site] : null;
+  if (entry === null) return none;
+  const application = () => document.querySelector(entry.open);
+  if (application() !== null) return { pressed: false, open: true };
+  const running = globalThis[DRIVER_KEY]?.probe?.().running === true;
+  const control = document.querySelector(entry.control);
+  if (running || !shown(control) || control.disabled) return none;
+  control.click();
+  for (let waited = 0; waited < ENTER_WAIT_MS; waited += ENTER_POLL_MS) {
+    const frame = application();
+    if (frame !== null) {
+      if (frame instanceof window.HTMLIFrameElement) await loaded(frame);
+      return { pressed: true, open: true };
+    }
+    await wait(ENTER_POLL_MS);
+  }
+  return { pressed: true, open: false };
+}
+
 function primeStores(autofillInfo) {
   try {
     useAutofillInfoStore.setState({ autofillInfo, country: autofillInfo.location?.country ?? '',
@@ -227,10 +313,20 @@ function snapshotOf(filler) {
     sections: sections.filter((section) => section && typeof section === 'object').slice(0, 20).map((section) => ({
       type: String(section.type || '').slice(0, 40),
       label: String(section.label || '').slice(0, 300),
-      rows: (Array.isArray(section.rows) ? section.rows : []).slice(0, 100).map((row) => ({
-        title: typeof row.title === 'string' ? row.title.slice(0, 300) : '',
-        status: String(row.status || '').slice(0, 20),
-      })),
+      // Each row as the reference's panel listed it (components/AutoFillRuleGroup.js SectionResultDetails): its place,
+      // its title, and its fields' labels, statuses and whether each is required; never a field's value.
+      rows: (Array.isArray(section.rows) ? section.rows : []).filter((row) => row && typeof row === 'object')
+        .slice(0, 100).map((row) => ({
+          ...(Number.isInteger(row.index) && row.index >= 0 && row.index <= 999 ? { index: row.index } : {}),
+          title: typeof row.title === 'string' ? row.title.slice(0, 300) : '',
+          status: String(row.status || '').slice(0, 20),
+          fields: (Array.isArray(row.fields) ? row.fields : [])
+            .filter((field) => field && typeof field.label === 'string').slice(0, 60).map((field) => ({
+              label: field.label.slice(0, 300),
+              status: String(field.status || '').slice(0, 20),
+              ...(typeof field.required === 'boolean' ? { required: field.required } : {}),
+            })),
+        })),
     })),
   };
 }

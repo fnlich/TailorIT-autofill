@@ -50,6 +50,9 @@
  * queued job opens in a new tab `durationSec + k × accelerationSec` seconds after the one before (8, 8.5, 9, ... by
  * default), at most `maxOpenTabs` of them open at once, and each fills by itself ('auto') or waits for the person's
  * Autofill ('manual'). Every version 10 value takes the defaults (migrateSettingsV10).
+ * Version 12 (2026-12-06, the owner on the anonymous counters: "remove it completely"): `telemetry` is gone, with the
+ * counters themselves; every version 11 value keeps every other choice (migrateSettingsV11), and the counts an install
+ * that had them on kept go with it (background/settings.ts).
  */
 import type { ConsentCategory } from '../enums';
 
@@ -158,8 +161,8 @@ export type PanelPlace = (typeof PANEL_PLACES)[number];
 /** Versions 1 to 7's places: the browser's side panel, or the small in-page review card. */
 export type PanelPlaceV7 = 'side' | 'in-page';
 
-/** The settings' version now (v1.5 QX: the sequential auto-apply's queue settings). */
-export const SETTINGS_VERSION = 11;
+/** The settings' version now (2026-12-06: the anonymous counters' switch gone). */
+export const SETTINGS_VERSION = 12;
 
 // v1.5 QX
 /** "Autofill when a queued tab opens" (version 11): the tab's form fills by itself, as the side panel's Autofill would
@@ -226,7 +229,6 @@ export interface Settings {
     /** When a posting forbids AI (AI_FORBIDDEN_MODES). */
     whenForbidden: AiForbiddenMode;
   };
-  telemetry: { optIn: boolean };
   /** Offer to save a manual fix (Requirement F). */
   offerToSaveAnswers: boolean;
   /** Readings of the spec that only the owner's word turns on; on by default since version 2. */
@@ -268,13 +270,12 @@ export const DEFAULT_MODES: Modes = {
 export const DEFAULT_UI: UiChoices = { skipUploadEditConfirm: false };
 
 export const DEFAULT_SETTINGS: Settings = {
-  version: 11,
+  version: 12,
   panel: 'page',
   view: 'expanded',
   modes: { ...DEFAULT_MODES, agentSkip: { ...DEFAULT_MODES.agentSkip } },
   preapprovedConsent: [...DEFAULT_PREAPPROVED_CONSENT],
   llm: { tiebreak: true, classify: true, drafts: true, answers: true, whenForbidden: 'profile-only' },
-  telemetry: { optIn: false },
   offerToSaveAnswers: true,
   interpretations: { postingCountryForLegal: true, twoOrMoreRaces: true, eeoDeclineByDefault: true },
   ui: { ...DEFAULT_UI },
@@ -293,9 +294,16 @@ export interface LlmV5 {
   whenForbidden: AiForbiddenModeV5;
 }
 
+/** Version 11's settings, as an install stored them before the anonymous counters went (version 12). */
+export interface SettingsV11 extends Omit<Settings, 'version'> {
+  version: 11;
+  /** The anonymous counters' opt-in (versions 1 to 11). */
+  telemetry: { optIn: boolean };
+}
+
 // v1.5 QX
 /** Version 10's settings, as an install stored them before the queue settings (version 11). */
-export interface SettingsV10 extends Omit<Settings, 'version' | 'queue'> {
+export interface SettingsV10 extends Omit<SettingsV11, 'version' | 'queue'> {
   version: 10;
 }
 // end v1.5 QX
@@ -365,15 +373,26 @@ export interface SettingsV2 extends Omit<SettingsV3, 'version' | 'llm'> {
   llm: Omit<SettingsV3['llm'], 'answerAll'>;
 }
 
+/**
+ * Version 11's settings as version 12's (2026-12-06): every choice is kept but the anonymous counters' opt-in, which
+ * goes with the counters.
+ */
+export function migrateSettingsV11(old: SettingsV11): Settings {
+  const { telemetry: _gone, ...kept } = old;
+  return { ...kept, version: 12, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
+    preapprovedConsent: [...old.preapprovedConsent], llm: { ...old.llm }, interpretations: { ...old.interpretations },
+    ui: { ...old.ui }, queue: { ...old.queue } };
+}
+
 // v1.5 QX
 /**
- * Version 10's settings as version 11's: every choice is kept, and the sequential auto-apply takes its defaults (8 s,
- * then half a second more each time; at most 5 queued tabs; each fills by itself).
+ * Version 10's settings as version 12's, through version 11: every choice is kept, and the sequential auto-apply takes
+ * its defaults (8 s, then half a second more each time; at most 5 queued tabs; each fills by itself).
  */
 export function migrateSettingsV10(old: SettingsV10): Settings {
-  return { ...old, version: 11, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
+  return migrateSettingsV11({ ...old, version: 11, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
     preapprovedConsent: [...old.preapprovedConsent], llm: { ...old.llm }, telemetry: { ...old.telemetry },
-    interpretations: { ...old.interpretations }, ui: { ...old.ui }, queue: { ...DEFAULT_QUEUE } };
+    interpretations: { ...old.interpretations }, ui: { ...old.ui }, queue: { ...DEFAULT_QUEUE } });
 }
 // end v1.5 QX
 

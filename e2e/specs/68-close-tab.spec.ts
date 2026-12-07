@@ -68,11 +68,10 @@ test.describe('"Close the application tab when it’s submitted" (v2.0 P9, A20)'
     expect(routeLog.submitted).toEqual([]);
   });
 
-  test('turned off in Options: the submitted queued tab stays open', async ({ connected: ext, routeLog }) => {
-    // The person turns it off on the options page.
-    const options = await ext.page();
-    await options.goto(ext.url('options.html'));
-    const card = options.locator('[data-card="agent"]');
+  test('turned off in Settings: the submitted queued tab stays open', async ({ connected: ext, routeLog }) => {
+    // The person turns it off in the panel's Settings (2026-12-06; the options page until then).
+    const options = await ext.settings();
+    const card = options.locator('[data-settings-auto-apply]');
     const close = card.locator('input[data-setting="autoApply.closeTab"]');
     await expect(close).toBeChecked();
     await expect(card).toContainText(API8_COPY.closeTab);

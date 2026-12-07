@@ -14,8 +14,6 @@
  *   only while the frame's document is still the registered one; the record goes with the document, the tab, or the
  *   frame's panel/shown {open: false}. Before Phase 6 every reporting frame received it, so a frame of one ATS saw the
  *   labels another frame of the tab reported; now only the frame the person opened the panel in does.
- * - Each report/put also feeds the anonymous counters (telemetry.ts), with the report it replaces, so a row is counted
- *   once per run.
  *
  * v3 Phase 3: a side panel's watch says it is the browser's side panel (`side`), and the tab it shows hears it
  * (sideShown: panel/side {open}), so the tab's launcher hides while a side panel shows it, and comes back when none does.
@@ -42,7 +40,6 @@ import { framesOfTab, pageOfTab } from './frames';
 import { createKeyedQueue, type createRateLimit } from './locks';
 import type { FrameRef, RunRegistry } from './runs';
 import type { SettingsStore } from './settings';
-import type { Telemetry } from './telemetry';
 
 /** report/put's limit per frame (runtime.md §4.1). */
 export const REPORT_PUT_LIMIT = { count: 4, windowMs: 1000 } as const;
@@ -105,8 +102,6 @@ export interface ReportsDeps {
   limit: ReturnType<typeof createRateLimit>;
   /** panel/shown's limit, per frame (PANEL_SHOWN_LIMIT). */
   shownLimit?: ReturnType<typeof createRateLimit>;
-  /** The anonymous counters each stored report feeds (counted only while the person opted in). */
-  telemetry?: Pick<Telemetry, 'record'>;
   /** Checks, in the background, that the tab's frames are still there (the frame sweep); a report it removes is
    *  pushed to the watchers like any other change. */
   check?(tabId: number): void;
@@ -122,6 +117,9 @@ export interface ReportsDeps {
   /** v2.0 fix wave (REQ-1): TailorIT's words for its AI's refusal that a run among the tab's `runIds` met (ai-notice.ts
    *  of), or null. Absent: none. */
   aiNoticeOf?(tabId: number, runIds: readonly string[]): string | null;
+  /** The autofill engine: the reference's own support rule, read off a tab's address (engine/entries/background.js
+   *  engineSupportsAddress), and whether the engine fills now. Absent: no engine. */
+  engineSite?: { supports(url: string): boolean; allowed(): Promise<boolean> };
 }
 
 /** The reports over storage.session, with no panel watching yet. */
@@ -161,6 +159,15 @@ export function createReports(deps: ReportsDeps): Reports {
       }
     } else if (deps.tabs.onAtsHost !== undefined && await deps.tabs.onAtsHost(tabId).catch(() => false)) {
       return { ...page, reload: true };
+    }
+    // The autofill engine (engine/README.md): a page whose address the reference supported (its site registry, read as
+    // its checkSupportDomain read it) is one Autofill works on before any frame of ours is there, as the reference
+    // offered it on every such page: a posting whose filler presses the site's own Apply first (Zoho Recruit's "I'm
+    // interested"), or a form the sentinel has not recognised yet. The panel's Autofill hands it to the engine (panel.ts).
+    const engine = deps.engineSite;
+    if (engine !== undefined && deps.tabs.addressPasses !== undefined && await engine.allowed().catch(() => false)
+      && await deps.tabs.addressPasses(tabId, (url) => engine.supports(url)).catch(() => false)) {
+      return { ...page, support: 'no-form', posting: true };
     }
     // v3 Phase 8 (the review's B10): while the company career sites act, a company's own https page no frame of ours
     // is on (one opened before they were turned on, or one the sentinel has not recognised) offers a reload.
@@ -297,24 +304,16 @@ export function createReports(deps: ReportsDeps): Reports {
         // replaces it: the review would go back to "Autofilling" (v3 Phase 3 review).
         if (live && held !== null && (message.report.updatedAt < held.updatedAt
           || (message.report.updatedAt === held.updatedAt && held.filling === undefined))) {
-          return { previous: held, kept: true };
+          return { kept: true };
         }
         await session.set({ [key]: message.report });
-        return { previous: held, kept: false };
+        return { kept: false };
       });
       if (stored.kept) {
         log('report.stale-live');
         return ok({});
       }
-      const previous = stored.previous;
       log('report.stored', { fields: message.report.fields.length, notices: message.report.notices.length });
-      // A live report (v3 Phase 3: report/live) is the panels' alone: its rows may still wait for their writes, so it
-      // counts nothing, and a report after it is counted against the run's own bookkeeping, never against it.
-      if (!live) {
-        // A private (incognito) tab's report counts nothing (the audit of 2026-11-06, S-6: telemetry.ts).
-        await deps.telemetry?.record(message.report, previous?.filling === undefined ? previous : null,
-          { incognito: from.incognito === true }).catch(() => undefined);
-      }
       await changed(from.tabId);
       return ok({});
     },

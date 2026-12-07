@@ -21,18 +21,22 @@
  * right after Autofill Information. In Chrome's side panel its fields (ui/page/signup.tsx, given by the page through
  * ui/page/signup-slot.ts), saved on their own; in the sidebar on the page, which no password box may reach, whether a
  * password is saved (AuthStatus.signUp) and a link to the settings page's card alone.
+ * 2026-12-06 (the owner: "there is only `Connect with ...`, Autofill Information, Autofill Settings, Queue Settings";
+ * "all settings page is useless. all settings will be on settings"): no "All Settings" link. The connection ("Connected
+ * with …", Disconnect), Autofill Information (its dialog over this view: ui/panel/Profile.tsx, which now holds Sign-up
+ * Information and the documents' templates as two of its categories), Autofill Settings (every setting, the options
+ * page's included, as rows: ui/page/modes.tsx, setting-rows.tsx, settings-extras.tsx), then Queue Settings. The
+ * settings are still one draft saved with Save; Auto-apply's, the job postings' and the saved runs' controls act at once.
  */
-import { useContext, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import type { Settings } from '../../core/types/settings';
 import type { AuthStatus } from '../../messaging/schemas';
 import type { PagePlatform } from '../../platform/types';
 import { COPY } from '../../shared/copy';
 import { Icon } from '../brand/Icon';
-import { DocumentsFields, documentsKeyOf } from '../page/documents';
 import { ModesFields, QueueFields, signInAvailability } from '../page/modes';
 import { request } from '../page/request';
-import { SignUpSlot } from '../page/signup-slot';
-import { SIGNUP_SECTION } from '../../shared/sidebar';
+import { AutoApplyRows, ConnectionRow, SavedRunsRow, TailorItRows } from '../page/settings-extras';
 
 const WORDS = COPY.settingsView;
 
@@ -48,16 +52,14 @@ export interface SettingsViewProps {
   onClose(): void;
   /** What the worker stored after a Save. */
   onSaved(settings: Settings): void;
-  /** "Autofill information": the profile editor. */
+  /** "Autofill Information": its dialog, over this view. */
   onAutofillInfo(): void;
-  /** The options page. */
-  settingsUrl: string;
+  /** 2026-12-06: what Disconnect (or I understand) answered, for the panel. */
+  onStatus?(status: AuthStatus): void;
 }
 
-export function SettingsView({ platform, settings, status, onClose, onSaved, onAutofillInfo, settingsUrl }: SettingsViewProps) {
+export function SettingsView({ platform, settings, status, onClose, onSaved, onAutofillInfo, onStatus }: SettingsViewProps) {
   const headingId = useId();
-  /** jr6: Sign-up Information's fields, where the page gives them (Chrome's side panel; never the sidebar). */
-  const signUpFields = useContext(SignUpSlot);
   /** What this view last read or saved (the save's base), and the person's draft over it. */
   const [base, setBase] = useState<Settings | null>(settings);
   const [draft, setDraft] = useState<Settings | null>(settings);
@@ -93,9 +95,6 @@ export function SettingsView({ platform, settings, status, onClose, onSaved, onA
     }
   };
 
-  const connected = status?.connection === 'connected';
-  const account = status?.connection === 'connected'
-    ? status.account ? COPY.panel.connectedAs(status.account.name) : COPY.panel.connected : WORDS.notConnected;
   const change = (next: Settings) => {
     setNote(null);
     setDraft(next);
@@ -109,55 +108,36 @@ export function SettingsView({ platform, settings, status, onClose, onSaved, onA
           <Icon name="close" size={16} />
         </button>
         <h2 className="tia-settings__heading" id={headingId}>{WORDS.heading}</h2>
-        {/* v1.5 QX: 1. All Settings, top right. */}
-        <a className="tia-settings__all" href={settingsUrl} target="_blank" rel="noreferrer" data-open-settings="">
-          {WORDS.allSettings}
-          <Icon name="chevron-right" size={16} />
-        </a>
       </div>
       <div className="tia-settings__body">
-        {/* 2. The connection. */}
-        <p className={connected ? 'tia-connection' : 'tia-connection tia-connection--off'}
-          data-connection={connected ? 'connected' : 'not-connected'} data-settings-section="connection">{account}</p>
-        {/* 3. Autofill Information. */}
+        {/* 2026-12-06 (the owner's order): 1. the connection. */}
+        <ConnectionRow platform={platform} status={status} onChanged={(next) => onStatus?.(next)} />
+        {/* 2. Autofill Information: its dialog (Personal, Work Experience & Education, Language & Certification,
+            Preference, Sign-up Information, Cover Letter & Resume). */}
         <div className="tia-settings__links" data-settings-section="autofill-info">
-          <button type="button" className="tia-linkrow" data-open-profile="" onClick={onAutofillInfo}>
+          <button type="button" className="tia-linkrow" data-open-profile="" aria-haspopup="dialog" onClick={onAutofillInfo}>
             <Icon name="person" size={18} className="tia-icon tia-linkrow__icon" />
             <span className="tia-linkrow__label">{WORDS.autofillInfo}</span>
             <Icon name="chevron-right" size={16} className="tia-icon tia-linkrow__chevron" />
           </button>
         </div>
-        {/* jr6: Sign-up Information, after Autofill Information: its fields where the page gives them, else (the sidebar
-            on the page) whether a password is saved and the settings page's card. */}
-        <section className="tia-settings__section" data-settings-section="signup" aria-labelledby={`${headingId}-signup`}>
-          <h3 className="tia-card__title" id={`${headingId}-signup`}>{WORDS.signUp}</h3>
-          {signUpFields !== null ? signUpFields({ platform, accountEmail: status?.account?.email ?? null }) : (
-            <p className="tia-note" data-signup-state={status?.signUp ?? 'not-set'}>
-              {status?.signUp === 'set' ? WORDS.signUpSet : WORDS.signUpNotSet}{' '}
-              <a className="tia-linkbutton" href={`${settingsUrl}#${SIGNUP_SECTION}`} target="_blank" rel="noreferrer"
-                data-open-signup="">{WORDS.signUpManage}</a>
-            </p>
-          )}
-        </section>
-        {/* 4. Documents: v1.4 F, the profile's templates, saved on their own. */}
-        <section className="tia-settings__documents tia-settings__section" data-settings-documents=""
-          data-settings-section="documents">
-          <h3 className="tia-card__title">{COPY.documents.title}</h3>
-          <DocumentsFields platform={platform} readKey={documentsKeyOf(status)} />
-        </section>
         {draft === null ? <p className="tia-note" role="status">{WORDS.loading}</p> : (
           <>
-            {/* 5. Queue Settings (v1.5 QX). */}
-            <section className="tia-settings__section" data-settings-section="queue" aria-labelledby={`${headingId}-queue`}>
-              <h3 className="tia-card__title" id={`${headingId}-queue`}>{WORDS.queue}</h3>
-              <QueueFields settings={draft} disabled={saving} idPrefix="panel" onChange={change} />
-            </section>
-            {/* 6. Autofill Settings: the modes. */}
+            {/* 3. Autofill Settings: every setting, in groups. */}
             <section className="tia-settings__section" data-settings-section="autofill"
               aria-labelledby={`${headingId}-autofill`}>
               <h3 className="tia-card__title" id={`${headingId}-autofill`}>{WORDS.autofill}</h3>
-              <ModesFields settings={draft} disabled={saving} idPrefix="panel" signIn={signInAvailability(status)}
-                stored={base} onChange={change} />
+              <ModesFields settings={draft} disabled={saving} signIn={signInAvailability(status)} stored={base}
+                onChange={change} extras={{
+                  autoApply: <AutoApplyRows platform={platform} status={status} />,
+                  tailorit: <TailorItRows platform={platform} />,
+                  data: <SavedRunsRow platform={platform} />,
+                }} />
+            </section>
+            {/* 4. Queue Settings. */}
+            <section className="tia-settings__section" data-settings-section="queue" aria-labelledby={`${headingId}-queue`}>
+              <h3 className="tia-card__title" id={`${headingId}-queue`}>{WORDS.queue}</h3>
+              <QueueFields settings={draft} disabled={saving} onChange={change} />
             </section>
           </>
         )}

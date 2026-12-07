@@ -15,7 +15,8 @@ import {
 import type { ProfileView } from '../../messaging/schemas';
 import { COPY } from '../../shared/copy';
 import { adoptPageStyles } from '../page/styles';
-import { button, click, createFakeWorker, mount, settle, typeInto, unmountAll, type FakeWorker } from '../ui.testkit';
+import { SignUpSlot } from '../page/signup-slot';
+import { authStatus, button, click, createFakeWorker, mount, settle, typeInto, unmountAll, type FakeWorker } from '../ui.testkit';
 import { ProfileEditor } from './Profile';
 
 const WORDS = COPY.profile;
@@ -98,10 +99,13 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     expect(control(root, WORDS.fields.company).value).toBe('Northwind');
     expect(control(root, WORDS.fields.skills).value).toBe('TypeScript, PostgreSQL');
     expect(control<HTMLTextAreaElement>(root, WORDS.fields.anythingElse).value).toBe(PROFILE.anythingElse);
+    // 2026-12-06: the sections by category, each category's panel in the dialog's order.
     expect([...root.querySelectorAll('[data-profile-section] h3')].map((heading) => heading.textContent)).toEqual([
-      WORDS.sections.personal, WORDS.sections.links, WORDS.sections.education, WORDS.sections.experience,
-      WORDS.sections.skills, WORDS.sections.certifications, WORDS.sections.preferences, COPY.documents.title,
-      WORDS.sections.anythingElse, WORDS.sections.sensitive]);
+      WORDS.sections.personal, WORDS.sections.links, WORDS.infoSections.workAuthorization, WORDS.infoSections.eeo,
+      WORDS.infoSections.legal, WORDS.sections.experience, WORDS.sections.education, WORDS.sections.skills,
+      WORDS.infoSections.languages, WORDS.sections.certifications, WORDS.sections.preferences,
+      WORDS.infoSections.compensation, WORDS.sections.anythingElse, WORDS.infoSections.defaultResume,
+      WORDS.infoSections.resumeTemplates, WORDS.infoSections.letterTemplates, WORDS.categories.signup]);
     // The shared sensitive part: a yes, a no and a decline, as each answer's three states.
     expect(control<HTMLSelectElement>(root, WORDS.fields.authorized).value).toBe('yes');
     expect(control<HTMLSelectElement>(root, WORDS.fields.sponsorshipNow).value).toBe('no');
@@ -258,7 +262,7 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     expect(control(root, WORDS.fields.first).matches(':disabled')).toBe(true);
     expect(control<HTMLSelectElement>(root, WORDS.fields.authorized).matches(':disabled')).toBe(true);
     expect(root.querySelector('[data-profile-add="education"]')?.matches(':disabled')).toBe(true);
-    expect(button(root, WORDS.back)?.matches(':disabled')).toBe(false);
+    expect(root.querySelector('button[data-profile-action="close"]')?.matches(':disabled')).toBe(false);
     expect(button(root, WORDS.save)).toBeNull();
     expect(root.querySelector('a[data-tailorit-link="autofill"]')?.textContent).toBe(WORDS.openInTailorit);
   });
@@ -392,11 +396,23 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     expect(control(root, WORDS.fields.first).value).toBe('Morgan');
   });
 
-  it('Back closes it', async () => {
+  it('closes on its ✕, on Escape, and on a click outside it (2026-12-06)', async () => {
     const onClose = vi.fn();
     const root = await open(worker(), onClose);
-    await click(button(root, WORDS.back));
+    // Focus starts on ✕.
+    const close = root.querySelector<HTMLButtonElement>('button[data-profile-action="close"]')!;
+    expect(document.activeElement).toBe(close);
+    await click(close);
     expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      root.querySelector('[data-dialog-box]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    await click(root.querySelector('[data-modal-scrim]'));
+    expect(onClose).toHaveBeenCalledTimes(3);
+    // A click inside the dialog closes nothing.
+    await click(root.querySelector('[data-info-tab="languages"]'));
+    expect(onClose).toHaveBeenCalledTimes(3);
   });
 
   // v3.2 EXT (E5, the owner: "all description should be ?tooltip"): a list's explanation is the "?" beside its legend,
@@ -422,5 +438,188 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     expect([...prompt.querySelectorAll('button')].filter((each) => (each.getAttribute('aria-label') ?? each.textContent)
       ?.includes(WORDS.loadLatest))).toHaveLength(1);
     expect(prompt.querySelector('.tia-help')).toBeNull();
+  });
+});
+
+// ── 2026-12-06 (the owner: "Autofill information dialog ... Category: Personal, Work Experience&Education,
+// `Language,Certification`, Preference, Sign-up Information, Coverletter&Resume", "Summary of each Work Experience and
+// skills will be fetched from selected resume") ──
+describe('the Autofill Information dialog (2026-12-06)', () => {
+  const tabs = (root: ParentNode) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const chosen = (root: ParentNode) => root.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.dataset.infoTab;
+  const shownPanels = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('[data-info-panel]')]
+    .filter((panel) => !panel.hidden).map((panel) => panel.dataset.infoPanel);
+  const keyOn = async (element: Element, key: string) => {
+    await act(async () => {
+      element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    });
+  };
+  const RESUMES = [{ id: 'r1', label: 'Morgan Lee, Backend', isDefault: true },
+    { id: 'r2', label: 'Morgan Lee, Platform', isDefault: false }];
+  const role = (company: string, title: string, description: string) => ({ id: `${company}1`, company, title,
+    location: { city: '', region: '', country: null }, startDate: '2021-09', endDate: null, current: true, description });
+  /** panel/resumeFacts answered with the resume `resumeId` names (r1 when none), its roles and skills. */
+  const withFacts = (fake: FakeWorker, facts: Record<string, unknown> | null) => {
+    fake.on('panel/resumeFacts', (message) => {
+      const id = (message.resumeId as string | undefined) ?? 'r1';
+      const label = RESUMES.find((each) => each.id === id)?.label ?? id;
+      return { ok: true, data: { outcome: 'ready', resumes: RESUMES,
+        facts: facts ?? { state: 'read', source: { resumeId: id, label },
+          experience: [role('Northwind', 'Engineer', 'Built the billing service.'), role('Contoso', 'Intern', 'Wrote tests.')],
+          skills: ['Go', 'Rust'] } } };
+    });
+    return fake;
+  };
+
+  it('shows its six categories as tabs, one panel at a time, the arrows, Home and End moving between them', async () => {
+    const root = await open(worker());
+    expect(tabs(root).map((tab) => [tab.dataset.infoTab, tab.textContent])).toEqual([
+      ['personal', WORDS.categories.personal], ['experience', WORDS.categories.experience],
+      ['languages', WORDS.categories.languages], ['preference', WORDS.categories.preference],
+      ['signup', WORDS.categories.signup], ['documents', WORDS.categories.documents]]);
+    expect(root.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe(WORDS.categoriesLabel);
+    expect([chosen(root), shownPanels(root)]).toEqual(['personal', ['personal']]);
+    // Each tab names its panel, and only the chosen one takes Tab.
+    for (const tab of tabs(root)) {
+      expect(document.getElementById(tab.getAttribute('aria-controls')!)?.getAttribute('aria-labelledby')).toBe(tab.id);
+      expect(tab.tabIndex).toBe(tab.dataset.infoTab === 'personal' ? 0 : -1);
+    }
+    await click(root.querySelector('[data-info-tab="experience"]'));
+    expect([chosen(root), shownPanels(root)]).toEqual(['experience', ['experience']]);
+    await keyOn(root.querySelector('[data-info-tab="experience"]')!, 'ArrowRight');
+    expect(chosen(root)).toBe('languages');
+    expect(document.activeElement).toBe(root.querySelector('[data-info-tab="languages"]'));
+    await keyOn(root.querySelector('[data-info-tab="languages"]')!, 'End');
+    expect(chosen(root)).toBe('documents');
+    await keyOn(root.querySelector('[data-info-tab="documents"]')!, 'ArrowDown');
+    expect(chosen(root)).toBe('personal');
+    await keyOn(root.querySelector('[data-info-tab="personal"]')!, 'ArrowLeft');
+    expect(chosen(root)).toBe('documents');
+    await keyOn(root.querySelector('[data-info-tab="documents"]')!, 'Home');
+    expect(chosen(root)).toBe('personal');
+  });
+
+  it('keeps an edit in one category while another is open, and saves them all with Update (a blank language left out)', async () => {
+    const fake = worker();
+    const root = await open(fake);
+    await typeInto(control(root, WORDS.fields.first), 'Morgana');
+    await click(root.querySelector('[data-info-tab="languages"]'));
+    await click(root.querySelector('[data-profile-add="language"]'));
+    await click(root.querySelector('[data-profile-add="language"]'));
+    await typeInto(control(root, WORDS.languageField), 'Spanish');
+    await choose(control<HTMLSelectElement>(root, WORDS.proficiencyField), 'native');
+    expect(control(root, WORDS.fields.first).value).toBe('Morgana');
+    expect(button(root, WORDS.save)?.textContent).toBe(WORDS.save);
+    await click(button(root, WORDS.save));
+    const sent = saves(fake)[0]!.profile as AutofillProfile;
+    expect(sent.name.first).toBe('Morgana');
+    expect(sent.languages).toEqual([{ language: 'Spanish', proficiency: 'native' }]);
+  });
+
+  it('opens the first problem’s category on a save with problems, and marks each category that has one', async () => {
+    const fake = worker();
+    const root = await open(fake);
+    await typeInto(control(root, WORDS.fields.company), '');
+    await typeInto(control(root, WORDS.fields.email), 'not an email');
+    await click(root.querySelector('[data-info-tab="preference"]'));
+    await click(button(root, WORDS.save));
+    expect(saves(fake)).toEqual([]);
+    expect(chosen(root)).toBe('personal');
+    expect(tabs(root).filter((tab) => tab.hasAttribute('data-troubled')).map((tab) => tab.dataset.infoTab))
+      .toEqual(['personal', 'experience']);
+    expect(root.querySelector('[data-info-tab="experience"] .tia-info__dot')?.getAttribute('aria-label'))
+      .toBe(WORDS.problemsIn);
+  });
+
+  it('fills the empty role summaries from the resume as it opens; Fill From Resume puts its roles and skills over', async () => {
+    const fake = withFacts(worker(), null);
+    const root = await open(fake);
+    // Asked for the profile's resume (none named: TailorIT's default).
+    expect(fake.sentOfType('panel/resumeFacts')).toEqual([{ v: 1, type: 'panel/resumeFacts' }]);
+    // Into the empty description; a role the profile lacks is not added, and the skills line was not empty.
+    expect(control<HTMLTextAreaElement>(root, WORDS.fields.description).value).toBe('Built the billing service.');
+    expect(root.querySelectorAll('[data-profile-section="experience"] fieldset')).toHaveLength(1);
+    expect(control(root, WORDS.fields.skills).value).toBe('TypeScript, PostgreSQL');
+    expect(root.querySelector('[data-resume-facts]')?.textContent).toContain(WORDS.facts.filled('Morgan Lee, Backend'));
+    // Nothing is saved until Update.
+    expect(saves(fake)).toEqual([]);
+    expect(button(root, WORDS.save)?.disabled).toBe(false);
+    await click(root.querySelector('button[data-profile-action="fill-from-resume"]'));
+    expect(root.querySelectorAll('[data-profile-section="experience"] fieldset')).toHaveLength(2);
+    expect(control(root, WORDS.fields.skills).value).toBe('Go, Rust');
+    await click(button(root, WORDS.save));
+    const sent = saves(fake)[0]!.profile as AutofillProfile;
+    expect(sent.experience.map((entry) => [entry.company, entry.description])).toEqual([
+      ['Northwind', 'Built the billing service.'], ['Contoso', 'Wrote tests.']]);
+    expect(sent.experience[1]!.id).toMatch(/^[0-9a-f]{32}$/);
+    expect(sent.skills).toEqual(['Go', 'Rust']);
+  });
+
+  it('says why the resume could not be read, changing nothing (TailorIT keeps the read to its own page)', async () => {
+    const fake = withFacts(worker(), { state: 'not-allowed' });
+    const root = await open(fake);
+    expect(root.querySelector('[data-resume-facts="refused"]')?.textContent).toContain(WORDS.facts.refusals['not-allowed']);
+    expect(control<HTMLTextAreaElement>(root, WORDS.fields.description).value).toBe('');
+    expect(button(root, WORDS.save)?.disabled).toBe(true);
+  });
+
+  it('chooses the resume to attach and the default templates, each a picture, saved with Update', async () => {
+    const fake = withFacts(worker(), null);
+    const root = await open(fake);
+    await click(root.querySelector('[data-info-tab="documents"]'));
+    const resume = control<HTMLSelectElement>(root, WORDS.defaultResumeField);
+    expect([...resume.options].map((option) => option.textContent))
+      .toEqual([WORDS.bestMatch, 'Morgan Lee, Backend', 'Morgan Lee, Platform']);
+    await choose(resume, 'r2');
+    // The resume chosen: its summaries are read and put over.
+    expect(fake.sentOfType('panel/resumeFacts').at(-1)).toEqual({ v: 1, type: 'panel/resumeFacts', resumeId: 'r2' });
+    const resumes = root.querySelector('[data-template-gallery="resume"]')!;
+    // 2026-12-06: each picture the image TailorIT's own code drew (panel/templatePicture), drawn on its canvas.
+    expect([...resumes.querySelectorAll<HTMLElement>('[data-template-choice]')].map((item) => [item.dataset.templateChoice,
+      item.querySelector('.tia-gallery__name')?.textContent, item.querySelector<HTMLElement>('canvas.tia-thumb')?.dataset.thumb]))
+      .toEqual([['', WORDS.templateOwn, 'resume-own'], ['one-column-slate', 'Slate', 'resume-one-column-slate'],
+        ['double-column', 'Double Column', 'resume-double-column']]);
+    await vi.waitFor(() => expect(resumes.querySelectorAll('canvas.tia-thumb[data-thumb-drawn]')).toHaveLength(3));
+    expect(fake.sentOfType('panel/templatePicture').map((message) => message.name)).toEqual(expect.arrayContaining(
+      ['resume-own', 'resume-one-column-slate', 'resume-double-column']));
+    // The current template (none: the resume's own) is chosen.
+    expect(resumes.querySelector('[data-chosen]')?.getAttribute('data-template-choice')).toBe('');
+    await click(resumes.querySelector('[data-template-choice="double-column"] input'));
+    const letters = root.querySelector('[data-template-gallery="coverLetter"]')!;
+    expect([...letters.querySelectorAll('.tia-gallery__meta')].map((meta) => meta.textContent))
+      .toEqual([WORDS.templateSystem, WORDS.templateYours]);
+    await click(letters.querySelector('[data-template-choice="9b2e4f61-7c3a-4d8e-b1f0-5a6c2d9e8f47"] input'));
+    await click(button(root, WORDS.save));
+    expect((saves(fake)[0]!.profile as AutofillProfile).documents).toMatchObject({ resumeId: 'r2',
+      resumeTemplateId: 'double-column', coverLetterTemplateId: '9b2e4f61-7c3a-4d8e-b1f0-5a6c2d9e8f47' });
+  });
+
+  it('shows Sign-up Information’s fields where the page gives them, outside the profile’s form, with no Update', async () => {
+    const fake = worker();
+    adoptPageStyles(document);
+    const root = await mount(
+      <SignUpSlot.Provider value={() => <p data-stub-signup="">fields</p>}>
+        <ProfileEditor platform={fake.platform} onClose={() => undefined} tailoritUrl={TAILORIT} />
+      </SignUpSlot.Provider>);
+    await settle();
+    await click(root.querySelector('[data-info-tab="signup"]'));
+    const stub = root.querySelector('[data-info-panel="signup"] [data-stub-signup]');
+    expect(stub).not.toBeNull();
+    expect(stub!.closest('form')).toBeNull();
+    expect(root.querySelector('[data-profile-save]')).toBeNull();
+  });
+
+  it('in the sidebar’s way (no fields given), says whether a password is saved and links to the settings page’s card', async () => {
+    const fake = worker();
+    adoptPageStyles(document);
+    const root = await mount(<ProfileEditor platform={fake.platform} onClose={() => undefined} tailoritUrl={TAILORIT}
+      settingsUrl="chrome-extension://memory-extension/options.html" status={authStatus({ signUp: 'set' })}
+      category="signup" />);
+    await settle();
+    const note = root.querySelector<HTMLElement>('[data-info-panel="signup"] [data-signup-state]')!;
+    expect(note.dataset.signupState).toBe('set');
+    expect(note.textContent).toContain(COPY.settingsView.signUpSet);
+    expect(note.querySelector('a[data-open-signup]')?.getAttribute('href'))
+      .toBe('chrome-extension://memory-extension/options.html#settings-signup');
   });
 });

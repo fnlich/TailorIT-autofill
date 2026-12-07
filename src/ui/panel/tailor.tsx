@@ -12,12 +12,14 @@
  *   line with a spinner; done ("Tailored for this job: <title> · ATS score 54 → 91"); or why not, with "Make An
  *   Editable Copy In TailorIT" (TailorIT's Documents page) for an upload that has none. Both controls wait while one
  *   tailoring runs.
- * - LetterLine: "Cover letter: <yours | written by TailorIT | none yet> · Preview · Edit", where the form asks for one.
+ * - 2026-12-06: the Resume and Cover Letter cards (DocumentCards.tsx) draw the row, with their template list's button
+ *   beside the control (`aside`) and the template the start writes on (`template`, under it); `start` sends that
+ *   template (panel/tailor `template`; absent: the profile's own).
  *
  * States only: no id, no word of a document. The tailored resume's title is shown on purpose, as a resume's label is.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { LetterOutcome, PageMessage } from '../../messaging/schemas';
+import type { PageMessage } from '../../messaging/schemas';
 import type { TailorKind, TailorView } from '../../messaging/page-schemas';
 import type { PagePlatform } from '../../platform/types';
 import { COPY } from '../../shared/copy';
@@ -33,7 +35,7 @@ export const DOCUMENTS_URL = `${__TAILORIT_ORIGIN__}/documents`;
 
 /** The tab's tailoring (module header). `base` is the card's read key (tab, page, connection; null: no card). */
 export function useTabTailor(platform: PagePlatform, tabId: number | null, options: { base: string | null;
-  changes: number; onDone(): void }): { view: TailorView | null; start(kind: TailorKind): void } {
+  changes: number; onDone(): void }): { view: TailorView | null; start(kind: TailorKind, template?: string | null): void } {
   const { base, changes, onDone } = options;
   const [shown, setShown] = useState<{ base: string; view: TailorView } | null>(null);
   const key = tabId === null || base === null ? null : `${base}|${changes}`;
@@ -58,10 +60,11 @@ export function useTabTailor(platform: PagePlatform, tabId: number | null, optio
     };
   }, [platform, tabId, base, key, take]);
 
-  const start = useCallback((kind: TailorKind) => {
+  const start = useCallback((kind: TailorKind, template?: string | null) => {
     if (tabId === null || base === null) return;
     setShown({ base, view: { state: 'running', kind, step: null, message: null } });
-    const message: Extract<PageMessage, { type: 'panel/tailor' }> = { v: 1, type: 'panel/tailor', tabId, start: kind };
+    const message: Extract<PageMessage, { type: 'panel/tailor' }> = { v: 1, type: 'panel/tailor', tabId, start: kind,
+      ...(template === undefined ? {} : { template }) };
     void request(platform, message).then((answer) => {
       take(base, answer.ok ? answer.data : { state: 'failed', kind,
         reason: answer.error === 'not_connected' ? 'not-connected' : answer.error === 'rate_limited' ? 'rate-limited'
@@ -78,9 +81,11 @@ function runningLine(view: Extract<TailorView, { state: 'running' }>): string {
   return view.step === null ? WORDS.working : WORDS.steps[view.step];
 }
 
-/** "Tailor Resume For This Job" or "Generate Cover Letter", and what came of it (module header). */
-export function TailorRow({ kind, tabId, view, clock, onStart }: { kind: TailorKind; tabId: number;
-  view: TailorView | null; clock: SeenClock; onStart(kind: TailorKind): void }) {
+/** "Tailor Resume" or "Generate Cover Letter", and what came of it (module header); 2026-12-06: `aside` beside the
+ *  control (the cards' template list), `template` the template the start writes on, under it once picked. */
+export function TailorRow({ kind, tabId, view, clock, onStart, aside, template }: { kind: TailorKind; tabId: number;
+  view: TailorView | null; clock: SeenClock; onStart(kind: TailorKind): void; aside?: ReactNode;
+  template?: string | null }) {
   const running = view?.state === 'running';
   const mine = view !== null && view.state !== 'idle' && view.kind === kind ? view : null;
   const seen = useShownFor(`${tabId}|${kind}|${running ? 'running' : 'ready'}`, clock);
@@ -97,7 +102,11 @@ export function TailorRow({ kind, tabId, view, clock, onStart }: { kind: TailorK
           {WORDS.start[kind]}
         </button>
         <HelpTip text={WORDS.help[kind]} topic={WORDS.start[kind]} />
+        {aside}
       </span>
+      {template !== undefined && template !== null && (
+        <p className="tia-tailor__template" data-tailor-template="">{COPY.docCards.template(template)}</p>
+      )}
       {mine?.state === 'running' && <p className="tia-tailor__note" role="status" data-tailor-step={mine.step ?? ''}>
         {runningLine(mine)}</p>}
       {mine?.state === 'done' && (
@@ -116,45 +125,6 @@ export function TailorRow({ kind, tabId, view, clock, onStart }: { kind: TailorK
           )}
         </p>
       )}
-    </div>
-  );
-}
-
-/** "Preview" and "Edit" of a document a fill attaches (both open in a tab of their own: panel/openDocument). */
-export function DocumentLinks({ kind, preview, onOpen }: { kind: TailorKind; preview: boolean;
-  onOpen(kind: TailorKind, how: 'preview' | 'edit'): void }) {
-  return (
-    <>
-      {preview && (
-        <button type="button" className="tia-linkbutton" data-job-action={kind === 'resume' ? 'preview' : 'letter-preview'}
-          aria-label={WORDS.previewLabel(WORDS.kinds[kind])} onClick={() => onOpen(kind, 'preview')}>
-          {COPY.job.preview.open}
-        </button>
-      )}
-      <button type="button" className="tia-linkbutton" data-job-action={kind === 'resume' ? 'edit' : 'letter-edit'}
-        aria-label={WORDS.editLabel(WORDS.kinds[kind])} onClick={() => onOpen(kind, 'edit')}>{WORDS.edit}</button>
-    </>
-  );
-}
-
-/** "Cover letter: <state> · Preview · Edit" (module header): the person's letter for this job as TailorIT said it, or
- *  the one this tab's tailoring wrote. */
-export function LetterLine({ outcome, checking, tailored, onOpen, children }: { outcome: LetterOutcome | null;
-  checking: boolean; tailored: boolean; onOpen(kind: TailorKind, how: 'preview' | 'edit'): void;
-  children?: ReactNode }) {
-  const has = tailored || outcome === 'yours' || outcome === 'written';
-  const state = tailored ? WORDS.letter.tailored : outcome === 'yours' ? WORDS.letter.yours
-    : outcome === 'written' ? WORDS.letter.written : checking ? WORDS.letter.checking : WORDS.letter.none;
-  return (
-    <div className="tia-resumeline" data-job-letter="" data-letter-state={has ? 'ready' : 'none'}>
-      <p className="tia-resumeline__line">
-        <Icon name="doc" size={16} className="tia-icon tia-resumeline__icon" />
-        <span className="tia-resumeline__text">
-          {WORDS.letter.label}{' '}<strong className="tia-resumeline__label" data-letter-label="">{state}</strong>
-        </span>
-        {has && <DocumentLinks kind="coverLetter" preview onOpen={onOpen} />}
-      </p>
-      {children}
     </div>
   );
 }

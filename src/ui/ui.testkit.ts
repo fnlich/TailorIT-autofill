@@ -11,7 +11,6 @@ import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { EMPTY_AUTOFILL_PROFILE, type AutofillProfile } from '../contract/tailorit';
 import { DEFAULT_SETTINGS, type Settings } from '../core/types/settings';
-import type { TelemetryCount } from '../core/types/telemetry';
 import type {
   AgentStatus, AuthStatus, JobCard, LetterOutcome, PageState, PanelAskAnswer, ResumeListAnswer, SiteRequestOutcome,
 } from '../messaging/schemas';
@@ -146,8 +145,6 @@ export interface WorkerScript {
   reports: Map<number, FrameReport[]>;
   /** How many frames panel/fill, panel/continue and panel/cancel reach. */
   frames: number;
-  /** The anonymous counts telemetry/get answers (telemetry/clear empties them). */
-  counts: TelemetryCount[];
   /** Each tab's page state (v2), as panel/reports and a watch carry it; none by default (an older worker's answer). */
   pages: Map<number, PageState>;
   /** Each tab's job card (v2), as panel/job answers it; null (no card) by default. */
@@ -231,11 +228,21 @@ export interface FakeWorker {
   push(message: unknown): void;
 }
 
+/** 2026-12-06: the picture the fake worker answers for every template: one opaque white pixel, a lossless WebP (as
+ *  Chromium encodes it, with its colour profile). */
+export const TEST_TEMPLATE_PICTURE = 'UklGRgACAABXRUJQVlA4WAoAAAAgAAAAAAAAAAAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABh'
+  + 'Y3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+  + 'AAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAAB'
+  + 'UAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAA'
+  + 'AAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9Y'
+  + 'WVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAM'
+  + 'ZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDhMEQAAAC8AAAAAB9D//ve//4GI6H8AAA==';
+
 /** A worker double over the memory page platform. With `answerWatches`, each panel/watch is answered at once, as the
  *  real worker does, with the tab's reports. */
 export function createFakeWorker(options: { activeTabId?: number | null; answerWatches?: boolean } = {}): FakeWorker {
   const script: WorkerScript = { auth: authStatus(), settings: structuredClone(DEFAULT_SETTINGS), reports: new Map(), frames: 1,
-    counts: [], pages: new Map(), cards: new Map(), addOutcome: 'added',
+    pages: new Map(), cards: new Map(), addOutcome: 'added',
     resumes: [{ id: 'resume-1', label: 'Backend resume', fileKind: 'pdf', kind: 'built', current: true },
       { id: 'resume-2', label: 'Platform resume', fileKind: 'docx', kind: 'uploaded', current: false }],
     askAnswer: { outcome: 'answered', text: 'I like building the systems Northwind runs on.', resumeLabel: 'Backend resume',
@@ -340,6 +347,8 @@ export function createFakeWorker(options: { activeTabId?: number | null; answerW
       }
       return ok(script.documents);
     },
+    // 2026-12-06: a template's picture (a 1×1 WebP stands for each: TemplateThumb draws it on its canvas).
+    'panel/templatePicture': () => ok({ webp: TEST_TEMPLATE_PICTURE }),
     // jr6: Sign-up Information (the password never answered).
     'signup/status': () => ok(signupOf(script)),
     'signup/save': (message) => {
@@ -390,11 +399,6 @@ export function createFakeWorker(options: { activeTabId?: number | null; answerW
       return ok(script.queue.status);
     },
     'queue/focus': (message) => ok({ focused: script.queue.items.some((item) => item.id === message.id && item.tab) }),
-    'telemetry/get': () => ok({ counts: script.counts }),
-    'telemetry/clear': () => {
-      script.counts = [];
-      return ok({ counts: [] });
-    },
   };
   const platform = createMemoryPagePlatform(
     async (message) => {

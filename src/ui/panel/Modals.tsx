@@ -11,7 +11,8 @@
  *   education in the person's profile when they choose Autofill, with Cancel, Edit Autofill Information (the profile
  *   editor) and Autofill Anyway (the person's word: the fill goes on without it).
  * Its action buttons take no click until shown CONTROL_SEEN_MS (seen.ts, as the main button: a modal that appears under
- * the pointer cannot be pressed by a click aimed at what was there); Cancel and Escape close it at once. The focus
+ * the pointer cannot be pressed by a click aimed at what was there); Cancel, Escape and (2026-12-06, the owner: "all
+ * Dialog … will be removed if the other area except dialog is clicked") a click on the scrim close it at once. The focus
  * starts on Cancel and stays inside (Tab and Shift+Tab cycle), and goes back to where it was when the modal closes.
  * Nothing here holds a value: the history check is the kinds missing, never an entry.
  * v1.5 X (PLAN decision 3): the upload edit confirm (`edit-upload`), where the worker could not show it over the page
@@ -20,6 +21,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { COPY } from '../../shared/copy';
+import { ModalLayer } from './ModalLayer';
 import type { HistoryGap } from './profile-check';
 import { useShownFor, type SeenClock } from './seen';
 import { adoptPanelV5Styles } from './v5-styles';
@@ -101,10 +103,8 @@ export function PanelModal({ modal, clock, onClose, onRetry, onRefresh, onEdit, 
   // v1.5 X: the upload edit confirm (module header).
   if (modal.kind === 'edit-upload') {
     return (
-      <div className="tia-modal" data-modal={modal.kind}>
-        <div className="tia-modal__scrim" aria-hidden="true" />
-        <div ref={ref} className="tia-modal__box" role="alertdialog" aria-modal="true" aria-labelledby={textId}
-          tabIndex={-1} onKeyDown={keys}>
+      <ModalLayer label={textId} role="alertdialog" onClose={onClose} data-modal={modal.kind}>
+        <div ref={ref} className="tia-modal__box" data-dialog-box="" tabIndex={-1} onKeyDown={keys}>
           <p className="tia-modal__text" id={textId}>{text}</p>
           <label className="tia-modal__check">
             <input type="checkbox" checked={skip} data-modal-setting="dont-show"
@@ -123,14 +123,13 @@ export function PanelModal({ modal, clock, onClose, onRetry, onRefresh, onEdit, 
             </button>
           </div>
         </div>
-      </div>
+      </ModalLayer>
     );
   }
   return (
-    <div className="tia-modal" data-modal={modal.kind} data-modal-reason={modal.kind === 'error' ? modal.reason : undefined}>
-      <div className="tia-modal__scrim" aria-hidden="true" />
-      <div ref={ref} className="tia-modal__box" role="alertdialog" aria-modal="true" aria-labelledby={textId}
-        tabIndex={-1} onKeyDown={keys}>
+    <ModalLayer label={textId} role="alertdialog" onClose={onClose} data-modal={modal.kind}
+      data-modal-reason={modal.kind === 'error' ? modal.reason : undefined}>
+      <div ref={ref} className="tia-modal__box" data-dialog-box="" tabIndex={-1} onKeyDown={keys}>
         <p className="tia-modal__text" id={textId}>{text}</p>
         <div className="tia-modal__actions">
           <button ref={cancel} type="button" className="tia-button" data-modal-action="cancel" onClick={onClose}>
@@ -170,6 +169,6 @@ export function PanelModal({ modal, clock, onClose, onRetry, onRefresh, onEdit, 
           </button>
         )}
       </div>
-    </div>
+    </ModalLayer>
   );
 }

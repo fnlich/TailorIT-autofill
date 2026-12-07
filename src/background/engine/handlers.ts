@@ -172,8 +172,9 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     const own = handlers[name];
     if (own !== undefined) return own(body, from);
     if (deps.reference !== undefined) {
+      // The bundle adds the extension's id (handleReferenceMessage).
       const sender = { tab: { id: from.tabId, url: from.url }, frameId: from.frameId, documentId: from.documentId,
-        url: from.url, id: undefined };
+        url: from.url };
       const answered = await deps.reference(name, rawBody, sender);
       if (answered.handled) return answered.data;
     }

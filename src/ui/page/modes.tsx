@@ -25,16 +25,24 @@
  * rules' boxes one per line. And (settings version 11) QueueFields: the sequential auto-apply's settings, the seconds
  * between tabs and added each time (with the waits they make), Autofill when a queued tab opens, and how many queued
  * tabs may be open at once; drawn in the panel's Settings view before the modes, and in Options' Queue card.
+ * 2026-12-06 (the owner: "I recommend attached image style and checkbox for settings"; "all settings will be on
+ * settings"): the radio cards go. Each Manual/Auto choice is a row of its name, its "?", a hand, a switch and a robot
+ * (setting-rows.tsx ModeSwitch: on is Auto); every other two-way choice is a box named for what it does when ticked
+ * (Open the panel by itself, Tick every agreement box...); Notifications is a list. The options page's AI help, the
+ * agreement kinds, Ask before editing an uploaded resume, Auto-apply and the job postings' switches join them, in groups
+ * (Filling, The Panel, Answers And AI, Agreement Boxes, Auto-Apply, TailorIT, Saved Runs), all in the panel's Settings.
  */
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useOnPage } from '../panel/on-page';
+import { CONSENT_CATEGORIES } from '../../core/enums';
 import {
-  MODE_CHOICES, PANEL_PLACES, PANEL_VIEWS, QUEUE_AUTOFILL_CHOICES, QUEUE_LIMITS, type Modes, type PanelPlace, type PanelView,
-  type QueueAutofill, type QueueSettings, type Settings,
+  MODE_CHOICES, QUEUE_LIMITS, type Modes, type PanelPlace, type PanelView, type QueueAutofill, type QueueSettings,
+  type Settings,
 } from '../../core/types/settings';
 import type { AuthStatus } from '../../messaging/schemas';
 import { COPY } from '../../shared/copy';
 import { HelpTip } from './HelpTip';
+import { ModeSwitch, SettingCheck, SettingGroup, SettingSelect } from './setting-rows';
 
 const WORDS = COPY.options.modes;
 
@@ -76,115 +84,146 @@ function wordsOf(mode: ShownMode): { name: string; help: string; choices: Record
   return { name, help, choices };
 }
 
-/** Every shown mode, the view and the skip rules. `onChange` gets the whole settings with the one choice changed.
- *  `signIn`: why Sign-in's Auto cannot be chosen now (null: it can). `stored`: the settings as stored, which (in the
- *  sidebar on the page alone) no choice here may go beyond in what the extension does on its own (the header). */
-export function ModesFields({ settings, disabled, onChange, idPrefix, signIn, stored }: {
+/** What Settings places in a group beside the settings' own rows (2026-12-06): controls of the worker's own switches,
+ *  saved at once (Auto-apply's, the job postings', the saved runs'). */
+export interface ModesExtras {
+  autoApply?: ReactNode;
+  tailorit?: ReactNode;
+  data?: ReactNode;
+}
+
+/** The consent kinds' and the AI's words (the options page's, which the panel's Settings took over on 2026-12-06). */
+const OPTION_WORDS = COPY.options;
+const ROWS = COPY.settingsView;
+
+/** The choices of a mode as a list's (Notifications). */
+const choicesOf = (mode: ShownMode) => {
+  const words = wordsOf(mode);
+  return MODE_CHOICES[mode].map((choice) => [choice, words.choices[choice] ?? choice] as const);
+};
+
+/** Every setting of Autofill Settings in its groups (2026-12-06; module header): each Manual/Auto choice a hand, a
+ *  switch and a robot, every other a box, Notifications a list. `onChange` gets the whole settings with the one choice
+ *  changed. `signIn`: why Sign-in's Auto cannot be chosen now (null: it can). `stored`: the settings as stored, which (in
+ *  the sidebar on the page alone) no choice here may go beyond in what the extension does on its own (the header). */
+export function ModesFields({ settings, disabled, onChange, signIn, stored, extras = {} }: {
   settings: Settings;
   disabled: boolean;
   onChange(next: Settings): void;
-  /** Keeps the radios' group names apart where the page draws the modes twice. */
-  idPrefix: string;
+  /** Kept for the callers that named their controls apart; the rows need no group names. */
+  idPrefix?: string;
   signIn: SignInBlock | null;
   stored?: Settings | null;
+  extras?: ModesExtras;
 }) {
   const onPage = useOnPage();
   /** S7: in the sidebar, Auto stays out of reach where the stored settings do not hold it. */
-  const held = (mode: ShownMode): { choice: string; why: string } | null =>
-    onPage !== null && stored != null && (mode === 'submit' || mode === 'signIn') && stored.modes[mode] !== 'auto'
-      ? { choice: 'auto', why: COPY.onPage.raise } : null;
-  const group = (mode: ShownMode) => (
-    <ModeGroup key={mode} name={`${idPrefix}-${mode}`} setting={`modes.${mode}`} words={wordsOf(mode)}
-      choices={MODE_CHOICES[mode]} value={settings.modes[mode]} disabled={disabled}
-      blocked={mode === 'signIn' && signIn !== null ? { choice: 'auto', why: SIGN_IN_BLOCKS[signIn] } : held(mode)}
-      onChoose={(choice) => onChange({ ...settings, modes: { ...settings.modes, [mode]: choice } })} />
+  const held = (mode: 'submit' | 'signIn'): string | null =>
+    onPage !== null && stored != null && stored.modes[mode] !== 'auto' ? COPY.onPage.raise : null;
+  const { modes, llm } = settings;
+  const setModes = (patch: Partial<Modes>) => onChange({ ...settings, modes: { ...modes, ...patch } });
+  const setLlm = (patch: Partial<Settings['llm']>) => onChange({ ...settings, llm: { ...llm, ...patch } });
+  const autoSwitch = (mode: 'afterPageTurn' | 'next' | 'submit' | 'signIn', blockedWhy: string | null = null) => (
+    <ModeSwitch setting={`modes.${mode}`} name={WORDS[mode].name} help={WORDS[mode].help} auto={modes[mode] === 'auto'}
+      disabled={disabled} blockedWhy={blockedWhy} onChange={(auto) => setModes({ [mode]: auto ? 'auto' : 'manual' })} />
   );
-  const [first, ...rest] = SHOWN_MODES;
+  const box = <M extends 'consents' | 'ai' | 'resumeOnPage' | 'recordOwn' | 'keepAnswers' | 'noMatch'>(mode: M,
+    on: Modes[M], off: Modes[M]) => (
+    <SettingCheck setting={`modes.${mode}`} name={ROWS.checks[mode]} help={WORDS[mode].help} checked={modes[mode] === on}
+      disabled={disabled} onChange={(checked) => setModes({ [mode]: checked ? on : off } as Partial<Modes>)} />
+  );
+  const signInWhy = signIn !== null ? SIGN_IN_BLOCKS[signIn] : held('signIn');
+  const kept = onPage !== null && stored != null ? stored.modes.agentSkip : null;
   return (
     <div className="tia-modes" data-modes="">
-      {group(first)}
-      <ModeGroup name={`${idPrefix}-view`} setting="view" words={{ name: WORDS.view.name, help: WORDS.view.help,
-        choices: { expanded: WORDS.view.expanded, minimized: WORDS.view.minimized } }} choices={PANEL_VIEWS}
-        value={settings.view} disabled={disabled} blocked={null}
-        onChoose={(choice) => onChange({ ...settings, view: choice as PanelView })} />
-      <ModeGroup name={`${idPrefix}-panel`} setting="panel" words={{ name: WORDS.panel.name, help: WORDS.panel.help,
-        choices: { page: WORDS.panel.page, side: WORDS.panel.side } }} choices={PANEL_PLACES}
-        value={settings.panel} disabled={disabled} blocked={null}
-        onChoose={(choice) => onChange({ ...settings, panel: choice as PanelPlace })} />
-      {rest.map(group)}
-      <SkipRules settings={settings} disabled={disabled} onChange={onChange}
-        kept={onPage !== null && stored != null ? stored.modes.agentSkip : null} />
-    </div>
-  );
-}
-
-/** A group's title with its "?" (the explanation, and why a choice cannot be taken now). */
-function GroupHead({ nameId, tipId, name, help }: { nameId: string; tipId: string; name: string; help: string }) {
-  return (
-    <p className="tia-mode__head">
-      <span className="tia-mode__name" id={nameId}>{name}</span>
-      <HelpTip text={help} topic={name} id={tipId} />
-    </p>
-  );
-}
-
-/** One mode: its title and "?", then its choices as radio cards; `blocked` a choice that cannot be taken now, and why
- *  (said in the "?"). */
-function ModeGroup({ name, setting, words, choices, value, disabled, blocked, onChoose }: {
-  name: string;
-  setting: string;
-  words: { name: string; help: string; choices: Record<string, string> };
-  choices: readonly string[];
-  value: string;
-  disabled: boolean;
-  blocked: { choice: string; why: string } | null;
-  onChoose(choice: string): void;
-}) {
-  const nameId = useId();
-  const tipId = useId();
-  return (
-    <div className="tia-mode" role="radiogroup" aria-labelledby={nameId} aria-describedby={tipId}
-      data-setting-group={setting} data-mode-blocked={blocked === null ? undefined : blocked.choice}>
-      <GroupHead nameId={nameId} tipId={tipId} name={words.name}
-        help={blocked === null ? words.help : `${words.help} ${blocked.why}`} />
-      <div className="tia-mode__choices">
-        {choices.map((choice) => (
-          <label key={choice} className="tia-radiocard">
-            <input type="radio" className="tia-radiocard__input" name={name} value={choice}
-              data-setting={`${setting}.${choice}`} checked={value === choice}
-              disabled={disabled || blocked?.choice === choice} onChange={() => onChoose(choice)} />
-            <span className="tia-radiocard__label">{words.choices[choice]}</span>
-          </label>
+      <SettingGroup title={ROWS.groups.filling} name="filling">
+        {autoSwitch('afterPageTurn')}
+        {autoSwitch('next')}
+        {autoSwitch('submit', held('submit'))}
+        {autoSwitch('signIn', signInWhy)}
+        {box('resumeOnPage', 'upload', 'keep')}
+        {box('noMatch', 'other', 'leave')}
+        {/* v1.5 X: settings version 10's ui.skipUploadEditConfirm, the other way round. */}
+        <SettingCheck setting="ui.askBeforeUploadEdit" name={COPY.documents.askBeforeUploadEdit}
+          help={COPY.documents.askBeforeUploadEditHelp} checked={!settings.ui.skipUploadEditConfirm} disabled={disabled}
+          onChange={(ask) => onChange({ ...settings, ui: { ...settings.ui, skipUploadEditConfirm: !ask } })} />
+      </SettingGroup>
+      <SettingGroup title={ROWS.groups.panel} name="panel">
+        <SettingCheck setting="view" name={ROWS.checks.view} help={WORDS.view.help} checked={settings.view === 'expanded'}
+          disabled={disabled} onChange={(on) => onChange({ ...settings, view: (on ? 'expanded' : 'minimized') as PanelView })} />
+        <SettingCheck setting="panel" name={ROWS.checks.panel} help={WORDS.panel.help} checked={settings.panel === 'side'}
+          disabled={disabled} onChange={(on) => onChange({ ...settings, panel: (on ? 'side' : 'page') as PanelPlace })} />
+        <SettingSelect setting="modes.notifications" name={WORDS.notifications.name} help={WORDS.notifications.help}
+          value={modes.notifications} choices={choicesOf('notifications')} disabled={disabled}
+          onChange={(choice) => setModes({ notifications: choice as Modes['notifications'] })} />
+      </SettingGroup>
+      <SettingGroup title={ROWS.groups.answers} name="answers">
+        {box('ai', 'all', 'profile')}
+        <SettingCheck setting="llm.tiebreak" name={OPTION_WORDS.ai.tiebreak} help={OPTION_WORDS.ai.tiebreakHelp}
+          checked={llm.tiebreak} disabled={disabled} onChange={(tiebreak) => setLlm({ tiebreak })} />
+        <SettingCheck setting="llm.classify" name={OPTION_WORDS.ai.classify} help={OPTION_WORDS.ai.classifyHelp}
+          checked={llm.classify} disabled={disabled} onChange={(classify) => setLlm({ classify })} />
+        <SettingCheck setting="llm.drafts" name={OPTION_WORDS.ai.drafts} help={OPTION_WORDS.ai.draftsHelp}
+          checked={llm.drafts} disabled={disabled} onChange={(drafts) => setLlm({ drafts })} />
+        <SettingCheck setting="llm.answers" name={OPTION_WORDS.ai.answers} help={OPTION_WORDS.ai.answersHelp}
+          checked={llm.answers} disabled={disabled} onChange={(answers) => setLlm({ answers })} />
+        <SettingCheck setting="llm.whenForbidden" name={ROWS.checks.whenForbidden}
+          help={OPTION_WORDS.ai.whenForbidden['use-aiHelp']} checked={llm.whenForbidden === 'use-ai'} disabled={disabled}
+          onChange={(on) => setLlm({ whenForbidden: on ? 'use-ai' : 'profile-only' })} />
+        <p className="tia-note tia-setgroup__note" data-ai-never="">{OPTION_WORDS.ai.never}</p>
+      </SettingGroup>
+      <SettingGroup title={ROWS.groups.consents} name="consents">
+        {box('consents', 'all', 'required')}
+        {/* Under Required only, the kinds pre-approved beside the required ones; under All every kind is ticked. */}
+        {modes.consents === 'required' && CONSENT_CATEGORIES.map((category) => (
+          <SettingCheck key={category} setting={`consent.${category}`} name={OPTION_WORDS.consent.categories[category].name}
+            help={OPTION_WORDS.consent.categories[category].help} checked={settings.preapprovedConsent.includes(category)}
+            disabled={disabled} onChange={(checked) => onChange({ ...settings, preapprovedConsent: CONSENT_CATEGORIES
+              .filter((each) => (each === category ? checked : settings.preapprovedConsent.includes(each))) })}>
+            {category === 'certify' && <p className="tia-warning" data-warning="certify">{OPTION_WORDS.consent.certifyWarning}</p>}
+          </SettingCheck>
         ))}
-      </div>
+      </SettingGroup>
+      <SettingGroup title={ROWS.groups.autoApply} name="auto-apply">
+        {extras.autoApply}
+        <SkipRules settings={settings} disabled={disabled} onChange={onChange} kept={kept} />
+      </SettingGroup>
+      <SettingGroup title={ROWS.groups.tailorit} name="tailorit">
+        {box('recordOwn', 'on', 'off')}
+        {box('keepAnswers', 'on', 'off')}
+        {extras.tailorit}
+      </SettingGroup>
+      {extras.data !== undefined && (
+        <SettingGroup title={ROWS.groups.data} name="data">{extras.data}</SettingGroup>
+      )}
     </div>
   );
 }
 
-/** The skip rules (v3 Phase 5): one box each. `kept` (S7, the sidebar on the page): the rules as stored, none of which
- *  may be turned off here. */
+/** The skip rules (v3 Phase 5): one box each, under their line. `kept` (S7, the sidebar on the page): the rules as
+ *  stored, none of which may be turned off here. */
 function SkipRules({ settings, disabled, onChange, kept }: { settings: Settings; disabled: boolean;
   onChange(next: Settings): void; kept: Modes['agentSkip'] | null }) {
   const nameId = useId();
   const tipId = useId();
   const words = WORDS.agentSkip;
   return (
-    <div className="tia-mode" role="group" aria-labelledby={nameId} aria-describedby={tipId}
+    <div className="tia-setrow tia-setrow--rules" role="group" aria-labelledby={nameId} aria-describedby={tipId}
       data-setting-group="modes.agentSkip">
-      <GroupHead nameId={nameId} tipId={tipId} name={words.name}
-        help={kept === null ? words.help : `${words.help} ${COPY.onPage.raise}`} />
-      <div className="tia-mode__choices tia-mode__choices--stack">
-        {SKIP_RULES.map((rule) => (
-          <label key={rule} className="tia-radiocard tia-radiocard--box">
-            <input type="checkbox" className="tia-radiocard__input" data-setting={`modes.agentSkip.${rule}`}
-              checked={settings.modes.agentSkip[rule]}
-              disabled={disabled || (kept !== null && kept[rule] && settings.modes.agentSkip[rule])}
-              onChange={(event) => onChange({ ...settings, modes: { ...settings.modes,
-                agentSkip: { ...settings.modes.agentSkip, [rule]: event.target.checked } } })} />
-            <span className="tia-radiocard__label">{words[rule]}</span>
-          </label>
-        ))}
-      </div>
+      <span className="tia-setrow__head">
+        <span className="tia-setrow__name" id={nameId}>{words.name}</span>
+        <HelpTip text={kept === null ? words.help : `${words.help} ${COPY.onPage.raise}`} topic={words.name} id={tipId} />
+      </span>
+      {SKIP_RULES.map((rule) => (
+        <label key={rule} className="tia-setrow__rule">
+          <input type="checkbox" className="tia-setrow__box" data-setting={`modes.agentSkip.${rule}`}
+            checked={settings.modes.agentSkip[rule]}
+            disabled={disabled || (kept !== null && kept[rule] && settings.modes.agentSkip[rule])}
+            onChange={(event) => onChange({ ...settings, modes: { ...settings.modes,
+              agentSkip: { ...settings.modes.agentSkip, [rule]: event.target.checked } } })} />
+          <span>{words[rule]}</span>
+        </label>
+      ))}
     </div>
   );
 }
@@ -212,11 +251,12 @@ export function queueWaits(queue: Pick<QueueSettings, 'durationSec' | 'accelerat
 /** The queue's settings: the seconds between tabs and added each time, with the waits they make; Autofill when a queued
  *  tab opens (radio cards, side by side); how many queued tabs may be open at once. `onChange` gets the whole settings
  *  with the one choice changed. */
-export function QueueFields({ settings, disabled, onChange, idPrefix }: {
+export function QueueFields({ settings, disabled, onChange }: {
   settings: Settings;
   disabled: boolean;
   onChange(next: Settings): void;
-  idPrefix: string;
+  /** Kept for the callers that named their controls apart; the rows need no group names. */
+  idPrefix?: string;
 }) {
   const queue = settings.queue;
   const set = (patch: Partial<QueueSettings>) => onChange({ ...settings, queue: { ...queue, ...patch } });
@@ -233,10 +273,10 @@ export function QueueFields({ settings, disabled, onChange, idPrefix }: {
         invalid={QUEUE_WORDS.invalid.accelerationSec} disabled={disabled}
         onCommit={(accelerationSec) => set({ accelerationSec })} />
       <p className="tia-note tia-queue-settings__waits" data-queue-waits="">{QUEUE_WORDS.preview(queueWaits(queue))}</p>
-      <ModeGroup name={`${idPrefix}-queue-autofill`} setting="queue.autofillOnOpen"
-        words={{ name: words.name, help: words.help, choices: { auto: words.auto, manual: words.manual } }}
-        choices={QUEUE_AUTOFILL_CHOICES} value={queue.autofillOnOpen} disabled={disabled} blocked={null}
-        onChoose={(choice) => set({ autofillOnOpen: choice as QueueAutofill })} />
+      {/* 2026-12-06: a hand, a switch and a robot, as every Manual/Auto choice. */}
+      <ModeSwitch setting="queue.autofillOnOpen" name={words.name} help={words.help}
+        auto={queue.autofillOnOpen === 'auto'} disabled={disabled}
+        onChange={(auto) => set({ autofillOnOpen: (auto ? 'auto' : 'manual') as QueueAutofill })} />
       <div className="tia-mode tia-numberfield" data-setting-group="queue.maxOpenTabs">
         <p className="tia-mode__head">
           <label className="tia-mode__name" htmlFor={tabsId}>{QUEUE_WORDS.maxOpenTabs.name}</label>

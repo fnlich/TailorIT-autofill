@@ -16,6 +16,16 @@ function contextError() {
   return new Error('Extension context invalidated.');
 }
 
+/** 2026-12-06: the browser's reason for a close (the page went into the back/forward cache, the extension reloaded),
+ *  read so Chrome does not report it as an unchecked runtime.lastError: the close is expected and handled below. */
+function readLastError() {
+  try {
+    void globalThis.chrome?.runtime?.lastError;
+  } catch {
+    // The extension's context is gone: there is no error to read.
+  }
+}
+
 function connect() {
   if (!globalThis.chrome?.runtime?.id) throw contextError();
   const next = chrome.runtime.connect({ name: PORT_NAME });
@@ -41,6 +51,7 @@ function connect() {
     }
   });
   next.onDisconnect.addListener(() => {
+    readLastError();
     if (port === next) port = null;
     for (const [, waiter] of pending) waiter.reject(new Error('The extension worker went away.'));
     pending.clear();
@@ -75,7 +86,14 @@ export function onReconnect(callback) {
 }
 
 export function post(message) {
-  (port ?? connect()).postMessage(message);
+  const open = port ?? connect();
+  try {
+    open.postMessage(message);
+  } catch (error) {
+    // 2026-12-06: a port the browser closed before its onDisconnect ran: dropped, and the next message opens a new one.
+    if (port === open) port = null;
+    throw error;
+  }
 }
 
 /** Asks the worker `name` with `body` and resolves its answer (one of the reference's background messages). */

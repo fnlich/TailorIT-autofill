@@ -8,5 +8,4 @@ export * from './profile';
 export * from './run';
 export * from './saved';
 export * from './settings';
-export * from './telemetry';
 export * from './text';

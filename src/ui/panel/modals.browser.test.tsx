@@ -40,9 +40,9 @@ describe('the main view’s modals (v5)', () => {
     await click(root.querySelector('button.tia-cta'));
     const modal = modalOf(root)!;
     expect([modal.dataset.modal, modal.dataset.modalReason]).toEqual(['error', 'no-form']);
-    const dialog = modal.querySelector<HTMLElement>('[role="alertdialog"]')!;
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
-    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe(COPY.modals.errors['no-form']);
+    // 2026-12-06: a native modal <dialog> (the top layer: over the page in the sidebar), named by its text.
+    expect([modal.tagName, modal.getAttribute('role'), modal.matches(':modal')]).toEqual(['DIALOG', 'alertdialog', true]);
+    expect(document.getElementById(modal.getAttribute('aria-labelledby')!)?.textContent).toBe(COPY.modals.errors['no-form']);
     // No feedback line beside it: the modal says it.
     expect(root.querySelector('.tia-feedback')).toBeNull();
     // The focus starts on Cancel, inside the modal.
@@ -72,7 +72,7 @@ describe('the main view’s modals (v5)', () => {
     expect(modalOf(root)?.textContent).toContain(COPY.modals.errors.failed);
     // Escape closes it.
     await act(async () => {
-      modalOf(root)!.querySelector('[role="alertdialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape',
+      modalOf(root)!.querySelector('[data-dialog-box]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape',
         bubbles: true }));
     });
     expect(modalOf(root)).toBeNull();
@@ -140,11 +140,12 @@ describe('the main view’s modals (v5)', () => {
     await click(action(root, 'anyway'));
     expect(fills(worker)).toEqual([{ v: 1, type: 'panel/fill', tabId: 5, dryRun: false }]);
     expect(modalOf(root)).toBeNull();
-    // Again, then Edit Autofill Information: the profile editor, whose Back returns to the main view.
+    // Again, then Edit Autofill Information: 2026-12-06, the Autofill Information dialog over the main view.
     await click(root.querySelector('button.tia-cta'));
     expect(action(root, 'edit')?.textContent).toBe(COPY.modals.history.edit);
     await click(action(root, 'edit'));
-    expect(root.querySelector('main')?.dataset.view).toBe('editor');
+    expect(root.querySelector('main')?.dataset.view).toBe('main');
+    expect(root.querySelector('[data-modal="autofill-info"] [data-profile]')).not.toBeNull();
     expect(fills(worker)).toHaveLength(1);
   });
 
@@ -188,7 +189,7 @@ describe('the main view’s modals (v5)', () => {
     await clock.flush();
     expect(action(root, 'retry')!.disabled).toBe(false);
     // Tab from the last button comes back to the first; Shift+Tab from the first goes to the last.
-    const dialog = root.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    const dialog = root.querySelector<HTMLElement>('[data-dialog-box]')!;
     action(root, 'retry')!.focus();
     await act(async () => {
       action(root, 'retry')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));

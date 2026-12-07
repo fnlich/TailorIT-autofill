@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { WriteValue } from '../../core/types/intent';
 import { goldenProfile } from '../../core/plan/plan.testkit';
-import { answerRules, kindOf, valueOfWrite, type AnswererDeps, type AnswerRun, type EngineRule } from './answerer';
+import {
+  answerRules, kindOf, valueOfWrite, yearFirst, type AnswererDeps, type AnswerRun, type EngineRule,
+} from './answerer';
 import { engineReport } from './report';
 
 const NAMES: Record<string, string> = { US: 'United States' };
@@ -67,6 +69,8 @@ describe("the engine's rules as the planner's fields", () => {
     expect(valueOfWrite({ kind: 'option', index: 1, cleanLabel: 'no' }, rule)).toBe('No');
     expect(valueOfWrite({ kind: 'options', indices: [0, 1], cleanLabels: ['yes', 'no'] }, rule)).toEqual(['Yes', 'No']);
     expect(valueOfWrite({ kind: 'check' }, { type: 'checkbox', options: ['I agree'] })).toEqual(['I agree']);
+    // A lone box with no label of its own: the reference's "Yes" (its fillers' checkbox convention).
+    expect(valueOfWrite({ kind: 'check' }, { type: 'checkbox' })).toEqual(['Yes']);
     expect(valueOfWrite({ kind: 'query', queries: ['Austin, TX'] }, { type: 'location' })).toBe('Austin, TX');
     expect(valueOfWrite({ kind: 'date', iso: '2019-05-01' }, { type: 'date' })).toBe('2019-05-01');
   });
@@ -123,6 +127,25 @@ describe('getGptResults, answered from TailorIT', () => {
     expect(answer.fill_data_list).toEqual([{ name: 'Phone Country Code', value: '+1 United States' }]);
   });
 
+  it("answers an education or employment field the planner left by the entry's part its label names", async () => {
+    const { planner } = fakePlanner({ 'Company *#0': { kind: 'text', text: 'Quillfeather Labs' } });
+    const answer = await answerRules(deps(planner), runOf(), [
+      { type: 'education', label: 'Education', options: [{ type: 'text', label: 'Institute / School *' },
+        { type: 'text', label: 'Major / Department *' }, { type: 'checkbox', label: 'Currently pursuing' }] },
+      { type: 'employment', label: 'Employment', options: [{ type: 'text', label: 'Occupation / Title *' },
+        { type: 'text', label: 'Company *' }, { type: 'select', label: 'Start Month', options: ['Jan', 'Jun'] }] },
+    ]);
+    const education = answer.profile_data.Education as Array<Record<string, unknown>>;
+    const employment = answer.profile_data.Employment as Array<Record<string, unknown>>;
+    expect(education[0]).toMatchObject({ 'Institute / School *': 'The University of Texas at Austin',
+      'Major / Department *': 'Computer Science' });
+    expect(education[0]!['Currently pursuing']).toBeUndefined();
+    expect(employment[0]).toMatchObject({ 'Occupation / Title *': 'Senior Software Engineer',
+      'Company *': 'Quillfeather Labs' });
+    expect(employment[1]).toMatchObject({ 'Occupation / Title *': 'Software Engineer', 'Company *': 'Marrowgate Systems' });
+    expect(employment[0]!['Start Month']).toBe('June');
+  });
+
   it("refuses when the planner refuses the run", async () => {
     const planner: AnswererDeps['planner'] = {
       request: async () => ({ ok: false, error: 'stale-run' }) as never,
@@ -152,10 +175,11 @@ describe("an engine run's frame report", () => {
     expect(report.fields[1]!.needsUserAction).toBe(true);
   });
 
-  it('rests with the unanswered flagged after a run, and skipped after a stop', () => {
+  it('rests with a required field it missed flagged and an optional one left, and skipped after a stop', () => {
     const review = engineReport({ runId: 'run-1', frameId: 0, platform: 'greenhouse', snapshot, status: 'review', now: 1 });
     expect(review.filling).toBeUndefined();
-    expect(review.fields[2]!.status).toBe('flagged');
+    expect(review.fields[1]).toMatchObject({ status: 'flagged', needsUserAction: true });
+    expect(review.fields[2]).toMatchObject({ status: 'skipped', reason: 'no-profile-value', needsUserAction: false });
     const stopped = engineReport({ runId: 'run-1', frameId: 0, platform: 'greenhouse', snapshot, status: 'stopped',
       now: 1 });
     expect(stopped.fields[2]).toMatchObject({ status: 'skipped', reason: 'user-stopped' });
@@ -165,6 +189,33 @@ describe("an engine run's frame report", () => {
     const report = engineReport({ runId: 'run-1', frameId: 2, platform: 'workday', status: 'review', now: 1,
       snapshot: { fields: [], filled: [], missing: [], current: null, sections: [{ type: 'employment', label: '',
         rows: [{ title: '', status: 'missing' }, { title: '', status: 'missing' }] }] } });
-    expect(report.fields.map((row) => row.key)).toEqual(['engine|employment-1', 'engine|employment-2']);
+    expect(report.fields.map((row) => row.key)).toEqual(['engine|employment|0', 'engine|employment|1']);
+    expect(report.fields.map((row) => row.section)).toEqual(['experience[0]', 'experience[1]']);
+  });
+
+  it("lists a section's rows as the panel's entries, each field with its own status, its own line once", () => {
+    const report = engineReport({ runId: 'run-1', frameId: 0, platform: 'smartrecruiters', status: 'review', now: 1,
+      snapshot: { fields: [{ label: 'First name', required: true }, { label: 'Employment', required: false }],
+        filled: ['First name'], missing: ['Title'], current: null, sections: [{ type: 'employment', label: 'Employment',
+          rows: [{ index: 0, title: 'Quillfeather Labs', status: 'missed', fields: [
+            { label: 'Title *', status: 'missed', required: true }, { label: 'Company', status: 'filled', required: true },
+            { label: 'I currently work here', status: 'filled' }] }] }] } });
+    expect(report.fields.map((row) => [row.label, row.section, row.category, row.status])).toEqual([
+      ['First name', 'Application', 'unknown', 'filled'],
+      ['Title', 'experience[0]', 'experience.title', 'flagged'],
+      ['Company', 'experience[0]', 'experience.company', 'filled'],
+      ['I currently work here', 'experience[0]', 'experience.current', 'filled'],
+    ]);
+  });
+});
+
+describe("the reference's year-first dates", () => {
+  it('writes a month and year, and a full date where the field is a date, year first', () => {
+    expect(yearFirst('06/2021', false)).toBe('2021-06');
+    expect(yearFirst('6/2021', true)).toBe('2021-06');
+    expect(yearFirst('06/15/2021', true)).toBe('2021-06-15');
+    expect(yearFirst('06/15/2021', false)).toBe('06/15/2021');
+    expect(yearFirst('2021-06', true)).toBe('2021-06');
+    expect(yearFirst(['Yes'], true)).toEqual(['Yes']);
   });
 });

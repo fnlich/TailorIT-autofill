@@ -93,6 +93,7 @@ export function formatAnswer(rule: EngineRule, value: unknown, _profile: Profile
     const [, year, month, day] = date;
     if (/YYYY-MM format/i.test(description) && month !== undefined) return `${year}-${month}`;
     if (/MM\/DD\/YYYY/i.test(description) && month !== undefined) return `${month}/${day ?? '01'}/${year}`;
+    if (/\bMM\/YYYY\b/i.test(description) && month !== undefined) return `${month}/${year}`;
     if (/only the year/i.test(description)) return year;
     if (/only the month/i.test(description) && month !== undefined) return month;
   }

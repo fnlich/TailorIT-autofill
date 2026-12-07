@@ -78,11 +78,25 @@ describe("the job-search site (snapshot build, boards: the owner's captures of 2
     }
   });
 
+  // 2026-12-06 (the owner: "Apply is not working on jobs.workable"): the titles the site's own search links write, their
+  // punctuation and accents as written or percent-encoded (url.ts SLUG).
+  it.each([
+    'remote-medr-engineer%3A-crowdstrike-next-gen-siem-in-india-at-proficio',
+    'civil-engineer-in-fayetteville-at-blew-%26-associates%2C-p.a.',
+    '(my)-engineer%2C-process-(alignment)-in-bayan-lepas-at-poet-technologies',
+    "%CE%BC%CE%B7%CF%87%CE%B1%CE%BD%CE%B9%CE%BA%CF%8C%CF%82-(%CE%B1'-%2C-%CE%B2'-%2C-%CE%B3')-in-piraeus-at-v-group",
+    'hybrid-ing%C3%A9nieur.e---commandes-de-vol-%C3%A9lectriques-(fly-by-wire)-et-secondaires-in-montreal-at-sogeclair',
+    'Remote-Expert',
+  ])('reads a posting whose title is written %s, its title dropped', (title) => {
+    expect(parseWorkableUrl(at(`${SALVO}/${title}`))).toEqual(posting);
+    expect(canonicalApplicationUrl(at(`${SALVO}/${title}?jr_id=1`))).toBe(SALVO);
+  });
+
   it.each([
     'https://jobs.workable.com/', 'https://jobs.workable.com/search?query=engineer', 'https://jobs.workable.com/login',
     'https://jobs.workable.com/company/iNNW8MH46uFLdta8kHbK5x/jobs-at-salvo-software', 'https://jobs.workable.com/view',
     'https://jobs.workable.com/view/abc/engineer', 'https://jobs.workable.com/view/h3u3XDdU_bcDLb9v7mvmpN/x',
-    `${SALVO}/Remote-Expert`, `${SALVO}/remote/expert`, 'https://jobs.workable.com/j/F88446C814',
+    `${SALVO}/remote/expert`, `${SALVO}/remote-expert/apply`, 'https://jobs.workable.com/j/F88446C814',
   ])('reads no posting from %s', (address) => {
     expect(parseWorkableUrl(at(address))).toBeNull();
   });

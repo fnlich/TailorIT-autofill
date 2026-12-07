@@ -23,7 +23,9 @@
  * site's own id for the posting (22 letters and digits in the capture), kept as written; <slug> is the title's words,
  * dropped from the canonical URL, https://jobs.workable.com/view/<id>. Every other page of the site (its search, a
  * company's jobs, sign-in) shows no posting.
- * TailorIT's parseAtsUrl reads the site the same since its API 6 (src/adapters/url.test.ts).
+ * TailorIT's parseAtsUrl reads the site the same since its API 6 (src/adapters/url.test.ts), except a title written with
+ * anything but lower-case letters, digits and '-' (2026-12-06, SLUG below), which it reads none of: the extension asks it
+ * by the canonical address (adapters/tailorit-address.ts), which it reads.
  */
 import type { ApplicationPage, ApplicationUrl } from '../application-key';
 
@@ -37,8 +39,13 @@ const ACCOUNT = /^[A-Za-z0-9-]+$/;
 const SHORTCODE = /^[0-9A-Fa-f]{10}$/;
 /** The job-search site's own id for a posting: letters and digits (22 in the capture, "h3u3XDdUxbcDLb9v7mvmpN"). */
 const VIEW_ID = /^[A-Za-z0-9]{8,64}$/;
-/** The title's words after the id: lower-case letters, digits and '-'. */
-const SLUG = /^[a-z0-9-]+$/;
+/** The title's words after the id, as the site writes them: one path segment of any text. 2026-12-06 (the owner:
+ *  "Apply is not working on jobs.workable"): the site's own links write a title's punctuation and accents in it, as
+ *  written or percent-encoded (`remote-medr-engineer%3A-crowdstrike-…`, `civil-engineer-…-at-blew-%26-associates%2C-p.a.`,
+ *  `(my)-engineer%2C-process-(alignment)-…`, `hybrid-ing%C3%A9nieur.e-…`), and lower-case letters, digits and '-' alone
+ *  left those postings unread: no hello, so Autofill never pressed their Apply now. The segment is dropped from the
+ *  canonical address either way. */
+const SLUG = /^[^/]{1,1024}$/;
 /** What follows the shortcode, and the page it makes. Compared as written: Workable's paths are lower case. */
 const PAGES: ReadonlyMap<string, ApplicationPage> = new Map([['', 'posting'], ['apply', 'application']]);
 /** Where every canonical application URL points. */

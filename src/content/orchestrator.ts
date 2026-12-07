@@ -205,7 +205,8 @@ import { learnable, learnedListKey, staleLearned } from '../dom/widgets';
 import { storedListsWanted, type StoredListId } from '../shared/learned-lists';
 import type { ErrorCode } from '../messaging/envelope';
 import {
-  MAX_EDIT_INSTRUCTION, MAX_POSTING_TEXT, type AnswerReadAnswerSchema, type PressAnswer, type RunTrigger, type StepTarget,
+  MAX_EDIT_INSTRUCTION, MAX_POSTING_TEXT, type AnswerReadAnswerSchema, type EngineProgress, type PressAnswer, type RunTrigger,
+  type StepTarget,
 } from '../messaging/schemas';
 import type { ContentPlatform } from '../platform/types';
 import { PAGE_COPY } from '../shared/copy';
@@ -229,7 +230,7 @@ import { postingNamesOf } from './job-relay';
 import { chainFactsOf } from './chain-frame'; // jr6 SHELL-B (ICIMS-17)
 import { pressStep, refusalAfter, refusalNow, requiredLeftOf, stepButtonsOf, type PressPage } from './press';
 import { countedAsShown, requiredUnfilledOf, type Touched } from './required-left'; // jr8 WORKDAY
-import { engineStepRows } from './engine-step';
+import { engineStepRows, engineViewRows } from './engine-step';
 import {
   accountConsentsOf, signInChallenged, signInDetailOf, signInHandedOver, signInRefusalWaits, ticksUploadConsent,
   type AccountConsents, type SignInDetail, type SignInOutcome,
@@ -759,6 +760,9 @@ export class FillRun {
   /** The step the engine filled holds a legal answer that was the AI's guess (engine/poll's `legalGuess`): Submit mode
    *  Auto's skip rule reads it beside the rows'. */
   private engineLegalGuess = false;
+  /** The step the engine filled, as its filler last told its progress (engine/poll's `progress`): the report lists
+   *  the reference's fields from it (engine-step.ts engineViewRows); null on a step the run filled itself. */
+  private engineView: { progress: EngineProgress; guesses: readonly string[]; stopped: boolean } | null = null;
   /** The planned fields the page may offer Edit with AI on, by base key: each plan answer's `aiEditable`. */
   private readonly aiEditable = new Set<BaseKey>();
   /** The field whose Edit with AI is on its way (one at a time). */
@@ -1732,7 +1736,7 @@ export class FillRun {
       if (this.notices.has('submit-errors')) list.push({ kind: 'submit-errors', text: words.submitErrors });
       if (this.notices.has('validation')) list.push({ kind: 'validation', text: words.validation });
       // The end of a run on the final step, alone (D10's optional toast): never while anything else is said.
-      const progress = progressOf([{ fields: this.rows }]);
+      const progress = progressOf([{ fields: this.shownRows() }]);
       if (list.length === 0 && this.ended === 'review' && status === 'review' && this.finalStep && !this.submitPending
         && !this.request.dryRun && progress.of > 0) {
         // The v4 review (L8): "required fields" only when the progress counts required fields, as the panel's line.
@@ -1767,7 +1771,7 @@ export class FillRun {
   /** v4 (D11): the launcher's progress, by the side panel's own rule (shared/report.ts progressOf): the percent of the
    *  required fields filled; none while no row counts. Progress only, never a count of fields "needing you". */
   private progressNow(): { percent?: number } {
-    const progress = progressOf([{ fields: this.rows }]);
+    const progress = progressOf([{ fields: this.shownRows() }]);
     return progress.of > 0 ? { percent: progress.percent } : {};
   }
 
@@ -1969,13 +1973,21 @@ export class FillRun {
   /** report/put: the step's rows and the run's notices, never a value. A refusal other than a second 'expired' is
    *  logged. */
   private async report(): Promise<void> {
-    const rows = this.rows;
+    const rows = this.shownRows();
     const answer = await this.call<'report/put'>((runId) => {
       const report = buildReport(this.header(runId), rows);
       if (report === null) throw new RunFailure('internal');
       return { v: 1, type: 'report/put', runId, report };
     }, () => this.env.limiter.turn(this.controller.signal));
     if ('failed' in answer) log('content.report-refused');
+  }
+
+  /** The rows the report shows: the step's own; on a step the engine filled, the reference's list of it
+   *  (engine-step.ts engineViewRows), each listed field read as the step's own row for it says now. */
+  private shownRows(): readonly FillResult[] {
+    const view = this.engineView;
+    if (view === null) return this.rows;
+    return engineViewRows(view.progress, this.rows, { live: false, stopped: view.stopped, guesses: view.guesses }).rows;
   }
 
   /** The loop's progress (v3 Phase 3): kept, and sent within LIVE_REPORT_MS (liveReport). */
@@ -2315,6 +2327,7 @@ export class FillRun {
   private pageTurned(): void {
     this.notices.forget(STEP_NOTICE_CODES);
     this.rows = [];
+    this.engineView = null;
     this.counters = NO_COUNTERS;
     this.addsLeft = 0;
     // Nothing of the step left behind is said of the new one: its sections and its progress line go too.
@@ -2400,6 +2413,7 @@ export class FillRun {
     this.launcher({ state: 'running', action: null });
     this.notices.forget(STEP_NOTICE_CODES);
     this.rows = [];
+    this.engineView = null;
     this.counters = NO_COUNTERS;
     this.addsLeft = 0;
     this.repeatableCounts = [];
@@ -2506,6 +2520,7 @@ export class FillRun {
     this.alive();
     if (this.stopRequested) return { type: 'USER_STOPPED' };
     this.engineLegalGuess = false;
+    this.engineView = null;
     // The autofill engine (engine/README.md "Steps of a run"): the step is filled by the reference's site filler where
     // one owns this frame; by the run's own loop where none does, and for an email gate the run fills as a step.
     if (this.engineFill && !this.request.dryRun && !this.gateFilling) {
@@ -2714,9 +2729,18 @@ export class FillRun {
         end = read;
         break;
       }
+      // The reference's own list while it fills (its fields, the one it is on, those still to come).
+      if (read.progress !== undefined) {
+        const live = engineViewRows(read.progress, [], { live: true, guesses: read.guesses ?? [] });
+        this.liveProgress(live.rows, live.pending, live.current);
+      }
       if (stop && (stopReads += 1) > ENGINE_STOP_POLLS) break;
     }
     log('content.engine-step', { started: true, done: end.state === 'done', capped });
+    if (end.progress !== undefined) {
+      this.engineView = { progress: end.progress, guesses: end.guesses ?? [],
+        stopped: this.stopRequested || end.state === 'stopped' };
+    }
     if (this.stopRequested || (end.state === 'stopped' && !capped)) {
       // A stopped step reports what the filler had written by then, as a stopped loop keeps the rows it reached.
       this.rows = engineStepRows(this.scanNow(), end.guesses ?? []);

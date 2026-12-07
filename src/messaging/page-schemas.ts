@@ -13,12 +13,11 @@ import { AutofillProfileSchema, AutofillSensitiveSchema, WORK_ARRANGEMENTS } fro
 import { AUTOFILL_FILE_KINDS, AUTOFILL_RESUME_KINDS } from '../contract/tailorit/resumes';
 import { AUTOFILL_JOB_SEARCH_MAX, AUTOFILL_JOB_SEARCH_QUERY_MAX } from '../contract/tailorit/tracker';
 import { TAILOR_STEPS } from '../contract/tailorit/tailor'; // v1.4 F
-import { FIELD_KINDS, MATCHER_STAGES, PLATFORMS } from '../core/enums';
 import { QUEUE_AUTOFILL_CHOICES } from '../core/types/settings'; // v1.5 QX
-import { MAX_TELEMETRY_COUNTS, TELEMETRY_OUTCOMES } from '../core/telemetry/events';
 import { HISTORY_KINDS, PROFILE_GAPS } from '../shared/profile-gaps';
 import { FrameReportSchema } from '../shared/report';
 import { SettingsSchema } from '../shared/settings';
+import { TEMPLATE_PICTURE_MAX_BYTES, TEMPLATE_PICTURES } from '../shared/template-pictures'; // 2026-12-06
 import {
   AGENT_NOTES, Count, DOCUMENT_GRANT, DoneAnswerSchema, FieldDescribeAnswerSchema, Id, Key, PageStateSchema, PingAnswerSchema,
   POLICY_DECISIONS, PressAnswerSchema, SaveAnswerAnswerSchema, STEP_TARGETS, Text, TRANSFER_MESSAGES, v,
@@ -126,9 +125,6 @@ export const PageMessageSchema = z.discriminatedUnion('type', [
    *  understand: its version is kept with the connection. */
   z.strictObject({ v, type: z.literal('auth/acknowledgeDisclosure') }),
   z.strictObject({ v, type: z.literal('runs/clear') }),
-  /** Phase 6: the anonymous counters, read and cleared by the options page. */
-  z.strictObject({ v, type: z.literal('telemetry/get') }),
-  z.strictObject({ v, type: z.literal('telemetry/clear') }),
   /** One read of a tab's reports; the `panel` port follows them (below). */
   z.strictObject({ v, type: z.literal('panel/reports'), tabId: TabId }),
   /** The side panel's job card (v2): what TailorIT knows of the job in the tab's form frame, from the worker's memory,
@@ -139,6 +135,10 @@ export const PageMessageSchema = z.discriminatedUnion('type', [
   /** "Add this job to TailorIT" and "Save to tracker" (v2): the posting of the tab's form frame goes to TailorIT's jobs
    *  and the person's tracker (job/refresh {action: 'add'}). */
   z.strictObject({ v, type: z.literal('panel/addJob'), tabId: TabId }),
+  /** 2026-12-06: "Add this job" on a page Autofill does not work on: the job the tab's page shows (its JobPosting data,
+   *  else its title, heading and main text, read in its top document by the worker: page-jobs.ts) to TailorIT's jobs and
+   *  the person's tracker as Saved (POST /api/autofill/jobs/from-page). */
+  z.strictObject({ v, type: z.literal('panel/addFromPage'), tabId: TabId }),
   /** The resume picker behind the card's Change (v2): the account's resumes, the one the card attaches marked. */
   z.strictObject({ v, type: z.literal('panel/resumes'), tabId: TabId }),
   /** The person chose the resume to attach in this tab (null: TailorIT's suggestion again). Kept in the worker's memory;
@@ -171,6 +171,13 @@ export const PageMessageSchema = z.discriminatedUnion('type', [
   /** v5 p1-panel (the Phase 1 review, S6): whether the profile is complete for the panel, worked out in the worker:
    *  the names of what is missing (shared/profile-gaps.ts), never the profile, which stays out of a page's process. */
   z.strictObject({ v, type: z.literal('panel/profileCheck') }),
+  /** 2026-12-06 (the owner's Autofill Information: "Summary of each Work Experience and skills will be fetched from
+   *  selected resume"): the account's resumes, and the roles and skills TailorIT reads from one (`resumeId`; absent:
+   *  TailorIT's default, else the last). */
+  z.strictObject({ v, type: z.literal('panel/resumeFacts'), resumeId: Id.optional() }),
+  /** 2026-12-06 (the owner: "store them as image ... so extension does not include any template UI code"): one of the
+   *  template pictures the extension ships (shared/template-pictures.ts), by name, read from its own package. */
+  z.strictObject({ v, type: z.literal('panel/templatePicture'), name: z.enum(TEMPLATE_PICTURES) }),
   /** v3 Phase 3b: the editor's save, from the revision it loaded; `sensitive` only where the connection may read and
    *  write it. Sent straight to TailorIT, never kept or logged. */
   z.strictObject({ v, type: z.literal('panel/saveProfile'), revision: Count, profile: AutofillProfileSchema,
@@ -209,11 +216,19 @@ export const PageMessageSchema = z.discriminatedUnion('type', [
   /** The tab's tailoring (background/tailor.ts): its state for the card frame's application (no `start`: a read from
    *  memory, nothing asked), or "Tailor resume for this job" ('resume') or "Generate cover letter" ('coverLetter'),
    *  each a trusted click on a control seen CONTROL_SEEN_MS, which starts TailorIT's tailoring for the tab's job. */
-  z.strictObject({ v, type: z.literal('panel/tailor'), tabId: TabId, start: z.enum(TAILOR_KINDS).optional() }),
+  z.strictObject({ v, type: z.literal('panel/tailor'), tabId: TabId, start: z.enum(TAILOR_KINDS).optional(),
+    /** 2026-12-06: the template the start writes on, chosen in the panel's template list (panel/documents' lists): a
+     *  resume template for 'resume', a letter template for 'coverLetter'; null: the source resume's own template, or a
+     *  letter with none. Absent: the profile's own (`documents`). */
+    template: TemplateId.nullable().optional() })
+    .refine((message) => message.start !== undefined || message.template === undefined,
+      { message: 'a template goes with a start', path: ['template'] }),
   /** Preview (the full-window preview page, preview.html, an extension page) or Edit (TailorIT's editor, in a new tab)
    *  of the resume or the cover letter a fill of the tab attaches: the worker opens it, as it alone knows their ids. */
   z.strictObject({ v, type: z.literal('panel/openDocument'), tabId: TabId, kind: z.enum(TAILOR_KINDS),
-    how: z.enum(['preview', 'edit']),
+    /** 2026-12-06: 'download' (the sidebar's, whose page may hold no bytes): the full-window preview page opens and
+     *  saves the file (the side panel's own saves it over the preview port). */
+    how: z.enum(['preview', 'edit', 'download']),
     // ── v1.5 X (PLAN decisions 2 and 3) ──
     /** Preview: the documents the panel shows a Preview for (the dialog's tabs; `kind` among them). Absent: `kind`. */
     kinds: z.array(z.enum(TAILOR_KINDS)).min(1).max(TAILOR_KINDS.length).optional(),
@@ -434,7 +449,10 @@ export type JobCard = z.infer<typeof JobCardSchema>;
 
 /** panel/job: the card of the tab's form frame; null when the tab shows no form of ours or the extension is not
  *  connected. */
-export const PanelJobAnswerSchema = z.strictObject({ tabId: TabId, card: JobCardSchema.nullable() });
+export const PanelJobAnswerSchema = z.strictObject({ tabId: TabId, card: JobCardSchema.nullable(),
+  /** 2026-12-06: a sidebar that opened by itself, its lookup held back by LOOKUP_ON_LOAD_LIMIT: ask again after this
+   *  long (job-cards.ts). */
+  retryMs: z.number().int().min(1000).max(60_000).optional() });
 export type PanelJobAnswer = z.infer<typeof PanelJobAnswerSchema>;
 
 /**
@@ -442,10 +460,11 @@ export type PanelJobAnswer = z.infer<typeof PanelJobAnswerSchema>;
  * the tracker as Saved), 'saved' (TailorIT had it: it is in the tracker now), 'closed' (the ATS has no such posting any
  * more), 'unsupported' (TailorIT cannot add from this address), 'not-allowed' (this connection was made before adding
  * jobs existed: connect again), 'rate-limited', 'not-connected', 'unavailable' (TailorIT or the ATS could not be reached,
- * or the page did not answer). The card itself is read again with panel/job.
+ * or the page did not answer). The card itself is read again with panel/job. 2026-12-06 (panel/addFromPage): 'unreadable'
+ * (the page names no job title, company or text the extension could read).
  */
 export const ADD_JOB_OUTCOMES = ['added', 'saved', 'closed', 'unsupported', 'not-allowed', 'rate-limited', 'not-connected',
-  'unavailable'] as const;
+  'unavailable', 'unreadable'] as const;
 export type AddJobOutcome = (typeof ADD_JOB_OUTCOMES)[number];
 export const AddJobAnswerSchema = z.strictObject({ outcome: z.enum(ADD_JOB_OUTCOMES) });
 
@@ -461,7 +480,10 @@ export const ResumeListAnswerSchema = z.strictObject({
     kind: z.enum(AUTOFILL_RESUME_KINDS), current: z.boolean(),
     // v1.5 X (PLAN decision 6): how TailorIT made it (an upload, the editor, an editable copy, a tailoring) and when
     // (an ISO instant), for the picker's folders; absent from a TailorIT before v1.5 (the kind decides then).
-    madeBy: z.enum(RESUME_MADE_BY).optional(), createdAt: Text(40).optional() })).max(200),
+    madeBy: z.enum(RESUME_MADE_BY).optional(), createdAt: Text(40).optional(),
+    // 2026-12-06 (the owner's picture of the Resume card's search: "Andrew_Moreland_resume (default)"): the account's
+    // default resume (TailorIT's `isDefault`, or its list's `defaultResumeId`); absent on every other.
+    isDefault: z.literal(true).optional() })).max(200),
 });
 export type ResumeListAnswer = z.infer<typeof ResumeListAnswerSchema>;
 
@@ -553,6 +575,29 @@ export const DocumentsAnswerSchema = z.discriminatedUnion('outcome', [
 ]);
 export type DocumentsAnswer = z.infer<typeof DocumentsAnswerSchema>;
 // ── end v1.4 F ──
+
+/** 2026-12-06: panel/templatePicture's answer: the picture's WebP bytes, base64 (at most TEMPLATE_PICTURE_MAX_BYTES). */
+export const TemplatePictureAnswerSchema = z.strictObject({
+  webp: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(Math.ceil(TEMPLATE_PICTURE_MAX_BYTES / 3) * 4) });
+export type TemplatePictureAnswer = z.infer<typeof TemplatePictureAnswerSchema>;
+
+/** 2026-12-06: panel/resumeFacts' answer: the resumes (id, name, whether it is the account's default), and what
+ *  TailorIT read from the one asked about (its roles, each with its summary, and its skills), or why it read none
+ *  (`not-allowed`: a TailorIT that keeps that read for its own Settings page). */
+export const RESUME_FACTS_REFUSALS = ['not-allowed', 'rate-limited', 'unavailable'] as const;
+export const ResumeFactsAnswerSchema = z.discriminatedUnion('outcome', [
+  z.strictObject({ outcome: z.literal('ready'),
+    resumes: z.array(z.strictObject({ id: Id, label: Text(200), isDefault: z.boolean() })).max(200),
+    facts: z.discriminatedUnion('state', [
+      z.strictObject({ state: z.literal('read'),
+        source: z.strictObject({ resumeId: Id, label: Text(200) }).nullable(),
+        experience: AutofillProfileSchema.shape.experience,
+        skills: AutofillProfileSchema.shape.skills }),
+      z.strictObject({ state: z.enum(RESUME_FACTS_REFUSALS) }),
+    ]) }),
+  z.strictObject({ outcome: z.enum(['not-connected', 'rate-limited', 'unavailable']) }),
+]);
+export type ResumeFactsAnswer = z.infer<typeof ResumeFactsAnswerSchema>;
 
 /** panel/launcher (v3 Phase 3): where the person hid the launcher of the tab's site: nowhere, on that site, or on every
  *  site. */
@@ -702,22 +747,6 @@ export type AgentStatus = z.infer<typeof AgentStatusSchema>;
 /** runs/clear: how many stored runs were removed. */
 export const RunsClearAnswerSchema = z.strictObject({ cleared: Count });
 
-/** One anonymous count: the spec's five fields (closed lists and a boolean) and how many times they were counted.
- *  Nothing else: no key, label, address, account, time or version (core/telemetry/events.ts). */
-export const TelemetryCountSchema = z.strictObject({
-  platform: z.enum(PLATFORMS),
-  fieldKind: z.enum(FIELD_KINDS),
-  matcherStage: z.enum(MATCHER_STAGES),
-  outcome: z.enum(TELEMETRY_OUTCOMES),
-  tripwireTriggered: z.boolean(),
-  count: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-});
-
-/** telemetry/get and telemetry/clear: the counts as storage.local holds them (none after a clear, or before the
- *  person opted in), one per combination of the five fields. */
-export const TelemetryAnswerSchema = z.strictObject({ counts: z.array(TelemetryCountSchema).max(MAX_TELEMETRY_COUNTS) });
-export type TelemetryAnswer = z.infer<typeof TelemetryAnswerSchema>;
-
 // ── v1.5 QX ──
 /** A count per job status. */
 const QueueCountsSchema = z.strictObject({ queued: Count, opening: Count, opened: Count, filling: Count, ready: Count,
@@ -828,6 +857,7 @@ export const PAGE_ANSWER_SCHEMAS = {
   'panel/reports': TabReportsAnswerSchema,
   'panel/job': PanelJobAnswerSchema,
   'panel/addJob': AddJobAnswerSchema,
+  'panel/addFromPage': AddJobAnswerSchema,
   'panel/resumes': ResumeListAnswerSchema,
   'panel/setResume': DoneAnswerSchema,
   'panel/ask': PanelAskAnswerSchema,
@@ -852,8 +882,6 @@ export const PAGE_ANSWER_SCHEMAS = {
   'auth/disconnect': AuthStatusSchema,
   'auth/acknowledgeDisclosure': AuthStatusSchema,
   'runs/clear': RunsClearAnswerSchema,
-  'telemetry/get': TelemetryAnswerSchema,
-  'telemetry/clear': TelemetryAnswerSchema,
   'agent/status': AgentStatusSchema,
   'agent/set': AgentStatusSchema,
   'agent/stop': AgentStatusSchema,
@@ -866,6 +894,8 @@ export const PAGE_ANSWER_SCHEMAS = {
   'panel/tailor': TailorViewSchema,
   'panel/openDocument': OpenDocumentAnswerSchema,
   'panel/documents': DocumentsAnswerSchema,
+  'panel/resumeFacts': ResumeFactsAnswerSchema, // 2026-12-06
+  'panel/templatePicture': TemplatePictureAnswerSchema, // 2026-12-06
   // v1.5 QX
   'queue/status': QueueStatusSchema,
   'queue/list': QueueListAnswerSchema,
@@ -899,6 +929,11 @@ export const PreviewPortMessageSchema = z.discriminatedUnion('type', [
     kind: z.enum(['resume', 'coverLetter']).optional(),
     /** v1.5 X: the preview page embedded in the page's dialog names the worker's grant for that dialog: a framed
      *  extension page gets nothing without it (background/document-dialog.ts). */
-    grant: z.string().regex(DOCUMENT_GRANT).optional() }),
+    grant: z.string().regex(DOCUMENT_GRANT).optional(),
+    /** 2026-12-06: the file is saved, not shown: a Word resume is sent too (an extension page's own request only; a
+     *  framed preview page's, with a grant, never). */
+    download: z.literal(true).optional() })
+    .refine((message) => message.download === undefined || message.grant === undefined,
+      { message: 'a framed page saves nothing', path: ['download'] }),
   ...TRANSFER_MESSAGES,
 ]);

@@ -8,6 +8,7 @@
  * draft/confirm, panel/saveAnswer, answer/save and answer/read.
  */
 import { z } from 'zod';
+import { EngineProgressSchema } from '../shared/engine-progress';
 import { HAND_OVER_KINDS as ADAPTER_HAND_OVER_KINDS } from '../adapters/types'; // jr7 AUTO-7
 import { AUTOFILL_AI_LIMITS } from '../contract/tailorit/ai';
 import { AutofillSignInHostSchema, AUTOFILL_SIGN_IN_LIMITS } from '../contract/tailorit/credentials';
@@ -914,10 +915,13 @@ export const ENGINE_STEP_ENDS = ['done', 'stopped', 'failed', 'gone'] as const;
 /** engine/poll's answer: still filling, or how it ended, with the labels of the fields whose answer was the AI's guess
  *  (page text, as a report's rows carry it; never a value) and whether one of them is a legal question (Submit mode
  *  Auto's skip rule reads it). */
+export { EngineProgressSchema, type EngineProgress } from '../shared/engine-progress';
 export const EnginePollAnswerSchema = z.strictObject({
   state: z.enum(['filling', ...ENGINE_STEP_ENDS]),
   guesses: z.array(Text(300)).max(100).optional(),
   legalGuess: z.literal(true).optional(),
+  /** The reference filler's progress as it last told it (EngineProgressSchema), mid-fill and at the step's end. */
+  progress: EngineProgressSchema.optional(),
 });
 
 /** An answer with nothing to report: runstate/clear, report/put, policy/hit, panel/open, panel/shown, panel/focus,
@@ -1177,7 +1181,7 @@ export { Count, Id, Key, Text, TRANSFER_MESSAGES, v };
 /** The extension pages' types, from messaging/page-schemas.ts (types only: nothing of that module reaches the content
  *  script through here). */
 export type {
-  AddJobOutcome, AgentBlock, AgentPause, AgentPhase, AgentStatus, AskLength, AskOutcome, AuthStatus, ExternalMessage, JobCard, JobCardMatch, JobSearchRefusal, LetterOutcome, PageMessage, PanelAskAnswer, PanelJobAnswer, PanelJobSearchAnswer, PanelLauncherAnswer, PanelLetterAnswer, PanelPortMessage, PanelSaveProfileAnswer, ProfileSaveRefusal, ProfileView, ResumeListAnswer, SiteRequestOutcome, SitesState, TabReports, TelemetryAnswer,
+  AddJobOutcome, AgentBlock, AgentPause, AgentPhase, AgentStatus, AskLength, AskOutcome, AuthStatus, ExternalMessage, JobCard, JobCardMatch, JobSearchRefusal, LetterOutcome, PageMessage, PanelAskAnswer, PanelJobAnswer, PanelJobSearchAnswer, PanelLauncherAnswer, PanelLetterAnswer, PanelPortMessage, PanelSaveProfileAnswer, ProfileSaveRefusal, ProfileView, ResumeListAnswer, SiteRequestOutcome, SitesState, TabReports,
   // v1.5 QX
   QueueItemStatus, QueueListAnswer, QueueListItem, QueueStatus,
   // jr6

@@ -14,6 +14,8 @@
  * that run's own id (the run's lookup, resume and profile, as above; no run is begun), and its snapshots are that run's
  * live report while it fills. Its end is kept for the run's engine/poll (STEP_END_KEEP_MS), with the labels of the
  * answers that were the AI's guesses; the run then judges the step as the page shows it, and reports at rest itself.
+ * Each engine/poll carries the filler's progress as it last told it (its Required and Optional fields, its education and
+ * employment rows), which the run's report shows as the reference's panel listed it (content/engine-step.ts).
  */
 import { applicationOf } from '../../adapters';
 import type { Platform } from '../../core/enums';
@@ -51,6 +53,8 @@ export interface EngineStepRead {
   guesses?: string[];
   /** One of them is a legal question. */
   legalGuess?: true;
+  /** The filler's progress as it last told it (mid-fill, and at the step's end). */
+  progress?: EngineSnapshot;
 }
 
 export interface EngineServiceDeps {
@@ -125,6 +129,12 @@ interface StepEnd {
 }
 
 const EMPTY: EngineSnapshot = { fields: [], filled: [], missing: [], current: null, sections: [] };
+
+/** Whether a snapshot says anything (a filler that has listed, filled or missed a field, or reported a section). */
+function hasProgress(snapshot: EngineSnapshot): boolean {
+  return snapshot.fields.length > 0 || snapshot.filled.length > 0 || snapshot.missing.length > 0
+    || snapshot.sections.length > 0;
+}
 
 /** The application key of a frame's address: the adapters' own where they parse it, else the address's platform (or
  *  `site`) and a hash of its origin and path. */
@@ -226,7 +236,8 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     const guessed = entry.info.answer.guessed ?? new Map<string, boolean>();
     const read: EngineStepRead = { state,
       ...(guessed.size > 0 ? { guesses: [...guessed.keys()] } : {}),
-      ...([...guessed.values()].some(Boolean) ? { legalGuess: true as const } : {}) };
+      ...([...guessed.values()].some(Boolean) ? { legalGuess: true as const } : {}),
+      ...(hasProgress(entry.snapshot) ? { progress: entry.snapshot } : {}) };
     stepEnds.set(entry.info.answer.runId, { read, tabId: entry.from.tabId, frameId: entry.from.frameId, at: now });
   }
 
@@ -368,9 +379,9 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
           entries.delete(keyOf(from.tabId, from.frameId));
           entry.pendingLive?.();
           entry.pendingLive = null;
-          return { state: 'stopped' };
+          return { state: 'stopped', ...(hasProgress(entry.snapshot) ? { progress: entry.snapshot } : {}) };
         }
-        return { state: 'filling' };
+        return { state: 'filling', ...(hasProgress(entry.snapshot) ? { progress: entry.snapshot } : {}) };
       }
       const end = stepEnds.get(runId);
       if (end === undefined || end.tabId !== from.tabId || end.frameId !== from.frameId) return { state: 'gone' };

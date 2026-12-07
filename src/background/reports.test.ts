@@ -291,3 +291,17 @@ describe('a live report against the stored one (the audit of 2026-11-06)', () =>
     expect(await fakeBrowser.storage.session.get('report:7:0')).toEqual({ 'report:7:0': { ...live2, runId: run2 } });
   });
 });
+
+describe('the side panel on a page the autofill engine supports, no frame of ours there yet', () => {
+  it("offers Autofill where the reference's registry supports the address, as the reference did", async () => {
+    const POSTING = 'https://zenatta.zohorecruit.com/jobs/Careers/421829000008174004/Bookkeeper?source=CareerSite';
+    const worker = await startTestWorker({ token: tokenRecord(),
+      engineSupports: (url) => url.startsWith('https://zenatta.zohorecruit.com/jobs/Careers/') });
+    const page = async (tabId: number) => ((await worker.deliver({ v: 1, type: 'panel/reports', tabId }, pageSender())) as {
+      data?: { page?: unknown } }).data?.page;
+    const posting = await fakeBrowser.tabs.create({ url: POSTING });
+    expect(await page(posting.id!)).toMatchObject({ support: 'no-form', posting: true });
+    const list = await fakeBrowser.tabs.create({ url: 'https://zenatta.zohorecruit.com/about' });
+    expect(await page(list.id!)).toMatchObject({ support: 'none' });
+  });
+});

@@ -152,24 +152,19 @@ describe('Sign-up Information’s fields (jr6)', () => {
     expect(root.querySelector('[data-signup-import]')).toBeNull();
   });
 
-  it('is the options page’s card right after the connection, and Sign-in’s Auto waits for a saved password there', async () => {
+  it('is the options page’s card right after the connection, at #settings-signup', async () => {
     adoptPageStyles(document);
     const worker = createFakeWorker();
     worker.script.auth = authStatus({ signUp: 'not-set' });
     const root = await mount(<Options platform={worker.platform} />);
     await settle();
+    // 2026-12-06: the page holds the connection and this card alone.
     const cards = [...root.querySelectorAll<HTMLElement>('[data-card]')].map((card) => card.dataset.card);
-    expect(cards.slice(0, 3)).toEqual(['connection', 'signup', 'documents']);
+    expect(cards).toEqual(['connection', 'signup']);
     const card = root.querySelector<HTMLElement>('[data-card="signup"]')!;
     expect(card.id).toBe('settings-signup');
     expect(card.querySelector('.tia-card__title')?.textContent).toBe(WORDS.heading);
-    expect(root.querySelector<HTMLInputElement>('input[data-setting="modes.signIn.auto"]')!.disabled).toBe(true);
-    // Saved: the page reads the connection again, and Auto may be chosen.
-    worker.script.auth = authStatus({ signUp: 'set' });
-    await click(card.querySelector('button[data-action="signup-generate"]'));
-    await click(save(card));
-    await settle();
-    expect(root.querySelector<HTMLInputElement>('input[data-setting="modes.signIn.auto"]')!.disabled).toBe(false);
+    expect(card.querySelector('input[data-signup-password]')).not.toBeNull();
   });
 
   it('reads the status again when the worker says it changed, and once more when a first read fails (the jr6 review, R15)', async () => {
@@ -229,9 +224,10 @@ describe('Sign-up Information’s fields (jr6)', () => {
     }
   });
 
-  it('is drawn in Chrome’s side panel’s Settings view, right after Autofill Information, where the page gives it', async () => {
+  it('is drawn in Chrome’s side panel’s Autofill Information dialog, under Sign-up Information, where the page gives it; a saved password lets Sign-in’s Auto be chosen', async () => {
     adoptPageStyles(document);
     const worker = createFakeWorker();
+    worker.script.auth = authStatus({ signUp: 'not-set' });
     const root = await mount(
       <SignUpSlot.Provider value={renderSignUpFields}>
         <Panel platform={worker.platform} pinnedTabId={5} seenClock={SEEN_AT_ONCE} />
@@ -239,10 +235,23 @@ describe('Sign-up Information’s fields (jr6)', () => {
     );
     await settle();
     await click(root.querySelector('button[data-panel-settings]'));
-    const section = root.querySelector('[data-settings-section="signup"]')!;
-    expect(section.querySelector('h3')?.textContent).toBe(COPY.settingsView.signUp);
+    const signIn = () => root.querySelector<HTMLInputElement>('input[data-setting="modes.signIn"]')!;
+    expect(signIn().disabled).toBe(true);
+    // 2026-12-06: Settings › Autofill Information › Sign-up Information.
+    await click(root.querySelector('button[data-open-profile]'));
+    await settle();
+    await click(root.querySelector('[data-info-tab="signup"]'));
+    const section = root.querySelector<HTMLElement>('[data-info-panel="signup"]')!;
+    expect(section.hidden).toBe(false);
+    expect(section.querySelector('h3')?.textContent).toBe(COPY.profile.categories.signup);
     expect(section.querySelector('input[data-signup-password]')).not.toBeNull();
-    expect(section.previousElementSibling?.getAttribute('data-settings-section')).toBe('autofill-info');
+    // Saved: the panel reads the connection again, and Auto may be chosen.
+    worker.script.auth = authStatus({ signUp: 'set' });
+    await click(section.querySelector('button[data-action="signup-generate"]'));
+    await click(save(section));
+    await settle();
+    await click(root.querySelector('button[data-profile-action="close"]'));
+    expect(signIn().disabled).toBe(false);
   });
 });
 
@@ -271,7 +280,11 @@ describe('the sidebar on the page (jr6): the state and a link, never a password 
       worker.script.auth = authStatus({ signUp });
       const container = await sidebar(worker);
       await click(container.querySelector('button[data-panel-settings]'));
-      const section = container.querySelector('[data-settings-section="signup"]')!;
+      // 2026-12-06: Settings › Autofill Information › Sign-up Information.
+      await click(container.querySelector('button[data-open-profile]'));
+      await settle();
+      await click(container.querySelector('[data-info-tab="signup"]'));
+      const section = container.querySelector('[data-info-panel="signup"]')!;
       expect(section.querySelector<HTMLElement>('[data-signup-state]')?.dataset.signupState).toBe(signUp);
       expect(section.textContent).toContain(said);
       expect(section.querySelector('a[data-open-signup]')?.getAttribute('href'))
@@ -292,7 +305,7 @@ describe('the sidebar on the page (jr6): the state and a link, never a password 
     worker.script.auth = authStatus({ signUp: 'set' });
     const container = await sidebar(worker);
     await click(container.querySelector('button[data-panel-settings]'));
-    expect(container.querySelector<HTMLInputElement>('input[data-setting="modes.signIn.auto"]')!.disabled).toBe(true);
+    expect(container.querySelector<HTMLInputElement>('input[data-setting="modes.signIn"]')!.disabled).toBe(true);
     expect(container.querySelector('[data-setting-group="modes.signIn"] [role="tooltip"]')?.textContent)
       .toContain(COPY.onPage.raise);
   });

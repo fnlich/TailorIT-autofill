@@ -12,13 +12,19 @@
  *   the answer back under the same id. A frame's run events go to `onRun`.
  * - One frame alone (claimFrame): the step of a content script's run that the engine fills (service.ts fillStep). The
  *   frame is injected and asked `probe`; it is the engine's when its driver says it fills, by the same rule.
+ * - 2026-12-06 (the owner: "Apply is not working on comeet"): before the tab's frames are read, the top frame is asked
+ *   to open the application (`enter`): where the reference's filler of the page fills only an application already open
+ *   and the site draws it on its own control's press (Comeet's "Apply for this job" draws the application's iframe:
+ *   the driver's ENTRIES), the driver presses that control and waits for the application. The frames are then read
+ *   until the frame it drew is there (ENGINE_ENTER_FRAMES_MS), so it is claimed with the others.
  */
 import type { PortLike, SitesScripting, StorageArea } from '../../platform/types';
 import { isCaptchaVendorUrl, isLinkedInHost } from '../../shared/hosts';
 import { log } from '../../shared/log';
 import type { Timers } from '../timers';
 import {
-  ENGINE_FILE, EngineMessageSchema, type EngineCommand, type EngineDone, type EngineProbe, type EngineSnapshot,
+  ENGINE_FILE, EngineMessageSchema, type EngineCommand, type EngineDone, type EngineEnter, type EngineProbe,
+  type EngineSnapshot,
 } from './wire';
 
 /** Where an engine message came from: one document of one frame of a tab. */
@@ -78,6 +84,13 @@ export interface EngineBridge {
 export const ENGINE_READY_MS = 10_000;
 /** How long a driver may take to answer `probe` or `support`. */
 export const ENGINE_ASK_MS = 4_000;
+/** How long the top frame's driver may take to open the application (`enter`: its own wait, ENTER_WAIT_MS in
+ *  engine/entries/content.js, and the answer's way back). */
+export const ENGINE_ENTER_MS = 12_000;
+/** After a press that opened the application, how long the tab's frames are read again for the frame it drew, and how
+ *  often. */
+export const ENGINE_ENTER_FRAMES_MS = 5_000;
+export const ENGINE_ENTER_POLL_MS = 250;
 /** At most this many of a tab's frames are injected besides its top frame. */
 export const MAX_ENGINE_SUBFRAMES = 8;
 
@@ -166,10 +179,10 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
     });
   }
 
-  function ask<T>(connection: Connection, command: (ref: number) => EngineCommand): Promise<T | null> {
+  function ask<T>(connection: Connection, command: (ref: number) => EngineCommand, ms = ENGINE_ASK_MS): Promise<T | null> {
     const ref = nextRef++;
     return new Promise((resolve) => {
-      const cancelTimer = deps.timers.after(ENGINE_ASK_MS, () => {
+      const cancelTimer = deps.timers.after(ms, () => {
         askWaiters.delete(ref);
         resolve(null);
       });
@@ -230,6 +243,7 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
           askWaiters.get(message.ref)?.(message.data);
           return;
         case 'support':
+        case 'enter':
           askWaiters.get(message.ref)?.(message.data);
           return;
         case 'started':
@@ -273,6 +287,39 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
 
   function ofTab(tabId: number): Connection[] {
     return [...connections.values()].filter((connection) => connection.from.tabId === tabId);
+  }
+
+  function pause(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      deps.timers.after(ms, resolve);
+    });
+  }
+
+  /** The tab's subframes the engine may enter whose address the top frame's driver says it fills inside an iframe. */
+  async function supportedSubframes(tabId: number, top: Connection) {
+    const frames = (await deps.scripting.frames?.(tabId)) ?? [];
+    const subframes = frames.filter((frame) => frame.frameId !== 0 && engineMayEnter(frame.url)).slice(0, 200);
+    if (subframes.length === 0) return [];
+    const answer = await ask<boolean[]>(top, (ref) => ({ kind: 'cmd', cmd: 'support', ref,
+      urls: subframes.map((frame) => frame.url.slice(0, 4096)) }));
+    return subframes.filter((_, index) => answer?.[index] === true).slice(0, MAX_ENGINE_SUBFRAMES);
+  }
+
+  /** The bridge's header (2026-12-06): the top frame opens the application where its site draws it on a press; the
+   *  supported subframes then, read again after such a press until one it did not list before is there. */
+  async function enterAndRead(tabId: number, top: Connection) {
+    const before = await supportedSubframes(tabId, top);
+    const entered = await ask<EngineEnter>(top, (ref) => ({ kind: 'cmd', cmd: 'enter', ref }), ENGINE_ENTER_MS);
+    if (entered === null || !entered.pressed) return before;
+    log('engine.entered', { open: entered.open });
+    const known = new Set(before.map((frame) => `${frame.frameId}:${frame.documentId}`));
+    let supported = before;
+    for (let waited = 0; waited <= ENGINE_ENTER_FRAMES_MS; waited += ENGINE_ENTER_POLL_MS) {
+      supported = await supportedSubframes(tabId, top);
+      if (supported.some((frame) => !known.has(`${frame.frameId}:${frame.documentId}`))) break;
+      await pause(ENGINE_ENTER_POLL_MS);
+    }
+    return supported;
   }
 
   return {
@@ -320,14 +367,7 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
       if (top === null || !engineMayEnter(top.url)) return [];
       const topConnection = await ensure(tabId, 0, top.documentId);
       if (topConnection === null) return [];
-      const frames = (await deps.scripting.frames?.(tabId)) ?? [];
-      const subframes = frames.filter((frame) => frame.frameId !== 0 && engineMayEnter(frame.url)).slice(0, 200);
-      let supported: typeof subframes = [];
-      if (subframes.length > 0) {
-        const answer = await ask<boolean[]>(topConnection, (ref) => ({ kind: 'cmd', cmd: 'support', ref,
-          urls: subframes.map((frame) => frame.url.slice(0, 4096)) }));
-        supported = subframes.filter((_, index) => answer?.[index] === true).slice(0, MAX_ENGINE_SUBFRAMES);
-      }
+      const supported = await enterAndRead(tabId, topConnection);
       await Promise.all(supported.map((frame) => ensure(tabId, frame.frameId, frame.documentId)));
       const claimed: EngineFrame[] = [];
       for (const connection of ofTab(tabId)) {

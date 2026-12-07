@@ -125,13 +125,14 @@ test.describe('v3.9.2: the set-up view, the red strips, the unsupported row', ()
   });
 
   test('shows a page Autofill does not work on as one grey row with Submit Request', async ({ extContext, connected: ext }) => {
-    // Company career sites off (as 36-panel-3b does): example.com is then a page Autofill does not work on.
-    const options = await ext.page();
-    await options.reload();
-    const toggle = options.locator('input[data-setting="sites.on"]');
+    // Company career sites off (as 36-panel-3b does): example.com is then a page Autofill does not work on. 2026-12-06:
+    // in the panel's Settings.
+    const settings = await ext.settings();
+    const toggle = settings.locator('input[data-setting="sites.on"]');
     await expect(toggle).toBeChecked();
     await toggle.click();
     await expect(toggle).not.toBeChecked();
+    await settings.close();
     try {
       const { page, panel } = await panelFor(extContext, ext, 'https://example.com/');
       const section = panel.locator('section[data-unsupported=""]');
@@ -144,9 +145,8 @@ test.describe('v3.9.2: the set-up view, the red strips, the unsupported row', ()
       await shoot(panel, 'v392-05b-unsupported-sent');
       await page.close();
     } finally {
-      await options.reload();
-      await options.locator('input[data-setting="sites.on"]').click();
-      await expect(options.locator('input[data-setting="sites.on"]')).toBeChecked();
+      // Back on, as the worker keeps it (Chrome already holds the sites: granted at install).
+      expect(await ext.data<{ on: boolean }>({ v: 1, type: 'sites/set', on: true })).toMatchObject({ on: true });
     }
   });
 

@@ -52,7 +52,9 @@ import { createPlanner } from './planner';
 import { createPolicyBook, POLICY_HIT_LIMIT } from './policy';
 import { createProfileCache, type ProfileCache } from './profile-cache';
 import { createProfileEditor, PROFILE_EDIT_LIMIT } from './profile-editor';
+import { createTemplatePictures } from './template-pictures'; // 2026-12-06
 import { createSiteRequests, SITE_REQUEST_LIMIT } from './site-requests';
+import { createPageJobs, PAGE_JOB_LIMIT } from './page-jobs'; // 2026-12-06
 import {
   confirmationAfterOf, CONFIRMATION_PAGE_MS, createSubmissions, SUBMIT_ARM_PREFIX, SUBMIT_MESSAGE_LIMIT, type Submissions,
 } from './submissions';
@@ -80,7 +82,6 @@ import { createSignUps, ENTRY_PRESSED_LIMIT } from './sign-up';
 import { createSignup, holdsSignInAuto } from './signup';
 import { createSignupVault } from './signup-vault';
 import { createSites, RECOGNISED_LIMIT } from './sites';
-import { createTelemetry } from './telemetry';
 import { systemTimers, type Timers } from './timers';
 import { bundledVocab } from './vocab';
 import { createEngineService, type EngineService } from './engine/service';
@@ -123,6 +124,9 @@ export interface WorkerOptions {
   /** Whether the panel's Autofill tries the autofill engine first: by default, when the entrypoint handed in its
    *  handlers (`engineReference`); the worker's tests of the content script's runs leave it off. */
   engine?: boolean;
+  /** The reference's own support rule, read off an address (engine/dist/background.js engineSupportsAddress), which
+   *  the background entrypoint hands in: a tab no frame of ours is on yet is one Autofill works on where it passes. */
+  engineSupports?: (url: string) => boolean;
 }
 
 /** A country's English name from its ISO 3166-1 alpha-2 code: the vocabulary's, else the browser's own (Intl). */
@@ -274,10 +278,8 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   const askLimit = createRateLimit(ASK_LIMIT.count, ASK_LIMIT.windowMs, now);
   // The job card's cover-letter row (Phase G), keyed `${tabId}/`.
   const letterLimit = createRateLimit(LETTER_LIMIT.count, LETTER_LIMIT.windowMs, now);
-  // The anonymous counters (Phase 6): storage.local, only while the person opted in; nothing is ever sent.
-  const telemetry = createTelemetry({ local, session, settings });
   // A panel that reads or starts to follow a tab checks its frames first (checkTab, below).
-  const reports = createReports({ session, tabs: platform.tabs, runs, settings, limit: reportLimit, shownLimit, telemetry,
+  const reports = createReports({ session, tabs: platform.tabs, runs, settings, limit: reportLimit, shownLimit,
     check: (tabId) => checkTab(tabId), sideShown: (tabId, open) => void tellTopFrame(tabId, { v: 1, type: 'panel/side', open }),
     submitted: async (tabId) => submissions?.stateOf(tabId),
     // v3 Phase 8 (the review's B10): the career sites act, so a company page no frame of ours is on waits for a reload.
@@ -285,7 +287,12 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     // jr6 apply F3a: the tab's entry grant, armed and waiting, or ended on another origin (sign-up.ts).
     entryOf: (tabId) => ({ waiting: signUps.waiting(tabId), elsewhere: signUps.elsewhere(tabId) }),
     // v2.0 fix wave (REQ-1): the words of TailorIT's AI's refusal the tab's shown run met.
-    aiNoticeOf: (tabId, runIds) => aiNotices.of(tabId, runIds) });
+    aiNoticeOf: (tabId, runIds) => aiNotices.of(tabId, runIds),
+    // The autofill engine: a page the reference supported by its address (reports.ts pageRead).
+    ...(options.engineSupports !== undefined && (options.engine ?? options.engineReference !== undefined)
+      ? { engineSite: { supports: options.engineSupports,
+        allowed: async () => !__E2E__ || (await session.get(E2E_ENGINE_KEY).catch(() => undefined)) === true } }
+      : {}) });
   // The launcher's place and hiding per site (v3 Phase 3): storage.local, a hash of the host only.
   const launchers = createLauncherStore(local);
   const launcherLimit = createRateLimit(LAUNCHER_LIMIT.count, LAUNCHER_LIMIT.windowMs, now);
@@ -443,8 +450,9 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     // The web-accessible preview page's address of this session (its dynamic one: what a page may load).
     previewPage: () => platform.runtime.getURL('/preview.html') });
   /** v1.5 X: the full-window preview page of a tab, at the extension's own address (never the dynamic one). */
-  const openPreviewTab = (tabId: number, kind: 'resume' | 'coverLetter') =>
-    platform.tabs.create(`${platform.runtime.getURL('/')}preview.html?tabId=${tabId}&kind=${kind}`);
+  const openPreviewTab = (tabId: number, kind: 'resume' | 'coverLetter', download = false) =>
+    platform.tabs.create(`${platform.runtime.getURL('/')}preview.html?tabId=${tabId}&kind=${kind}${download
+      ? '&download=1' : ''}`);
   /** v1.5 X: the dialog's title names the resume's file (the person's own: the list's `fileName`), never an id. */
   const documentNames = async (tabId: number, kinds: readonly ('resume' | 'coverLetter')[]) => {
     const resume = kinds.includes('resume') ? await attachedResumeOf(tabId) : null;
@@ -457,10 +465,16 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
    *  (`/resumes/<id>/edit`, TailorIT's route that makes or reuses it) after the confirm, over the page (`confirm:
    *  'page'`) or the panel's own (`confirm: 'panel'`, then `confirmed`), unless the person said "Don't show this again". */
   async function openDocument({ tabId, kind, how, kinds, confirmed, skipConfirm }: { tabId: number;
-    kind: 'resume' | 'coverLetter'; how: 'preview' | 'edit'; kinds?: ('resume' | 'coverLetter')[] | undefined;
+    kind: 'resume' | 'coverLetter'; how: 'preview' | 'edit' | 'download'; kinds?: ('resume' | 'coverLetter')[] | undefined;
     confirmed?: true | undefined; skipConfirm?: boolean | undefined }) {
     const retry = openLimit.take(`${tabId}/`);
     if (retry !== null) return { ok: false as const, error: 'rate_limited' as const, retryAfterSeconds: retry };
+    // 2026-12-06: the sidebar's Download: the full-window preview page saves the file (a page may hold no bytes).
+    if (how === 'download') {
+      await openPreviewTab(tabId, kind, true);
+      log('tailor.opened', { preview: true, letter: kind === 'coverLetter', saved: true });
+      return ok({ opened: true });
+    }
     if (how === 'preview') {
       const tabs = kinds ?? [kind];
       if (await dialogs.preview(tabId, kind, tabs, await documentNames(tabId, tabs))) {
@@ -499,12 +513,18 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     const current = await settings.get();
     if (!current.ui.skipUploadEditConfirm) await settings.save({ ...current, ui: { skipUploadEditConfirm: true } });
   }
+  // 2026-12-06: the template pictures (the files TailorIT's own code drew, shipped in the package).
+  const templatePictures = createTemplatePictures({ packaged: (path) => platform.packaged(path) });
   // v3 Phase 3b: the side panel's "Your autofill information" and "Ask TailorIT to support this site".
   const profileEditor = createProfileEditor({ server, profiles: profileCache, connected: () => auth.connected(),
     scopes: async () => (await keeper.current())?.scopes ?? [],
     // v5 p1-panel (S6): the account's address, for the profile check worked out here.
     accountEmail: async () => (await auth.status()).account?.email ?? null,
     limit: createRateLimit(PROFILE_EDIT_LIMIT.count, PROFILE_EDIT_LIMIT.windowMs, now) });
+  // 2026-12-06: "Add this job" on a page Autofill does not work on: what the page shows, read on the person's click.
+  const pageJobs = createPageJobs({ server, scripting: createClosedScripting(),
+    topDocument: (tabId) => platform.scripting.topDocument(tabId), connected: () => auth.connected(),
+    limit: createRateLimit(PAGE_JOB_LIMIT.count, PAGE_JOB_LIMIT.windowMs, now) });
   const siteRequests = createSiteRequests({ server, tabs: platform.tabs, connected: () => auth.connected(),
     limit: createRateLimit(SITE_REQUEST_LIMIT.count, SITE_REQUEST_LIMIT.windowMs, now) });
   // v3 Phase 4: a Submit pressed, its confirmation, and the tracker told.
@@ -1521,6 +1541,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
         // The job card, Add/Save to tracker, the resume picker and the custom question (v2).
         'panel/job': (message) => jobs.card(message),
         'panel/addJob': (message) => jobs.add(message),
+        'panel/addFromPage': (message) => pageJobs(message),
         'panel/resumes': (message) => jobs.resumes(message),
         'panel/setResume': (message) => jobs.setResume(message),
         'panel/ask': (message) => ask(message),
@@ -1605,7 +1626,6 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
           return answer;
         },
         'runs/clear': async () => ok({ cleared: await runStates.clearAll() }),
-        'telemetry/get': async () => ok({ counts: await telemetry.read() }),
         // v3 Phase 5: the auto-apply agent's switch, status and Stop (the options page and the side panel).
         'agent/status': async () => ok(await agent.status()),
         // v1.5 QX: Run auto-apply turned on stops the sequential auto-apply first (the two never run together).
@@ -1641,10 +1661,6 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
         // v3 Phase 8: Options › "Where Autofill works".
         'sites/get': async () => ok(await sites.state()),
         'sites/set': async (message) => ok(await sites.set(message.on)),
-        'telemetry/clear': async () => {
-          await telemetry.clear();
-          return ok({ counts: [] });
-        },
         // v5 p1-shell: the header's notes (Workday's "stay on this page" strip).
         'panel/notes': () => sidebar.notes(),
         'panel/closeNote': (message) => sidebar.closeNote(message.note),
@@ -1652,6 +1668,9 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
         'panel/tailor': (message) => tailoring.tailor(message),
         'panel/openDocument': (message) => openDocument(message),
         'panel/documents': (message) => profileEditor.documents(message),
+        'panel/resumeFacts': (message) => profileEditor.facts(message), // 2026-12-06
+        // 2026-12-06: a template's picture, from the extension's own package (template-pictures.ts).
+        'panel/templatePicture': (message) => templatePictures.picture(message),
       },
     }),
   );

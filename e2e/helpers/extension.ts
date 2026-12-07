@@ -132,6 +132,19 @@ export class Extension {
       { message: `frame ${frameId} of tab ${tabId} never said hello with a form` }).toBe(true);
   }
 
+  /**
+   * 2026-12-06: the panel's Settings view, where the options page's settings moved ("all settings will be on
+   * settings"): the side panel opened as a tab of its own (following the active tab), its gear pressed. Connected only:
+   * not connected, the panel shows its set-up view, which has no gear.
+   */
+  async settings(): Promise<Page> {
+    const page = await this.context.newPage();
+    await page.goto(this.url('sidepanel.html'));
+    await page.locator('button[data-panel-settings]').click();
+    await page.locator('[data-settings-view]').waitFor();
+    return page;
+  }
+
   /** The report page for a tab: the side panel opened as a tab, pinned to that tab. */
   async reportPage(tabId: number): Promise<Page> {
     const held = this.reportPages.get(tabId);

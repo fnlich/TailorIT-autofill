@@ -396,7 +396,9 @@ describe('the review panel', () => {
     // No foot: the account shows in Settings.
     expect(shown.querySelector('.tia-panel__foot, [data-tailorit-link="jobs"]')).toBeNull();
     await click(shown.querySelector('button[data-panel-settings]'));
-    expect(shown.querySelector('.tia-settings [data-connection]')?.textContent).toBe(COPY.panel.connectedAs('Morgan Lee'));
+    // 2026-12-06 (the owner: "Connect with ..."): the connection's line, and Disconnect beside it.
+    expect(shown.querySelector('.tia-settings [data-connection] .tia-connection')?.textContent)
+      .toBe(COPY.settingsView.connectedWith('Morgan Lee'));
 
     const blocked = createFakeWorker();
     blocked.script.auth = authStatus({ storageAccess: 'refused', versionMismatch: true });

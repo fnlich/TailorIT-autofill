@@ -25,6 +25,7 @@
     "verify": "node scripts/verify.mjs",
     "contract:pull": "node scripts/contract-pull.mjs",
     "icons": "node scripts/icons.mjs",
+    "template-images": "node scripts/template-images.mjs",
     "shots": "node scripts/shots.mjs",
     "vocab:fetch": "node scripts/vocab-fetch.mjs",
     "vocab:build": "node --import tsx scripts/vocab-build.ts"

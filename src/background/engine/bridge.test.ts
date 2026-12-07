@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { memoryPortPair } from '../../platform/memory';
 import type { PortLike, StorageArea } from '../../platform/types';
 import { manualTimers } from '../timers';
-import { createEngineBridge, ENGINE_READY_MS, engineMayEnter, type EngineBridgeDeps, type EngineRunEvent } from './bridge';
+import {
+  createEngineBridge, ENGINE_ENTER_FRAMES_MS, ENGINE_ENTER_MS, ENGINE_ENTER_POLL_MS, ENGINE_READY_MS, engineMayEnter,
+  type EngineBridgeDeps, type EngineRunEvent,
+} from './bridge';
 import { ENGINE_FILE, ENGINE_PORT } from './wire';
 
 const TAB = 7;
@@ -41,8 +44,11 @@ interface FakeFrame {
   replies: unknown[];
 }
 
-/** A tab whose frames run a scripted engine: injected, each opens its port, says `ready`, and answers the worker. */
-function fakeTab(options: { subframes?: boolean; silent?: boolean; top?: string; extra?: string[] } = {}) {
+/** A tab whose frames run a scripted engine: injected, each opens its port, says `ready`, and answers the worker.
+ *  `enter`: the top frame's answer to `enter` (none pressed by default), given the tab's frames to draw one into;
+ *  `quietEnter`: the top frame never answers it. */
+function fakeTab(options: { subframes?: boolean; silent?: boolean; top?: string; extra?: string[];
+  enter?: (frames: FakeFrame[]) => { pressed: boolean; open: boolean }; quietEnter?: boolean } = {}) {
   const top = options.top ?? TOP_URL;
   const frames: FakeFrame[] = [
     { frameId: 0, documentId: 'doc-top', url: top, fills: false, commands: [], replies: [] },
@@ -78,6 +84,10 @@ function fakeTab(options: { subframes?: boolean; silent?: boolean; top?: string;
       if (message.cmd === 'support') {
         page.post({ kind: 'event', event: 'support', ref: message.ref,
           data: (message.urls as string[]).map((url) => url.includes('greenhouse.io')) });
+      }
+      if (message.cmd === 'enter' && options.quietEnter !== true) {
+        page.post({ kind: 'event', event: 'enter', ref: message.ref,
+          data: options.enter?.(frames) ?? { pressed: false, open: false } });
       }
       if (message.cmd === 'start') {
         const runId = message.runId as string;
@@ -147,6 +157,66 @@ describe('the engine bridge', () => {
     const vendorTop = fakeTab({ top: vendors[0] });
     expect(await vendorTop.bridge.claim(TAB)).toEqual([]);
     expect(vendorTop.injected).toEqual([]);
+  });
+
+  // 2026-12-06 (the owner: "Apply is not working on comeet"): the top frame opens the application first.
+  it('asks the top frame alone to open the application, and claims the frame its press drew', async () => {
+    const APPLY_URL = 'https://job-boards.greenhouse.io/embed/job_app?for=acme&token=2';
+    const tab = fakeTab({ enter: (frames) => {
+      // The press draws the application's frame (the Comeet posting's iframe) a moment later.
+      queueMicrotask(() => frames.push({ frameId: 9, documentId: 'doc-apply', url: APPLY_URL, fills: true, commands: [],
+        replies: [] }));
+      return { pressed: true, open: true };
+    } });
+    const claimed = await tab.bridge.claim(TAB);
+    expect(tab.frames[0]!.commands.filter((command) => command.cmd === 'enter')).toHaveLength(1);
+    for (const frame of tab.frames.slice(1)) expect(frame.commands.some((command) => command.cmd === 'enter')).toBe(false);
+    expect(claimed.map((frame) => frame.frameId).sort()).toEqual([3, 9]);
+    expect(tab.injected.map((entry) => entry.frameId)).toEqual([0, 3, 9]);
+  });
+
+  it('reads the frames once when nothing was pressed (no entry, or the application shows already)', async () => {
+    for (const enter of [{ pressed: false, open: false }, { pressed: false, open: true }]) {
+      const tab = fakeTab({ enter: () => enter });
+      expect((await tab.bridge.claim(TAB)).map((frame) => frame.frameId)).toEqual([3]);
+      expect(tab.frames[0]!.commands.map((command) => command.cmd)).toEqual(['support', 'enter', 'probe']);
+    }
+  });
+
+  it('after a press that drew no new frame, reads the frames until ENGINE_ENTER_FRAMES_MS, then claims what is there',
+    async () => {
+      const tab = fakeTab({ enter: () => ({ pressed: true, open: false }) });
+      let done = false;
+      const claiming = tab.bridge.claim(TAB).then((claimed) => {
+        done = true;
+        return claimed;
+      });
+      for (let waited = 0; waited <= ENGINE_ENTER_FRAMES_MS + ENGINE_ENTER_POLL_MS && !done; waited += ENGINE_ENTER_POLL_MS) {
+        await flush();
+        tab.timers.advance(ENGINE_ENTER_POLL_MS);
+      }
+      await flush();
+      expect(done).toBe(true);
+      expect((await claiming).map((frame) => frame.frameId)).toEqual([3]);
+      const supports = tab.frames[0]!.commands.filter((command) => command.cmd === 'support').length;
+      expect(supports).toBeGreaterThan(2);
+      expect(supports).toBeLessThanOrEqual(ENGINE_ENTER_FRAMES_MS / ENGINE_ENTER_POLL_MS + 3);
+    });
+
+  it('a top frame that never answers `enter` delays the claim by ENGINE_ENTER_MS, no more', async () => {
+    const tab = fakeTab({ quietEnter: true });
+    let done = false;
+    const claiming = tab.bridge.claim(TAB).then((claimed) => {
+      done = true;
+      return claimed;
+    });
+    await flush();
+    tab.timers.advance(ENGINE_ENTER_MS - 1);
+    await flush();
+    expect(done).toBe(false);
+    tab.timers.advance(1);
+    await flush();
+    expect((await claiming).map((frame) => frame.frameId)).toEqual([3]);
   });
 
   it('claims nothing when no frame fills, and never injects twice into a document that answers', async () => {

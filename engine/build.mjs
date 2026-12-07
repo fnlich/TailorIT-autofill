@@ -6,7 +6,8 @@
 // wxt.config.ts runs this before every build; `npm run engine:build` runs it alone.
 //
 // Usage: node engine/build.mjs [--dev] [--vendor <reference src folder>]
-//   --dev     unminified, with inline source maps
+//   --dev     unminified, with inline source maps, and the fillers' console diagnostics kept (a production build
+//             silences them: engine/shims/quiet-console.js)
 //   --vendor  build from the reference's own src folder instead of engine/ref, then copy exactly the files the two
 //             bundles read into engine/ref (and nothing else), so engine/ref stays the reachable set
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -148,12 +149,15 @@ export async function buildEngine({ source = ENGINE_REF, outDir = ENGINE_DIST, d
     define: { 'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production') },
     plugins: [referencePlugin(source, missing)],
   };
+  // 2026-12-06: a production engine writes nothing to the console (engine/shims/quiet-console.js says why).
+  const quietConsole = dev ? [] : [join(SHIMS, 'quiet-console.js')];
   mkdirSync(outDir, { recursive: true });
   const [content, background] = await Promise.all([
-    esbuild.build({ ...common, entryPoints: [join(ENTRIES, 'content.js')], format: 'iife', outfile: join(outDir, 'content.js') }),
+    esbuild.build({ ...common, entryPoints: [join(ENTRIES, 'content.js')], format: 'iife', outfile: join(outDir, 'content.js'),
+      inject: quietConsole }),
     // The background handlers see engine/shims/chrome-background.js as `chrome` (no webNavigation permission).
     esbuild.build({ ...common, entryPoints: [join(ENTRIES, 'background.js')], format: 'esm', outfile: join(outDir, 'background.js'),
-      inject: [join(SHIMS, 'chrome-background.js')] }),
+      inject: [join(SHIMS, 'chrome-background.js'), ...quietConsole] }),
   ]);
   if (missing.size > 0) {
     throw new Error(`The engine imports files its source does not hold:\n  ${[...missing].join('\n  ')}`);
@@ -172,6 +176,7 @@ export async function buildEngine({ source = ENGINE_REF, outDir = ENGINE_DIST, d
 /** The background bundle's types, for src/background/engine (written beside the bundle on every build). */
 const BACKGROUND_TYPES = `// Written by engine/build.mjs.
 export declare const REFERENCE_HANDLER_NAMES: readonly string[];
+export declare function engineSupportsAddress(href: string): boolean;
 export declare function handleReferenceMessage(name: string, body: unknown, sender: unknown):
   Promise<{ handled: false } | { handled: true; data: unknown }>;
 `;

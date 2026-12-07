@@ -6,9 +6,10 @@
  */
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { COPY } from '../../shared/copy';
 import { INTER_FAMILY } from '../../shared/palette';
-import type { SidebarMount } from '../../shared/sidebar';
+import { asOpened, type SidebarMount } from '../../shared/sidebar';
 import { adoptPageStyles } from '../page/styles';
 import { Panel } from '../panel/Panel';
 import { click, createFakeWorker, formPage, jobCard, mount, SEEN_AT_ONCE, settle, unmountAll } from '../ui.testkit';
@@ -46,6 +47,58 @@ async function sidebar(worker = createFakeWorker()) {
   await settle();
   return { worker, shadow, container, minimised, asked };
 }
+
+describe('a sidebar that opened by itself (2026-12-06: "I’ve changed the resume, and then Job Summary, Resume & Cover Letter disappeared")', () => {
+  it('asks for its job card as a page that loads only until the person first presses or types in it', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const worker = createFakeWorker();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const container = document.createElement('div');
+    container.className = 'sidebar__app';
+    host.attachShadow({ mode: 'open' }).append(container);
+    let byItself: (() => boolean) | null = null;
+    const app = createSidebarApp((_tabId, opened) => {
+      byItself = opened;
+      return worker.platform;
+    });
+    let mounted: SidebarMount | null = null;
+    await act(async () => {
+      mounted = app.mount({ container, tabId: 7, minimise: () => undefined, byItself: true });
+    });
+    mounts.push({ host, mounted: mounted! });
+    await settle();
+    const read = { v: 1, type: 'panel/job', tabId: 7 };
+    expect(asOpened(read, byItself!())).toEqual({ ...read, onLoad: true });
+    // A page's own events (untrusted) are no one's use of it.
+    const main = container.querySelector('main')!;
+    main.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+    main.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, composed: true }));
+    expect(byItself!()).toBe(true);
+    // The person's press (Change, say): from then on its reads are the person's, as after their own opening.
+    await userEvent.click(container.querySelector('h1')!);
+    expect(byItself!()).toBe(false);
+    expect(asOpened(read, byItself!())).toEqual(read);
+  });
+
+  it('is never "by itself" when the person opened it', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const container = document.createElement('div');
+    host.attachShadow({ mode: 'open' }).append(container);
+    let byItself: (() => boolean) | null = null;
+    const app = createSidebarApp((_tabId, opened) => {
+      byItself = opened;
+      return createFakeWorker().platform;
+    });
+    let mounted: SidebarMount | null = null;
+    await act(async () => {
+      mounted = app.mount({ container, tabId: 7, minimise: () => undefined });
+    });
+    mounts.push({ host, mounted: mounted! });
+    expect(byItself!()).toBe(false);
+  });
+});
 
 describe('the sidebar\'s views (v5 p1-shell)', () => {
   it('are the side panel\'s Panel, pinned to the worker\'s tab, styled in the shadow root, never the browser\'s side panel', async () => {
@@ -138,14 +191,16 @@ describe('what the sidebar leaves to the extension\'s own pages (the review of 2
     const { container, minimised } = await sidebar(worker);
     await click(container.querySelector<HTMLButtonElement>('button[data-panel-settings]')!);
     await settle();
+    // 2026-12-06: each a switch, off (Manual) and held there: it cannot be turned on in the sidebar.
     for (const mode of ['submit', 'signIn']) {
-      expect(container.querySelector<HTMLInputElement>(`input[data-setting="modes.${mode}.auto"]`)!.disabled, mode).toBe(true);
-      expect(container.querySelector<HTMLInputElement>(`input[data-setting="modes.${mode}.manual"]`)!.disabled, mode).toBe(false);
+      const toggle = container.querySelector<HTMLInputElement>(`input[data-setting="modes.${mode}"]`)!;
+      expect([mode, toggle.checked, toggle.disabled]).toEqual([mode, false, true]);
+      expect(toggle.closest('[data-setting-group]')?.getAttribute('data-mode-blocked'), mode).toBe('auto');
     }
     const kept = container.querySelector<HTMLInputElement>('input[data-setting="modes.agentSkip.requiredEmpty"]')!;
     expect([kept.checked, kept.disabled]).toEqual([true, true]);
     // Chrome's side panel chosen and saved: the sidebar folds away at once.
-    await click(container.querySelector<HTMLInputElement>('input[data-setting="panel.side"]')!);
+    await click(container.querySelector<HTMLInputElement>('input[data-setting="panel"]')!);
     await click(container.querySelector<HTMLButtonElement>('button[data-action="save-settings"]')!);
     await settle();
     expect(worker.script.settings.panel).toBe('side');

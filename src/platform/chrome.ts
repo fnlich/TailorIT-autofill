@@ -16,7 +16,6 @@ import type {
   Handler,
   HostPermissions,
   PagePlatform,
-  PortLike,
   QueueTabs,
   Sender,
   SendFailure,
@@ -26,6 +25,7 @@ import type {
 } from './types';
 import type { CapturePagePlatform, CaptureTarget, CaptureWorkerPlatform } from './types';
 import { indexedDbSecret } from './indexed-db';
+import { extensionUrls, wrapPort } from './port'; // 2026-12-06
 
 /** What a page shows by its address (tabs.atsPageOf): a posting or another page on an applicant-tracking host, and
  *  that host's platform; null off those hosts or for an address that does not parse. The P2 review (L3): the hosts the
@@ -76,27 +76,6 @@ function listen(event: { addListener(cb: (m: unknown, s: RawSender, r: (a: unkno
     handler(message, toSender(sender)).then(sendResponse, () => sendResponse({ ok: false, error: 'internal' }));
     return true;
   });
-}
-
-type RawPort = ReturnType<typeof browser.runtime.connect>;
-
-function wrapPort(port: RawPort): PortLike {
-  return {
-    name: port.name,
-    sender: port.sender ? toSender(port.sender as RawSender) : undefined,
-    post: (message) => port.postMessage(message),
-    onMessage(cb) {
-      const listener = (message: unknown) => cb(message);
-      port.onMessage.addListener(listener);
-      return () => port.onMessage.removeListener(listener);
-    },
-    onDisconnect(cb) {
-      const listener = () => cb();
-      port.onDisconnect.addListener(listener);
-      return () => port.onDisconnect.removeListener(listener);
-    },
-    disconnect: () => port.disconnect(),
-  };
 }
 
 type RawArea = typeof browser.storage.local;
@@ -394,7 +373,8 @@ export function createWorkerPlatform(): WorkerPlatform {
       getURL: (path) => browser.runtime.getURL(path as never),
       onMessage: (handler) => listen(browser.runtime.onMessage as never, handler),
       onMessageExternal: (handler) => listen(browser.runtime.onMessageExternal as never, handler),
-      onConnect: (cb) => browser.runtime.onConnect.addListener((port) => cb(wrapPort(port))),
+      onConnect: (cb) => browser.runtime.onConnect.addListener((port) => cb(wrapPort(port,
+        port.sender ? toSender(port.sender as RawSender) : undefined))),
       onInstalled: (cb) => browser.runtime.onInstalled.addListener(() => cb()),
       clientInfo,
     },
@@ -462,6 +442,14 @@ export function createWorkerPlatform(): WorkerPlatform {
           return false;
         }
       },
+      async addressPasses(tabId, test) {
+        try {
+          const url = (await browser.tabs.get(tabId)).url;
+          return url !== undefined && test(url);
+        } catch {
+          return false;
+        }
+      },
     },
     storage: { local: area(browser.storage.local), session: area(browser.storage.session) },
     sidePanel: {
@@ -486,6 +474,15 @@ export function createWorkerPlatform(): WorkerPlatform {
     signupKey: indexedDbSecret('signup-key'),
     // The global is read at call time, so a test can stub it.
     fetch: (url, init) => fetch(url, init),
+    // 2026-12-06: a file of the extension's own package (the template pictures), never the network.
+    async packaged(path) {
+      try {
+        const response = await fetch(browser.runtime.getURL(`/${path}` as never));
+        return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+      } catch {
+        return null;
+      }
+    },
     timeout: (ms) => AbortSignal.timeout(ms),
     async sha256(bytes) {
       return hex(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
@@ -525,6 +522,7 @@ export function createContentPlatform(): ContentPlatform {
 }
 
 export function createPagePlatform(): PagePlatform {
+  const urls = extensionUrls();
   return {
     runtime: {
       get id() {
@@ -532,7 +530,8 @@ export function createPagePlatform(): PagePlatform {
       },
       send: sendToWorker,
       connect: (name) => wrapPort(browser.runtime.connect({ name })),
-      getURL: (path) => browser.runtime.getURL(path as never),
+      // 2026-12-06: read once (platform/port.ts): never the browser's call in a render, which throws once it is gone.
+      getURL: urls,
       isValid: () => browser.runtime?.id != null,
     },
     async activeTabId() {

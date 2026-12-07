@@ -7,12 +7,14 @@
  * what the worker did by itself (R12).
  */
 import type { SignupNotice } from '../../messaging/schemas';
+import { COPY } from '../../shared/copy';
 import { SIGNUP_PASSWORD_MAX, SIGNUP_PASSWORD_MIN, type SignupPasswordRule } from '../../core/signup-password';
 
 export const SIGNUP_COPY = {
   heading: 'Sign-up Information',
   // v3.2 EXT (E5): one sentence; what the encryption does not keep it from (the jr6 review's sec-7) stays in its words.
-  help: "Typed into job sites' sign-in forms; kept encrypted in this browser only, but readable from its files, so use a job-sites-only password.",
+  // 2026-12-06: held in COPY.profile, which the Autofill Information dialog's Sign-up category shows on the page too.
+  help: COPY.profile.signUpHelp,
   email: 'Job-site email',
   password: 'Job-site password',
   passwordSaved: 'Saved. Type a new one to replace it',

@@ -137,6 +137,10 @@ export interface WorkerPlatform {
      *  isCompanySiteUrl: no ATS match, not LinkedIn's, not an employee HR system's), read from its address while
      *  Chrome gives it (with the career sites' permission). A flag only, never the address. */
     companySite?(tabId: number): Promise<boolean>;
+    /** The autofill engine: whether a tab's address passes `test` (the reference's own support rule, read off its
+     *  address: engine/entries/background.js engineSupportsAddress), read while Chrome gives it. A flag only, never the
+     *  address. */
+    addressPasses?(tabId: number, test: (url: string) => boolean): Promise<boolean>;
   };
   /** v3 Phase 8: the sentinel's registrations and the content script's injection (the `scripting` permission). */
   scripting: SitesScripting;
@@ -163,6 +167,9 @@ export interface WorkerPlatform {
    *  false, which background/signup-vault.ts alone reads (platform/indexed-db.ts). */
   signupKey: SecretStore;
   fetch: FetchLike;
+  /** 2026-12-06: the bytes of a file of the extension's own package (`path` from its root, as `templates/x.webp`), or
+   *  null where it has none. */
+  packaged(path: string): Promise<Uint8Array | null>;
   /** A signal that aborts after `ms` (AbortSignal.timeout). */
   timeout(ms: number): AbortSignal;
   /** The lower-case hex SHA-256 of `bytes` (crypto.subtle). */

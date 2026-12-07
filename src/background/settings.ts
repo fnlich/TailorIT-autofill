@@ -11,7 +11,9 @@
  * the page, its in-page card and its side panel alike (migrateSettingsV7, v5: the owner's word), and every version 8
  * value keeps the answers of the applications the person submits (migrateSettingsV8, v1.3 B: On), and every version 9
  * value shows the confirm before editing an uploaded resume (migrateSettingsV9, v1.5 X), and every version 10 value
- * takes the sequential auto-apply's defaults (migrateSettingsV10, v1.5 QX); each is stored again.
+ * takes the sequential auto-apply's defaults (migrateSettingsV10, v1.5 QX), and every version 11 value loses the
+ * anonymous counters' opt-in (migrateSettingsV11, 2026-12-06: the counters removed), the counts an install kept
+ * (`telemetry:v1`) removed with it; each is stored again.
  * Content scripts get only the part they need (panel placement, the modes, the AI switches, the offer to save answers)
  * with frame/hello and run/begin, and again with settings/changed whenever the person saves them (pushSettings: every
  * registered frame with a form, so a run in progress reads the Next mode as it is now: the Phase 5 review, C-S2), each
@@ -23,8 +25,8 @@
  */
 import {
   DEFAULT_SETTINGS, migrateSettings, migrateSettingsV2, migrateSettingsV3, migrateSettingsV4, migrateSettingsV5,
-  migrateSettingsV6, migrateSettingsV7, migrateSettingsV8, migrateSettingsV9, migrateSettingsV10, SETTINGS_VERSION,
-  type Settings,
+  migrateSettingsV6, migrateSettingsV7, migrateSettingsV8, migrateSettingsV9, migrateSettingsV10, migrateSettingsV11,
+  SETTINGS_VERSION, type Settings,
 } from '../core/types/settings';
 import type { StorageArea, WorkerPlatform } from '../platform/types';
 import { log } from '../shared/log';
@@ -32,10 +34,14 @@ import { QUEUE_SUBMIT_PLATFORMS } from '../shared/queue-submit'; // jr7 INT-7
 import { SETTINGS_KEY, SettingsSchema, type ContentSettings } from '../shared/settings';
 import {
   SettingsV1Schema, SettingsV2Schema, SettingsV3Schema, SettingsV4Schema, SettingsV5Schema, SettingsV6Schema,
-  SettingsV7Schema, SettingsV8Schema, SettingsV9Schema, SettingsV10Schema,
+  SettingsV7Schema, SettingsV8Schema, SettingsV9Schema, SettingsV10Schema, SettingsV11Schema,
 } from '../shared/settings-stored';
 import { frameTarget, type FrameEntry } from './frames';
 import { createKeyedQueue } from './locks';
+
+/** Where versions 1 to 11 kept the anonymous counters' counts (storage.local), removed with the version 12 migration
+ *  (2026-12-06: the counters removed). */
+export const OLD_TELEMETRY_KEY = 'telemetry:v1';
 
 /** The settings, as the worker reads and saves them. */
 export interface SettingsStore {
@@ -163,6 +169,21 @@ export function createSettingsStore(local: StorageArea): SettingsStore {
       const parsed = SettingsSchema.safeParse(stored);
       if (parsed.success) {
         cached = withShippedModes(parsed.data);
+        return cached;
+      }
+      // 2026-12-06: every older version held the anonymous counters' opt-in, and an install that had it on, its counts;
+      // they go before the migrated settings are stored (a failed store migrates, and removes, again at the next start).
+      await local.remove([OLD_TELEMETRY_KEY]).catch(() => undefined);
+      // Version 11 (before the counters went).
+      const v11 = SettingsV11Schema.safeParse(stored);
+      if (v11.success) {
+        cached = migrateSettingsV11(v11.data);
+        try {
+          await local.set({ [SETTINGS_KEY]: cached });
+          log('settings.migrated', { from: 11, to: SETTINGS_VERSION });
+        } catch {
+          log('settings.migrated', { from: 11, to: SETTINGS_VERSION, stored: false });
+        }
         return cached;
       }
       // v1.5 QX: version 10 (before the queue settings).

@@ -390,14 +390,26 @@ describe('the resume the person chose (v2)', () => {
     const worker = await withForm();
     await card(worker);
     const answer = await worker.deliver({ v: 1, type: 'panel/resumes', tabId: 7 }, pageSender());
-    // v1.5 X (PLAN decision 6): how TailorIT made each and when, for the picker's folders.
+    // v1.5 X (PLAN decision 6): how TailorIT made each and when, for the picker's folders; 2026-12-06: the account's
+    // default marked, for the Resume card's search ("(default)").
     expect(answer).toEqual({ ok: true, data: { items: [
       { id: goldens.resumes.items[0]!.id, label: 'Senior Software Engineer', fileKind: 'pdf', kind: 'built', current: true,
-        madeBy: 'tailor', createdAt: '2026-10-21T08:10:00.000Z' },
+        madeBy: 'tailor', createdAt: '2026-10-21T08:10:00.000Z', isDefault: true },
       { id: goldens.resumes.items[1]!.id, label: 'Elena Ruiz CV', fileKind: 'docx', kind: 'uploaded', current: false,
         madeBy: 'upload', createdAt: '2026-09-30T17:02:00.000Z' },
     ] } });
     expect(JSON.stringify(answer)).not.toContain('.pdf');
+  });
+
+  it("marks the account's default by its isDefault or by the list's defaultResumeId (2026-12-06)", async () => {
+    const worker = await withForm();
+    await card(worker);
+    const second = goldens.resumes.items[1]!.id;
+    worker.tailorit.reply('GET /api/autofill/resumes', { json: { ...goldens.resumes, defaultResumeId: second,
+      items: goldens.resumes.items.map((item: Record<string, unknown>) => ({ ...item, isDefault: false })) } });
+    const answer = await worker.deliver({ v: 1, type: 'panel/resumes', tabId: 7 }, pageSender()) as {
+      data: { items: Array<Record<string, unknown>> } };
+    expect(answer.data.items.map((item) => item.isDefault)).toEqual([undefined, true]);
   });
 
   // v1.5 X: a TailorIT before v1.5 names neither, and the list reads as before; a value that does not read is left out.

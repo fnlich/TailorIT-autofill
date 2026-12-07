@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { bestOption, similarity, words } from './match';
-import { createClientSearch, optionTexts, resolveOperation, searchTerms, searchUrl } from './search';
+import { bestOption, bestPlace, placeWords, similarity, words } from './match';
+import { bestDegree } from './match';
+import { createClientSearch, isPlaceType, optionTexts, resolveOperation, searchTerms, searchUrl } from './search';
 
 const timers = { after: () => () => undefined };
 
@@ -31,6 +32,27 @@ describe('the engine text matching', () => {
     expect(bestOption('UC Berkeley University of California', options)).toBe('University of California, Berkeley');
     expect(bestOption('Massachusetts Institute of Technology', options)).toBeNull();
   });
+
+  it("reads a place's region codes and short words as the names they stand for", () => {
+    expect(placeWords('Austin, TX, USA')).toEqual(['austin', 'texas', 'united', 'states']);
+    expect(placeWords('St. Louis, MO')).toEqual(['saint', 'louis', 'missouri']);
+    expect(isPlaceType('location')).toBe(true);
+    expect(isPlaceType('City')).toBe(true);
+    expect(isPlaceType('text')).toBe(false);
+  });
+
+  it('chooses the place an answer names: by its words, its city among several, its postal code', () => {
+    expect(bestPlace('Austin, TX, United States', ['Austin, Texas, United States', 'Boston, Massachusetts, United States']))
+      .toBe('Austin, Texas, United States');
+    expect(bestPlace('Austin', ['Austin, Texas, United States', 'Houston, Texas, United States']))
+      .toBe('Austin, Texas, United States');
+    expect(bestPlace('Austin, Texas, United States, 78701', ['Austin, Williamson, Texas, United States - 78717',
+      'Austin, Travis, Texas, United States - 78701', 'Bellville, Austin, Texas, United States - 77418']))
+      .toBe('Austin, Travis, Texas, United States - 78701');
+    // Two places equally like the answer and nothing to tell them apart: none.
+    expect(bestPlace('Springfield, United States', ['Springfield, Illinois, United States',
+      'Springfield, Missouri, United States'])).toBeNull();
+  });
 });
 
 describe("the reference's searches, answered in the worker", () => {
@@ -58,6 +80,29 @@ describe("the reference's searches, answered in the worker", () => {
       headers: { Accept: 'application/json' } });
     expect(searchUrl({ url: 'https://x.example.com/', allowed_methods: ['POST'] }, 'a')).toBeNull();
     expect(searchUrl({ url: 'javascript:alert(1)' }, 'a')).toBeNull();
+  });
+
+  it("puts the term inside a search parameter whose default is a JSON object (Ashby's location search)", () => {
+    // The reference's Ashby schema (engine/ref/contents/sites/ashby/location-operation.js), as a job page builds it.
+    const locationTypes = ['Country', 'Region', 'City'];
+    const schema = { url: 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiLocationSearch', allowed_methods: ['GET'],
+      headers: { accept: 'application/json', referer: 'https://jobs.ashbyhq.com/acme/1/application' },
+      params: [
+        { name: 'operationName', location: 'query', default_value: 'ApiLocationSearch', isMetaParam: true },
+        { name: 'variables', location: 'query', default_value: JSON.stringify({ text: '', locationTypes }), isSearchParam: true },
+        { name: 'query', location: 'query', default_value: 'query ApiLocationSearch { x }', isMetaParam: true },
+      ] };
+    const address = new URL(searchUrl(schema, 'Austin, TX')!.url);
+    expect(JSON.parse(address.searchParams.get('variables')!)).toEqual({ text: 'Austin, TX', locationTypes });
+    expect(address.searchParams.get('operationName')).toBe('ApiLocationSearch');
+    // Its one empty text when no key is named as the words', and the term alone for any default that is not an object.
+    const only = (defaultValue: unknown) => new URL(searchUrl({ url: 'https://x.example.com/s',
+      params: [{ name: 'v', isSearchParam: true, default_value: defaultValue }] }, 'Austin')!.url).searchParams.get('v');
+    expect(JSON.parse(only('{"where":"","limit":5}')!)).toEqual({ where: 'Austin', limit: 5 });
+    expect(only('{"a":"","b":""}')).toBe('Austin');
+    expect(only('["x"]')).toBe('Austin');
+    expect(only('{not json')).toBe('Austin');
+    expect(only('Boston')).toBe('Austin');
   });
 
   it('selects the search result most like the answer', async () => {
@@ -98,6 +143,40 @@ describe("the reference's searches, answered in the worker", () => {
         { candidate_key: 'b', value: '2', text: 'The University of Texas at Austin' }] });
     expect(picked).toEqual({ action: 'SELECT_OPTIONS', selected_values: ['The University of Texas at Austin'],
       round_id: first.round_id, selected_candidate_key: 'b' });
+  });
+
+  it("has the page read a list still loading again, as the reference's backend did, before the next search", () => {
+    const search = createClientSearch(() => 0, () => 'kula');
+    const first = search.step({ source: 'kula', field_type: 'major', question: 'q', original_answer: 'Computer Science' });
+    const pending = { resolve_session_id: 'kula', round_id: first.round_id, options: [], execution_status: 'PENDING' };
+    expect(search.step({ ...pending, execution_attempt: 0 })).toMatchObject({ action: 'RETRYABLE_FAILURE',
+      retryable: true, failure_code: 'CLIENT_SEARCH_PENDING' });
+    expect(search.step({ ...pending, execution_attempt: 1 })).toMatchObject({ failure_code: 'CLIENT_SEARCH_PENDING' });
+    // Read again: the list now shows.
+    expect(search.step({ resolve_session_id: 'kula', round_id: first.round_id, execution_status: 'COMPLETED',
+      execution_attempt: 2, options: [{ candidate_key: 'major:0', value: 'Computer Science', text: 'Computer Science' }] }))
+      .toMatchObject({ action: 'SELECT_OPTIONS', selected_values: ['Computer Science'] });
+    // Still loading after the reads: no further search for a one-word answer, so nothing.
+    const again = createClientSearch(() => 0, () => 'k2');
+    const start = again.step({ source: 'kula', field_type: 'major', question: 'q', original_answer: 'Computer Science' });
+    expect(again.step({ resolve_session_id: 'k2', round_id: start.round_id, options: [], execution_status: 'PENDING',
+      execution_attempt: 2 })).toEqual({ action: 'RETURN_EMPTY' });
+  });
+
+  it("takes the person's degree by its level where the list names levels (Kula's degree search)", () => {
+    expect(bestDegree('Bachelor of Science', ["Bachelor's degree or equivalent", "Bachelor's or equivalent"]))
+      .toBe("Bachelor's or equivalent");
+    expect(bestDegree('B.S.', ["Master's degree", "Bachelor's degree"])).toBe("Bachelor's degree");
+    expect(bestDegree('Bachelor of Science', ['Bachelor of Arts', 'Bachelor of Science'])).toBe('Bachelor of Science');
+    // Two of the level alike: never a guess between them.
+    expect(bestDegree('B.S.', ['Bachelor of Arts', 'Bachelor of Fine Arts', 'Master of Science'])).toBeNull();
+    expect(bestDegree('Bachelor of Science', ["Master's degree", 'Doctorate'])).toBeNull();
+    const search = createClientSearch(() => 0, () => 'deg');
+    const first = search.step({ source: 'kula', field_type: 'degree', question: 'q', original_answer: 'Bachelor of Science' });
+    expect(search.step({ resolve_session_id: 'deg', round_id: first.round_id, execution_status: 'COMPLETED',
+      options: [{ candidate_key: 'degree:0', value: 'x', text: "Bachelor's degree or equivalent" },
+        { candidate_key: 'degree:1', value: 'y', text: "Master's degree or equivalent" }] }))
+      .toMatchObject({ action: 'SELECT_OPTIONS', selected_values: ["Bachelor's degree or equivalent"] });
   });
 
   it('names a shorter search when nothing matched, then gives up with RETURN_EMPTY', () => {

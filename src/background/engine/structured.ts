@@ -239,13 +239,18 @@ export function baseProfileData(profile: Profile, countryName: CountryName): Rec
   const country = profile.address?.country === undefined ? '' : countryName(profile.address.country);
   const location = locationText(profile, countryName);
   const phoneCountryCode = phoneCountryCodeOf(profile, countryName);
+  const postalCode = profile.address?.postalCode ?? '';
   return {
     country,
     state: regionName(profile),
     city: profile.address?.city ?? '',
-    location,
+    // The reference's backend's own shape (contents/sites/profile-location-original-answer.js, zohorecruit/
+    // location-operation.js, smartrecruiters/answer.js and paylocity/answer.js read location.city, .state, .country and
+    // .postCode): a place's parts, the postal code with them (Zoho Recruit's city search names one place per code).
+    location: Object.fromEntries(Object.entries({ city: profile.address?.city ?? '', state: regionName(profile), country,
+      postCode: postalCode, postalCode, zipCode: postalCode, text: location }).filter(([, value]) => value !== '')),
     greenhouseLocation: location,
-    zipcode: profile.address?.postalCode ?? '',
+    zipcode: postalCode,
     phoneCountryCode,
     phone_country_code: phoneCountryCode,
     skills: [...profile.skills],

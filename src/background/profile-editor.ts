@@ -26,6 +26,11 @@
  *   /ai/usage stops that read until the worker restarts. v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX3; the ext review's
  *   LOW-2): a usage read that says it is not used up answers `aiUsedUp: false`, so the panel tells a read from a read
  *   that failed (left out) and keeps its strip through a failure.
+ * - 2026-12-06 (the owner's Autofill Information: "Summary of each Work Experience and skills will be fetched from
+ *   selected resume"): panel/resumeFacts answers the account's resumes (GET /resumes: each one's id, name and whether it
+ *   is the default) and what TailorIT reads from the one asked about (GET /profile/seed?resumeId=: its roles, each with
+ *   its summary, and its skills; nothing else of that profile), for the editor to fill in. A TailorIT that keeps that
+ *   read for its Settings page answers 403: `not-allowed`, and the resumes still come. Nothing is kept or logged.
  * - At most PROFILE_EDIT_LIMIT reads and saves a minute (one key: the side panel is one person's); the check has its
  *   own key under the same limit.
  * No value is ever logged: statuses and counts only.
@@ -35,7 +40,7 @@ import {
 } from '../contract/tailorit';
 import { ok, refuse, type Answer } from '../messaging/envelope';
 import type { PageMessage, PanelSaveProfileAnswer, ProfileSaveRefusal, ProfileView } from '../messaging/schemas';
-import type { DocumentsAnswer, ProfileCheckAnswer } from '../messaging/page-schemas';
+import type { DocumentsAnswer, ProfileCheckAnswer, ResumeFactsAnswer } from '../messaging/page-schemas';
 import { log } from '../shared/log';
 import { historyGaps, profileGaps } from '../shared/profile-gaps';
 import type { createRateLimit } from './locks';
@@ -50,7 +55,8 @@ type Of<T extends PageMessage['type']> = Extract<PageMessage, { type: T }>;
 /** What the editor's handlers need. */
 export interface ProfileEditorDeps {
   server: Pick<ServerClient, 'profile' | 'sensitive' | 'putProfile'>
-    & Partial<Pick<ServerClient, 'templates' | 'resumes' | 'aiUsage'>>; // v3.9.2: resumes and aiUsage
+    & Partial<Pick<ServerClient, 'templates' | 'resumes' | 'aiUsage' | 'profileSeed'>>; // v3.9.2: resumes and aiUsage
+    // (2026-12-06: profileSeed)
   /** The worker's profile cache: dropped after a save, so plans read the profile as saved. */
   profiles: Pick<ProfileCache, 'drop'>;
   connected(): Promise<boolean>;
@@ -113,6 +119,37 @@ export function createProfileEditor(deps: ProfileEditorDeps) {
       return ok({ revision: answer.value.revision, profile: answer.value.profile,
         flaggedLines: answer.value.anythingElseFlaggedLines.slice(0, 500), canWrite: scopes.includes('profile:write'),
         sensitive });
+    },
+
+    /** 2026-12-06: panel/resumeFacts: the resumes, and the roles and skills of the one asked about (module header). */
+    async facts(message: Of<'panel/resumeFacts'>): Promise<Answer<ResumeFactsAnswer>> {
+      const retry = deps.limit.take('facts');
+      if (retry !== null) return ok({ outcome: 'rate-limited' });
+      if (!(await deps.connected())) return ok({ outcome: 'not-connected' });
+      const [list, seed] = await Promise.all([deps.server.resumes?.(), deps.server.profileSeed?.(message.resumeId)]);
+      if (list === undefined || !list.ok) {
+        log('profile.resume-facts', { status: list === undefined || list.ok ? 0 : list.status ?? 0 });
+        return ok({ outcome: list !== undefined && !list.ok && (list.failure === 'not-connected'
+          || list.failure === 'unauthorized') ? 'not-connected'
+          : list !== undefined && !list.ok && list.failure === 'rate-limited' ? 'rate-limited' : 'unavailable' });
+      }
+      const resumes = list.value.items.filter((item) => item.id.length > 0 && item.id.length <= 64).slice(0, 200)
+        .map((item) => ({ id: item.id, label: cutAtWord(item.label, 200), isDefault: item.isDefault }));
+      let facts: Extract<ResumeFactsAnswer, { outcome: 'ready' }>['facts'];
+      if (seed === undefined) facts = { state: 'not-allowed' };
+      else if (!seed.ok) {
+        facts = { state: seed.failure === 'forbidden' ? 'not-allowed' : seed.failure === 'rate-limited' ? 'rate-limited'
+          : 'unavailable' };
+      } else {
+        const { source, profile } = seed.value;
+        facts = { state: 'read',
+          source: source === null || source.resumeId.length === 0 || source.resumeId.length > 64 ? null
+            : { resumeId: source.resumeId, label: cutAtWord(source.label, 200) },
+          experience: profile.experience.slice(0, 30), skills: profile.skills.slice(0, 200) };
+      }
+      log('profile.resume-facts', { status: seed !== undefined && !seed.ok ? seed.status ?? 0 : 200,
+        read: facts.state === 'read' });
+      return ok({ outcome: 'ready', resumes, facts });
     },
 
     /** v5 p1-panel (S6): panel/profileCheck: what the profile lacks, by name only (module header). */

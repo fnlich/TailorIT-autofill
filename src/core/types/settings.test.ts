@@ -1,4 +1,7 @@
 /*
+ * Settings version 12 (2026-12-06: the anonymous counters removed, their opt-in with them; every version 11 value keeps
+ * every other choice). The older eras' fixtures hold the opt-in they had, and what they expect is read as version 12,
+ * without it (`asV10` drops it).
  * Settings version 11 (v1.5 QX: the sequential auto-apply's queue settings, 8 s + 0.5 s each time, 5 tabs, fill by
  * itself; every version 10 value takes them). The version 10 era's tests read their result as version 11 (`asV10` adds
  * the queue's defaults too).
@@ -16,25 +19,57 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_MODES, DEFAULT_QUEUE, DEFAULT_SETTINGS, DEFAULT_UI, migrateSettings, migrateSettingsV10, migrateSettingsV2,
+  DEFAULT_MODES, DEFAULT_QUEUE, DEFAULT_SETTINGS, DEFAULT_UI, migrateSettings, migrateSettingsV10, migrateSettingsV11,
+  migrateSettingsV2,
   migrateSettingsV3, migrateSettingsV4, migrateSettingsV5, migrateSettingsV6, migrateSettingsV7, migrateSettingsV8,
   migrateSettingsV9, MODE_CHOICES, NO_MATCH_MODES, NOTIFICATION_TIMES, PANEL_PLACES, QUEUE_AUTOFILL_CHOICES, QUEUE_LIMITS,
-  queueWaitMs, SETTINGS_VERSION, type ModesV6, type ModesV8, type SettingsV1, type SettingsV10, type SettingsV2,
+  queueWaitMs, SETTINGS_VERSION, type ModesV6, type ModesV8, type SettingsV1, type SettingsV10, type SettingsV11,
+  type SettingsV2,
   type SettingsV3, type SettingsV4, type SettingsV5, type SettingsV6, type SettingsV7, type SettingsV8, type SettingsV9,
 } from './settings';
 
-// v1.5 X: the older versions' fixtures hold no `ui` (they are pinned to their own era); v1.5 QX: nor `queue`.
-const { ui: _ui, queue: _queue, ...DEFAULT_V9 } = { ...DEFAULT_SETTINGS, version: 9 as const };
-/** v1.5 X: what a version 9 era expected, as version 11 reads it: the UI choices and (v1.5 QX) the queue settings at
- *  their defaults. */
-const asV10 = (era: object) => ({ ...era, version: 11, ui: { skipUploadEditConfirm: false },
+// v1.5 X: the older versions' fixtures hold no `ui` (they are pinned to their own era); v1.5 QX: nor `queue`; and they
+// hold the anonymous counters' opt-in, which version 12 dropped.
+const { ui: _ui, queue: _queue, ...DEFAULT_V9 } = { ...DEFAULT_SETTINGS, version: 9 as const,
+  telemetry: { optIn: false } };
+/** A version's settings without the anonymous counters' opt-in, as version 12 keeps them. */
+const withoutOptIn = (era: object) => {
+  const { telemetry: _telemetry, ...kept } = era as { telemetry?: unknown };
+  return kept;
+};
+/** v1.5 X: what a version 9 era expected, as version 12 reads it: the UI choices and (v1.5 QX) the queue settings at
+ *  their defaults, and (version 12) no opt-in. */
+const asV10 = (era: object) => ({ ...withoutOptIn(era), version: 12, ui: { skipUploadEditConfirm: false },
   queue: { durationSec: 8, accelerationSec: 0.5, autofillOnOpen: 'auto', maxOpenTabs: 5 } });
+
+describe('settings version 12 (2026-12-06: the anonymous counters removed)', () => {
+  it('holds no opt-in', () => {
+    expect(SETTINGS_VERSION).toBe(12);
+    expect(DEFAULT_SETTINGS.version).toBe(12);
+    expect('telemetry' in DEFAULT_SETTINGS).toBe(false);
+  });
+
+  it('migrates version 11: every choice kept but the opt-in, on or off', () => {
+    const v11: SettingsV11 = { ...DEFAULT_SETTINGS, version: 11, panel: 'side', view: 'minimized',
+      modes: { ...DEFAULT_MODES, submit: 'auto', agentSkip: { requiredEmpty: false, noAi: true, legalGuess: true } },
+      llm: { ...DEFAULT_SETTINGS.llm, drafts: false }, telemetry: { optIn: true }, ui: { skipUploadEditConfirm: true },
+      queue: { durationSec: 3, accelerationSec: 0, autofillOnOpen: 'manual', maxOpenTabs: 2 } };
+    const migrated = migrateSettingsV11(v11);
+    expect(migrated).toEqual({ ...withoutOptIn(v11), version: 12 });
+    expect('telemetry' in migrated).toBe(false);
+    expect(migrateSettingsV11({ ...v11, telemetry: { optIn: false } })).toEqual(migrated);
+    // Nothing of the old object is shared.
+    expect(migrated.modes).not.toBe(v11.modes);
+    expect(migrated.modes.agentSkip).not.toBe(v11.modes.agentSkip);
+    expect(migrated.llm).not.toBe(v11.llm);
+    expect(migrated.ui).not.toBe(v11.ui);
+    expect(migrated.queue).not.toBe(v11.queue);
+  });
+});
 
 // v1.5 QX
 describe('settings version 11 (v1.5 QX)', () => {
   it('opens a queued tab every 8 s plus half a second more each time, at most 5 at once, filling by itself', () => {
-    expect(SETTINGS_VERSION).toBe(11);
-    expect(DEFAULT_SETTINGS.version).toBe(11);
     expect(DEFAULT_SETTINGS.queue).toEqual({ durationSec: 8, accelerationSec: 0.5, autofillOnOpen: 'auto', maxOpenTabs: 5 });
     expect(DEFAULT_SETTINGS.queue).not.toBe(DEFAULT_QUEUE);
     expect(QUEUE_AUTOFILL_CHOICES).toEqual(['auto', 'manual']);
@@ -50,20 +85,21 @@ describe('settings version 11 (v1.5 QX)', () => {
     expect(queueWaitMs(DEFAULT_QUEUE, 0)).toBe(8000);
   });
 
-  it('migrates version 10: every choice kept, the queue at its defaults', () => {
+  it('migrates version 10: every choice kept, the queue at its defaults (and, version 12, no opt-in)', () => {
     const { queue: _q, ...rest } = DEFAULT_SETTINGS;
     const v10: SettingsV10 = { ...rest, version: 10, panel: 'side', view: 'minimized',
       modes: { ...DEFAULT_MODES, submit: 'auto', agentSkip: { requiredEmpty: false, noAi: true, legalGuess: true } },
-      llm: { ...rest.llm, drafts: false }, ui: { skipUploadEditConfirm: true } };
+      llm: { ...rest.llm, drafts: false }, telemetry: { optIn: true }, ui: { skipUploadEditConfirm: true } };
     const migrated = migrateSettingsV10(v10);
-    expect(migrated).toEqual({ ...v10, version: 11, queue: DEFAULT_QUEUE });
+    expect(migrated).toEqual({ ...withoutOptIn(v10), version: 12, queue: DEFAULT_QUEUE });
     // Nothing of the old object is shared, nor the defaults.
     expect(migrated.modes).not.toBe(v10.modes);
     expect(migrated.ui).not.toBe(v10.ui);
     expect(migrated.queue).not.toBe(DEFAULT_QUEUE);
     // Version 9 goes through it.
     const { ui: _u, ...v9 } = v10;
-    expect(migrateSettingsV9({ ...v9, version: 9 })).toEqual({ ...v10, version: 11, ui: DEFAULT_UI, queue: DEFAULT_QUEUE });
+    expect(migrateSettingsV9({ ...v9, version: 9 })).toEqual({ ...withoutOptIn(v10), version: 12, ui: DEFAULT_UI,
+      queue: DEFAULT_QUEUE });
   });
 });
 // end v1.5 QX

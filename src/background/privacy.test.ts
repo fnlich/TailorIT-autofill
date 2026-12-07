@@ -82,9 +82,9 @@ describe('the worker keeps the profile to itself', () => {
     worker.tailorit.reply(`GET /api/autofill/resumes/${goldens.lookup.suggestedResume.id}/file`, await fileReply(pdf));
     const options = pageSender('options.html');
 
-    // The in-page panel and the anonymous counters on (Phase 6): neither may carry a value either.
-    await worker.deliver({ v: 1, type: 'settings/save', settings: { ...(await settingsOf(worker)), panel: 'page',
-      telemetry: { optIn: true } } }, options);
+    // The in-page panel on (Phase 6): it may carry no value either.
+    await worker.deliver({ v: 1, type: 'settings/save', settings: { ...(await settingsOf(worker)), panel: 'page' } },
+      options);
     expect(await worker.deliver({ v: 1, type: 'auth/redeemCode', code: 'K7QM-2XRD-9VHT-PA3C' }, options)).toMatchObject({ ok: true });
     await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, contentSender());
     // The form frame relays the card's lookup as the content script does (v2): job/lookup, no payload, nothing back.
@@ -139,7 +139,8 @@ describe('the worker keeps the profile to itself', () => {
     // The checks really ran: the RunState, the report and its push are all there.
     expect(kept).toContain('I am LLM');
     expect(worker.fakes.tabMessages.some((sent) => (sent.message as { type: string }).type === 'report/update')).toBe(true);
-    expect(kept).toContain('telemetry:v1');
+    // 2026-12-06: the anonymous counters are gone; nothing of them is kept.
+    expect(kept).not.toContain('telemetry');
     expect(worker.fakes.tabMessages.some((sent) => (sent.message as { type: string }).type === 'job/refresh')).toBe(true);
   });
 });

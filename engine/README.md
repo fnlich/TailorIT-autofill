@@ -49,7 +49,8 @@ the person's Next and Submit modes, the agent's skips, and the TailorIT agent an
    queue's included; never a dry run). In the e2e build only after a spec turns the engine on, see below.
 2. The run attaches the engine (`engine/attach`) before it first reads the page. The bridge (`src/background/engine/
    bridge.ts`) injects `engine.js` into that frame, and the frame's driver says whether a reference filler owns it
-   (`fills: true`). From then on the run's adapter is read through `src/content/engine-nav.ts` (see "Next, Submit and the
+   (`fills: true`: the reference's frame rule, and a site filler its address names; a frame whose address names no
+   site filler, such as a Google sign-in or file-picker frame, never fills). From then on the run's adapter is read through `src/content/engine-nav.ts` (see "Next, Submit and the
    confirmation"). A frame no reference filler owns keeps the extension's own adapters, untouched.
    The bridge never injects a CAPTCHA or anti-bot vendor's frame, a LinkedIn frame, or a host that the reference's
    manifest excluded (`engineMayEnter`). The reference's frame rule matches a frame's whole address as text, so an
@@ -58,6 +59,13 @@ the person's Next and Submit modes, the agent's skips, and the TailorIT agent an
    inside an iframe, found with the reference's own rule: `checkSupportDomain`, `checkSupportIframeSrc`,
    `shouldSkipAutofillIframeSrc`) are filled by the engine on its own (`service.ts fill`). For each, the worker begins a
    run exactly as `run/begin` does. Not at a page whose application frame shows only a way in.
+4. Panel presses only, before 3: the worker asks the top frame's driver to `enter` (`ENGINE_ENTER_MS`). Where the
+   page's site (`getTargetName`) is in `ENTRIES` (`entries/content.js`) and no run is going on, the driver presses that
+   site's own control once, if it is shown and enabled and the application is not drawn yet. It then waits for the
+   application to be drawn and load, and the worker reads the tab's frames again for it (`ENGINE_ENTER_FRAMES_MS`).
+   The one entry so far is Comeet (2026-12-06): a posting on www.comeet.com draws its application iframe only once its
+   "Apply for this job" (`button#showApplyForm`) is pressed, and the reference's Comeet filler fills only that frame. A
+   second press closes the application, so the control is never pressed while it shows.
 
 ## Steps of a run
 
@@ -74,19 +82,33 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
    - `getAutofillInfo`, `getUserProfile`: the profile in the reference's shape.
    - resume and cover-letter files: from TailorIT through the worker's authenticated client.
    - `resolveAutofillOperation`, `resolveAutofillClientSearchStep`: the site's own search, run by the worker, with a fuzzy
-     match on the person's answer (`search.ts`, `match.ts`). No AI and no TailorIT call is involved.
-   - the reference's browser-only handlers (main-world React/Workday/Ashby helpers, Oracle and iCIMS readers): run
-     unchanged from `dist/background.js`.
+     match on the person's answer (`search.ts`, `match.ts`); a list still loading is read again first
+     (`CLIENT_SEARCH_PENDING`, as the reference's backend answered). No AI and no TailorIT call is involved.
+   - the reference's browser-only handlers (main-world React/Workday/Ashby helpers, Oracle and iCIMS readers, the
+     Greenhouse custom board's job metadata): run unchanged from `dist/background.js`, with the sender Chrome gave them
+     (the frame's tab, frame, document and address, and this extension's id, which some of them check).
    - telemetry, credits and attribution: answered as a success that changes nothing.
-3. While it fills, the driver's progress snapshots (labels and statuses only, never values) are the frame's live report
-   (`report.ts`), so the side panel and the page's panel show the reference's fills in the extension's own UI. **Skip**
-   reaches the filler.
+3. While it fills, the driver's progress snapshots (labels and statuses only, never values) are the frame's progress:
+   the reference's tracker (`fieldRequiredStatus`, `filledFields`, `missingFields`, `currentField`, and its
+   education and employment `sectionResults`, each row's fields with their status and whether each is required).
+   **Skip** reaches the filler.
 4. The run reads how the step stands (`engine/poll`) until the filler ends, the person presses **Stop**, or
-   `ENGINE_STEP_MAX_MS` passes. The end carries the labels of the answers that were the AI's guesses, and whether one is
-   a legal question (for the Submit mode and the agent's skip).
+   `ENGINE_STEP_MAX_MS` passes. Each read carries that progress, and the run shows it live. The end carries the labels
+   of the answers that were the AI's guesses, and whether one is a legal question (for the Submit mode and the agent's
+   skip).
 5. The run then judges the step as the page shows it (`src/content/engine-step.ts`): each field a person can answer is a
    row, filled where the page shows an answer, else flagged when required. A stopped step reports what the filler had
    written by then. Validation, the required fields left, Next and Submit read the page again, as for any step.
+6. What the panels list is the reference's own list (`src/shared/engine-rows.ts`), as its panel listed it: each field
+   of `fieldRequiredStatus` in its order, under the filler's label, Required or Optional as the filler says, and each
+   education and employment row as an Education or Work Experience entry whose fields are categorized by their labels
+   (school, degree, discipline; title, company, dates). Each listed label is linked to the scanned field it names, so the
+   row keeps that field's key (the panel's focus) and shows a field the person filled since as filled.
+
+The side panel offers **Autofill** on a tab no frame of the extension is on yet where the reference supported the
+address alone (`engineSupportsAddress` in `entries/background.js`: its site registry's domains, patterns and constrained
+routes, never a confirmation page or a domain it fills only inside another page's frame), so a filler that presses the
+site's own Apply (Zoho Recruit's "I'm interested") runs as the reference's did.
 
 ## Next, Submit and the confirmation
 
@@ -110,14 +132,16 @@ All backend traffic goes to the extension's configured TailorIT origin. Nothing 
 
 | Shim | Replaces | Why |
 | --- | --- | --- |
-| `runtime.js` | `chrome.runtime.sendMessage` in the page | Requests go over the `tia-engine` port, which the worker accepts only from documents it injected. The port reconnects after a worker restart. |
+| `runtime.js` | `chrome.runtime.sendMessage` in the page | Requests go over the `tia-engine` port, which the worker accepts only from documents it injected. The port reconnects after a worker restart, and reads `runtime.lastError` when the browser closes it (a page moved into the back/forward cache), so Chrome reports nothing unchecked. |
 | `plasmo-messaging.js` | `@plasmohq/messaging` | `sendToBackground` posts on that port. |
 | `plasmo-storage.js` | `@plasmohq/storage` | The extension refuses content scripts any `chrome.storage` access, so in a page the engine keeps its state in memory for the page's lifetime. The worker side uses `chrome.storage` under a `tia-engine:` prefix. |
 | `chrome-background.js` | `chrome.webNavigation` (background only) | The manifest holds no `webNavigation` permission, so frames are read with `chrome.scripting.executeScript`. |
 | `contents-index.js` | `contents/index.js` | The reference's in-page app entry; the driver in `entries/content.js` replaces it. |
 | `react-stub.js`, `ahooks-stub.js`, `textarea-generate-button.js` | the reference's React UI | The engine draws no UI; the extension's panel does. |
 | `env-resolver.js` | `api/env-resolver.js` | The reference's backend address becomes a reserved name that never resolves (`engine.invalid`), so a direct call fails at once. |
-| `parcel-helpers.js`, `console.js` | Parcel's interop helpers, Node's `console` module | Same behaviour as the originals. |
+| `parcel-helpers.js` | Parcel's interop helpers | Same behaviour as the originals. |
+| `console.js` | Node's `console` module | The bundle's own `console` (below). |
+| `quiet-console.js` | every `console` in a production build | The fillers' ~660 warnings and errors would show on Chrome's Errors page for the extension, and name a page's labels (and at times the values filled) on its console. A production build writes nothing; `--dev` keeps the real console. |
 
 ## Deliberately left out
 

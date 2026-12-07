@@ -27,8 +27,10 @@ import type { Answer } from '../../messaging/envelope';
 import { log } from '../../shared/log';
 import type { FrameRef } from '../runs';
 import type { Timers } from '../timers';
+import { entryCategoryOf } from '../../shared/engine-rows';
 import { formatAnswer, presetAnswer } from './format';
-import { baseProfileData, putKey, type CountryName } from './structured';
+import { bestOption } from './match';
+import { baseProfileData, educationRecord, employmentRecord, putKey, type CountryName } from './structured';
 
 type PlanRequest = Extract<ContentMessage, { type: 'plan/request' }>;
 type PlanPoll = Extract<ContentMessage, { type: 'plan/poll' }>;
@@ -36,7 +38,7 @@ interface PlanAnswerLike {
   writes: Array<{ key: string; value: WriteValue }>;
   awaiting: string[];
   /** The planner's rows for the keys it settled (the AI's guesses marked `ai-guess`). */
-  results?: ReadonlyArray<{ label: string; category: string; reason: string }>;
+  results?: ReadonlyArray<{ key?: string; label: string; category: string; reason: string }>;
 }
 
 /** One field as the reference's filler sends it (its serializeRuleForRequest: DOM handles and children dropped). */
@@ -242,7 +244,9 @@ export function valueOfWrite(write: WriteValue, rule: EngineRule): unknown {
     case 'query':
       return write.queries[0] ?? '';
     case 'check':
-      return [options[0] ?? text(rule.label)];
+      // A box on its own is ticked by "Yes" (the reference's convention: its fillers read yes/true, and the shared
+      // single-box fill also its label); a group's box by its option's label.
+      return options.length === 0 ? ['Yes'] : [options[0]!];
     case 'date':
       return write.iso;
     case 'file':
@@ -256,11 +260,53 @@ function sleep(timers: Timers, ms: number): Promise<void> {
   });
 }
 
+/** A date the planner wrote as text (MM/YYYY, M/D/YYYY), as the reference's fillers read dates: year first
+ *  (YYYY-MM, YYYY-MM-DD; contents/methods/answer.js parseDateParts). A day-and-month date is read only for a field the
+ *  planner placed as a date; any other text is unchanged. */
+export function yearFirst(value: unknown, dateField: boolean): unknown {
+  if (typeof value !== 'string') return value;
+  const pad = (part: string) => part.padStart(2, '0');
+  const monthYear = /^\s*(0?[1-9]|1[0-2])\s*[/.-]\s*(\d{4})\s*$/.exec(value);
+  if (monthYear !== null) return `${monthYear[2]}-${pad(monthYear[1]!)}`;
+  const full = /^\s*(0?[1-9]|1[0-2])\s*[/.-]\s*(0?[1-9]|[12]\d|3[01])\s*[/.-]\s*(\d{4})\s*$/.exec(value);
+  if (full !== null && dateField) return `${full[3]}-${pad(full[1]!)}-${pad(full[2]!)}`;
+  return value;
+}
+
+/** Whether a planned row's category is a date (a start or end date, a date of birth or signature, an availability). */
+const isDateCategory = (category: string | undefined) => category !== undefined
+  && /date$|\.dob$|availab/i.test(category);
+
+/** The parts of an education or employment entry a child field's label can name (shared/engine-rows.ts
+ *  entryCategoryOf), by the record's own names (structured.ts educationRecord, employmentRecord). */
+const ENTRY_PARTS: Readonly<Partial<Record<FieldCategory, string>>> = {
+  'education.school': 'School', 'education.degree': 'Degree', 'education.field': 'Discipline', 'education.gpa': 'GPA',
+  'experience.title': 'Job Title', 'experience.company': 'Company', 'experience.location': 'Location',
+  'experience.description': 'Description',
+};
+
+/** The part of the profile's entry a child field's label names (a text, or the option most like it), else undefined:
+ *  never for a checkbox or a date, which the fillers read from the record's own names. */
+function entryPartOf(kind: 'education' | 'experience', rule: EngineRule, profile: Profile, index: number): unknown {
+  if (/checkbox|radio|date|month|year/i.test(text(rule.type))) return undefined;
+  const name = ENTRY_PARTS[entryCategoryOf(kind, text(rule.label))];
+  if (name === undefined) return undefined;
+  const entry = kind === 'education' ? profile.education[index] : profile.experience[index];
+  if (entry === undefined) return undefined;
+  const record = kind === 'education' ? educationRecord(entry as Profile['education'][number])
+    : employmentRecord(entry as Profile['experience'][number]);
+  const value = record[name];
+  if (typeof value !== 'string' || value === '') return undefined;
+  const options = Array.isArray(rule.options) ? rule.options.filter((option): option is string => typeof option === 'string') : [];
+  return options.length === 0 ? value : bestOption(value, options) ?? undefined;
+}
+
 /** The answer to one getGptResults: `{ fill_data_list, profile_data }`, the reference backend's `result`. */
 export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: readonly EngineRule[]):
   Promise<{ fill_data_list: Array<{ name: string; value: unknown }>; profile_data: Record<string, unknown> }> {
   const { profile } = run;
   const values = new Map<FieldKey, unknown>();
+  const categories = new Map<string, string>();
   const presets = new Map<EngineRule, unknown>();
   // The reference's own conventions first (the phone's country code, its national and international forms).
   for (const rule of rules.slice(0, MAX_ENGINE_RULES)) {
@@ -286,6 +332,7 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
       throw new Error(`plan_${first.error}`);
     }
     for (const write of first.data.writes) values.set(write.key as FieldKey, write.value);
+    for (const row of first.data.results ?? []) if (row.key !== undefined) categories.set(row.key, row.category);
     noteGuesses(run, first.data.results);
     let awaiting = first.data.awaiting;
     const started = deps.now();
@@ -295,6 +342,7 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
         keys: awaiting as unknown as PlanPoll['keys'] }, run.from);
       if (!polled.ok) break;
       for (const write of polled.data.writes) values.set(write.key as FieldKey, write.value);
+      for (const row of polled.data.results ?? []) if (row.key !== undefined) categories.set(row.key, row.category);
       noteGuesses(run, polled.data.results);
       awaiting = polled.data.awaiting;
     }
@@ -308,8 +356,18 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
   const employment = profileData.Employment as Array<Record<string, unknown>>;
   for (const entry of planned) {
     const write = values.get(entry.spec.key);
-    if (write === undefined) continue;
-    const raw = valueOfWrite(write as WriteValue, entry.rule);
+    if (write === undefined) {
+      // An education or employment field the planner left unanswered whose label still names a part of the entry
+      // ("Institute / School", "Occupation / Title"): that part, as the reference's backend answered every such field.
+      if (entry.block !== null) {
+        const records = entry.block.kind === 'education' ? education : employment;
+        const record = records[entry.block.index];
+        const part = record === undefined ? undefined : entryPartOf(entry.block.kind, entry.rule, profile, entry.block.index);
+        if (record !== undefined && part !== undefined) putKey(record, text(entry.rule.label), part);
+      }
+      continue;
+    }
+    const raw = yearFirst(valueOfWrite(write as WriteValue, entry.rule), isDateCategory(categories.get(entry.spec.key)));
     const value = formatAnswer(entry.rule, raw, profile, deps.countryName);
     if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) continue;
     if (entry.block === null) {

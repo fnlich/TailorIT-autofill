@@ -29,6 +29,13 @@
  *   when the person's own trusted keystroke, paste, cut, drop or composition (or Chrome's beforeinput, which
  *   execCommand never fires) on that box came first, in the same task; any other input in a text box of the sidebar is
  *   stopped before the views hear it, and the box gets back the value it held.
+ * - 2026-12-06 (the owner: "all dialog will be shown on middle of page"): the views' dialogs (ui/panel/ModalLayer.tsx)
+ *   are native modal <dialog>s in the top layer, centred over the page, outside the sidebar's box, with the page and
+ *   the sidebar behind them dimmed and inert. A click inside an open dialog is judged by that dialog's box
+ *   (`data-dialog-box`, watched from when the views draw it) as one in the sidebar is by the sidebar's: the sidebar in
+ *   place (S3), the box seen without a break for CONTROL_SEEN_MS, the click landed inside it and on the control (inside
+ *   its scrolling part, `data-dialog-body`, for a control there), and a held button (S2) seen itself. A click on the
+ *   dimmed page around the box, which only closes the dialog, needs only to be trusted and the sidebar in place.
  * The frame keeps nothing of the views once it closes: they are unmounted (their ports closed), and mounted afresh at
  * the next opening.
  */
@@ -44,6 +51,8 @@ export interface SidebarVisibility {
   observe(el: Element): void;
   reset(el: Element): void;
   shownFor(el: Element, ms: number): boolean;
+  /** Stops watching a dialog's box the views removed (2026-12-06). */
+  unobserve?(el: Element): void;
 }
 
 /** What the frame tells the page UI. */
@@ -79,6 +88,9 @@ const CLICKS = ['click', 'auxclick', 'dblclick'] as const;
  *  the job card's tailoring ("Tailor Resume For This Job", "Generate Cover Letter": TailorIT's AI writes for the
  *  person) too. */
 const HELD_BUTTONS = '[data-step-action], [data-main-action], [data-tailor-action]';
+/** 2026-12-06: a dialog's box, and its scrolling part (ui/panel/ModalLayer.tsx; the module header). */
+const DIALOG_BOX = '[data-dialog-box]';
+const DIALOG_BODY = '[data-dialog-body]';
 
 /** S3: how often the frame's box is read while it is open. */
 export const BOX_CHECK_MS = 100;
@@ -174,8 +186,16 @@ export function createSidebarFrame(doc: Document, options: { visibility: Sidebar
       && (node as Element).matches?.(HELD_BUTTONS)) as Element | undefined;
     const placed = inPlace();
     if (!placed) visibility.reset(el);
-    if (!placed || !visibility.shownFor(el, CONTROL_SEEN_MS) || !landedInside(event, el, '.sidebar__body')
-      || (button !== undefined && !visibility.shownFor(button, CONTROL_SEEN_MS))) {
+    // 2026-12-06: inside an open dialog of the views', its box stands for the sidebar (the module header).
+    const path = event.composedPath();
+    const layer = path.find((node) => (node as Element).nodeType === 1 && (node as Element).tagName === 'DIALOG'
+      && container.contains(node as Node)) as HTMLDialogElement | undefined;
+    const box = layer?.open === true ? layer.querySelector<HTMLElement>(DIALOG_BOX) : null;
+    const seen = layer === undefined
+      ? visibility.shownFor(el, CONTROL_SEEN_MS) && landedInside(event, el, '.sidebar__body')
+      : box !== null && (!path.includes(box)
+        || (visibility.shownFor(box, CONTROL_SEEN_MS) && landedInside(event, box, DIALOG_BODY)));
+    if (!placed || !seen || (button !== undefined && !visibility.shownFor(button, CONTROL_SEEN_MS))) {
       log('content.ui-click-refused', { launcher: false, panel: true, sidebar: true, placed, dock: button !== undefined });
       stop();
       return;
@@ -206,6 +226,17 @@ export function createSidebarFrame(doc: Document, options: { visibility: Sidebar
         const added = node as Element;
         for (const button of [...(added.matches(HELD_BUTTONS) ? [added] : []), ...added.querySelectorAll(HELD_BUTTONS)]) {
           visibility.reset(button);
+        }
+        // 2026-12-06: a dialog's box, watched from when it is drawn (the module header).
+        for (const box of [...(added.matches(DIALOG_BOX) ? [added] : []), ...added.querySelectorAll(DIALOG_BOX)]) {
+          visibility.reset(box);
+        }
+      }
+      for (const node of record.removedNodes) {
+        if (node.nodeType !== 1) continue;
+        const removed = node as Element;
+        for (const box of [...(removed.matches(DIALOG_BOX) ? [removed] : []), ...removed.querySelectorAll(DIALOG_BOX)]) {
+          visibility.unobserve?.(box);
         }
       }
     }

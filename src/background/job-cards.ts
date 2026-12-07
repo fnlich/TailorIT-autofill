@@ -104,7 +104,10 @@ export const JOB_CARD_TTL_MS = 10 * 60_000;
 /** How long a lookup that failed is answered as 'unavailable' before the next read asks again. */
 export const JOB_CARD_FAILED_TTL_MS = 60_000;
 /** Lookups as pages load (v3 Phase 3), across every tab: a session restored with many job tabs asks a few at a time,
- *  and the rest when their panel opens. */
+ *  and the rest when their panel opens. 2026-12-06 (the owner: "job summary is not shown on some link"): a sidebar
+ *  that opened by itself, which it does only on the page the person is looking at, has a budget of its own of the same
+ *  size (`'on-show'`), so pages that loaded in the background never leave the page in front without its card; and once
+ *  even that is spent, its answer says when to ask again (panel/job `retryMs`), so the card shows within the minute. */
 export const LOOKUP_ON_LOAD_LIMIT = { count: 4, windowMs: 60_000 } as const;
 
 /** Whether an address names an application or a posting a platform's parser reads (parseAtsUrl, or the application
@@ -376,8 +379,8 @@ function ownOpenJob(entry: Pick<CardEntry, 'lookup' | 'job'>): number | null {
   return job === null || !job.active || job.matchedBy === 'chosen' || entry.job !== null ? null : job.id;
 }
 
-/** What a refused POST /jobs means to the person. */
-function addOutcomeOf(failure: Extract<ServerResult<unknown>, { ok: false }>): AddJobOutcome {
+/** What a refused POST /jobs (and POST /jobs/from-page: page-jobs.ts) means to the person. */
+export function addOutcomeOf(failure: Extract<ServerResult<unknown>, { ok: false }>): AddJobOutcome {
   if (failure.failure === 'not-connected' || failure.failure === 'unauthorized') return 'not-connected';
   if (failure.failure === 'forbidden') return 'not-allowed';
   if (failure.failure === 'rate-limited') return 'rate-limited';
@@ -658,16 +661,24 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
    *  `entry` null when TailorIT could not say. `onLoad` (v5 p1-shell, the review's S1: a sidebar that opened by itself):
    *  a lookup it would set off takes LOOKUP_ON_LOAD_LIMIT's budget as loadCard's does, and none is made (null) once it
    *  is spent; one already on its way is waited for without. */
-  async function cardOfTab(tabId: number, onLoad = false): Promise<{ frame: FrameEntry; entry: CardEntry | null } | null> {
+  async function cardOfTab(tabId: number): Promise<{ frame: FrameEntry; entry: CardEntry | null } | null>;
+  async function cardOfTab(tabId: number, onLoad: boolean):
+    Promise<{ frame: FrameEntry; entry: CardEntry | null } | { retrySeconds: number } | null>;
+  async function cardOfTab(tabId: number, onLoad = false):
+    Promise<{ frame: FrameEntry; entry: CardEntry | null } | { retrySeconds: number } | null> {
     const frame = await formFrame(tabId);
     if (frame === null) return null;
     let entry = usable(tabId, frame);
     // A confirmation page shows the card POST /applied answered, and is never looked up through.
     if (entry === null && frame.confirmation === true) return null;
     if (entry === null && onLoad && !relays.has(`${docKeyOf(tabId, frame.frameId, frame.documentId)}|lookup`)
-      && deps.onLoadLimit !== undefined && deps.onLoadLimit.take('on-load') !== null) {
-      log('job.lookup-on-load-deferred');
-      return null;
+      && deps.onLoadLimit !== undefined) {
+      // 2026-12-06: the shown sidebar's own budget (LOOKUP_ON_LOAD_LIMIT), and when to ask again once it is spent.
+      const retrySeconds = deps.onLoadLimit.take('on-show');
+      if (retrySeconds !== null) {
+        log('job.lookup-on-load-deferred');
+        return { retrySeconds };
+      }
     }
     if (entry === null) {
       await refresh(tabId, frame, 'lookup');
@@ -683,6 +694,7 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
       if (!(await deps.connected())) return ok({ tabId, card: null });
       const read = await cardOfTab(tabId, onLoad === true);
       if (read === null) return ok({ tabId, card: null });
+      if ('retrySeconds' in read) return ok({ tabId, card: null, retryMs: Math.min(60, read.retrySeconds) * 1000 });
       const lookup = read.entry?.lookup ?? null;
       if (lookup === null) return ok({ tabId, card: { state: 'unavailable' } });
       const card = jobCardOf(lookup, read.entry!.addable);
@@ -742,6 +754,8 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
         items: list.value.items.filter((item) => item.id.length > 0 && item.id.length <= 64).slice(0, 200).map((item) => ({
           id: item.id, label: cutAtWord(item.label, 200), fileKind: item.fileKind, kind: item.kind, current: item.id === current,
           ...madeOf(item), // v1.5 X
+          // 2026-12-06: the account's default, marked "(default)" in the Resume card's search.
+          ...(item.isDefault || item.id === list.value.defaultResumeId ? { isDefault: true as const } : {}),
         })),
       });
     },

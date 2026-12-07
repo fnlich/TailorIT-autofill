@@ -190,6 +190,15 @@ const P2_JAZZ = "JazzHR's page after submitting (v5 p2-detect, Jobright's record
 /** Why another spelling of a posting or of its application is read where TailorIT's parseAtsUrl reads none. */
 const P2_SPELLING = "another page of a posting Jobright's site registry reads (v5 p2-detect, the owner's word of "
   + '2026-11-08): TailorIT is asked by its canonical address (tailoritAddressOf), which it reads';
+/** 2026-12-06: why a jobs.workable.com posting whose title holds punctuation or accents is read where TailorIT's
+ *  parseAtsUrl reads none. */
+const JOBS_TITLE = "a jobs.workable.com posting whose title the site writes with punctuation or accents (2026-12-06, "
+  + "workable/url.ts SLUG): TailorIT's parseAtsUrl takes lower-case words alone after the id, and is asked by the "
+  + 'canonical https://jobs.workable.com/view/<id> (tailoritAddressOf), which it reads';
+/** 2026-12-06: why Paylocity's Details page is read where TailorIT's parseAtsUrl reads none. */
+const PAYLOCITY_DETAILS = "Paylocity's posting page, /Recruiting/Jobs/Details/<id> (2026-12-06, the owner: \"Apply is not "
+  + 'working on paylocity"): the extension reads it as the posting so Autofill presses its Apply; '
+  + "TailorIT's parseAtsUrl reads /Recruiting/Jobs/Apply/<id> alone and is asked by it (tailoritAddressOf)";
 /** Why Paylocity's lower-case path is read where TailorIT's parseAtsUrl reads none. */
 const P2_CASE = "Paylocity's /recruiting/ in lower case (v5 p2-detect, Jobright's site list): TailorIT is asked by the "
   + 'canonical /Recruiting/Jobs/Apply/<id> (tailoritAddressOf), which it reads';
@@ -340,6 +349,13 @@ const ROWS: Row[] = [
   // TailorIT's parseAtsUrl reads it the same since its API 6: no board, the site's own id.
   { url: `${SALVO}/remote-expert-rag-engineer-in-united-states-at-salvo-software`,
     ours: { platform: 'workable', board: null, jobId: 'h3u3XDdUxbcDLb9v7mvmpN', page: 'application', canonical: SALVO } },
+  // 2026-12-06 (the owner: "Apply is not working on jobs.workable"): a title the site writes with punctuation, encoded.
+  { url: 'https://jobs.workable.com/view/w5hVeRUDaTi6yHLfxtpD1e/civil-engineer-in-fayetteville-at-blew-%26-associates%2C-p.a.',
+    ours: { platform: 'workable', board: null, jobId: 'w5hVeRUDaTi6yHLfxtpD1e', page: 'application',
+      canonical: 'https://jobs.workable.com/view/w5hVeRUDaTi6yHLfxtpD1e' }, contract: null, why: JOBS_TITLE },
+  { url: 'https://jobs.workable.com/view/i2nbKpJcSmWc9raCfKigix/(my)-engineer%2C-process-(alignment)-in-bayan-lepas-at-poet-technologies',
+    ours: { platform: 'workable', board: null, jobId: 'i2nbKpJcSmWc9raCfKigix', page: 'application',
+      canonical: 'https://jobs.workable.com/view/i2nbKpJcSmWc9raCfKigix' }, contract: null, why: JOBS_TITLE },
   { url: 'https://jobs.workable.com/search?query=engineer', ours: null },
   { url: 'https://jobs.workable.com/company/iNNW8MH46uFLdta8kHbK5x/jobs-at-salvo-software', ours: null },
 
@@ -493,7 +509,12 @@ const ROWS: Row[] = [
   // Paylocity (fixtures/paylocity): every step at one address; the path as written.
   { url: PAYLOCITY_APPLY, ours: newAts('paylocity', null, '4640311', 'application', PAYLOCITY_APPLY) },
   { url: `${PAYLOCITY_APPLY}/?x=1#top`, ours: newAts('paylocity', null, '4640311', 'application', PAYLOCITY_APPLY) },
-  { url: 'https://recruiting.paylocity.com/Recruiting/Jobs/Details/4640311', ours: null },
+  // 2026-12-06: the posting's Details page, read as the posting of its application.
+  { url: 'https://recruiting.paylocity.com/Recruiting/Jobs/Details/4640311',
+    ours: newAts('paylocity', null, '4640311', 'posting', null, PAYLOCITY_APPLY), contract: null, why: PAYLOCITY_DETAILS },
+  { url: 'https://recruiting.paylocity.com/recruiting/jobs/details/4640311/',
+    ours: newAts('paylocity', null, '4640311', 'posting', null, PAYLOCITY_APPLY), contract: null, why: PAYLOCITY_DETAILS },
+  { url: 'https://recruiting.paylocity.com/Recruiting/Jobs/Details/4640311/more', ours: null },
   // v5 p2-detect: /recruiting/ in lower case is Paylocity's too (it was none before), its words in either case.
   { url: 'https://recruiting.paylocity.com/recruiting/Jobs/Apply/4640311',
     ours: newAts('paylocity', null, '4640311', 'application', PAYLOCITY_APPLY), contract: null, why: P2_CASE },

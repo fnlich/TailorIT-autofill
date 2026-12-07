@@ -56,6 +56,8 @@ interface TestFixtures {
  * there localhost resolves to nothing too (the v3 Phase 5 review: no smoke path may reach it).
  */
 export function noNetwork(build: 'e2e' | 'production'): string[] {
+  // The live check alone (playwright.live.config.ts) reaches the real sites; the mock stays on 127.0.0.1.
+  if (process.env.TIA_LIVE_NET === '1' && build === 'e2e') return ['--host-resolver-rules=MAP localhost 127.0.0.1'];
   const rules = build === 'e2e' ? 'MAP localhost 127.0.0.1 , MAP * ~NOTFOUND , EXCLUDE 127.0.0.1' : 'MAP * ~NOTFOUND';
   return [`--host-resolver-rules=${rules}`, '--no-proxy-server'];
 }

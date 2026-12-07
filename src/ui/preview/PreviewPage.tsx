@@ -18,6 +18,8 @@
  * document its address names (`kind`) and nothing else (no tabs, no buttons: the dialog has them, in our closed root,
  * so a page that frames it cannot press any), asking for it with the dialog's `grant`, without which the worker sends
  * nothing to a framed page.
+ * 2026-12-06: `download=1` (the sidebar's Download, panel/openDocument {how: 'download'}: a page may hold no bytes) also
+ * saves the document the address names, once, from this page (SaveOnOpen).
  */
 import { useEffect, useId, useState } from 'react';
 import { TAILOR_KINDS, type TailorKind } from '../../messaging/page-schemas';
@@ -26,7 +28,7 @@ import type { PagePlatform } from '../../platform/types';
 import { COPY } from '../../shared/copy';
 import { LogoMark, Wordmark } from '../brand/Logo';
 import { request } from '../page/request';
-import { receivePreview, type PreviewResult } from '../panel/preview';
+import { receivePreview, saveFile, type PreviewResult } from '../panel/preview';
 import { pinnedTabOf } from '../panel/tab';
 
 const WORDS = COPY.previewPage;
@@ -39,12 +41,15 @@ const FRAME_WORDS: Record<TailorKind, { loading: string; unavailable: string; ti
 
 /** The page's address: the tab it shows (null: none named), and the document shown first; v1.5 X: the dialog's
  *  grant (null: none, or not one). */
-export function previewTargetOf(search: string): { tabId: number | null; kind: TailorKind; grant: string | null } {
+export function previewTargetOf(search: string): { tabId: number | null; kind: TailorKind; grant: string | null;
+  download: boolean } {
   const params = new URLSearchParams(search);
   const kind = params.get('kind');
   const grant = params.get('grant');
   return { tabId: pinnedTabOf(search), kind: kind === 'coverLetter' ? 'coverLetter' : 'resume',
-    grant: grant !== null && DOCUMENT_GRANT.test(grant) ? grant : null };
+    grant: grant !== null && DOCUMENT_GRANT.test(grant) ? grant : null,
+    // 2026-12-06: the sidebar's Download (never with a grant: a framed page saves nothing).
+    download: params.get('download') === '1' && grant === null };
 }
 
 /** v1.5 X: the page embedded in the dialog over a tab's page (module header): the one document, filling the frame. */
@@ -117,12 +122,37 @@ export function PreviewPage({ platform, search, close = () => globalThis.close()
         </span>
       </header>
       {note !== null && <p className="tia-help" role="status" data-preview-note="">{note}</p>}
+      {tabId !== null && target.download && <SaveOnOpen platform={platform} tabId={tabId} kind={target.kind} />}
       <div className="tia-previewpage__body" role="tabpanel" id={panelId} aria-labelledby={`${tabIdOf}-${kind}`}>
         {tabId === null ? <p className="tia-help" role="status" data-preview-failed="">{WORDS.noTab}</p>
           : <DocumentFrame key={kind} kind={kind} load={(signal) => receivePreview(platform, tabId, signal, kind)} />}
       </div>
     </main>
   );
+}
+
+/** 2026-12-06: the sidebar's Download (preview.html?…&download=1): the document the address names, received over the
+ *  preview port for saving (a Word resume too) and saved from this page once, with a line saying how it went. */
+function SaveOnOpen({ platform, tabId, kind }: { platform: PagePlatform; tabId: number; kind: TailorKind }) {
+  const [state, setState] = useState<'saving' | 'saved' | 'unavailable' | 'failed'>('saving');
+  useEffect(() => {
+    let live = true;
+    const going = new AbortController();
+    void receivePreview(platform, tabId, going.signal, kind, undefined, true).then((result) => {
+      if (!live) return;
+      if (!result.ok) {
+        setState(result.reason === 'unavailable' ? 'unavailable' : 'failed');
+        return;
+      }
+      saveFile(document, result.blob, result.name);
+      setState('saved');
+    });
+    return () => {
+      live = false;
+      going.abort();
+    };
+  }, [platform, tabId, kind]);
+  return <p className="tia-help" role="status" data-preview-saved={state}>{COPY.docCards.saving[state]}</p>;
 }
 
 /** One document's PDF, from its own transfer (module header): loading, then the frame, or why there is none. */

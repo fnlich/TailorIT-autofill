@@ -9,8 +9,9 @@
  * - sourcepass-step4-review [paylocity-1]: "Step 4 of 4", the review: read-only summaries with their Edit buttons, then
  *   the Work Authorization DropdownList, the acknowledgement box and Submit in the footer.
  * Step 1 (contact details and the résumé) is in no snapshot: its fields get the standard rules. What no snapshot shows
- * is left out: the posting, an error, the page after Submit, an input-select's open list (the widget relies on the list
- * its aria-owns names, unseen), a screener step.
+ * is left out: an error, the page after Submit, an input-select's open list (the widget relies on the list its aria-owns
+ * names, unseen), a screener step. The posting (2026-12-06): the public capture details-ochin, its text and its Apply
+ * (`posting` below).
  *
  * Read by the scanner's own rules, so no rule here: "(required)" ending a question (cut from its label, which makes it
  * required); the native checkboxes, by their label[for].
@@ -96,6 +97,14 @@ const RULES: AtsConfig = {
     { css: '#onetrust-accept-btn-handler, #onetrust-pc-btn-handler, .onetrust-close-btn-handler',
       ...(__PROVENANCE__ && { from: 'sourcepass-step2-eeo' }) },
   ],
+  // 2026-12-06 (the owner: "Apply is not working on paylocity"; the public posting of that day, details-ochin, at
+  // /Recruiting/Jobs/Details/<id>: url.ts): its description, div.job-preview-details, and its Apply, three links to the
+  // application of which one shows at a time (<div class="preview-upper-apply-btn" data-automation-id="btnPublicApply">
+  // <a class="apply-link-marker button right ... mobile-hidden apply-button branding-button-color"
+  // href="/Recruiting/Jobs/Apply/<id>">Apply</a></div>, div.mobile-apply-btn's, and the description's last
+  // a[autofocus]). The person's Autofill presses the one shown, through the entry door; a run never presses it.
+  posting: { text: 'div.job-preview-details', entry: 'a.apply-link-marker[href*="/jobs/apply/" i]',
+    ...(__PROVENANCE__ && { from: 'details-ochin' }) },
 };
 
 const ruled: ConfiguredHooks = configuredHooks(RULES);

@@ -54,9 +54,13 @@ test.describe('the job card', () => {
     await expect(panel.locator('[data-strip="form"]')).toHaveCount(0);
     await expect(card.locator('.tia-job__company')).toHaveText(GOLDEN.job.companyName);
     await expect(card.locator('.tia-job__title')).toHaveText(GOLDEN.job.title);
-    await expect(card.getByRole('img', { name: COPY.job.matchLabel(75, COPY.job.bands.good) })).toBeVisible();
+    // 2026-12-06 (the owner's spec): the match is the Resume card's, under the resume it scores.
+    const resumeCard = panel.locator('[data-doc-card="resume"]');
+    await expect(card.locator('[data-job-match]')).toHaveCount(0);
+    await expect(resumeCard.getByRole('img', { name: COPY.job.matchLabel(75, COPY.job.bands.good) })).toBeVisible();
     // Its tip says what the score counts (v4 ui: the black bubble).
-    await expect(card.locator('[data-match-tip]')).toHaveText(COPY.job.matchTip(9, 12));
+    await expect(resumeCard.locator('[data-match-tip]')).toHaveText(COPY.job.matchTip(9, 12));
+    await expect(resumeCard.locator('[data-match-keywords]')).toHaveText(COPY.docCards.keywords(9, 12, false));
     // v4 ui: the meta line "N days ago · location"; the resume is the résumé line's, under Autofill.
     await expect(card.locator('[data-job-meta]')).toContainText(GOLDEN.job.location);
     await expect(panel.locator('[data-job-resume]')).toContainText(GOLDEN_RESUME.label);
@@ -82,12 +86,16 @@ test.describe('the job card', () => {
 
   test('marks a posting the tracker holds as Applied with its badge alone, and no score for an unreadable resume (v4 ui)', async ({ extContext, connected: ext, routeLog, tailorit }) => {
     await tailorit.scenario('lookup-applied');
-    const { card } = await openPanel(ext, await extContext.newPage(), routeLog, at('a2'));
+    const { panel, card } = await openPanel(ext, await extContext.newPage(), routeLog, at('a2'));
     await expect(card.locator('[data-job-applied]')).toHaveText(COPY.job.applied);
     // D1: no warning sentence, no chips.
     await expect(card.locator('[data-job-warning], .tia-job__chip')).toHaveCount(0);
     await expect(card.locator('[data-job-match]')).toHaveCount(0);
     await expect(card).not.toContainText(COPY.job.unreadable);
+    // 2026-12-06: the Resume card says why there is no score, in place of the ring.
+    const resumeCard = panel.locator('[data-doc-card="resume"]');
+    await expect(resumeCard.locator('[data-job-match]')).toHaveCount(0);
+    await expect(resumeCard.locator('[data-match-line="unreadable"]')).toHaveText(COPY.job.unreadable);
   });
 
   test('adds a job TailorIT does not have on the person’s click, and then shows it', async ({ extContext, connected: ext, routeLog, tailorit }) => {
@@ -95,8 +103,8 @@ test.describe('the job card', () => {
     const url = at('a3');
     const { panel, card } = await openPanel(ext, await extContext.newPage(), routeLog, url);
     await expect(card).toHaveAttribute('data-job-state', 'not-found');
-    await expect(card.locator('.tia-job__company')).toHaveText(COPY.job.notFound);
-    await expect(card.locator('.tia-job__tile')).toHaveText('?');
+    // 2026-12-06 (the owner's spec): a job TailorIT does not have shows Add With 1-Click alone, no title or tile.
+    await expect(card.locator('.tia-job, .tia-job__tile')).toHaveCount(0);
     expect(await mock.requestsTo(ADD)).toEqual([]);
     await panel.getByRole('button', { name: COPY.mainView.addJob, exact: true }).click();
     await expect(card.locator('[data-job-outcome]')).toHaveText(COPY.job.addOutcomes.added);
@@ -142,18 +150,16 @@ test.describe('the job card', () => {
     const { panel } = await openPanel(ext, await extContext.newPage(), routeLog, at('a6'));
     const line = panel.locator('[data-job-resume]');
     await expect(line.locator('[data-resume-label]')).toHaveText(GOLDEN_RESUME.label);
-    await line.getByRole('button', { name: COPY.job.change, exact: true }).click();
-    // v1.5 X (PLAN decision 6): in folders, by how TailorIT made each; the attached one's folder open, the others
-    // folded until the person opens them.
-    const folders = panel.locator('[data-resume-folder]');
-    await expect(folders).toHaveCount(3);
-    for (const folder of await folders.all()) {
-      const head = folder.locator('.tia-folder__head');
-      if (await head.isEnabled() && await head.getAttribute('aria-expanded') === 'false') await head.click();
-    }
-    const choices = panel.locator('[data-resume-choice=""]');
+    await line.locator('button[data-job-action="change"]').click();
+    // 2026-12-06 (the owner's picture): a search box in the row, every resume in one list under it; typing narrows it.
+    const search = line.locator('input[data-resume-search]');
+    await expect(search).toBeFocused();
+    const choices = line.locator('[role="option"][data-resume-choice=""]');
     await expect(choices).toHaveCount(RESUMES.length);
     const other = RESUMES.find((resume) => resume.id !== GOLDEN_RESUME.id)!;
+    const word = other.label.split(' ')[0]!;
+    await search.fill(word);
+    await expect(choices).toHaveCount(RESUMES.filter((resume) => resume.label.toLowerCase().includes(word.toLowerCase())).length);
     await choices.filter({ hasText: other.label }).click();
     await expect(line.locator('[data-resume-label]')).toHaveText(other.label);
     await expect.poll(async () => (await bodies(LOOKUP)).at(-1)?.resumeId).toBe(other.id);

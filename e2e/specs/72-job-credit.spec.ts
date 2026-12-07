@@ -1,8 +1,7 @@
 /*
  * v3.0 FIX-EXT (REQ-1) end to end, against the mock: a job's source credit, "Source: Himalayas" with the name a link to
- * the source in a new tab and no referrer, on the side panel's card and on each job of "Autofill for another job"'s
- * list, when TailorIT's answers carry it (the mock's job-credit: the optional `credit` TailorIT's FIX-B adds to the
- * lookup and the job search); nothing of it without.
+ * the source in a new tab and no referrer, on the side panel's card, when TailorIT's answers carry it (the mock's
+ * job-credit: the optional `credit` TailorIT's FIX-B adds to the lookup); nothing of it without.
  */
 import { expect, test } from '../fixtures.ts';
 import { JOB_CREDIT } from '../mock-server/mock.mjs';
@@ -13,7 +12,7 @@ const at = (id: string) => `https://jobs.lever.co/tailorit-fixture/00000000-0000
 const words = API9_COPY.credit;
 
 test.describe('a job’s source credit (v3.0 FIX-EXT, REQ-1)', () => {
-  test('on the card and in Autofill for another job’s list, linked to the source; none without one', async ({ extContext,
+  test('on the card, linked to the source; none without one', async ({ extContext,
     connected: ext, routeLog, tailorit }) => {
     const open = async (id: string) => {
       const url = `${at(id)}/apply`;
@@ -39,9 +38,6 @@ test.describe('a job’s source credit (v3.0 FIX-EXT, REQ-1)', () => {
     await expect(link).toHaveAttribute('href', JOB_CREDIT.url);
     await expect(link).toHaveAttribute('target', '_blank');
     await expect(link).toHaveAttribute('rel', 'noreferrer');
-    await panel.locator('button[data-job-action="another"]').click();
-    await expect(panel.locator('button[data-job-choice]')).toHaveCount(2);
-    await expect(panel.locator('.tia-another__item [data-job-credit] a[data-job-credit-link]')).toHaveCount(2);
     expect(routeLog.unexpected).toEqual([]);
   });
 });

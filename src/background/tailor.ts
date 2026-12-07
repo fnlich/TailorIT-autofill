@@ -16,7 +16,8 @@
  *   attaches (the person's Change, else TailorIT's suggestion; this application's own tailored resume stands for the
  *   one it was tailored from, so a second tailoring starts from the same source); `coverLetter` for "Generate cover
  *   letter" alone. The templates are left out: TailorIT takes the profile's own (`documents`), as the person chose them
- *   in Options, Settings or the profile editor. A letter asked for that comes back without one (TailorIT answered an
+ *   in Options, Settings or the profile editor; 2026-12-06: unless the panel's template list chose one for this start
+ *   (`template`: a resume template for a resume, a letter template for a letter). A letter asked for that comes back without one (TailorIT answered an
  *   earlier resume-only tailoring, deduped) is asked once more with `force`.
  * - Then GET /tailor/:id every AUTOFILL_TAILOR_POLL_MS (at once when deduped), a 429's hint waited out, a failure on the
  *   way polled again, for at most TAILOR_CAP_MS. Each step TailorIT names, and its line, tells every panel
@@ -126,9 +127,12 @@ type PageText = { text: string; canaries: readonly string[]; names?: { company: 
 /** The request for the tab's job, or null when there is no job to name: TailorIT has none, and the page names no company,
  *  title or text. Page text goes only for a job TailorIT does not have. */
 export function tailorRequestOf(job: { jobId: number | null }, page: PageText, source: string | null, kind: TailorKind,
-  force = false): AutofillTailorRequest | null {
+  force = false, template?: string | null): AutofillTailorRequest | null {
   const base = { coverLetter: kind === 'coverLetter', ...(source !== null && RESUME_ID.test(source)
-    ? { resumeId: source } : {}), ...(force ? { force: true } : {}) };
+    ? { resumeId: source } : {}), ...(force ? { force: true } : {}),
+    // 2026-12-06: the template the panel's list chose for this start (absent: the profile's own).
+    ...(template === undefined ? {} : kind === 'resume' ? { resumeTemplateId: template }
+      : { coverLetterTemplateId: template }) };
   if (job.jobId !== null) return { ...base, jobId: job.jobId };
   const company = cutAtWord((page.names?.company ?? '').trim(), LIMITS.company);
   const title = cutAtWord((page.names?.title ?? '').trim(), LIMITS.title);
@@ -256,7 +260,7 @@ export function createTailoring(deps: TailoringDeps) {
   }
 
   /** "Tailor resume for this job" or "Generate cover letter" (the module header). */
-  async function start(tabId: number, kind: TailorKind): Promise<TailorView> {
+  async function start(tabId: number, kind: TailorKind, template?: string | null): Promise<TailorView> {
     const failed = (reason: TailorFailure, words?: { code?: string; message?: string }): TailorView => {
       log('tailor.refused', { reason: FAILURE_LOG[reason] });
       // v2.0 fix wave (REQ-1): TailorIT's words for its AI's refusal, when it gave them.
@@ -283,7 +287,7 @@ export function createTailoring(deps: TailoringDeps) {
     // The resume the card attaches; this application's own tailored resume stands for the one it came from.
     let source = job.resume?.id ?? null;
     if (same?.result !== null && same?.result !== undefined && source === same.result.resumeId) source = same.source;
-    const request = tailorRequestOf(job, page, source, kind);
+    const request = tailorRequestOf(job, page, source, kind, false, template);
     if (request === null) return failed('no-job');
     if (generation !== deps.generation()) return failed('not-connected');
     if (before !== undefined) before.stopped = true;
@@ -318,7 +322,7 @@ export function createTailoring(deps: TailoringDeps) {
         log('tailor.refused', { reason: FAILURE_LOG['rate-limited'] });
         return ok({ state: 'failed', kind: message.start, reason: 'rate-limited' });
       }
-      return ok(await start(message.tabId, message.start));
+      return ok(await start(message.tabId, message.start, message.template));
     },
     /** The id of what the tab's tailoring made of `kind`, for the application it shows now; null for none. */
     async documentOf(tabId: number, kind: TailorKind): Promise<string | null> {

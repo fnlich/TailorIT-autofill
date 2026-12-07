@@ -13,36 +13,19 @@
  */
 import { browser } from 'wxt/browser';
 import { asOpened } from '../shared/sidebar';
-import type { PagePlatform, PortLike, SendFailure } from './types';
+import { extensionUrls, wrapPort } from './port'; // 2026-12-06
+import type { PagePlatform, SendFailure } from './types';
 
 function sendFailure(error: unknown): SendFailure {
   const message = error instanceof Error ? error.message : String(error);
   return /context invalidated/i.test(message) ? 'context-invalidated' : 'no-receiver';
 }
 
-type RawPort = ReturnType<typeof browser.runtime.connect>;
-
-function wrapPort(port: RawPort): PortLike {
-  return {
-    name: port.name,
-    post: (message) => port.postMessage(message),
-    onMessage(cb) {
-      const listener = (message: unknown) => cb(message);
-      port.onMessage.addListener(listener);
-      return () => port.onMessage.removeListener(listener);
-    },
-    onDisconnect(cb) {
-      const listener = () => cb();
-      port.onDisconnect.addListener(listener);
-      return () => port.onDisconnect.removeListener(listener);
-    },
-    disconnect: () => port.disconnect(),
-  };
-}
-
-/** The sidebar's platform for the tab `tabId` (sidebar/load's answer); `byItself`: the sidebar opened by itself. */
-export function createSidebarPlatform(tabId: number, byItself = false): PagePlatform {
+/** The sidebar's platform for the tab `tabId` (sidebar/load's answer); `byItself`: whether the sidebar opened by itself
+ *  and the person has not used it yet (ui/sidebar/mount.tsx), asked at each message. */
+export function createSidebarPlatform(tabId: number, byItself: () => boolean = () => false): PagePlatform {
   const none = () => () => undefined;
+  const urls = extensionUrls();
   return {
     runtime: {
       get id() {
@@ -50,13 +33,15 @@ export function createSidebarPlatform(tabId: number, byItself = false): PagePlat
       },
       async send(message) {
         try {
-          return await browser.runtime.sendMessage(asOpened(message, byItself));
+          return await browser.runtime.sendMessage(asOpened(message, byItself()));
         } catch (error) {
           throw sendFailure(error);
         }
       },
       connect: (name) => wrapPort(browser.runtime.connect({ name })),
-      getURL: (path) => browser.runtime.getURL(path as never),
+      // 2026-12-06: read once (platform/port.ts): a sidebar left on a page after the extension reloaded draws its
+      // links rather than throwing in its render ("Extension context invalidated").
+      getURL: urls,
       isValid: () => browser.runtime?.id != null,
     },
     activeTabId: async () => tabId,

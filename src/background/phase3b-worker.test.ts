@@ -16,6 +16,7 @@ import { createRateLimit } from './locks';
 import { createSiteRequests } from './site-requests';
 import { CONFIRMATION_PAGE_MS, SUBMIT_ARM_MS } from './submissions';
 import { AUTOFILL_APPLIED_REFUSALS } from '../contract/tailorit';
+import { PreviewPortMessageSchema } from '../messaging/page-schemas'; // 2026-12-06
 import {
   contentSender, fakeDocx, fieldSpec, fileReply, frameReport, goldens, LEVER_POSTING_URL, LEVER_URL, pageSender, restartTestWorker,
   sentToFrames, startTestWorker, tokenRecord, typeOfSent, beginRun, type TestWorker,
@@ -343,6 +344,17 @@ describe('the resume\'s preview port (v3 Phase 3b)', () => {
     port.post({ v: 1, type: 'preview/request', tabId: 7 });
     await vi.waitFor(() => expect(port.received).toContainEqual({ v: 1, type: 'resume/error',
       reason: 'resume-format-unsupported' }));
+    // 2026-12-06: Download sends it, as a Word file; a framed page's request with a grant may not ask for that.
+    const saving = worker.connect('preview', pageSender());
+    saving.post({ v: 1, type: 'preview/request', tabId: 7, download: true });
+    await vi.waitFor(() => expect(saving.received.some((message) => (message as { type: string }).type === 'resume/header'))
+      .toBe(true));
+    const header = saving.received.find((message) => (message as { type: string }).type === 'resume/header') as {
+      mime: string; name: string };
+    expect(header.mime).toBe('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    expect(header.name.endsWith('.docx')).toBe(true);
+    expect(PreviewPortMessageSchema.safeParse({ v: 1, type: 'preview/request', tabId: 7, download: true,
+      grant: 'a1'.repeat(16) }).success).toBe(false);
   });
 });
 

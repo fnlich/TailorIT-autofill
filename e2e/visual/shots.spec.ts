@@ -18,9 +18,10 @@
  *   "Apply without resume"; "Your autofill information"; a posting page's card; Edit with AI's instruction box; and
  *   "Ask TailorIT to support this site" answered on an unsupported page; the review: the disclosure shown again.
  * - The page's own UI: the launcher at rest and at review, its notices and the policy card, the in-page panel open.
- * - v3 Phase 5: the options page's Auto-apply card (off, its one-time confirmation, running a job), the side panel's
+ * - v3 Phase 5 (in the panel's Settings since 2026-12-06): Auto-apply (off, its one-time confirmation, running a job), the
+ *   side panel's
  *   status line with Stop, Sign-in Auto signing in on a sign-in page, and Modes with Sign-in and the skip rules.
- * - The options page.
+ * - The options page: Connection and Sign-up information, the rest in the panel's Settings (2026-12-06).
  * Every capture is in the light scheme with reduced motion and animations stopped, so a picture is the same each time.
  */
 import { mkdirSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -244,9 +245,9 @@ test('the job card: found, not found with Add, already applied, loading, unavail
   const found = await cardPanel(ext, await extContext.newPage(), routeLog, CARD_APPLY('001'));
   await expect(found.card).toHaveAttribute('data-job-state', 'found');
   await shoot(found.panel, '10-job-card-found.png', 'Job card: found, its match, Autofill, Ask custom question, the résumé');
-  await found.panel.locator('[data-job-resume]').getByRole('button', { name: 'Change', exact: true }).click();
+  await found.panel.locator('[data-job-resume] button[data-job-action="change"]').click();
   await expect(found.panel.locator('[data-resume-choice=""]').first()).toBeVisible();
-  await shoot(found.panel, '10b-job-card-change.png', 'The résumé line: Change, the resumes to choose from');
+  await shoot(found.panel, '10b-job-card-change.png', 'The Resume card: its search, the resumes to choose from');
 
   await tailorit.scenario('lookup-not-found');
   const missing = await cardPanel(ext, await extContext.newPage(), routeLog, CARD_APPLY('002'));
@@ -329,7 +330,7 @@ test('v3 Phase 3: Autofilling with a percent, the row being written and Skip; Mi
 
   await panel.locator('button[data-panel-settings]').click();
   await expect(panel.locator('[data-settings-view]')).toBeVisible();
-  await panel.locator('input[data-setting="view.minimized"]').check();
+  await panel.locator('input[data-setting="view"]').uncheck();
   await shoot(panel, '24-side-panel-settings.png', 'Side panel: the Settings view, a change waiting for Save');
   await panel.locator('button[data-action="save-settings"]').click();
   await panel.locator('button[data-action="close-settings"]').click();
@@ -420,16 +421,8 @@ test('v3 Phase 4: the dock’s Submit, its question, Application submitted, and 
   await shoot(panel, '43-side-panel-next.png', 'Side panel: the dock’s "Continue to the next page" on a step not the last');
 });
 
-test('v3 Phase 3b: another job, the resume’s preview, without resume, the profile editor, a posting page', async ({ extContext, connected: ext, routeLog }) => {
-  const another = await cardPanel(ext, await extContext.newPage(), routeLog, CARD_APPLY('101'));
-  await expect(another.card).toHaveAttribute('data-job-state', 'found');
-  await another.panel.locator('button[data-job-action="another"]').click();
-  await expect(another.panel.locator('button[data-job-choice]').first()).toBeVisible();
-  await shoot(another.panel, '44-job-card-another-job.png', 'Job card: "Autofill for another job", the tracked jobs to choose from');
-  await another.panel.locator('button[data-job-choice="j0"]').click();
-  await expect(another.card.locator('[data-job-chosen]')).toBeVisible();
-  await shoot(another.panel, '44b-job-card-chosen.png', 'Job card: another job chosen, with "Use this page’s own job"');
-
+// 2026-12-06: "Autofill for another job" (shots 44 and 44b) is gone with the card's "Not this job?".
+test('v3 Phase 3b: the resume’s preview, without resume, the profile editor, a posting page', async ({ extContext, connected: ext, routeLog }) => {
   const jobPage = await extContext.newPage();
   const preview = await cardPanel(ext, jobPage, routeLog, CARD_APPLY('102'));
   await preview.panel.locator('button[data-job-action="preview"]').click();
@@ -446,9 +439,14 @@ test('v3 Phase 3b: another job, the resume’s preview, without resume, the prof
   const profile = await cardPanel(ext, await extContext.newPage(), routeLog, CARD_APPLY('104'));
   await profile.panel.locator('button[data-panel-settings]').click();
   await profile.panel.locator('[data-settings-view] button[data-open-profile]').click();
-  const editor = profile.panel.locator('[data-profile]');
+  const editor = profile.panel.locator('[data-modal="autofill-info"] [data-profile]');
   await expect(editor).toBeVisible();
-  await shoot(profile.panel, '47-side-panel-profile.png', 'Side panel: "Your autofill information"');
+  await shoot(profile.panel, '47-side-panel-profile.png', 'Side panel: the Autofill Information dialog, Personal');
+  await editor.locator('[data-info-tab="experience"]').click();
+  await shoot(profile.panel, '47a-side-panel-profile-experience.png', 'Autofill Information: Work Experience & Education, from the resume');
+  await editor.locator('[data-info-tab="documents"]').click();
+  await shoot(profile.panel, '47c-side-panel-profile-templates.png', 'Autofill Information: Cover Letter & Resume, the templates');
+  await editor.locator('[data-info-tab="preference"]').click();
   await editor.getByRole('textbox', { name: 'Anything else we should know?' }).fill('I prefer remote work.\nMy visa expires in May.');
   await editor.locator('button[data-profile-save]').click();
   await expect(editor.locator('[data-profile-flagged]')).toBeVisible();
@@ -479,16 +477,14 @@ test('the v3 Phase 4 review: the disclosure shown again when it changed', async 
   await setDisclosure(DISCLOSURE_VERSION);
 });
 
-test('v3 Phase 5: Auto-apply in the options page and the side panel', async ({ extContext, connected: ext, routeLog, tailorit }) => {
+test('v3 Phase 5: Auto-apply in the panel\'s Settings and the side panel', async ({ extContext, connected: ext, routeLog, tailorit }) => {
   expect(tailorit).toBe(mock);
-  const options = await extContext.newPage();
-  await options.setViewportSize({ width: 1000, height: 900 });
+  const options = await ext.settings();
   await still(options);
-  await options.goto(ext.url('options.html'));
-  const card = options.locator('[data-card="agent"]');
+  const card = options.locator('[data-settings-auto-apply]');
   await card.scrollIntoViewIfNeeded();
-  await expect(card.locator('[data-agent-line]')).toBeVisible();
-  await shoot(options, '51-options-auto-apply-off.png', 'Options › Auto-apply: off',
+  await expect(card.locator('input[data-setting="agent.on"]')).toBeVisible();
+  await shoot(options, '51-settings-auto-apply-off.png', 'Settings › Auto-apply: off',
     { clip: (await card.boundingBox()) ?? undefined });
   // A job whose page never shows a form keeps the agent running while the pictures are taken.
   const job = 'https://job-boards.greenhouse.io/tailoritfixture/jobs/5101';
@@ -498,13 +494,13 @@ test('v3 Phase 5: Auto-apply in the options page and the side panel', async ({ e
   await card.locator('input[data-setting="agent.on"]').click();
   const confirm = card.locator('[data-agent-confirm]');
   if (await confirm.isVisible()) {
-    await shoot(options, '52-options-auto-apply-confirm.png', 'Options › Auto-apply: the one-time confirmation',
+    await shoot(options, '52-settings-auto-apply-confirm.png', 'Settings › Auto-apply: the one-time confirmation',
       { clip: (await card.boundingBox()) ?? undefined });
     await card.locator('button[data-action="agent-confirm"]').click();
   }
   await expect(card.locator('[data-agent="running"]')).toBeVisible({ timeout: 30_000 });
   await options.bringToFront();
-  await shoot(options, '53-options-auto-apply-running.png', 'Options › Auto-apply: running a job, with Stop',
+  await shoot(options, '53-settings-auto-apply-running.png', 'Settings › Auto-apply: running a job, with Stop',
     { clip: (await card.boundingBox()) ?? undefined });
   const shown = await cardPanel(ext, await extContext.newPage(), routeLog, CARD_APPLY('151'));
   await expect(shown.panel.locator('[data-agent="running"]')).toBeVisible();
@@ -514,19 +510,18 @@ test('v3 Phase 5: Auto-apply in the options page and the side panel', async ({ e
   await options.close();
 });
 
-test('v3 Phase 5: Sign-in Auto signing in on a sign-in page, and Modes with Sign-in and the skip rules', async ({ extContext, connected: ext, routeLog }) => {
-  const options = await extContext.newPage();
-  await options.setViewportSize({ width: 1000, height: 1400 });
+test('v3 Phase 5: Sign-in Auto signing in on a sign-in page, and Settings with Sign-in and the skip rules', async ({ extContext, connected: ext, routeLog }) => {
+  const options = await ext.settings();
   await still(options);
-  await options.goto(ext.url('options.html'));
   const signIn = options.locator('[data-setting-group="modes.signIn"]');
   await signIn.scrollIntoViewIfNeeded();
-  await shoot(options, '55-options-sign-in-blocked.png', 'Modes › Sign-in: Auto needs the sign-in permission',
+  await shoot(options, '55-settings-sign-in-blocked.png', 'Settings › Sign-in: Auto needs the sign-in permission',
     { clip: (await signIn.boundingBox()) ?? undefined });
   const skips = options.locator('[data-setting-group="modes.agentSkip"]');
   await skips.scrollIntoViewIfNeeded();
-  await shoot(options, '56-options-skip-rules.png', 'Modes › Auto-apply leaves a job for you when',
+  await shoot(options, '56-settings-skip-rules.png', 'Settings › Auto-apply leaves a job for you when',
     { clip: (await skips.boundingBox()) ?? undefined });
+  await options.close();
   // A run paused at a sign-in with Sign-in on Manual: the review says it is the person's.
   const page = await extContext.newPage();
   const url = 'https://tailoritfixture.taleo.net/careersection/ex/jobapply.ftl?job=login&lang=en';
@@ -574,11 +569,9 @@ test('the options page', async ({ extContext, connected: ext }) => {
   await still(options);
   await options.goto(ext.url('options.html'));
   await expect(options.locator('h1')).toBeVisible();
-  await expect(options.locator('[data-card="modes"]')).toBeVisible();
-  await shoot(options, '07-options.png', 'The options page', { fullPage: true });
-  await options.locator('[data-card="modes"]').scrollIntoViewIfNeeded();
-  await shoot(options, '07b-options-modes.png', 'The options page: Modes', {
-    clip: (await options.locator('[data-card="modes"]').boundingBox()) ?? undefined });
+  await expect(options.locator('[data-options-moved]')).toBeVisible();
+  await shoot(options, '07-options.png', 'The options page: Connection, Sign-up information, the rest in the panel', {
+    fullPage: true });
 });
 
 test('v4 ui: the set-up view, not connected, and its first step\'s consent line (v3.9.2)', async ({ extContext, connected: ext, routeLog }) => {
@@ -597,8 +590,8 @@ test('v4 ui: the set-up view, not connected, and its first step\'s consent line 
 });
 
 // v1.5 QX (PLAN decisions 9 and 10): the tab bar, the Queue tab before a run, running, held at the cap and paused, the
-// Settings view in the owner's order with its side-by-side radio cards, and Options' Queue card.
-test('v1.5 QX: the tab bar and the Queue tab, the Settings view in the owner’s order, Options’ Queue card', async ({ extContext, connected: ext, routeLog }) => {
+// Settings view in the owner's order (2026-12-06: the connection, Autofill Information, Autofill Settings, Queue Settings).
+test('v1.5 QX: the tab bar and the Queue tab, the Settings view in the owner’s order', async ({ extContext, connected: ext, routeLog }) => {
   const queued = (n: number) => `https://job-boards.greenhouse.io/tailoritfixture/jobs/69${String(n).padStart(2, '0')}`;
   const titles = ['Senior Backend Engineer', 'Platform Engineer', 'Data Engineer', 'Site Reliability Engineer',
     'Frontend Engineer'];
@@ -634,48 +627,28 @@ test('v1.5 QX: the tab bar and the Queue tab, the Settings view in the owner’s
   await shoot(panel, '94-queue-paused.png', 'v1.5: paused, the seconds left kept; Resume');
   await panel.locator('button[data-action="queue-stop"]').click();
   await expect(panel.locator('[data-queue="stopped"]')).toBeVisible();
-  // The Settings view: All Settings top right, the connection, Autofill Information, Documents, Queue, Autofill.
+  // The Settings view (2026-12-06): the connection, Autofill Information, Autofill Settings, Queue Settings.
   await panel.locator('button[data-panel-settings]').click();
   await expect(panel.locator('[data-settings-view]')).toBeVisible();
-  await shoot(panel, '95-settings-top.png', 'v1.5: Settings in the owner’s order (All Settings top right, the connection, Autofill Information, Documents)');
-  await panel.locator('[data-settings-section="queue"]').scrollIntoViewIfNeeded();
-  await shoot(panel, '96-settings-queue.png', 'v1.5: Queue Settings, then Autofill Settings; radio cards side by side');
+  await shoot(panel, '95-settings-top.png', 'Settings: the connection, Autofill Information, then Autofill Settings');
   await panel.locator('[data-setting-group="modes.notifications"]').scrollIntoViewIfNeeded();
-  await shoot(panel, '97-settings-modes.png', 'v1.5: the modes’ radio cards two to a row (2 x 2 and more for five choices)');
-  const options = await extContext.newPage();
-  await options.setViewportSize({ width: 1000, height: 900 });
-  await still(options);
-  await options.goto(ext.url('options.html'));
-  const card = options.locator('[data-card="queue"]');
-  await card.scrollIntoViewIfNeeded();
-  await shoot(options, '98-options-queue.png', 'v1.5: Options › Queue, between Documents and Modes',
-    { clip: (await card.boundingBox()) ?? undefined });
-  await options.locator('[data-card="modes"]').scrollIntoViewIfNeeded();
-  await shoot(options, '99-options-modes.png', 'v1.5: Options › Modes, radio cards side by side', {
-    clip: (await options.locator('[data-card="modes"]').boundingBox()) ?? undefined });
-  await options.close();
+  await shoot(panel, '96-settings-autofill.png', 'Autofill Settings: hand, switch, robot for Manual/Auto; a box for the rest');
+  await panel.locator('[data-settings-section="queue"]').scrollIntoViewIfNeeded();
+  await shoot(panel, '97-settings-queue.png', 'Queue Settings: the seconds, the most tabs, Autofill on open');
   await ext.data({ v: 1, type: 'settings/save', settings: DEFAULT_SETTINGS });
 });
 
 // v3.2 EXT (E5, the owner, 2026-11-18: "All description including extension should be very brief and all description
-// should be ?tooltip"): a "?" shown from the keyboard on the options page and in the Settings view, then (disconnected)
+// should be ?tooltip"): a "?" shown from the keyboard in the Settings view, then (disconnected)
 // the set-up view's heading "?", the disclosure’s summary before Connect and its full notice opened from the keyboard,
 // and the options page's Connection card.
 test('v3.2 EXT: brief words, each "?" from the keyboard, the disclosure summary and its full notice', async ({ extContext, connected: ext, routeLog }) => {
-  const options = await extContext.newPage();
-  await options.setViewportSize({ width: 1000, height: 900 });
+  const options = await ext.settings();
   await still(options);
-  await options.goto(ext.url('options.html'));
-  const modes = options.locator('[data-card="modes"]');
-  await modes.scrollIntoViewIfNeeded();
-  await modes.locator('.tia-card__head .tia-helptip__button').focus();
-  await expect(modes.locator('.tia-card__head [role="tooltip"]')).toBeVisible();
-  await shoot(options, 'v32-01-options-modes-tip.png', 'v3.2: Options › Modes, the card’s "?" focused from the keyboard');
-  const counters = options.locator('[data-card="telemetry"]');
-  await counters.scrollIntoViewIfNeeded();
-  await counters.locator('.tia-field .tia-helptip__button').focus();
-  await expect(counters.locator('.tia-field [role="tooltip"]')).toBeVisible();
-  await shoot(options, 'v32-02-options-counters-tip.png', 'v3.2: Options › Anonymous counters, what they count in the opt-in’s "?"');
+  const turn = options.locator('[data-setting-group="modes.afterPageTurn"]');
+  await turn.locator('.tia-helptip__button').focus();
+  await expect(turn.locator('[role="tooltip"]')).toBeVisible();
+  await shoot(options, 'v32-01-settings-mode-tip.png', 'v3.2: Settings › Autofill after page turn, its "?" focused from the keyboard');
   await options.close();
   const { panel } = await cardPanel(ext, await extContext.newPage(), routeLog, CARD_APPLY('099'));
   await still(panel);

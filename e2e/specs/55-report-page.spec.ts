@@ -81,9 +81,12 @@ test('the report page shows a trap run’s rows as the worker holds them, blocke
   await expect(card).toHaveAttribute('data-job-state', 'found');
   const cardText = ((await card.textContent()) ?? '').toLowerCase();
   const lookup = example('AutofillLookupResponse') as { job: { title: string; companyName: string; location: string } };
-  // v4 ui: the card says the job, its place and the match; the resume is the review's row (or the résumé line).
-  const said = [lookup.job.title, lookup.job.companyName, lookup.job.location, '75%', COPY.job.matchTip(9, 12)]
-    .map((word) => word.toLowerCase());
+  // v4 ui: the card says the job and its place; the resume is the review's row (or the Resume card). 2026-12-06 (the
+  // owner's spec): the match is the Resume card's.
+  const said = [lookup.job.title, lookup.job.companyName, lookup.job.location].map((word) => word.toLowerCase());
+  const resumeCard = panel.locator('[data-doc-card="resume"]');
+  await expect(resumeCard.locator('[data-job-match]')).toHaveText('75%');
+  await expect(resumeCard.locator('[data-match-tip]')).toHaveText(COPY.job.matchTip(9, 12));
   expect(cardText).not.toContain(GOLDEN_RESUME.label.toLowerCase());
   for (const word of said) expect(cardText, `the card's ${word}`).toContain(word);
   for (const value of [GOLDEN.email, GOLDEN.first, GOLDEN.last, ...profileSentinels()].map((each) => each.toLowerCase())) {

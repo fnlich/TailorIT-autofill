@@ -58,6 +58,9 @@ const { ALL_SITES_HOST_PERMISSIONS, ATS_MATCHES, CAPTCHA_VENDOR_MATCHES, CONTENT
   SITES_MATCH, SITES_REGISTRATION_ID, SUBMIT_WATCH_MATCHES, WEB_ACCESSIBLE_PAGE,
 } = await import(new URL('../src/shared/hosts.ts', import.meta.url).href);
 const { SIDEBAR_APP_FILE } = await import(new URL('../src/shared/sidebar.ts', import.meta.url).href);
+// 2026-12-06: the template pictures (scripts/template-images.mjs).
+const { TEMPLATE_PICTURE_MAX_BYTES, TEMPLATE_PICTURE_SIZE, TEMPLATE_PICTURES } =
+  await import(new URL('../src/shared/template-pictures.ts', import.meta.url).href);
 const MANIFEST_KEY = readFileSync(join(ROOT, 'keys', 'manifest-key.txt'), 'utf8').trim();
 /** The content script must stay under this: every file the manifest's content script lists, together. The snapshot
  *  build's integration (2026-11-06) found it at 1,047,869 bytes in production and 1,050,663 in the e2e variant, past the
@@ -73,8 +76,10 @@ const CONTENT_SCRIPT_BUDGET = 1024 * 1024;
  *  parse with) must stay under this. The worker runs it in a tab's top frame only when the sidebar or a card opens, never
  *  in every frame at load, so it weighs on no page that does not show one; 749,866 bytes in production and 749,968 in
  *  the e2e variant with P1-panel and P1-rules merged (ee0e382). 800 KiB keeps about 68 KiB for the views still to come,
- *  and stops an accidental second copy of React or of the schemas. */
-const SIDEBAR_APP_BUDGET = 800 * 1024;
+ *  and stops an accidental second copy of React or of the schemas. 2026-12-06 (the owner's Autofill Information dialog,
+ *  its six categories, the templates' pictures and the resume's roles read; Settings' rows): 776,403 bytes at v3.9.3,
+ *  829,230 with them, so 864 KiB, about 55 KiB to spare again, which a second React (well over 100 KiB) still breaks. */
+const SIDEBAR_APP_BUDGET = 864 * 1024;
 /** The page-world bridge (src/page/bridge.ts and its protocol, and the address parsers it installs by: the v3 Phase
  *  6/7b review, S3) must stay under this. The new ATSs (DESIGN-NEW-ATS §5) raised it from 20 KiB to 30 KiB for their
  *  fifteen address parsers (src/adapters/address.ts URL_PARSERS): builder C's eight alone were about 4.8 KiB of the
@@ -491,6 +496,43 @@ function checkIcons(build, dir, manifest) {
   const action = manifest.action?.default_icon;
   const expected = Object.fromEntries(ACTION_ICON_SIZES.map((size) => [size, icons[size]]));
   if (!isDeepStrictEqual(action, expected)) fail(build, "the action's icons are not the 16 and 32 px icons");
+}
+
+/** A WebP's canvas size from its header: VP8X (extended: a colour profile, as Chromium writes them), VP8L (lossless)
+ *  or VP8 (lossy); null for a file that is none of them. */
+function webpSize(bytes) {
+  if (bytes.length < 30 || bytes.toString('latin1', 0, 4) !== 'RIFF' || bytes.toString('latin1', 8, 12) !== 'WEBP') return null;
+  const chunk = bytes.toString('latin1', 12, 16);
+  if (chunk === 'VP8X') return [bytes.readUIntLE(24, 3) + 1, bytes.readUIntLE(27, 3) + 1];
+  if (chunk === 'VP8L' && bytes[20] === 0x2f) {
+    const bits = bytes.readUInt32LE(21);
+    return [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1];
+  }
+  if (chunk === 'VP8 ') return [bytes.readUInt16LE(26) & 0x3fff, bytes.readUInt16LE(28) & 0x3fff];
+  return null;
+}
+
+/** 2026-12-06 (the owner: the templates "store them as image"): templates/ holds exactly the pictures
+ *  src/shared/template-pictures.ts lists, each a WebP of TEMPLATE_PICTURE_SIZE within TEMPLATE_PICTURE_MAX_BYTES (the
+ *  worker reads them for the panel: none is web-accessible, which checkWebAccessible holds). */
+function checkTemplatePictures(build, dir) {
+  const folder = join(dir, 'templates');
+  const found = existsSync(folder) ? readdirSync(folder) : [];
+  const expected = TEMPLATE_PICTURES.map((name) => `${name}.webp`);
+  if (!sameSet(found, expected)) {
+    fail(build, `templates/ holds ${JSON.stringify(found.toSorted())}, not the ${expected.length} listed pictures`);
+  }
+  for (const file of expected.filter((each) => found.includes(each))) {
+    const bytes = readFileSync(join(folder, file));
+    const size = webpSize(bytes);
+    if (size === null) fail(build, `templates/${file} is not a WebP`);
+    else if (size[0] !== TEMPLATE_PICTURE_SIZE.width || size[1] !== TEMPLATE_PICTURE_SIZE.height) {
+      fail(build, `templates/${file} is ${size[0]}×${size[1]}, not ${TEMPLATE_PICTURE_SIZE.width}×${TEMPLATE_PICTURE_SIZE.height}`);
+    }
+    if (bytes.length > TEMPLATE_PICTURE_MAX_BYTES) {
+      fail(build, `templates/${file} is ${bytes.length} bytes, over ${TEMPLATE_PICTURE_MAX_BYTES}`);
+    }
+  }
 }
 
 /** A budget over every file a content script lists, wherever the build put them; a listed file that is not there
@@ -1002,6 +1044,7 @@ for (const build of BUILDS) {
   // v5 p2-fill
   checkPagePatches(build, dir, manifest);
   checkIcons(build, dir, manifest);
+  checkTemplatePictures(build, dir); // 2026-12-06
   checkEngine(build, dir, manifest);
   checked.push({ build, sizes: all.map((file) => [relative(dir, file), statSync(file).size]) });
 }

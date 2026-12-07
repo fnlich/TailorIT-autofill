@@ -54,6 +54,10 @@ function setUp(options: { resume?: { id: string; fileKind: 'pdf'; fileName: stri
             if (message.kind !== 'cmd') return;
             commands.push(message);
             if (message.cmd === 'probe') pageEnd.post({ kind: 'event', event: 'probe', ref: message.ref, data: probe });
+            // The top frame's `enter` (bridge.ts): nothing to open on this page.
+            if (message.cmd === 'enter') {
+              pageEnd.post({ kind: 'event', event: 'enter', ref: message.ref, data: { pressed: false, open: false } });
+            }
             if (message.cmd === 'start') {
               pageEnd.post({ kind: 'event', event: 'started', runId: message.runId, data: { ...probe, running: true } });
             }
@@ -187,6 +191,23 @@ describe('the engine service', () => {
     expect(env.service.owns(TAB, 0)).toBe(false);
     expect(await env.service.attach({ tabId: TAB, frameId: 0, documentId: 'doc-1',
       url: 'https://challenges.cloudflare.com/turnstile/v0/x' })).toBe(false);
+  });
+
+  it("carries a content run's step's progress on engine/poll while it fills, and on its end", async () => {
+    const env = setUp();
+    const from = { tabId: TAB, frameId: 0, documentId: 'doc-1', url: URL_TOP };
+    expect(await env.service.fillStep(from, 'run-content-1', { noAi: false })).toBe('started');
+    await flush();
+    expect(env.service.pollStep(from, 'run-content-1', false)).toEqual({ state: 'filling' });
+    const snapshot = { ...EMPTY, fields: [{ label: 'First Name', required: true }, { label: 'Pronouns', required: false }],
+      filled: ['First Name'], current: 'Pronouns' };
+    env.page().post({ kind: 'event', event: 'progress', runId: 'run-content-1', data: snapshot });
+    await flush();
+    expect(env.service.pollStep(from, 'run-content-1', false)).toEqual({ state: 'filling', progress: snapshot });
+    const done = { ...snapshot, missing: ['Pronouns'], current: null };
+    env.page().post({ kind: 'event', event: 'done', runId: 'run-content-1', data: { outcome: 'done', snapshot: done } });
+    await flush();
+    expect(env.service.pollStep(from, 'run-content-1', false)).toMatchObject({ progress: done });
   });
 
   it('keys an application by the address the adapters parse, else by a hash of its origin and path', () => {

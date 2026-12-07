@@ -62,10 +62,9 @@ test.describe('TailorIT’s daily auto-apply limit (v2.0 P9, API 8)', () => {
     const status = await ext.data<{ on: boolean; phase: string; limit?: { message: string | null } }>(
       { v: 1, type: 'agent/status' });
     expect(status).toMatchObject({ on: true, phase: 'blocked', limit: { message: DAILY_LIMIT_MESSAGE } });
-    // Options: the status line, then TailorIT's words as they are, and Subscribe.
-    const options = await ext.page();
-    await options.goto(ext.url('options.html'));
-    const card = options.locator('[data-card="agent"]');
+    // Settings (2026-12-06; Options until then): the status line, then TailorIT's words as they are, and Subscribe.
+    const options = await ext.settings();
+    const card = options.locator('[data-settings-auto-apply]');
     await expect(card.locator('[data-agent-line]')).toContainText('Auto-apply: paused');
     const limit = card.locator('[data-agent-limit]');
     await expect(limit).toContainText(DAILY_LIMIT_MESSAGE);

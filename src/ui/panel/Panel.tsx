@@ -53,11 +53,14 @@
  *     its label, which shows the field on the page (panel/focus); Skip on the field being written after 2 s
  *     (panel/skip); Preview (v1.4 F: the full-window preview page) and Show on the résumé and cover-letter rows; the dock's
  *     "Continue to the next page" or "Submit application" (panel/press); folded at first with the Minimized view.
- * - The Settings view (SettingsView.tsx) in place of everything under the head: ✕ and "Settings", the modes as radio
- *   cards with their "?", "Autofill information", the account, "All settings" and Save (settings/save {settings, base}).
+ * - The Settings view (SettingsView.tsx) in place of everything under the head: ✕ and "Settings", then (2026-12-06,
+ *   the owner: "there is only `Connect with ...`, Autofill Information, Autofill Settings, Queue Settings") the
+ *   connection, "Autofill Information", and the settings as rows of switches and boxes, saved with Save
+ *   (settings/save {settings, base}); the options page's other controls live there now.
  * - The profile editor (Profile.tsx: panel/profile, panel/saveProfile), from the Settings view's "Autofill
- *   information" (and the history modal's Edit; until v3.9.2 the set-up view's GO too); its Back returns there, and a
- *   save checks the profile again.
+ *   Information" (and the history modal's Edit; until v3.9.2 the set-up view's GO too): 2026-12-06, a dialog over the
+ *   view (`info`), closed by its ✕, Escape or a click outside it, the view under it unchanged; a save checks the
+ *   profile again.
  * When the worker says the connection or the settings changed (panel/changed, perhaps from another window), they are
  * read again, and the job card read with the old connection is dropped at once.
  *
@@ -92,10 +95,10 @@ import type { Answer } from '../../messaging/envelope';
 import type {
   AddJobOutcome, AskLength, PageMessage, PageState, PanelLauncherAnswer, SiteRequestOutcome, WallWaits,
 } from '../../messaging/schemas';
-import type { ReportClosedAnswer } from '../../messaging/page-schemas'; // v3.0 X1-EXT
+import type { ResumeListAnswer, TailorKind } from '../../messaging/page-schemas'; // 2026-12-06
 import type { PagePlatform } from '../../platform/types';
 import { COPY } from '../../shared/copy';
-import { leftOut, saysNoAi, type FrameReport } from '../../shared/report';
+import { saysNoAi, type FrameReport } from '../../shared/report';
 import { Brand } from '../brand/Logo';
 import { Icon } from '../brand/Icon';
 import { AgentStatusLine, useAgentStatus } from '../page/agent';
@@ -109,11 +112,15 @@ import { Report, type PreviewKind } from '../report/Report';
 import { StepDock } from '../report/StepDock';
 import { AskQuestion } from './Ask';
 import { useTabJob } from './job';
-import { JobCard, ResumeLine, ResumePicker } from './JobCard';
+import { JobCard, ResumePicker } from './JobCard';
+import { LetterCard, ResumeCard, TemplateDialog, type ChosenTemplate, type DocumentHow } from './DocumentCards'; // 2026-12-06
+import { templatePictures } from './TemplateThumb'; // 2026-12-06
+import { useOnPage } from './on-page';
+import { receivePreview, saveFile } from './preview';
 import { useTabLetter } from './letter';
 import { PanelModal, type PanelModalState, type StopReason } from './Modals';
 import { ProfileEditor } from './Profile';
-import { LetterLine, TailorRow, useTabTailor } from './tailor';
+import { useTabTailor } from './tailor';
 import { useTabReports, type LinkState } from './reports';
 import { SettingsView } from './SettingsView';
 import { ProgressSheet, useSheetTop } from './Sheet';
@@ -124,6 +131,9 @@ import { useProfileCheck, type ProfileCheck } from './profile-check';
 import { BROWSER_SEEN_CLOCK, useShownFor, type SeenClock } from './seen';
 import { useFollowedTab } from './tab';
 import { adoptPanelV5Styles } from './v5-styles';
+
+/** An item of the account's resume list (panel/resumes). */
+type ResumeItem = ResumeListAnswer['items'][number];
 
 export interface PanelProps {
   platform: PagePlatform;
@@ -241,9 +251,10 @@ function asksForLetter(page: PageState | null, reports: readonly FrameReport[]):
     row.category === 'file.coverLetter' || row.category === 'freeText.coverLetter'));
 }
 
-/** The views under the head: the main view, the Settings view, or the profile editor (and where its Back goes). The
- *  set-up view is the gate's (`gate`), before the main view (v3.9.2, E-4: its GO opens TailorIT, not the editor). */
-type View = { name: 'main' } | { name: 'settings' } | { name: 'editor'; back: 'settings' | 'main' };
+/** The views under the head: the main view or the Settings view (2026-12-06: the profile editor is a dialog over
+ *  either, `info`). The set-up view is the gate's (`gate`), before the main view (v3.9.2, E-4: its GO opens TailorIT,
+ *  not the editor). */
+type View = { name: 'main' } | { name: 'settings' };
 
 export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipboardCopy,
   seenClock = BROWSER_SEEN_CLOCK, shell, refreshPage }: PanelProps) {
@@ -280,9 +291,15 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
   const [adding, setAdding] = useState(false);
   /** What the last Add came to, for the page it was asked on (the audit's m7: `view`). */
   const [added, setAdded] = useState<{ view: string; outcome: AddJobOutcome } | null>(null);
-  /** v3.0 X1-EXT: Report as closed on its way, and what it came to, for the page it was asked on. */
-  const [reporting, setReporting] = useState(false);
-  const [reported, setReported] = useState<{ view: string; answer: ReportClosedAnswer } | null>(null);
+  /** 2026-12-06: "Add this job" on a page Autofill does not work on: on its way, and what it came to, for the page it
+   *  was asked on. */
+  const [addingFromPage, setAddingFromPage] = useState(false);
+  const [addedFromPage, setAddedFromPage] = useState<{ view: string; outcome: AddJobOutcome } | null>(null);
+  /** 2026-12-06: the template picked for each kind's next tailoring (absent: the profile's own), for every tab while
+   *  the panel is open, and the template list shown over the panel. */
+  const [templates, setTemplates] = useState<Partial<Record<TailorKind, ChosenTemplate>>>({});
+  const [templateList, setTemplateList] = useState<TailorKind | null>(null);
+  const onPage = useOnPage();
   /** The settings as last read or saved (null until read): the AI switches, the modes and the view. */
   const [settings, setSettings] = useState<Settings | null>(null);
   /** Whether the first read of the settings has answered, either way: the review waits for it, so the Minimized view
@@ -293,6 +310,8 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
   const [launcherShown, setLauncherShown] = useState<number | null>(null);
   /** v4 ui: the view under the head. */
   const [view, setView] = useState<View>({ name: 'main' });
+  /** 2026-12-06: whether the Autofill Information dialog is open over the view. */
+  const [info, setInfo] = useState(false);
   /** v1.5 QX: the main view's tab (Autofill or Queue), and the ids its tabs and panels take. */
   const [tab, setTab] = useState<PanelTab>('autofill');
   const tabsId = useId();
@@ -456,47 +475,66 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
     job.reload();
   };
 
-  /** v3.0 X1-EXT: Report as closed: what came of it, then the card read again. */
-  const reportClosed = async (target: number) => {
+  /** 2026-12-06: "Add this job" on a page Autofill does not work on (panel/addFromPage): what came of it. */
+  const addFromPage = async (target: number) => {
     const shown = viewKey;
-    setReporting(true);
-    const answer = await request(platform, { v: 1, type: 'panel/reportClosed', tabId: target });
-    setReporting(false);
-    setReported({ view: shown, answer: answer.ok ? answer.data
-      : { outcome: answer.error === 'not_connected' ? 'not-connected' : 'unavailable' } });
-    job.reload();
+    setAddingFromPage(true);
+    const answer = await request(platform, { v: 1, type: 'panel/addFromPage', tabId: target });
+    setAddingFromPage(false);
+    setAddedFromPage({ view: shown, outcome: answer.ok ? answer.data.outcome
+      : answer.error === 'not_connected' ? 'not-connected' : answer.error === 'rate_limited' ? 'rate-limited'
+        : 'unavailable' });
   };
 
-  /** The resume chosen with Change (null: TailorIT's own choice again): kept for the tab, then the card read again. */
+  /** 2026-12-06: Download of what the tab attaches: in Chrome's side panel over the preview port, saved from this page;
+   *  in the sidebar (whose page may hold no bytes) by the full-window preview page, which the worker opens. */
+  const download = (target: number, kind: PreviewKind) => {
+    if (onPage !== null) {
+      openDocument(target, kind, 'download');
+      return;
+    }
+    void receivePreview(platform, target, undefined, kind, undefined, true).then((result) => {
+      if (result.ok) {
+        saveFile(document, result.blob, result.name);
+        return;
+      }
+      setFeedback({ tabId: target, text: result.reason === 'unavailable' ? COPY.docCards.downloadFailed.unavailable
+        : COPY.docCards.downloadFailed.failed, newest: Number.POSITIVE_INFINITY });
+    });
+  };
+
+  /** The resume chosen with Change (null: TailorIT's own choice again): kept for the tab, then the card read again.
+   *  2026-12-06 (the owner: "I've changed the resume, and then Job Summary, Resume & Cover Letter disappeared"): the
+   *  card shown stays meanwhile, and stays should the read come back without one, naming the resume chosen (job.ts). */
   const chooseResume = (target: number, resumeId: string | null) => {
     setAdded(null);
-    void request(platform, { v: 1, type: 'panel/setResume', tabId: target, resumeId }).then(() => job.reload());
+    const item = resumeId === null ? undefined : resumeItems.current.find((each) => each.id === resumeId);
+    void request(platform, { v: 1, type: 'panel/setResume', tabId: target, resumeId }).then((answer) => {
+      job.reload(answer.ok && item !== undefined
+        ? { resume: { label: item.label, fileKind: item.fileKind, reason: 'chosen' } } : undefined);
+    });
   };
 
-  /** The account's resumes, for Change (the résumé line's, and the résumé row's after a run). */
+  /** The account's resumes, for Change (the résumé line's, and the résumé row's after a run); the last list read is
+   *  kept, so the resume chosen from it can be named on the card at once (chooseResume). */
+  const resumeItems = useRef<ResumeItem[]>([]);
   const loadResumes = useCallback(async () => {
     if (tabId === null) return null;
     const answer = await request(platform, { v: 1, type: 'panel/resumes', tabId });
+    if (answer.ok) resumeItems.current = answer.data.items;
     return answer.ok ? answer.data.items : null;
   }, [platform, tabId]);
 
   const ask = (target: number, question: string, length: AskLength) =>
     request(platform, { v: 1, type: 'panel/ask', tabId: target, question, length });
 
-  /** v3 Phase 3b: "Autofill for another job"'s choice, and "Apply without resume": kept for the tab, then the card is
-   *  read again. A choice the worker could not keep (the page changed meanwhile, the search is gone) says so (the
-   *  review, 19). */
-  const chooseJob = (target: number, ref: string | null) => {
-    setAdded(null);
-    void request(platform, { v: 1, type: 'panel/chooseJob', tabId: target, ref }).then((answer) => {
-      if (!answer.ok) setFeedback({ tabId: target, text: COPY.job.another.failed, newest: Number.POSITIVE_INFINITY });
-      job.reload();
-    });
-  };
+  /** v3 Phase 3b: "Apply without resume": kept for the tab, then the card is read again. 2026-12-06 (the owner: "Remove
+   *  `Not This Job?` and `Report as Closed`"): the card no longer offers "Autofill for another job" or Report as closed;
+   *  a closed posting is reported by itself (Settings, "Report closed jobs to TailorIT automatically"). */
   const setWithout = (target: number, without: boolean) => {
     void request(platform, { v: 1, type: 'panel/withoutResume', tabId: target, without }).then((answer) => {
       if (!answer.ok) setFeedback({ tabId: target, text: COPY.job.withoutFailed, newest: Number.POSITIVE_INFINITY });
-      job.reload();
+      job.reload(answer.ok ? { withoutResume: without } : undefined);
     });
   };
 
@@ -505,7 +543,7 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
   // v1.5 X (PLAN decisions 2 and 3): Preview shows the dialog over the tab's page (its tabs the documents this panel
   // previews, `kinds`), else the full-window page; Edit of an uploaded resume confirms first, over the page, or here
   // (`confirm: 'panel'`: the page could not), Continue sending it again with the person's word.
-  const openDocument = (target: number, kind: PreviewKind, how: 'preview' | 'edit',
+  const openDocument = (target: number, kind: PreviewKind, how: 'preview' | 'edit' | 'download',
     extra: { kinds?: PreviewKind[]; confirmed?: true; skipConfirm?: boolean } = {}) => {
     void request(platform, { v: 1, type: 'panel/openDocument', tabId: target, kind, how, ...extra }).then((answer) => {
       if (answer.ok && answer.data.opened) return;
@@ -584,16 +622,12 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
     </>
   );
 
-  if (view.name === 'editor') {
-    return (
-      <main className="tia-page tia-panel" ref={root} data-tab-id={tabId ?? undefined} data-view="editor">
-        {head(false)}
-        {problems}
-        <ProfileEditor platform={platform} tailoritUrl={TAILORIT_LINKS.autofillInfo} onSaved={recheck}
-          onClose={() => setView(view.back === 'settings' ? { name: 'settings' } : { name: 'main' })} />
-      </main>
-    );
-  }
+  // 2026-12-06 (the owner: "Autofill information dialog will be shown(it will be also removed, if the other area except
+  // dialog)"): the profile editor as a dialog over the Settings view or the main view, which keep their place under it.
+  const infoDialog = info && auth.status !== null && (
+    <ProfileEditor platform={platform} tailoritUrl={TAILORIT_LINKS.autofillInfo} onSaved={recheck}
+      status={auth.status} settingsUrl={settingsUrl} onSignUpChanged={auth.refresh} onClose={() => setInfo(false)} />
+  );
 
   if (gate !== 'main' || auth.status === null) {
     return (
@@ -615,16 +649,18 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
 
   if (view.name === 'settings') {
     return (
-      <main className="tia-page tia-panel tia-panel--settings" ref={root} data-tab-id={tabId ?? undefined} data-view="settings">
+      <main className="tia-page tia-panel tia-panel--settings" ref={root} data-tab-id={tabId ?? undefined} data-view="settings"
+        data-info-open={info ? '' : undefined}>
         {head(true)}
         {problems}
-        <SettingsView platform={platform} settings={settings} status={auth.status} settingsUrl={settingsUrl}
+        <SettingsView platform={platform} settings={settings} status={auth.status} onStatus={auth.accept}
           onClose={() => setView({ name: 'main' })} onSaved={(saved) => {
             setSettings(saved);
             // v5 p1-shell (the review's F1): the sidebar that chose Chrome's side panel folds away at once.
             if (shell !== undefined && saved.panel === 'side') shell.minimise();
           }}
-          onAutofillInfo={() => setView({ name: 'editor', back: 'settings' })} />
+          onAutofillInfo={() => setInfo(true)} />
+        {infoDialog}
       </main>
     );
   }
@@ -660,12 +696,6 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
   // waits, so the panel says what for: a paused run's line (the report's saysWaits), and a page with no run's wall.
   const toastsMayGo = settings !== null && settings.modes.notifications !== 'until-closed';
   const pageWaits = toastsMayGo && page?.waits !== undefined ? page.waits : null;
-  // The résumé line until a run lists the résumé's own row (which then has its Preview): one the lists show (D8).
-  const resumeRow = reports.some((report) => report.fields.some((row) => row.category === 'file.resume'
-    && !leftOut(row)));
-  // v1.4 F: likewise the cover-letter line, until a run lists the letter's own row.
-  const letterRow = reports.some((report) => report.fields.some((row) => (row.category === 'file.coverLetter'
-    || row.category === 'freeText.coverLetter') && !leftOut(row)));
   /** v4 ui: which file a résumé or cover-letter row previews: the PDF the fill attached or would attach. */
   const previewOf = (row: ReportRow): PreviewKind | null => {
     if (row.category === 'file.resume') {
@@ -684,9 +714,12 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
     return (['resume', 'coverLetter'] as const).filter((each) => each === kind
       || (each === 'resume' ? resume : letterShown));
   };
-  // v1.5 X: Preview with the dialog's tabs; Edit as it was (its confirm comes from the worker).
-  const openOf = (target: number) => (kind: PreviewKind, how: 'preview' | 'edit') =>
-    openDocument(target, kind, how, how === 'preview' ? { kinds: previewKinds(kind) } : {});
+  // v1.5 X: Preview with the dialog's tabs; Edit as it was (its confirm comes from the worker); 2026-12-06: Download.
+  const openOf = (target: number) => (kind: PreviewKind, how: DocumentHow) => (how === 'download' ? download(target, kind)
+    : openDocument(target, kind, how, how === 'preview' ? { kinds: previewKinds(kind) } : {}));
+  /** 2026-12-06: the Resume and Cover Letter cards' tailoring (DocumentCards.tsx). */
+  const tailoringOf = (target: number) => ({ tabId: target, view: tailor.view, clock: seenClock, start: tailor.start,
+    onTemplates: (kind: TailorKind) => setTemplateList(kind), templates });
 
   // v5 p1-panel (PLAN decision 4): the progress sheet over the stage's bottom, up while a run works (or signs in for
   // it), and the step dock under the stage; (decision 6) the modal over the view, for the tab it was raised on.
@@ -733,7 +766,7 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
 
   return (
     <main className="tia-page tia-panel" ref={mainRef} data-tab-id={tabId ?? undefined} data-view="main"
-      data-panel-tab="autofill">
+      data-panel-tab="autofill" data-info-open={info ? '' : undefined}>
       {head(true)}
       <TabBar tab={tab} onChange={setTab} idPrefix={tabsId} />
       <div className="tia-stage" ref={stage} data-sheet={sheetShown ? '' : undefined} role="tabpanel"
@@ -765,7 +798,9 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
             <p className="tia-strip" data-strip="no-tab" data-tone="neutral">{COPY.panel.noTab}</p>
           ) : page?.support === 'none' && reports.length === 0 ? (
             <Unsupported reload={page.reload !== true ? null : page.site === true ? 'site' : 'ats'}
-              ask={() => request(platform, { v: 1, type: 'panel/siteRequest', tabId })} />
+              ask={() => request(platform, { v: 1, type: 'panel/siteRequest', tabId })}
+              adding={addingFromPage} onAdd={() => void addFromPage(tabId)}
+              added={addedFromPage !== null && addedFromPage.view === viewKey ? addedFromPage.outcome : null} />
           ) : reports.length === 0 && job.view.state === 'hidden' ? (
             <PageStrip page={page} />
           ) : null}
@@ -774,14 +809,7 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
           )}
           {tabId !== null && page?.support !== 'none' && (
             <JobCard view={job.view} adding={adding} outcome={added !== null && added.view === viewKey ? added.outcome : null}
-              now={now()} working={working} onAdd={() => void addJob(tabId)}
-              onReportClosed={() => void reportClosed(tabId)} reporting={reporting}
-              reportOutcome={reported !== null && reported.view === viewKey ? reported.answer : null}
-              searchJobs={async (query) => {
-                const answer = await request(platform, { v: 1, type: 'panel/jobSearch', tabId, query });
-                return answer.ok ? answer.data : null;
-              }}
-              chooseJob={(ref) => chooseJob(tabId, ref)} />
+              now={now()} onAdd={() => void addJob(tabId)} />
           )}
           {/* v5 p1-panel: where the sheet's top goes while it is up (Sheet.tsx): just under the job card. */}
           <div className="tia-sheet-anchor" ref={anchor} aria-hidden="true" />
@@ -823,21 +851,17 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
               connected={connection !== undefined && connection !== null} aiOff={aiOff === true}
               noResume={answered !== null && answered.resume === null} policy={policy} />
           )}
-          {tabId !== null && answered !== null && !submitted && !resumeRow && (
-            <ResumeLine card={answered} loadResumes={loadResumes}
+          {/* 2026-12-06 (the owner's spec): the Resume and Cover Letter cards, under Autofill and Ask Custom Question. */}
+          {tabId !== null && answered !== null && !submitted && (
+            <ResumeCard card={answered} tailoring={tailoringOf(tabId)} onOpen={openOf(tabId)} loadResumes={loadResumes}
               chooseResume={(resumeId) => chooseResume(tabId, resumeId)}
-              setWithout={(without) => setWithout(tabId, without)}
-              openDocument={openOf(tabId)}>
-              <TailorRow kind="resume" tabId={tabId} view={tailor.view} clock={seenClock} onStart={tailor.start} />
-            </ResumeLine>
+              setWithout={(without) => setWithout(tabId, without)} />
           )}
-          {/* v1.4 F: the cover letter, where the form asks for one, until a run lists its own row. */}
-          {tabId !== null && answered !== null && !submitted && letterAsked && !letterRow && (
-            <LetterLine outcome={letter.view.outcome} checking={letter.view.checking}
-              tailored={tailor.view?.state === 'done' && tailor.view.letter}
-              onOpen={openOf(tabId)}>
-              <TailorRow kind="coverLetter" tabId={tabId} view={tailor.view} clock={seenClock} onStart={tailor.start} />
-            </LetterLine>
+          {tabId !== null && answered !== null && !submitted && (
+            <LetterCard key={`letter|${viewKey}`} registered={answered.job !== null} asked={letterAsked}
+              outcome={letter.view.outcome} checking={letter.view.checking}
+              tailored={tailor.view?.state === 'done' && tailor.view.letter} tailoring={tailoringOf(tabId)}
+              onOpen={openOf(tabId)} />
           )}
           {shownFeedback !== null && <p className="tia-feedback" role="status">{shownFeedback.text}</p>}
         </div>
@@ -897,6 +921,13 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
           return answer.ok ? answer.data : null;
         }} />
       )}
+      {/* 2026-12-06: the template list of the Resume or Cover Letter card, over the panel. */}
+      {templateList !== null && tabId !== null && (
+        <TemplateDialog kind={templateList} chosen={templates[templateList]}
+          load={() => request(platform, { v: 1, type: 'panel/documents' })} pictures={templatePictures(platform)}
+          onChoose={(chosen) => setTemplates((was) => ({ ...was, [templateList]: chosen }))}
+          onClose={() => setTemplateList(null)} />
+      )}
       {shownModal !== null && (
         <PanelModal modal={shownModal} clock={seenClock} onClose={closeModal}
           {...(refreshPage === undefined ? {} : { onRefresh: refreshPage })}
@@ -907,7 +938,7 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
           }}
           onEdit={() => {
             setModal(null);
-            setView({ name: 'editor', back: 'main' });
+            setInfo(true);
           }}
           onAnyway={() => {
             const held = modal?.message ?? null;
@@ -921,6 +952,7 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
             if (target !== null) openDocument(target, 'resume', 'edit', { confirmed: true, skipConfirm: skip });
           }} />
       )}
+      {infoDialog}
     </main>
   );
 }
@@ -996,8 +1028,8 @@ function Submitted({ state, job, onRetry }: { state: NonNullable<PageState['subm
  *  Phase 3b's request that TailorIT support the site, the tab's host alone sent to TailorIT
  *  (panel/siteRequest). What came of it shows under the row once asked; the link goes once sent. No list of sites, no
  *  "?". */
-function Unsupported({ reload, ask }: { reload: 'ats' | 'site' | null;
-  ask(): Promise<Answer<{ outcome: SiteRequestOutcome }>> }) {
+function Unsupported({ reload, ask, adding, onAdd, added }: { reload: 'ats' | 'site' | null;
+  ask(): Promise<Answer<{ outcome: SiteRequestOutcome }>>; adding: boolean; onAdd(): void; added: AddJobOutcome | null }) {
   const headingId = useId();
   const words = COPY.panel.unsupported;
   const asking = COPY.panel.siteRequest;
@@ -1037,6 +1069,17 @@ function Unsupported({ reload, ask }: { reload: 'ats' | 'site' | null;
       </div>
       {state.outcome !== null && <p className="tia-feedback" role="status">{asking.outcomes[state.outcome]}</p>}
       {state.failed && <p className="tia-feedback" role="status">{COPY.panel.failed}</p>}
+      {/* 2026-12-06 (the owner: "If link is not supported platform: top: `Autofill Not Supported`, and then bottom:
+          `Add this job` button"): the job the page shows, to TailorIT's jobs and the tracker as Saved. */}
+      <div className="tia-addjob">
+        <button type="button" className="tia-addpill" disabled={adding} data-action="add-from-page" onClick={onAdd}>
+          {adding ? <Icon name="spinner" size={16} className="tia-icon tia-spin" /> : <Icon name="plus" size={16} />}
+          {adding ? words.adding : words.addJob}
+        </button>
+      </div>
+      {added !== null && (
+        <p className="tia-job__note" role="status" data-from-page-outcome={added}>{COPY.job.addOutcomes[added]}</p>
+      )}
     </section>
   );
 }

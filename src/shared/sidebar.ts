@@ -40,7 +40,8 @@ export interface SidebarTarget {
   /** The header's minimise: the sidebar folds back to the launcher. */
   minimise(): void;
   /** v5 p1-shell (the review's S1): the sidebar opened by itself ("Default view: Expanded"), not on the person's click:
-   *  its job card is asked for as a page that loads (panel/job `onLoad`). Absent: the person opened it. */
+   *  its job card is asked for as a page that loads (panel/job `onLoad`), until the person first presses or types in it
+   *  (2026-12-06, ui/sidebar/mount.tsx SIDEBAR_USED_EVENTS). Absent: the person opened it. */
   byItself?: boolean;
 }
 

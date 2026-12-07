@@ -48,21 +48,25 @@ describe('the side panel in TailorIT’s look', () => {
     expect(root.querySelector('[data-menu], .tia-panel__foot, a[data-tailorit-link="jobs"]')).toBeNull();
     await click(gear);
     expect(gear.getAttribute('aria-pressed')).toBe('true');
-    // The modes in the side panel's order, as the options page shows them; the view second. v1.5 QX (PLAN decision 10):
-    // after the queue's settings.
+    // 2026-12-06: Autofill Settings first, its Filling group leading, then the panel's; Queue Settings last.
     const settings = root.querySelector<HTMLElement>('[data-settings-view]')!;
-    expect([...settings.querySelectorAll<HTMLElement>('[data-setting-group]')].map((group) => group.dataset.settingGroup))
-      .toEqual(['queue.durationSec', 'queue.accelerationSec', 'queue.autofillOnOpen', 'queue.maxOpenTabs',
-        'modes.afterPageTurn', 'view', 'panel', 'modes.next', 'modes.submit', 'modes.signIn', 'modes.consents', 'modes.ai',
-        'modes.resumeOnPage', 'modes.recordOwn', 'modes.keepAnswers', 'modes.noMatch', 'modes.notifications',
-        'modes.agentSkip']);
-    // Radio cards (screenshot 5): a grey card per choice, the chosen one's ring holding a teal dot.
-    const keep = settings.querySelector<HTMLInputElement>('input[data-setting="modes.resumeOnPage.keep"]')!;
-    const card = keep.closest<HTMLElement>('.tia-radiocard')!;
-    expect([keep.checked, getComputedStyle(card).backgroundColor, getComputedStyle(card).borderTopLeftRadius])
-      .toEqual([true, 'rgb(242, 242, 242)', '10px']);
-    expect(getComputedStyle(keep).backgroundColor).toBe('rgb(20, 161, 192)');
-    expect(card.textContent).toBe(COPY.options.modes.resumeOnPage.keep);
+    const groups = [...settings.querySelectorAll<HTMLElement>('[data-setting-group]')].map((group) => group.dataset.settingGroup);
+    expect(groups.slice(0, 11)).toEqual(['modes.afterPageTurn', 'modes.next', 'modes.submit', 'modes.signIn',
+      'modes.resumeOnPage', 'modes.noMatch', 'ui.askBeforeUploadEdit', 'view', 'panel', 'modes.notifications', 'modes.ai']);
+    expect(groups.slice(-4)).toEqual(['queue.durationSec', 'queue.accelerationSec', 'queue.autofillOnOpen',
+      'queue.maxOpenTabs']);
+    // The owner's picture: Auto is the switch on, in TailorIT's ink, the robot inked beside it; Manual the switch off,
+    // the hand inked. Every other setting a box in TailorIT's ink.
+    const auto = settings.querySelector<HTMLInputElement>('input[data-setting="modes.afterPageTurn"]')!;
+    const manual = settings.querySelector<HTMLInputElement>('input[data-setting="modes.next"]')!;
+    expect([auto.checked, getComputedStyle(auto).backgroundColor]).toEqual([true, 'rgb(8, 117, 140)']);
+    expect([manual.checked, getComputedStyle(manual).backgroundColor === 'rgb(8, 117, 140)']).toEqual([false, false]);
+    const side = (input: Element, which: string) => getComputedStyle(input.closest('.tia-modeswitch')!
+      .querySelector(`[data-side="${which}"]`)!).color;
+    expect([side(auto, 'auto'), side(manual, 'manual')]).toEqual(['rgb(8, 117, 140)', 'rgb(8, 117, 140)']);
+    expect(side(auto, 'manual')).not.toBe('rgb(8, 117, 140)');
+    const box = settings.querySelector<HTMLInputElement>('input[data-setting="modes.resumeOnPage"]')!;
+    expect([box.type, getComputedStyle(box).accentColor]).toEqual(['checkbox', 'rgb(8, 117, 140)']);
     // Save is pinned at the bottom of the view, full width.
     const save = settings.querySelector<HTMLButtonElement>('button[data-action="save-settings"]')!;
     expect(getComputedStyle(save.parentElement!).position).toBe('sticky');
@@ -115,7 +119,11 @@ describe('the side panel in TailorIT’s look', () => {
     expect([title.textContent, ask.textContent, rowBox.textContent])
       .toEqual(['Autofill Not Supported', 'Submit Request', 'Autofill Not SupportedSubmit Request']);
     expect(section.getAttribute('aria-labelledby')).toBe(title.id);
-    expect(section.querySelector('svg, [data-helptip], [role="tooltip"], ul, li, .tia-button')).toBeNull();
+    expect(rowBox.querySelector('svg, [data-helptip], [role="tooltip"], ul, li, .tia-button')).toBeNull();
+    // 2026-12-06 (the owner: "and then bottom: `Add this job` button"): under the row, the Add pill, and nothing else.
+    const add = section.querySelector<HTMLButtonElement>('button[data-action="add-from-page"]')!;
+    expect([add.textContent, add.className]).toEqual([COPY.panel.unsupported.addJob, 'tia-addpill']);
+    expect(section.querySelector('[data-helptip], [role="tooltip"], ul, li, .tia-button')).toBeNull();
     const rowStyle = getComputedStyle(rowBox);
     expect([rowStyle.display, rowStyle.justifyContent, rowStyle.backgroundColor, rowStyle.borderTopLeftRadius])
       .toEqual(['flex', 'space-between', 'rgb(242, 242, 242)', '10px']);

@@ -6,6 +6,8 @@
  * sidebar/open (the toolbar icon) anywhere; the views' minimise folds it back; Chrome's side panel chosen closes it and
  * the pill opens that instead. While open the page is pushed left and the pill hides. Every click in it is the
  * person's, seen for CONTROL_SEEN_MS where it landed; a link to the extension's own page goes to the worker.
+ * 2026-12-06: the views' dialogs, native modal <dialog>s centred over the page (ui/panel/ModalLayer.tsx), each click
+ * in one judged by its box (`data-dialog-box`), seen for CONTROL_SEEN_MS where it landed.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -57,7 +59,40 @@ function fakeApp() {
       text.dataset.app = 'text';
       text.style.cssText = 'display:block;width:200px;height:24px;margin:20px 40px';
       text.addEventListener('input', () => typed.push(text.value));
-      target.container.append(button, link, side, text);
+      // 2026-12-06: a dialog as the views open one (ui/panel/ModalLayer.tsx): a modal <dialog> as large as the window,
+      // its scrim, and its box centred.
+      const opener = doc.createElement('button');
+      opener.type = 'button';
+      opener.dataset.app = 'dialog';
+      opener.textContent = 'Autofill Information';
+      opener.style.cssText = 'display:block;width:200px;height:24px;margin:20px 40px';
+      opener.addEventListener('click', () => {
+        clicks.push('dialog');
+        const layer = doc.createElement('dialog');
+        layer.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;'
+          + 'padding:0;border:0;background:transparent;display:grid;place-items:center';
+        const scrim = doc.createElement('div');
+        scrim.dataset.app = 'scrim';
+        scrim.style.cssText = 'position:absolute;inset:0;background:rgb(15 23 42 / 0.45)';
+        scrim.addEventListener('click', () => {
+          clicks.push('scrim');
+          layer.remove();
+        });
+        const box = doc.createElement('div');
+        box.dataset.dialogBox = '';
+        box.style.cssText = 'position:relative;width:600px;height:300px;background:#fff';
+        const inside = doc.createElement('button');
+        inside.type = 'button';
+        inside.dataset.app = 'inside';
+        inside.textContent = 'Update';
+        inside.style.cssText = 'display:block;width:160px;height:40px;margin:40px';
+        inside.addEventListener('click', () => clicks.push('inside'));
+        box.append(inside);
+        layer.append(scrim, box);
+        target.container.append(layer);
+        layer.showModal();
+      });
+      target.container.append(button, link, side, text, opener);
       return { unmount: () => {
         unmounted += 1;
       } };
@@ -269,6 +304,51 @@ describe('the sidebar on the page (v5 p1-shell)', () => {
     await clickInUi(runtime, ownLink);
     expect(fake.of('sidebar/options')).toEqual([{ v: 1, type: 'sidebar/options', section: 'settings-modes' }]);
     expect(app.clicks.at(-1)).toBe('link');
+  });
+
+  it('shows a dialog of the views centred over the page, outside the sidebar, and takes its clicks once its box was seen (2026-12-06)', async () => {
+    const { runtime, app } = await start();
+    await vi.waitFor(() => expect(runtime.ui?.sidebarOpen).toBe(true));
+    const ui = runtime.ui!;
+    await vi.waitFor(() => expect(ui.readyNow(ui.sidebar!.el)).toBe(true), { timeout: 3_000 });
+    await clickInUi(runtime, ui.sidebar!.container.querySelector('button[data-app="dialog"]')!);
+    expect(app.clicks).toEqual(['dialog']);
+    const layer = ui.sidebar!.container.querySelector('dialog')!;
+    const box = layer.querySelector<HTMLElement>('[data-dialog-box]')!;
+    const inside = box.querySelector<HTMLButtonElement>('button[data-app="inside"]')!;
+    expect(layer.matches(':modal')).toBe(true);
+    // Centred over the window, its box mostly left of the sidebar's column.
+    const drawn = box.getBoundingClientRect();
+    expect(Math.abs(drawn.left + drawn.width / 2 - window.innerWidth / 2)).toBeLessThanOrEqual(1);
+    expect(Math.abs(drawn.top + drawn.height / 2 - window.innerHeight / 2)).toBeLessThanOrEqual(1);
+    expect(drawn.left).toBeLessThan(ui.sidebar!.el.getBoundingClientRect().left);
+    // A page's own click never counts; the person's counts once the box has been seen for CONTROL_SEEN_MS.
+    inside.click();
+    expect(app.clicks).toEqual(['dialog']);
+    await vi.waitFor(() => expect(ui.readyNow(box)).toBe(true), { timeout: 3_000 });
+    await clickInUi(runtime, inside);
+    expect(app.clicks).toEqual(['dialog', 'inside']);
+    // A click on the dimmed page around it closes it.
+    const host = ui.host.getBoundingClientRect();
+    await userEvent.click(ui.host, { force: true, position: { x: 20 - host.left, y: 20 - host.top } });
+    expect(app.clicks).toEqual(['dialog', 'inside', 'scrim']);
+    expect(ui.sidebar!.container.querySelector('dialog')).toBeNull();
+  });
+
+  it('refuses a click in a dialog of the views before its box was seen for CONTROL_SEEN_MS (2026-12-06)', async () => {
+    const { runtime, app } = await start();
+    await vi.waitFor(() => expect(runtime.ui?.sidebarOpen).toBe(true));
+    const ui = runtime.ui!;
+    await vi.waitFor(() => expect(ui.readyNow(ui.sidebar!.el)).toBe(true), { timeout: 3_000 });
+    await clickInUi(runtime, ui.sidebar!.container.querySelector('button[data-app="dialog"]')!);
+    const box = ui.sidebar!.container.querySelector<HTMLElement>('dialog [data-dialog-box]')!;
+    const readyAtClick: boolean[] = [];
+    ui.host.addEventListener('click', (event) => {
+      if (event.isTrusted) readyAtClick.push(ui.readyNow(box));
+    }, { capture: true });
+    await clickInUi(runtime, box.querySelector('button[data-app="inside"]')!);
+    expect(readyAtClick).toEqual([false]);
+    expect(app.clicks).toEqual(['dialog']);
   });
 
   describe('the review of 2026-11-08', () => {

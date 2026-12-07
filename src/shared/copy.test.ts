@@ -6,7 +6,6 @@ import { ATS_CONFIGS } from '../adapters/configured/registry'; // the jr7 review
 import { CONSENT_CATEGORIES, FIELD_KINDS, FILL_STATUSES, MATCHER_STAGES, PLATFORMS, PROVENANCES, type Platform } from '../core/enums';
 import { isNetPlatform } from '../dom/submit-net-protocol'; // the jr7 review's C-2: read only
 import { AI_OPENED_CATEGORIES } from '../core/resolver/categories';
-import { TELEMETRY_FIELDS } from '../core/telemetry/events';
 import { REASON_CODES } from '../core/types/fill';
 import { PAUSE_REASONS, RUN_STATUSES } from '../core/types/run';
 import { SAVE_ANSWER_OUTCOMES } from '../messaging/schemas';
@@ -98,16 +97,8 @@ describe('the copy', () => {
     expect(COPY.policyFromStoredCopy).toBe(COPY.notices['policy-stored-copy']);
   });
 
-  it('names every field kind, and on the options page each of the five counted fields and nothing more', () => {
+  it('names every field kind', () => {
     expect(Object.keys(COPY.fieldKinds).sort()).toEqual([...FIELD_KINDS].sort());
-    expect(Object.keys(COPY.options.telemetry.columns)).toEqual([...TELEMETRY_FIELDS, 'count']);
-    // v3.2 EXT (E5): the opt-in's "?" names the five, as the table's columns do, and says nothing else is counted.
-    const { optInHelp } = COPY.options.telemetry;
-    for (const field of TELEMETRY_FIELDS) {
-      expect(optInHelp.toLowerCase(), field).toContain(COPY.options.telemetry.columns[field].toLowerCase());
-    }
-    expect(optInHelp).toMatch(/\bonly\b/);
-    expect(optInHelp).toMatch(/never a question or answer/);
   });
 
   it("names the launcher's progress, never a count of fields that need the person (v4, D11), and draws nothing on the page (the owner's decision of 2026-11-01)", () => {
@@ -226,7 +217,6 @@ describe('the copy', () => {
       'interpretations.country': options.interpretations.postingCountryForLegalHelp,
       'interpretations.races': options.interpretations.twoOrMoreRacesHelp,
       'interpretations.decline': options.interpretations.eeoDeclineByDefaultHelp,
-      'telemetry.intro': options.telemetry.intro, 'telemetry.optIn': options.telemetry.optInHelp,
       'sites.intro': options.sites.intro, 'sites.hint': options.sites.hint, 'queue.intro': options.queue.intro,
       'queue.duration': options.queue.durationSec.help, 'queue.acceleration': options.queue.accelerationSec.help,
       'queue.autofill': options.queue.autofillOnOpen.help, 'queue.tabs': options.queue.maxOpenTabs.help,
@@ -239,7 +229,7 @@ describe('the copy', () => {
       'main.signUp': COPY.mainView.signUpHelp, 'main.entry': COPY.mainView.entryHelp,
       'unsupported.reload': COPY.panel.unsupported.reloadIntro, 'unsupported.reloadSite': COPY.panel.unsupported.reloadSiteIntro,
       'disclosureChanged.held': COPY.panel.disclosureChanged.held,
-      'another.help': COPY.job.another.help, 'job.matchTip': COPY.job.matchTip(12, 20),
+      'job.matchTip': COPY.job.matchTip(12, 20),
       'tailor.resume': COPY.tailor.help.resume, 'tailor.coverLetter': COPY.tailor.help.coverLetter,
       'documents.help': COPY.documents.help, 'documents.ask': COPY.documents.askBeforeUploadEditHelp,
       'profile.intro': COPY.profile.intro, 'profile.conflict': COPY.profile.conflictHelp,

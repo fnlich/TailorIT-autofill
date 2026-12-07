@@ -6,13 +6,13 @@
  * first); the preview page embedded in the page's dialog (one document, with the grant, no control); and Options'
  * "Ask before editing an uploaded resume" (settings version 10, the other way round).
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ResumeListAnswer } from '../../messaging/schemas';
 import { COPY } from '../../shared/copy';
-import { Options } from '../options/Options';
 import { EmbeddedPreview } from '../preview/PreviewPage';
 import { click, createFakeWorker, formPage, frameReport, jobCard, manualClock, mount, row, SEEN_AT_ONCE, settle,
   unmountAll, type FakeWorker } from '../ui.testkit';
+import { ResumePicker } from './JobCard';
 import { Panel } from './Panel';
 import { dayLabel, dayOf, folderOf, foldersOf } from './resume-folders';
 import { CONTROL_SEEN_MS, type SeenClock } from './seen';
@@ -106,7 +106,7 @@ describe('Edit on the résumé row (v1.5 X, PLAN decision 3)', () => {
     const root = await open(worker, clock);
     await click(root.querySelector('li[data-field-key="cv"] button[data-action="edit-file"]'));
     const modal = root.querySelector<HTMLElement>('[data-modal="edit-upload"]')!;
-    expect(modal.querySelector('[role="alertdialog"]')?.textContent).toContain(WORDS.editText);
+    expect([modal.getAttribute('role'), modal.textContent?.includes(WORDS.editText)]).toEqual(['alertdialog', true]);
     const box = modal.querySelector<HTMLInputElement>('[data-modal-setting="dont-show"]')!;
     const go = modal.querySelector<HTMLButtonElement>('[data-modal-action="continue"]')!;
     expect([box.closest('label')?.textContent, go.textContent, go.disabled]).toEqual([WORDS.dontShow, WORDS.continue, true]);
@@ -164,12 +164,18 @@ describe('Change’s list in folders (v1.5 X, PLAN decision 6)', () => {
     expect(dayLabel('2026-11-09')).toBe('Nov 9, 2026');
   });
 
-  it('draws the three folders, the attached one open, each folding, Tailored under its days, and a choice from any', async () => {
-    const worker = withForm();
-    worker.script.resumes = LIST;
-    const root = await open(worker);
-    await click(root.querySelector('[data-job-resume] button[data-job-action="change"]'));
+  /** The folders' picker, as the résumé row shows it after a run (2026-12-06: the Resume card searches instead). */
+  async function picker(items: Item[], chooseResume: (resumeId: string | null) => void = () => undefined) {
+    const card = jobCard() as Extract<ReturnType<typeof jobCard>, { state: 'answered' }>;
+    const root = await mount(<div className="tia-page"><ResumePicker card={card} loadResumes={async () => items}
+      chooseResume={chooseResume} onClose={() => undefined} /></div>);
     await settle();
+    return root;
+  }
+
+  it('draws the three folders, the attached one open, each folding, Tailored under its days, and a choice from any', async () => {
+    const choose = vi.fn();
+    const root = await picker(LIST, choose);
     const folders = [...root.querySelectorAll<HTMLElement>('[data-resume-folder]')];
     expect(folders.map((each) => [each.dataset.resumeFolder, each.querySelector('.tia-folder__name')?.textContent,
       each.querySelector('.tia-folder__count')?.textContent, each.dataset.open])).toEqual([
@@ -194,16 +200,27 @@ describe('Change’s list in folders (v1.5 X, PLAN decision 6)', () => {
       .toEqual(['Resume up', 'Resume old-up']);
     expect(tailored.dataset.open).toBe('');
     await click(uploaded.querySelector('.tia-picker__item'));
+    expect(choose).toHaveBeenCalledWith('up');
+  });
+
+  it("lists the Resume card's search in the folders' order, Tailored newest first, and chooses from it", async () => {
+    const worker = withForm();
+    worker.script.resumes = LIST;
+    const root = await open(worker);
+    await click(root.querySelector('[data-job-resume] button[data-job-action="change"]'));
+    await settle();
+    const options = [...root.querySelectorAll<HTMLElement>('[data-job-resume] [role="option"]')];
+    expect(options.map((each) => each.textContent)).toEqual(['Resume up', 'Resume old-up', 'Resume ed', 'Resume cp',
+      'Resume old-built', 'Resume t3', 'Resume t2', 'Resume t1', 'Resume t4']);
+    expect(options.filter((each) => each.getAttribute('aria-selected') === 'true').map((each) => each.textContent))
+      .toEqual(['Resume t3']);
+    await click(options[0]);
     expect(worker.sentOfType('panel/setResume').at(-1)).toEqual({ v: 1, type: 'panel/setResume', tabId: 5,
       resumeId: 'up' });
   });
 
   it('opens the first folder that holds any when none is attached, and an empty folder does not open', async () => {
-    const worker = withForm();
-    worker.script.resumes = [item('t1', { madeBy: 'tailor', createdAt: at(8) })];
-    const root = await open(worker);
-    await click(root.querySelector('[data-job-resume] button[data-job-action="change"]'));
-    await settle();
+    const root = await picker([item('t1', { madeBy: 'tailor', createdAt: at(8) })]);
     const heads = [...root.querySelectorAll<HTMLButtonElement>('.tia-folder__head')];
     expect(heads.map((head) => [head.disabled, head.getAttribute('aria-expanded')]))
       .toEqual([[true, 'false'], [true, 'false'], [false, 'true']]);
@@ -236,17 +253,18 @@ describe('the preview page in the page’s dialog (v1.5 X, PLAN decision 2)', ()
   });
 });
 
-describe('Options: Ask before editing an uploaded resume (v1.5 X, settings version 10)', () => {
-  it('shows ui.skipUploadEditConfirm the other way round, and turns the confirm back on', async () => {
+describe('Settings: Ask before editing an uploaded resume (v1.5 X, settings version 10; 2026-12-06: the panel’s Settings)', () => {
+  it('shows ui.skipUploadEditConfirm the other way round, and turns the confirm back on with Save', async () => {
     const worker = createFakeWorker();
     worker.script.settings = { ...worker.script.settings, ui: { skipUploadEditConfirm: true } };
-    const root = await mount(<Options platform={worker.platform} />);
+    const root = await mount(<Panel platform={worker.platform} pinnedTabId={5} seenClock={SEEN_AT_ONCE} />);
     await settle();
+    await click(root.querySelector('button[data-panel-settings]'));
     const toggle = root.querySelector<HTMLInputElement>('input[data-setting="ui.askBeforeUploadEdit"]')!;
     expect(toggle.checked).toBe(false);
-    expect(toggle.closest('.tia-field')?.textContent).toContain(COPY.documents.askBeforeUploadEdit);
+    expect(toggle.closest('.tia-setrow')?.textContent).toContain(COPY.documents.askBeforeUploadEdit);
     await click(toggle);
-    await settle();
+    await click(root.querySelector('button[data-action="save-settings"]'));
     const saved = worker.sentOfType('settings/save').at(-1) as { settings: { ui: unknown } } | undefined;
     expect(saved?.settings.ui).toEqual({ skipUploadEditConfirm: false });
     expect(root.querySelector<HTMLInputElement>('input[data-setting="ui.askBeforeUploadEdit"]')?.checked).toBe(true);

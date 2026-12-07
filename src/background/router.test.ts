@@ -33,13 +33,18 @@ describe('the worker router', () => {
     expect(await worker.deliver({ v: 1, type: 'ping', extra: true }, contentSender())).toEqual({ ok: false, error: 'bad_message' });
     expect(await worker.deliver('ping', contentSender())).toEqual({ ok: false, error: 'bad_message' });
     expect(await worker.deliver({ v: 2, type: 'ping' }, contentSender())).toEqual({ ok: false, error: 'bad_message' });
+    // 2026-12-06: the anonymous counters' messages are gone with them, even from the options page.
+    for (const type of ['telemetry/get', 'telemetry/clear']) {
+      expect(await worker.deliver({ v: 1, type }, pageSender('options.html')), type)
+        .toEqual({ ok: false, error: 'bad_message' });
+    }
   });
 
   it('refuses a known type on the wrong channel', async () => {
     const worker = await startTestWorker();
     // v5 p1-shell: a page message from a subframe, or one the sidebar never sends from the top frame.
     expect(await worker.deliver({ v: 1, type: 'settings/get' }, contentSender({ frameId: 2, documentId: 'doc-2' }))).toEqual({ ok: false, error: 'bad_sender' });
-    expect(await worker.deliver({ v: 1, type: 'telemetry/get' }, contentSender())).toEqual({ ok: false, error: 'bad_sender' });
+    expect(await worker.deliver({ v: 1, type: 'sites/get' }, contentSender())).toEqual({ ok: false, error: 'bad_sender' });
     expect(await worker.deliver({ v: 1, type: 'runstate/clear', applicationKey: 'lever:0123456789abcdef' }, pageSender()))
       .toEqual({ ok: false, error: 'bad_sender' });
   });
@@ -48,7 +53,7 @@ describe('the worker router', () => {
   it('takes no message from an extension page framed in a tab, while the same page in a tab’s top frame or in no tab is a page', async () => {
     const worker = await startTestWorker();
     const own = pageSender('preview.html?tabId=7&kind=resume');
-    for (const type of ['ping', 'settings/get', 'auth/status', 'telemetry/get']) {
+    for (const type of ['ping', 'settings/get', 'auth/status', 'sites/get']) {
       expect(await worker.deliver({ v: 1, type }, { ...own, tab: { id: 7 }, frameId: 3 }), type)
         .toEqual({ ok: false, error: 'bad_sender' });
     }

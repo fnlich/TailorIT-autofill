@@ -12,6 +12,10 @@
  * /recruiting/jobs/success/<id>[/...] (either case) is the application's page after submitting: its confirmation,
  * under the application's key. The canonical URL stays /Recruiting/Jobs/Apply/<id>.
  * TailorIT's parseAtsUrl reads the same since its API 6 (src/adapters/url.test.ts).
+ * 2026-12-06 (the owner: "Apply is not working on paylocity"; the public posting fixtures/paylocity/details-ochin):
+ * /Recruiting/Jobs/Details/<id> (either case, as above) is the posting, whose Apply links to /Recruiting/Jobs/Apply/<id>:
+ * read as that application's posting, so its page says hello and Autofill presses its Apply (config.ts posting). TailorIT's
+ * parseAtsUrl reads Apply alone and is asked by it (adapters/tailorit-address.ts), as its job links name Details.
  */
 import type { ApplicationUrl } from '../application-key';
 
@@ -28,15 +32,17 @@ export function matchesUrl(url: URL): boolean {
     && PATHS.some((path) => url.pathname.startsWith(path));
 }
 
-/** The application an address shows, or null for any other page of the path. */
+/** The application an address shows (its posting, its form or its page after Submit), or null for any other page of the
+ *  path. */
 export function parsePaylocityUrl(url: URL): ApplicationUrl | null {
   if (!matchesUrl(url)) return null;
   const path = url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
   const [recruiting, jobs, step, id, ...rest] = path.split('/').slice(1);
   if (!/^recruiting$/i.test(recruiting ?? '') || !/^jobs$/i.test(jobs ?? '') || !id || !JOB_ID.test(id)) return null;
-  // v5 p2-detect: the page after Submit (module header), whatever follows its id.
+  // v5 p2-detect: the page after Submit (module header), whatever follows its id; 2026-12-06: the posting's Details.
   const page = /^apply$/i.test(step ?? '') && rest.length === 0 ? 'application'
-    : /^success$/i.test(step ?? '') ? 'confirmation' : null;
+    : /^details$/i.test(step ?? '') && rest.length === 0 ? 'posting'
+      : /^success$/i.test(step ?? '') ? 'confirmation' : null;
   if (page === null) return null;
   return { platform: 'paylocity', board: null, jobId: id, page,
     applicationUrl: `https://${HOST}/Recruiting/Jobs/Apply/${id}` };

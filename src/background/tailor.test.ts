@@ -209,6 +209,11 @@ describe('tailoring for the tab’s job (panel/tailor)', () => {
   it('builds the request and the editor’s addresses as the contract and TailorIT’s routes name them', () => {
     const page = { text: ' text ', canaries: ['x', 'ab', 'ab'], names: { company: ' Co ', title: 'T' } };
     expect(tailorRequestOf({ jobId: 3 }, page, 'Bad Id!', 'resume')).toEqual({ coverLetter: false, jobId: 3 });
+    // 2026-12-06: the template the panel's list chose, as the kind's own field (absent: the profile's own; null: none).
+    expect(tailorRequestOf({ jobId: 3 }, page, null, 'resume', false, 'one-column-slate')).toEqual({ coverLetter: false,
+      jobId: 3, resumeTemplateId: 'one-column-slate' });
+    expect(tailorRequestOf({ jobId: 3 }, page, null, 'coverLetter', false, null)).toEqual({ coverLetter: true, jobId: 3,
+      coverLetterTemplateId: null });
     expect(tailorRequestOf({ jobId: null }, page, null, 'coverLetter', true)).toEqual({ coverLetter: true, force: true,
       jobDescription: 'text', company: 'Co', title: 'T', canaries: ['ab'] });
     expect(editorUrlOf(ORIGIN, 'resume', TAILORED)).toBe(`${ORIGIN}/resumes/${TAILORED}`);

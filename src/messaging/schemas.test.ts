@@ -81,8 +81,8 @@ describe('the page channel\'s additions', () => {
     expect(WorkerToContentSchema.safeParse({ ...changed, settings: { ...changed.settings, preapprovedConsent: ['privacy'],
       modes: { ...changed.settings.modes, consents: 'required' } } }).success).toBe(true);
     // Never the rest of the settings, never anything else.
-    expect(WorkerToContentSchema.safeParse({ ...changed, settings: { ...changed.settings, telemetry: { optIn: true } } })
-      .success).toBe(false);
+    expect(WorkerToContentSchema.safeParse({ ...changed, settings: { ...changed.settings,
+      ui: { skipUploadEditConfirm: true } } }).success).toBe(false);
     expect(WorkerToContentSchema.safeParse({ ...changed, settings: { ...changed.settings,
       preapprovedConsent: ['not-a-consent'] } }).success).toBe(false);
     expect(WorkerToContentSchema.safeParse({ ...changed, tabId: 7 }).success).toBe(false);

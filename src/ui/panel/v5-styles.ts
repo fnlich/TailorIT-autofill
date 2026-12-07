@@ -39,11 +39,20 @@ export const PANEL_V5_CSS = `
   flex: none; margin: 0 -16px; padding: 8px 16px 12px; background: var(--tia-bg); box-shadow: 0 -1px 0 var(--tia-line);
 }
 
-/* The modals (Jobright's centred error and resume-check modals, in our look): over the panel, never the page. */
-.tia-modal { position: absolute; z-index: 10; inset: 0; display: grid; place-items: center; padding: 16px; }
-.tia-modal__scrim { position: absolute; inset: 0; background: rgb(15 23 42 / 0.32); }
+/* The modals (Jobright's centred error and resume-check modals, in our look). 2026-12-06 (the owner: "all dialog will
+   be shown on middle of page"): each a native modal <dialog> (ModalLayer.tsx), a transparent layer as large as the
+   window, in the top layer: over the whole page in the sidebar on the page, over the side panel in Chrome's. Its scrim
+   dims what is behind it; its box is centred. */
+.tia-modal {
+  position: fixed; inset: 0; z-index: 10; box-sizing: border-box; display: grid; place-items: center; width: 100%;
+  height: 100%; max-width: none; max-height: none; margin: 0; padding: 16px; overflow: hidden; border: 0;
+  background: transparent; color: var(--tia-fg); font: inherit;
+}
+.tia-modal:not([open]) { display: none; }
+.tia-modal::backdrop { background: transparent; }
+.tia-modal__scrim { position: absolute; inset: 0; background: rgb(15 23 42 / 0.45); }
 .tia-modal__box {
-  position: relative; display: grid; gap: 16px; width: 100%; max-width: 320px; padding: 20px;
+  position: relative; display: grid; gap: 16px; width: min(400px, 100%); padding: 20px;
   border-radius: var(--tia-r-card); background: var(--tia-bg); box-shadow: var(--tia-shadow-pop); color: var(--tia-fg);
 }
 .tia-modal__box:focus { outline: none; }
@@ -54,6 +63,46 @@ export const PANEL_V5_CSS = `
 /* v1.5 X: the upload edit confirm's "Don't show this again". */
 .tia-modal__check { display: flex; align-items: center; gap: 8px; font: 400 13px/1.4 var(--tia-font); cursor: pointer; }
 .tia-modal__check input { width: 16px; height: 16px; margin: 0; }
+
+/* 2026-12-06: the Resume and Cover Letter cards' template list (DocumentCards.tsx TemplateDialog): a taller box whose
+   list scrolls, each template a card of its picture (TemplateThumb.tsx: the image TailorIT's own code drew), its name
+   and whose it is, as TailorIT's own template cards; the template the next tailoring writes on ringed and ticked. */
+.tia-templates {
+  grid-template-rows: auto minmax(0, 1fr); gap: 12px; width: min(640px, 100%); max-height: min(760px, 100%);
+  padding: 16px;
+}
+.tia-templates__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tia-templates__title { margin: 0; font: 800 16px/1.3 var(--tia-font); }
+.tia-templates__note { margin: 0; font-size: 13px; color: var(--tia-muted); }
+.tia-templates__list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); align-content: start; gap: 12px;
+  min-height: 0; margin: 0; padding: 2px; overflow-y: auto; list-style: none; overscroll-behavior: contain;
+}
+.tia-templates__item {
+  position: relative; display: grid; align-content: start; gap: 4px; width: 100%; height: 100%; margin: 0; padding: 8px;
+  border: 1px solid var(--tia-line); border-radius: var(--tia-r-row); background: var(--tia-bg); color: var(--tia-fg);
+  font: 600 13px/1.3 var(--tia-font); text-align: left; cursor: pointer;
+}
+.tia-templates__item:hover { border-color: var(--tia-input); }
+.tia-templates__item[aria-pressed="true"] { border-color: var(--tia-ink); box-shadow: 0 0 0 1px var(--tia-ink); }
+.tia-templates__item:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 2px; }
+.tia-templates__item > .tia-thumb { margin-bottom: 4px; }
+.tia-templates__name { min-width: 0; overflow-wrap: anywhere; }
+.tia-templates__meta { color: var(--tia-muted); font: 500 12px/1.3 var(--tia-font); }
+/* A template's picture: the image as a page (its shape the canvas's own), a blank page until it is drawn; and the
+   chosen one's tick over the picture's corner (the list's and the Autofill Information galleries'). */
+.tia-thumb {
+  display: block; box-sizing: border-box; width: 100%; height: auto; border: 1px solid var(--tia-line);
+  border-radius: 4px; background: #ffffff;
+}
+.tia-templates__tick, .tia-gallery__tick {
+  position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 22px; height: 22px;
+  border-radius: 4px; background: var(--tia-ink); color: #ffffff; box-shadow: 0 1px 2px rgb(15 23 42 / 0.2);
+}
+@media (forced-colors: active) {
+  .tia-templates__item[aria-pressed="true"] { outline: 2px solid Highlight; }
+  .tia-templates__tick, .tia-gallery__tick { border: 1px solid CanvasText; }
+}
 
 /* v1.5 QX (PLAN decision 9): the tab bar under the head (Simplify's pill tabs, in TailorIT's teal), and the Queue tab. */
 .tia-panel[data-view="main"] > .tia-tabs { flex: none; }

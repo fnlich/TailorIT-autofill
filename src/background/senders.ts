@@ -180,6 +180,13 @@ export const SIDEBAR_PAGE_MESSAGES: ReadonlySet<string> = new Set([
   // v3.0 X1-EXT (autofill API 9): the job card's Report as closed (the worker reads the card frame's own job and address:
   // the page names neither).
   'panel/reportClosed',
+  // 2026-12-06: "Add this job" on a page Autofill does not work on (the worker reads the sender's own tab's page).
+  'panel/addFromPage',
+  // 2026-12-06: the Autofill Information dialog's resumes and the roles and skills of the one chosen (the profile's
+  // own kind of data, which the sidebar's editor shows already; never the sensitive part).
+  'panel/resumeFacts',
+  // 2026-12-06: a template's picture (one of the extension's own files, by a name from its list; nothing of the person).
+  'panel/templatePicture',
 ]);
 
 /** The ports the sidebar's views open: the panel's live reports. The review's S6 and F10: never the preview's transfer,

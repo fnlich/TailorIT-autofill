@@ -27,10 +27,14 @@ const OLD_PANEL = { panel: 'side' as const };
 /** v5: every earlier install's panel on the page, and (the review's F9) its Default view Expanded. */
 const ON_PAGE = { panel: 'page' as const, view: 'expanded' as const };
 // v1.5 X: CHOSEN as versions 1 to 9 stored it, with no UI choices (each older version's test is pinned to its era);
-// v1.5 QX: nor the queue settings (version 11).
-const { ui: _ui, queue: _queue, ...CHOSEN_V9 } = CHOSEN;
+// v1.5 QX: nor the queue settings (version 11); and (2026-12-06) with the anonymous counters' opt-in every version
+// before 12 held, on.
+const OPTED_IN = { telemetry: { optIn: true } };
+const { ui: _ui, queue: _queue, ...CHOSEN_V9_FIELDS } = CHOSEN;
+const CHOSEN_V9 = { ...CHOSEN_V9_FIELDS, ...OPTED_IN };
 /** v1.5 QX: CHOSEN as version 10 stored it, before the queue settings. */
-const { queue: _queueV10, ...CHOSEN_V10 } = CHOSEN;
+const { queue: _queueV10, ...CHOSEN_V10_FIELDS } = CHOSEN;
+const CHOSEN_V10 = { ...CHOSEN_V10_FIELDS, ...OPTED_IN };
 /** v1.3 B: CHOSEN's modes as versions 7 and 8 stored them, before "Keep my submitted answers in TailorIT". */
 const { keepAnswers: _keepAnswers, ...CHOSEN_MODES_V8 } = CHOSEN.modes;
 /** CHOSEN's modes as version 6 stored them, before "When a list has no match" and the notifications' time. */
@@ -160,14 +164,15 @@ describe('settings', () => {
     const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': chosen }) });
     expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: {
       // v5 p1-shell: version 7's 'in-page' (the small card) is the sidebar on the page (version 8).
-      version: 11, panel: 'page', view: 'expanded',
+      version: 12, panel: 'page', view: 'expanded',
       // Auto-advance became the Next mode; version 3's `all` answers took their default (All), and act only while
       // answers are on; the other modes take theirs.
       modes: { ...DEFAULT_SETTINGS.modes, next: 'auto' },
       preapprovedConsent: ['privacy', 'marketing'],
       // The AI turned off (tiebreak and classification): answers stay off, drafts as the person set them (MINOR 4).
       llm: { tiebreak: false, classify: false, drafts: true, answers: false, whenForbidden: 'profile-only' },
-      telemetry: { optIn: true }, offerToSaveAnswers: false,
+      // 2026-12-06 (version 12): the anonymous counters' opt-in gone.
+      offerToSaveAnswers: false,
       // Interpretation 2 was on version 1's default (off), so it takes version 2's.
       interpretations: { postingCountryForLegal: true, twoOrMoreRaces: true, eeoDeclineByDefault: true },
       // v1.5 X: version 10's UI choices at their defaults.
@@ -222,7 +227,7 @@ describe('settings', () => {
     const oldest = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1':
       { ...v4, modes: older } }) });
     expect(await oldest.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toMatchObject({ ok: true,
-      data: { settings: { version: 11, modes: { recordOwn: 'on', resumeOnPage: 'keep', keepAnswers: 'on' } } } });
+      data: { settings: { version: 12, modes: { recordOwn: 'on', resumeOnPage: 'keep', keepAnswers: 'on' } } } });
   });
 
   it('migrates version 5 settings to version 9’s (v4, D6): "Ask me each time" Profile only, the draft confirmation gone, and stores them', async () => {
@@ -331,12 +336,30 @@ describe('settings', () => {
         .toEqual({ ok: false, error: 'bad_message' });
     }
     // A version 10 value saved as it is: refused (the queue is version 11's).
-    expect(await worker.deliver({ v: 1, type: 'settings/save', settings: { ...CHOSEN_V10, version: 11 } }, OPTIONS))
-      .toEqual({ ok: false, error: 'bad_message' });
+    expect(await worker.deliver({ v: 1, type: 'settings/save', settings: { ...CHOSEN_V10_FIELDS, version: 12 } },
+      OPTIONS)).toEqual({ ok: false, error: 'bad_message' });
     // The content settings never carry it: the worker opens the tabs and starts their fills.
     expect('queue' in contentSettingsOf(CHOSEN)).toBe(false);
   });
   // end v1.5 QX
+
+  it('migrates version 11 settings to version 12’s (2026-12-06): every choice kept but the anonymous counters’ opt-in, the counts kept removed, and stores them; refuses a save that names the opt-in', async () => {
+    const v11 = { ...CHOSEN, version: 11, ...OPTED_IN };
+    const counts = [{ platform: 'lever', fieldKind: 'email', matcherStage: 'exact', outcome: 'success',
+      tripwireTriggered: false, count: 3 }];
+    const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': v11,
+      'telemetry:v1': counts }) });
+    expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: CHOSEN } });
+    expect(await fakeBrowser.storage.local.get('settings:v1')).toEqual({ 'settings:v1': CHOSEN });
+    expect(await fakeBrowser.storage.local.get('telemetry:v1')).toEqual({});
+    // Off, as most installs had it: the same settings.
+    const off = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1':
+      { ...v11, telemetry: { optIn: false } } }) });
+    expect(await off.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: CHOSEN } });
+    // A save that still names the opt-in is refused: it is gone.
+    expect(await worker.deliver({ v: 1, type: 'settings/save', settings: { ...CHOSEN, ...OPTED_IN } }, OPTIONS))
+      .toEqual({ ok: false, error: 'bad_message' });
+  });
 
   it('saves a list with no match left empty and each notification time, gives them to a frame, and refuses a choice it does not know or a version 7 value without them', async () => {
     const worker = await startTestWorker();

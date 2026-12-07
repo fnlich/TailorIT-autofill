@@ -10,7 +10,7 @@
  */
 import type {
   AutofillAgentFinishedState, AutofillAgentReason, AutofillFileKind, DegreeLevel, ExpectedSalaryPeriod, GenderIdentity,
-  RaceCategory, ResumeChoiceReason, WorkArrangement, WorkStatus,
+  LanguageProficiency, RaceCategory, ResumeChoiceReason, WorkArrangement, WorkStatus,
 } from '../contract/tailorit';
 import type { ConsentCategory, FieldKind, FillStatus, MatcherStage, Platform, Provenance } from '../core/enums';
 import type { ReasonCode } from '../core/types/fill';
@@ -19,7 +19,7 @@ import type {
 } from '../core/types/profile';
 import type { PauseReason, RunStatus } from '../core/types/run';
 import type {
-  AddJobOutcome, AgentBlock, AgentNote, AgentPause, AgentStatus, AskLength, AskOutcome, EntryRefusal, JobSearchRefusal, LetterOutcome,
+  AddJobOutcome, AgentBlock, AgentNote, AgentPause, AgentStatus, AskLength, AskOutcome, EntryRefusal, LetterOutcome,
   PressOutcome, ProfileSaveRefusal, SaveAnswerOutcome, SiteRequestOutcome, SubmittedState,
 } from '../messaging/schemas';
 import type { TailorFailure, TailorKind } from '../messaging/page-schemas'; // v1.4 F
@@ -530,6 +530,9 @@ const PANEL = {
     /** v3 Phase 8 review (B10): a company's own page while Company career sites is on, with no frame of ours on it. */
     reloadSiteHeading: 'No Application Form Found Here Yet', // v5 p1-panel
     reloadSiteIntro: 'If this page shows a job application, reload it so Autofill can read it.',
+    // 2026-12-06 (the owner: "If link is not supported platform: … and then bottom: `Add this job` button").
+    addJob: 'Add This Job',
+    adding: 'Adding…',
   },
   /** v3 Phase 3b: "Ask TailorIT to support this site", on a page Autofill does not work on. Drafts for the owner.
    *  v3.9.2 (E-7): the owner's "Submit Request", underlined in the unsupported row, no "?" beside it. */
@@ -644,7 +647,6 @@ const JOB = {
   loading: 'Reading what TailorIT knows of this job…',
   unavailable: "TailorIT couldn't say which job this is. Autofill still works.",
   disconnected: 'Connect to TailorIT to see this job and your match.',
-  notFound: 'Not in your TailorIT jobs',
   notFoundHelp: 'Autofill still works. Add the job to TailorIT to track it and see your match.',
   cannotAdd: "TailorIT can't add jobs from this site yet. Autofill still works.",
   // v5 p1-panel: Title Case buttons.
@@ -660,6 +662,8 @@ const JOB = {
     'rate-limited': 'Too many jobs added in a minute. Wait a little, then try again.',
     'not-connected': 'Connect to TailorIT in the settings first.',
     unavailable: "TailorIT couldn't add the job just now. Try again.",
+    // 2026-12-06: "Add this job" on a page Autofill does not work on.
+    unreadable: "This page doesn't name a job title, company and description TailorIT can add.",
   } satisfies Record<AddJobOutcome, string>,
   via: (platform: string) => `${platform} application`,
   /** The match's band by its percentage (v3 Phase 3, Jobright's wording): MATCH_BANDS. Drafts for the owner's review. */
@@ -719,35 +723,11 @@ const JOB = {
       unavailable: "Couldn't write it: TailorIT couldn't be reached just now. Try again.",
     } satisfies Record<LetterOutcome, string>,
   },
-  /** v3 Phase 3b: "Autofill for another job". Drafts for the owner's review. */
-  another: {
-    // v5 p1-panel: Title Case button and heading.
-    open: 'Autofill For Another Job',
-    heading: 'Autofill For Another Job',
-    help: 'Fill this form for a job from your tracker, with its resume and details.',
-    label: 'Search your tracked jobs',
-    placeholder: 'Job title or company',
-    searching: 'Searching…',
-    none: 'No job in your tracker matches.',
-    use: 'Use This Job', // v5 p1-panel
-    pageJob: "Use This Page's Own Job", // v5 p1-panel
-    close: 'Close',
-    chosen: 'Chosen by you for this page',
-    /** The review: the choice could not be kept (the page changed, or the search is gone). */
-    failed: "That job couldn't be chosen: the page changed. Search again.",
-    outcomes: {
-      'not-allowed': "This connection can't search your jobs. Connect the extension again from TailorIT's Settings › Autofill.",
-      'not-connected': 'Connect to TailorIT in the settings first.',
-      'rate-limited': 'Too many searches in a minute. Wait a little, then try again.',
-      unavailable: "Your jobs couldn't be searched just now. Try again.",
-    } satisfies Record<JobSearchRefusal, string>,
-  },
   /** v3 Phase 3b: Change's "Apply without resume" and the resume's preview. Drafts for the owner's review. */
   withoutResume: 'Apply Without Resume', // v5 p1-panel
   /** The review: Apply without resume could not be kept (no form or posting of ours in the tab now). */
   withoutFailed: "That couldn't be changed: the page changed. Try again.",
   preview: {
-    open: 'Preview',
     title: (label: string) => `Preview of ${label}`,
     loading: 'Loading the resume…',
     unavailable: "This resume's preview couldn't be shown.",
@@ -812,10 +792,11 @@ const PROFILE = {
   retry: 'Try Again', // v5 p1-panel
   readOnly: "This connection can't change your autofill information. Connect again from TailorIT's Settings › Autofill to edit it.",
   openInTailorit: 'Open In TailorIT', // v5 p1-panel
-  save: 'Save',
-  saving: 'Saving…',
-  saved: 'Saved.',
-  fixFirst: (count: number) => (count === 1 ? 'Fix 1 thing before saving:' : `Fix ${count} things before saving:`),
+  // 2026-12-06 (the owner's Autofill Information dialog): Update, at its foot.
+  save: 'Update',
+  saving: 'Updating…',
+  saved: 'Updated.',
+  fixFirst: (count: number) => (count === 1 ? 'Fix 1 thing before updating:' : `Fix ${count} things before updating:`),
   conflict: 'Your autofill information changed elsewhere since you opened it.',
   conflictHelp: 'Load the latest: your changes here are kept on it, to check before you save.',
   loadLatest: 'Load The Latest', // v5 p1-panel
@@ -1020,6 +1001,68 @@ const PROFILE = {
   relativesHelp: 'None listed: no relative works where you apply; no names are kept.',
   serviceYearHelp: 'Empty: you serve now.',
   raceSelfDescribedHelp: 'For a form\'s "I prefer to self-describe"; empty, that choice is never taken.',
+  // ── 2026-12-06 (the owner: the Autofill Information dialog, Jobright's in our look): its categories, the dialog's
+  // own words, the languages, the documents' templates and default resume, and the roles' summaries and skills read from
+  // the resume chosen. Drafts for the owner's review. ──
+  close: 'Close',
+  categoriesLabel: 'Autofill information categories',
+  categories: {
+    personal: 'Personal',
+    experience: 'Work Experience & Education',
+    languages: 'Language, Certification',
+    preference: 'Preference',
+    signup: 'Sign-up Information',
+    documents: 'Cover Letter & Resume',
+  },
+  /** Sign-up Information's "?", here because the sidebar on the page draws the dialog too and carries this file whole,
+   *  never ui/page/signup-copy.ts (scripts/check-build.mjs: no bundle a job site's page loads holds the fields' words);
+   *  SIGNUP_COPY.help is this sentence. */
+  signUpHelp: "Typed into job sites' sign-in forms; kept encrypted in this browser only, but readable from its files, so use a job-sites-only password.",
+  infoSections: {
+    languages: 'Languages',
+    workAuthorization: 'Countries Where You Can Work',
+    eeo: 'Equal Employment',
+    legal: 'Screening Questions',
+    compensation: 'Expected Salary',
+    defaultResume: 'Default Resume',
+    resumeTemplates: 'Resume Templates',
+    letterTemplates: 'Cover Letter Templates',
+  },
+  entryLanguage: (place: number) => `Language ${place}`,
+  addLanguage: 'Add A Language',
+  languageField: 'Language',
+  proficiencyField: 'Proficiency',
+  proficiencies: {
+    elementary: 'Elementary', 'limited-working': 'Limited working', 'professional-working': 'Professional working',
+    'full-professional': 'Full professional', native: 'Native or bilingual',
+  } satisfies Record<LanguageProficiency, string>,
+  documentsHelp: 'Your defaults: Tailor Resume and Generate Cover Letter use them unless you choose another for one job.',
+  defaultResumeField: 'Resume to attach',
+  bestMatch: "TailorIT's best match for each job",
+  resumesLoading: 'Reading your resumes…',
+  templatesLoading: 'Reading the templates…',
+  templateOwn: "Resume's own template",
+  templateNone: 'No template',
+  templateSystem: 'TailorIT',
+  templateYours: 'Yours',
+  templateGone: 'No longer listed',
+  /** The roles' summaries and the skills, from the resume chosen. */
+  facts: {
+    from: (label: string) => `Summaries and skills from ${label}`,
+    fromDefault: 'Summaries and skills from your resume',
+    fill: 'Fill From Resume',
+    filling: 'Reading the resume…',
+    filled: (label: string) => `Filled from ${label}. Check them, then Update.`,
+    nothing: 'That resume names no role summaries or skills to fill.',
+    refusals: {
+      'not-allowed': "Your TailorIT doesn't let the extension read a resume's summaries and skills yet.",
+      'rate-limited': 'Too many reads in a minute. Wait a little, then try again.',
+      unavailable: "The resume couldn't be read just now.",
+      'not-connected': 'Connect to TailorIT in the settings first.',
+    },
+  },
+  problemsIn: 'Needs a fix',
+  // ── end 2026-12-06 ──
 } as const;
 
 /** The in-page review panel (src/content/ui/panel.tsx): the same report, in the page's closed root. */
@@ -1050,6 +1093,8 @@ const SUMMARY_TELLS = 'Tells your TailorIT which job page you are on, which post
 
 /** The options page (src/ui/options). */
 const OPTIONS = {
+  // 2026-12-06 (the owner: "all settings will be on settings"): what this page says of the settings it no longer holds.
+  moved: "Your other settings and your autofill information are in the panel's Settings: open the panel, then the gear.",
   saved: 'Saved.',
   notSaved: 'Not saved: the extension did not accept the change. Try again.',
   loading: 'Loading…',
@@ -1299,27 +1344,6 @@ const OPTIONS = {
     heading: 'Your fixes',
     offer: 'Offer to save my fixes',
     offerHelp: 'When you fill or fix a flagged field yourself, the review offers to save your answer in TailorIT, so the same question is answered for you next time. Self-identification, work authorization, sponsorship, pay and consent answers are never saved.',
-  },
-  telemetry: {
-    heading: 'Anonymous counters',
-    intro: 'Counts of how well filling works, kept only in this browser and never sent.',
-    optIn: 'Keep anonymous counters',
-    // v3.2 EXT (E5): the opt-in's "?" names the five counted things (the table's columns, copy.test.ts) in one sentence,
-    // in place of the visible list.
-    optInHelp: 'Counts, per field, only the site, field kind, match, outcome and text for AI tools; never a question or answer.',
-    caption: 'Counts so far',
-    columns: { platform: 'Site', fieldKind: 'Field kind', matcherStage: 'Match', outcome: 'Outcome', tripwireTriggered: 'Text for AI tools', count: 'Count' },
-    outcomes: { success: 'Filled', fail: 'Left for you' },
-    yes: 'Yes',
-    no: 'No',
-    empty: 'Nothing has been counted.',
-    loading: 'Reading the counters…',
-    unreadable: 'The counters could not be read. Close this tab and open the settings again.',
-    export: 'Export as JSON',
-    exportName: 'tailorit-autofill-counters.json',
-    clear: 'Clear the counters',
-    cleared: 'The counters were cleared.',
-    clearFailed: 'The counters could not be cleared. Try again.',
   },
   /** v3 Phase 8: Options › "Where Autofill works". Drafts for the owner's review. v3.2 EXT (E5): brief; the panel's
    *  unsupported view lists the sites. */
@@ -1778,7 +1802,6 @@ const MAIN_VIEW = {
   // v5 p1-panel: Title Case buttons.
   ask: 'Ask Custom Question',
   addJob: 'Add This Job In One Click',
-  notThisJob: 'Not This Job?', // v5 p1-panel
   // ── jr6 apply F1 (the owner, 2026-11-10: "`Autofill` word will be kept"; APPLYPLAN F1 item 5, OQ10's drafts): on a
   // page whose site offers its own Apply the main button reads Autofill (PANEL.fill); its "?", and why an entry was
   // refused, in one line each (Panel.tsx; 'none' is also the "no form" modal's, MODALS.errors). Drafts for the owner. ──
@@ -1812,10 +1835,7 @@ const MAIN_VIEW = {
    *  them. */
   aiUsedUp: "Today's AI use is used up: get extra credit, or use your own AI via MCP.",
   // ── end v3.9.2 ──
-  resume: 'Résumé:',
-  noResume: 'none',
-  withoutResume: 'none, by your choice',
-  /** The card's meta line: "2 days ago · Austin, TX". */
+  /** The card's meta line: "2 days ago · $120k - $150k/yr · Austin, TX". */
   ago: (days: number) => {
     if (days <= 0) return 'Today';
     if (days === 1) return 'Yesterday';
@@ -1851,6 +1871,43 @@ const SETTINGS_VIEW = {
   signUpSet: 'A job-site password is saved.',
   signUpNotSet: 'No job-site password saved yet.',
   signUpManage: 'Manage on the settings page',
+  // ── 2026-12-06 (the owner: "there is only `Connect with ...`, Autofill Information, Autofill Settings, Queue
+  // Settings"; each Manual/Auto choice a hand, a switch and a robot, every other setting a box). Drafts for the owner. ──
+  connection: 'Connection',
+  connectedWith: (name: string) => `Connected with ${name}`,
+  connectedPlain: 'Connected with TailorIT',
+  disconnect: 'Disconnect',
+  disconnected: 'Disconnected.',
+  disconnectFailed: "Couldn't disconnect just now. Try again.",
+  connect: 'Connect With TailorIT',
+  connectHelp: 'Opens TailorIT in a new tab to connect this browser.',
+  manual: 'Manual',
+  auto: 'Auto',
+  /** The Autofill Settings' groups. */
+  groups: {
+    filling: 'Filling',
+    panel: 'The Panel',
+    answers: 'Answers And AI',
+    consents: 'Agreement Boxes',
+    autoApply: 'Auto-Apply',
+    tailorit: 'TailorIT',
+    data: 'Saved Runs',
+  },
+  /** The boxes, each named for what it does when ticked. */
+  checks: {
+    view: 'Open the panel by itself on job pages',
+    panel: "Show the panel in Chrome's side panel",
+    consents: 'Tick every agreement box',
+    ai: 'Let the AI answer legal, pay and attention-check questions my profile skips',
+    resumeOnPage: 'Upload my résumé again over one the site already shows',
+    recordOwn: 'Record applications I submit myself',
+    keepAnswers: 'Keep my submitted answers in TailorIT',
+    noMatch: "Choose a list's Other when nothing matches",
+    whenForbidden: 'Use the AI even where a posting forbids it',
+  },
+  /** What the sidebar on the page leaves to Chrome's side panel. */
+  sidePanelOnly: "Change this in Chrome's side panel.",
+  // ── end 2026-12-06 ──
 } as const;
 // ── end v4 ui ──
 
@@ -1888,7 +1945,8 @@ const MODALS = {
 
 /** The job card's tailoring (ui/panel/tailor.tsx), its Preview and Edit. */
 const TAILOR = {
-  start: { resume: 'Tailor Resume For This Job', coverLetter: 'Generate Cover Letter' } satisfies Record<TailorKind, string>,
+  // 2026-12-06 (the owner's spec and Jobright's image 1): "Tailor Resume" and "Generate Cover Letter".
+  start: { resume: 'Tailor Resume', coverLetter: 'Generate Cover Letter' } satisfies Record<TailorKind, string>,
   help: {
     resume: 'TailorIT writes a resume for this job on your template; Autofill attaches it from then on.',
     coverLetter: 'TailorIT writes a resume and a cover letter for this job; Autofill attaches both from then on.',
@@ -1913,14 +1971,63 @@ const TAILOR = {
     unavailable: "TailorIT couldn't be reached just now. Try again.",
   } satisfies Record<TailorFailure, string>,
   makeCopy: 'Make An Editable Copy In TailorIT',
-  edit: 'Edit',
-  editLabel: (what: string) => `Edit ${what} in TailorIT`,
-  previewLabel: (what: string) => `Preview ${what} in a full window`,
   nothingToOpen: 'There is nothing to open yet.',
-  /** The card's cover-letter line (the form asks for one). */
-  letter: { label: 'Cover letter:', yours: 'yours', written: 'written by TailorIT', none: 'none yet', checking: 'checking…',
-    tailored: 'written for this job' },
   kinds: { resume: 'the resume', coverLetter: 'the cover letter' } satisfies Record<TailorKind, string>,
+} as const;
+
+/** 2026-12-06 (the owner's spec for the Autofill tab, Jobright's images 1 and 2): the Resume and Cover Letter cards
+ *  (ui/panel/DocumentCards.tsx) and their template list. Drafts for the owner's review. */
+const DOC_CARDS = {
+  resume: 'Resume',
+  coverLetter: 'Cover Letter',
+  /** The Cover Letter card's head where the form asks for no letter. */
+  noField: 'No Field Found',
+  noResume: 'No resume to attach',
+  withoutResume: 'No resume, by your choice',
+  /** 2026-12-06 (the owner's picture): the resume's search, which its arrow opens in the row (ResumeSearch.tsx). */
+  resumeSearch: {
+    placeholder: 'Search...',
+    label: 'Search your resumes',
+    list: 'Your resumes',
+    open: 'Choose another resume',
+    close: 'Close the resume list',
+    isDefault: '(default)',
+    noMatch: (query: string) => `No resume matches "${query}"`,
+  },
+  /** The icon buttons' tooltips, and their names with what they act on. */
+  preview: 'Preview',
+  edit: 'Edit',
+  download: 'Download',
+  templates: 'Templates',
+  previewLabel: (what: string) => `Preview ${what}`,
+  editLabel: (what: string) => `Edit ${what} in TailorIT`,
+  downloadLabel: (what: string) => `Download ${what}`,
+  templatesLabel: (what: string) => `Choose the template for ${what}`,
+  /** The match under the resume, by its band (MATCH_BANDS). */
+  match: { excellent: 'Excellent Resume Match', good: 'Good Resume Match', fair: 'Fair Resume Match',
+    poor: 'Low Resume Match' } satisfies Record<'excellent' | 'good' | 'fair' | 'poor', string>,
+  keywords: (matched: number, total: number, few: boolean) => (few ? `Only matches ${matched} of ${total} keywords`
+    : `Matches ${matched} of ${total} keywords`),
+  letterLead: 'Boost your application with a tailored cover letter',
+  letterStates: { none: 'No cover letter uploaded', checking: 'Checking TailorIT for your letter…',
+    yours: 'Your cover letter for this job', written: 'Written by TailorIT for this job' },
+  uploadLetter: 'Upload your own cover letter',
+  /** The template the next tailoring writes on, once picked from the list. */
+  template: (name: string) => `Template: ${name}`,
+  templateDialog: {
+    title: { resume: 'Resume Templates', coverLetter: 'Cover Letter Templates' } satisfies Record<TailorKind, string>,
+    close: 'Close',
+    loading: 'Reading your templates…',
+    own: "Resume's own template",
+    none: 'No template',
+    yourDefault: 'Your default',
+    system: 'TailorIT',
+    yours: 'Yours',
+  },
+  /** Download in Chrome's side panel, and the preview page's line for the sidebar's. */
+  downloadFailed: { unavailable: "There's no file to download yet.", failed: "The file couldn't be downloaded. Try again." },
+  saving: { saving: 'Downloading…', saved: 'Downloaded.', unavailable: "There's no file to download yet.",
+    failed: "The file couldn't be downloaded. Try again." },
 } as const;
 
 /** The full-window preview page (preview.html, ui/preview/PreviewPage.tsx). */
@@ -1982,6 +2089,7 @@ export const COPY = {
   queue: QUEUE, // v1.5 QX
   // v1.4 F
   tailor: TAILOR,
+  docCards: DOC_CARDS, // 2026-12-06
   previewPage: PREVIEW_PAGE,
   documents: DOCUMENTS,
   // v5 p1-shell (the review's S6 and S7): what the sidebar on the page leaves to the extension's own pages. Drafts for

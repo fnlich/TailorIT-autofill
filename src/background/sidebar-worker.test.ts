@@ -62,7 +62,7 @@ describe('the sidebar on the page (v5 p1-shell)', () => {
       const worker = await startTestWorker({ token: tokenRecord() });
       await hello(worker);
       for (const message of [{ v: 1, type: 'auth/disconnect' }, { v: 1, type: 'auth/redeemCode', code: 'ABCD-EFGH-JKLM-NPQR' },
-        { v: 1, type: 'runs/clear' }, { v: 1, type: 'telemetry/get' }, { v: 1, type: 'telemetry/clear' },
+        { v: 1, type: 'runs/clear' },
         { v: 1, type: 'sites/get' }, { v: 1, type: 'sites/set', on: true }, { v: 1, type: 'agent/set', on: true, confirmed: true },
         { v: 1, type: 'panel/policyDecision', tabId: 7, frameId: 0, decision: 'fill' },
         { v: 1, type: 'panel/confirmDraft', tabId: 7, frameId: 0, fieldKey: 'k' },
@@ -110,7 +110,7 @@ describe('the sidebar on the page (v5 p1-shell)', () => {
         data: { settings: { modes: { submit: 'auto' } } } });
     });
 
-    it('look a job up for a sidebar that opened by itself only as a page that loads is (the review, S1)', async () => {
+    it('look a job up for a sidebar that opened by itself within its own budget, then say when to ask again (S1; 2026-12-06)', async () => {
       const LOOKUP = 'POST /api/autofill/lookup';
       const relay = (worker: TestWorker, senders: ReturnType<typeof contentSender>[]) => {
         worker.fakes.frameAnswers = async (sent) => {
@@ -120,26 +120,37 @@ describe('the sidebar on the page (v5 p1-shell)', () => {
             { ok: boolean };
         };
       };
-      // LOOKUP_ON_LOAD_LIMIT's budget, spent by pages that loaded: the last tab's page was not looked up.
+      // LOOKUP_ON_LOAD_LIMIT's budget, spent by pages that loaded: the pages after the first four were not looked up.
+      const { count } = LOOKUP_ON_LOAD_LIMIT;
       const worker = await startTestWorker({ token: tokenRecord(), lookupOnLoad: true });
-      const tabs = Array.from({ length: LOOKUP_ON_LOAD_LIMIT.count + 1 }, (_, at) => contentSender({ tab: { id: 20 + at },
+      const tabs = Array.from({ length: count * 2 + 2 }, (_, at) => contentSender({ tab: { id: 20 + at },
         documentId: `doc-${at}` }));
       relay(worker, tabs);
       for (const tab of tabs) await hello(worker, tab);
-      await expect.poll(() => worker.tailorit.count(LOOKUP)).toBe(LOOKUP_ON_LOAD_LIMIT.count);
-      const last = tabs.at(-1)!;
-      const lastTab = last.tab!.id;
-      expect(await worker.deliver({ v: 1, type: 'panel/job', tabId: lastTab, onLoad: true }, last)).toEqual({ ok: true,
-        data: { tabId: lastTab, card: null } });
-      expect(worker.tailorit.count(LOOKUP)).toBe(LOOKUP_ON_LOAD_LIMIT.count);
+      await expect.poll(() => worker.tailorit.count(LOOKUP)).toBe(count);
+      const unread = tabs.slice(count);
+      const read = (sender: ReturnType<typeof contentSender>, onLoad: boolean) => worker.deliver({ v: 1, type: 'panel/job',
+        tabId: sender.tab!.id, ...(onLoad ? { onLoad: true as const } : {}) }, sender) as Promise<{ ok: boolean;
+        data: { tabId: number; card: unknown; retryMs?: number } }>;
+      // 2026-12-06 (the owner: "job summary is not shown on some link"): the sidebar opens by itself only on the page the
+      // person looks at, and its lookups have a budget of their own: the pages behind it never leave it without a card.
+      for (const sender of unread.slice(0, count)) {
+        expect((await read(sender, true)).data.card).toMatchObject({ state: expect.any(String) });
+      }
+      expect(worker.tailorit.count(LOOKUP)).toBe(count * 2);
+      // Once that too is spent: no card yet, nothing asked, and when to ask again.
+      const held = unread[count]!;
+      const answer = await read(held, true);
+      expect(answer).toMatchObject({ ok: true, data: { tabId: held.tab!.id, card: null } });
+      expect(answer.data.retryMs).toBeGreaterThanOrEqual(1000);
+      expect(answer.data.retryMs).toBeLessThanOrEqual(60_000);
+      expect(worker.tailorit.count(LOOKUP)).toBe(count * 2);
       // The person opened it: looked up as the side panel's card is.
-      expect(await worker.deliver({ v: 1, type: 'panel/job', tabId: lastTab }, last)).toMatchObject({ ok: true,
-        data: { tabId: lastTab } });
-      expect(worker.tailorit.count(LOOKUP)).toBe(LOOKUP_ON_LOAD_LIMIT.count + 1);
+      expect((await read(held, false)).data.card).toMatchObject({ state: expect.any(String) });
+      expect(worker.tailorit.count(LOOKUP)).toBe(count * 2 + 1);
       // A card held already is shown without a lookup.
-      expect(await worker.deliver({ v: 1, type: 'panel/job', tabId: lastTab, onLoad: true }, last)).toMatchObject({
-        ok: true, data: { tabId: lastTab, card: { state: expect.any(String) } } });
-      expect(worker.tailorit.count(LOOKUP)).toBe(LOOKUP_ON_LOAD_LIMIT.count + 1);
+      expect((await read(held, true)).data).toMatchObject({ card: { state: expect.any(String) } });
+      expect(worker.tailorit.count(LOOKUP)).toBe(count * 2 + 1);
 
       // A private tab, or the disclosure not acknowledged as it reads now: no card, nothing asked.
       const quiet = await startTestWorker({ token: tokenRecord(), lookupOnLoad: true, disclosure: 1 });

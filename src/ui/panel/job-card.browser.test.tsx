@@ -10,7 +10,8 @@ import { COPY } from '../../shared/copy';
 import { authStatus, button, click, createFakeWorker, formPage, frameReport, jobCard, mount, PROFILE_SENTINELS, row,
   SEEN_AT_ONCE, settle, typeInto, unmountAll, type FakeWorker } from '../ui.testkit';
 import { adoptPageStyles } from '../page/styles';
-import { JobCard, ResumeLine, type JobCardProps } from './JobCard';
+import { JobCard, type JobCardProps } from './JobCard';
+import { ResumeCard, type CardTailoring } from './DocumentCards'; // 2026-12-06
 import { API9_COPY } from '../options/copy-api9'; // v3.0 X1-EXT
 import { Panel } from './Panel';
 
@@ -49,6 +50,14 @@ const openFolder = (root: ParentNode, folder: 'uploaded' | 'edited' | 'tailored'
 
 /** The answered card of `card`. */
 const answered = (card: Card) => card as Extract<Card, { state: 'answered' }>;
+
+/** 2026-12-06: the Resume card alone, with no tailoring under way. */
+const TAILORING: CardTailoring = { tabId: 5, view: null, clock: SEEN_AT_ONCE, start: () => undefined,
+  onTemplates: () => undefined, templates: {} };
+const resumeCard = (card: Card, props: Partial<Parameters<typeof ResumeCard>[0]> = {}) => mount(
+  <div className="tia-page"><ResumeCard card={answered(card)} tailoring={TAILORING} onOpen={() => undefined}
+    loadResumes={async () => []} chooseResume={() => undefined} {...props} /></div>);
+const changeOf = (root: ParentNode) => root.querySelector<HTMLButtonElement>('[data-job-action="change"]');
 
 afterEach(() => unmountAll());
 
@@ -149,24 +158,32 @@ describe('the job card in the side panel (v2)', () => {
     expect(cardOf(root)?.dataset.jobState).toBe('found');
   });
 
-  it('shows the résumé line before the first run, and leaves the résumé to its row once a run lists it (v4 ui)', async () => {
+  it('shows the Resume card under Autofill and Ask, folding, and keeps it once a run lists the résumé row (2026-12-06)', async () => {
     const worker = withForm();
     const root = await open(worker);
-    const line = root.querySelector<HTMLElement>('[data-job-resume]')!;
-    expect(line.querySelector('p')?.textContent).toBe(`${COPY.mainView.resume} Backend resume${COPY.job.preview.open}`
-      + `${COPY.tailor.edit}${COPY.job.change}`);
-    // Under Autofill and Ask custom question, outside the card.
-    expect(line.closest('[data-job-card]')).toBeNull();
-    expect(root.querySelector('.tia-cta')!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // A run that reported no résumé field keeps it; one that lists the résumé's row leaves it to the row.
-    await act(async () => worker.push({ v: 1, type: 'panel/update', tabId: 5, reports: [frameReport(0, { fields: [row('a')] })],
-      page: formPage({ letter: true }) }));
-    await settle();
-    expect(root.querySelector('[data-job-resume]')).not.toBeNull();
+    const card = root.querySelector<HTMLElement>('[data-doc-card="resume"]')!;
+    const head = card.querySelector<HTMLButtonElement>('[data-doc-toggle]')!;
+    expect([head.textContent, head.getAttribute('aria-expanded')]).toEqual([COPY.docCards.resume, 'true']);
+    expect(card.querySelector('[data-resume-label]')?.textContent).toBe('Backend resume');
+    // Preview, Edit and Download as icons alone: their words are their tooltips, their names what they act on.
+    const tools = [...card.querySelectorAll<HTMLButtonElement>('.tia-docrow__tools button')];
+    expect(tools.map((each) => [each.dataset.jobAction, each.dataset.tip, each.getAttribute('aria-label'),
+      each.textContent])).toEqual([
+      ['preview', COPY.docCards.preview, COPY.docCards.previewLabel(COPY.tailor.kinds.resume), ''],
+      ['edit', COPY.docCards.edit, COPY.docCards.editLabel(COPY.tailor.kinds.resume), ''],
+      ['download', COPY.docCards.download, COPY.docCards.downloadLabel(COPY.tailor.kinds.resume), '']]);
+    // Under Autofill and Ask custom question, outside the job card.
+    expect(card.closest('[data-job-card]')).toBeNull();
+    expect(root.querySelector('.tia-cta')!.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await click(head);
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    expect(card.querySelector('[data-resume-label]')).toBeNull();
+    await click(head);
+    // A run that lists the résumé's row keeps the card (its tailoring stays at hand).
     await act(async () => worker.push({ v: 1, type: 'panel/update', tabId: 5, reports: [frameReport(0, { fields: [
       row('cv', { kind: 'file', category: 'file.resume', label: 'Resume/CV' })] })], page: formPage({ letter: true }) }));
     await settle();
-    expect(root.querySelector('[data-job-resume]')).toBeNull();
+    expect(root.querySelector('[data-doc-card="resume"] [data-resume-label]')).not.toBeNull();
     expect(root.querySelector('li[data-field-key="cv"] button[data-action="preview"]')).not.toBeNull();
   });
   it('adds the job for the tab with "+ Add this job in one click", says what came of it, and reads the card again', async () => {
@@ -184,14 +201,12 @@ describe('the job card in the side panel (v2)', () => {
   it('lists the resumes on Change, keeps the one chosen for the tab, and reads the card again', async () => {
     const worker = withForm();
     const root = await open(worker);
-    await click(button(root, COPY.job.change));
+    await click(changeOf(root));
     expect(worker.sentOfType('panel/resumes')).toEqual([{ v: 1, type: 'panel/resumes', tabId: 5 }]);
-    // v1.5 X: in folders, the attached one's open (Edited: a built resume), the upload's folded until opened.
-    expect([...root.querySelectorAll<HTMLButtonElement>('[data-resume-choice=""]')]
-      .map((each) => each.getAttribute('aria-pressed'))).toEqual(['true']);
-    await openFolder(root, 'uploaded');
-    const choices = [...root.querySelectorAll<HTMLButtonElement>('[data-resume-choice=""]')];
-    expect(choices.map((each) => each.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    // 2026-12-06: the Resume card's search, one list in the folders' order (the upload, then the built resume), the
+    // attached one chosen.
+    const choices = [...root.querySelectorAll<HTMLElement>('[data-resume-choice=""]')];
+    expect(choices.map((each) => each.getAttribute('aria-selected'))).toEqual(['false', 'true']);
     expect(choices[0]!.textContent).toContain('Platform resume');
     await click(choices[0]);
     expect(worker.sentOfType('panel/setResume')).toEqual([{ v: 1, type: 'panel/setResume', tabId: 5, resumeId: 'resume-2' }]);
@@ -211,7 +226,7 @@ describe('the job card in the side panel (v2)', () => {
 });
 
 describe('the job card states (v2)', () => {
-  it('shows the tile, the company and its industry, "75%" with its tip, the title and "2 days ago · Remote, US" (v4 ui)', async () => {
+  it('shows the tile, the company and its industry, the title and "2 days ago · $150k - $185k/yr · Remote, US"', async () => {
     adoptPageStyles(document);
     const root = await drawCard(jobCard({ job: { ...JOB, industry: 'Software' } }));
     const card = cardOf(root)!;
@@ -222,19 +237,14 @@ describe('the job card states (v2)', () => {
     expect(getComputedStyle(card.querySelector('[data-job-industry]')!).color).toBe('rgb(102, 102, 102)');
     expect(card.querySelector('.tia-job__title')?.textContent).toBe('Senior Backend Engineer');
     expect(getComputedStyle(card.querySelector('.tia-job__title')!).fontWeight).toBe('800');
-    expect(card.querySelector('[data-job-meta]')?.textContent).toBe(`${COPY.mainView.ago(2)} · Remote, US`);
+    // 2026-12-06 (the owner's spec): the posting's date, its salary (TailorIT's text) and its location.
+    expect(card.querySelector('[data-job-meta]')?.textContent).toBe(`${COPY.mainView.ago(2)} · $150k - $185k/yr · Remote, US`);
     expect(COPY.mainView.ago(2)).toBe('2 days ago');
-    const ring = card.querySelector('[role="img"][data-job-match]')!;
-    expect(ring.getAttribute('aria-label')).toBe(COPY.job.matchLabel(75, COPY.job.bands.good));
-    expect(ring.getAttribute('data-match')).toBe('75');
-    expect(ring.textContent).toBe('75%');
-    // Its explanation is the black bubble, also its description.
-    const tip = card.querySelector<HTMLElement>('[role="tooltip"][data-match-tip]')!;
-    expect(tip.textContent).toBe(COPY.job.matchTip(9, 12));
-    expect(ring.getAttribute('aria-describedby')).toBe(tip.id);
-    expect(getComputedStyle(tip).backgroundColor).toBe('rgb(25, 25, 25)');
-    // D1: no chips, no warning, no resume or keywords in the card.
-    expect(card.querySelector('[data-job-applied], [data-job-warning], .tia-job__chip, [data-job-resume]')).toBeNull();
+    const unpaid = cardOf(await drawCard(jobCard({ job: { ...JOB, salary: null } })))!;
+    expect(unpaid.querySelector('[data-job-meta]')?.textContent).toBe(`${COPY.mainView.ago(2)} · Remote, US`);
+    // D1: no chips, no warning, no resume or keywords in the card; 2026-12-06: the match is the Resume card's.
+    expect(card.querySelector('[data-job-applied], [data-job-warning], .tia-job__chip, [data-job-resume], [data-job-match]'))
+      .toBeNull();
     expect(card.textContent).not.toContain(COPY.job.resumeReasons.application);
     // TailorIT names no industry: none, and nothing in its place.
     const plain = cardOf(await drawCard(jobCard()))!;
@@ -262,11 +272,11 @@ describe('the job card states (v2)', () => {
     expect(card.querySelector('[data-job-action]:not([data-job-action="another"])')).toBeNull();
     expect(card.querySelector('[data-job-match]')).toBeNull();
   });
-  it('says TailorIT does not have the job, with the "?" tile, and offers the Add pill where it can (v4 ui)', async () => {
+  it('offers only the Add pill for a job TailorIT does not have, where it can (2026-12-06, the owner\'s spec)', async () => {
     adoptPageStyles(document);
     const addable = cardOf(await drawCard(jobCard({ job: null, tracked: null, match: null })))!;
-    expect(addable.querySelector('.tia-job__tile')?.textContent).toBe('?');
-    expect(addable.querySelector('.tia-job__company')?.textContent).toBe(COPY.job.notFound);
+    expect(addable.querySelector('.tia-job, .tia-job__tile, .tia-job__company')).toBeNull();
+    expect(addable.textContent).toBe(COPY.mainView.addJob);
     const pill = addable.querySelector<HTMLButtonElement>('button.tia-addpill')!;
     expect([pill.textContent, pill.dataset.jobAction]).toEqual([COPY.mainView.addJob, 'add']);
     expect(COPY.mainView.addJob).toBe('Add This Job In One Click'); // v5 p1-panel: Title Case (PLAN decision 3)
@@ -278,31 +288,31 @@ describe('the job card states (v2)', () => {
     expect(addable.textContent).not.toContain(COPY.job.notFoundHelp);
     const elsewhere = cardOf(await drawCard(jobCard({ job: null, tracked: null, match: null, addable: false })))!;
     expect(elsewhere.querySelector('button.tia-addpill')).toBeNull();
-    expect(elsewhere.textContent).not.toContain(COPY.job.cannotAdd);
+    expect(elsewhere.textContent).toBe('');
     // A job TailorIT has is never offered again.
     expect(cardOf(await drawCard(jobCard()))!.querySelector('button.tia-addpill')).toBeNull();
   });
   it('says there is no resume to attach, and what came of an Add', async () => {
-    const line = await mount(<ResumeLine card={answered(jobCard({ resume: null, match: null }))} loadResumes={async () => []}
-      chooseResume={() => undefined} />);
-    expect(line.querySelector('[data-resume-label]')?.textContent).toBe(COPY.mainView.noResume);
+    const line = await resumeCard(jobCard({ resume: null, match: null }));
+    expect(line.querySelector('[data-resume-label]')?.textContent).toBe(COPY.docCards.noResume);
+    expect(line.querySelector('.tia-docrow__tools')).toBeNull();
     const card = cardOf(await drawCard(jobCard({ job: null, resume: null, match: null }), { outcome: 'not-allowed' }))!;
     expect(card.querySelector('[data-job-outcome]')?.textContent).toBe(COPY.job.addOutcomes['not-allowed']);
   });
   it('offers Change with no resume to attach, so one of the account’s resumes can be chosen', async () => {
     const choose = vi.fn();
-    const root = await mount(<ResumeLine card={answered(jobCard({ resume: null, match: null }))} chooseResume={choose}
-      loadResumes={async () => [{ id: 'resume-2', label: 'Platform resume', fileKind: 'docx', kind: 'uploaded', current: false }]} />);
-    const change = button(root, COPY.job.change)!;
+    const root = await resumeCard(jobCard({ resume: null, match: null }), { chooseResume: choose,
+      loadResumes: async () => [{ id: 'resume-2', label: 'Platform resume', fileKind: 'docx', kind: 'uploaded', current: false }] });
+    const change = changeOf(root)!;
     expect(change.getAttribute('aria-expanded')).toBe('false');
     await click(change);
-    expect(change.getAttribute('aria-expanded')).toBe('true');
+    // 2026-12-06: the search takes the name's place, its arrow the same action, open.
+    expect(changeOf(root)?.getAttribute('aria-expanded')).toBe('true');
     await click(root.querySelector('[data-resume-choice]'));
     expect(choose).toHaveBeenCalledWith('resume-2');
     // None in the account: the picker says so.
-    const empty = await mount(<ResumeLine card={answered(jobCard({ resume: null, match: null }))} loadResumes={async () => []}
-      chooseResume={() => undefined} />);
-    await click(button(empty, COPY.job.change));
+    const empty = await resumeCard(jobCard({ resume: null, match: null }));
+    await click(changeOf(empty));
     expect(empty.textContent).toContain(COPY.job.picker.empty);
   });
   it('drops the card read with the old connection the moment the worker says it changed, and reads both again', async () => {
@@ -339,9 +349,9 @@ describe('the job card states (v2)', () => {
   });
   it('says the resumes could not be read, and hands back TailorIT its choice from a chosen resume', async () => {
     const choose = vi.fn();
-    const failing = await mount(<ResumeLine card={answered(jobCard({ resume: { label: 'Backend resume', fileKind: 'pdf',
-      reason: 'chosen' } }))} loadResumes={async () => null} chooseResume={choose} />);
-    await click(button(failing, COPY.job.change));
+    const failing = await resumeCard(jobCard({ resume: { label: 'Backend resume', fileKind: 'pdf', reason: 'chosen' } }),
+      { loadResumes: async () => null, chooseResume: choose });
+    await click(changeOf(failing));
     expect(failing.textContent).toContain(COPY.job.picker.failed);
     await click(button(failing, COPY.job.picker.suggested));
     expect(choose).toHaveBeenCalledWith(null);
@@ -474,30 +484,45 @@ describe("the run buttons' line (the Phase F1 review, 7)", () => {
 });
 
 describe('the cover letter and the résumé in the review (Phase G; v4 ui: the rows’ Preview)', () => {
-  it('shows the cover-letter line where the form asks for one, until a run lists the letter’s row (v1.4 F)', async () => {
+  it('shows the Cover Letter card: open where the form asks for one, folded under "No Field Found" otherwise (2026-12-06)', async () => {
     const worker = withForm();
     worker.script.letter = { check: 'yours', write: 'written' };
     const root = await open(worker);
-    const line = root.querySelector<HTMLElement>('[data-job-letter]')!;
-    expect(line.querySelector('p')?.textContent).toBe(`${COPY.tailor.letter.label} ${COPY.tailor.letter.yours}`
-      + `${COPY.job.preview.open}${COPY.tailor.edit}`);
-    expect(line.querySelector('[data-tailor-action="coverLetter"]')?.textContent).toBe(COPY.tailor.start.coverLetter);
+    const card = root.querySelector<HTMLElement>('[data-job-letter]')!;
+    expect(card.dataset.letterField).toBe('asked');
+    expect(card.querySelector('[data-doc-toggle]')?.textContent).toBe(COPY.docCards.coverLetter);
+    expect(card.querySelector('.tia-doccard__lead')?.textContent).toBe(COPY.docCards.letterLead);
+    expect(card.querySelector('[data-letter-label]')?.textContent).toBe(COPY.docCards.letterStates.yours);
+    expect([...card.querySelectorAll<HTMLButtonElement>('.tia-docrow__tools button')].map((each) => each.dataset.jobAction))
+      .toEqual(['letter-preview', 'letter-edit', 'letter-download']);
+    const upload = card.querySelector<HTMLAnchorElement>('a[data-tailorit-link="cover-letters"]')!;
+    expect([upload.textContent, upload.target]).toEqual([COPY.docCards.uploadLetter, '_blank']);
+    expect(upload.href).toContain('/documents?tab=cover-letters');
+    expect(card.querySelector('[data-tailor-action="coverLetter"]')?.textContent).toBe(COPY.tailor.start.coverLetter);
     // Still no Write it now.
     expect(root.querySelector('[data-job-action="write-letter"], [data-job-docs]')).toBeNull();
+    // A run that lists the letter's row keeps the card.
     await act(async () => worker.push({ v: 1, type: 'panel/update', tabId: 5, reports: [frameReport(0, { fields: [
       row('letter', { kind: 'file', category: 'file.coverLetter', label: 'Cover letter' })] })],
     page: formPage({ letter: true }) }));
     await settle();
-    expect(root.querySelector('[data-job-letter]')).toBeNull();
+    expect(root.querySelector('[data-job-letter]')).not.toBeNull();
     unmountAll();
-    // A form that asks for no letter has no line; one with no letter yet says so, with no Preview or Edit.
+    // A form that asks for no letter: "No Field Found" on the folded card's head; opened, the same card.
     const plain = withForm();
     plain.script.pages.set(5, formPage());
-    expect((await open(plain)).querySelector('[data-job-letter]')).toBeNull();
+    const folded = (await open(plain)).querySelector<HTMLElement>('[data-job-letter]')!;
+    const head = folded.querySelector<HTMLButtonElement>('[data-doc-toggle]')!;
+    expect([folded.dataset.letterField, head.getAttribute('aria-expanded'), head.querySelector('[data-doc-aside]')?.textContent])
+      .toEqual(['none', 'false', COPY.docCards.noField]);
+    expect(folded.querySelector('.tia-doccard__body')).toBeNull();
+    await click(head);
+    expect(folded.querySelector('[data-letter-label]')?.textContent).toBe(COPY.docCards.letterStates.none);
     unmountAll();
+    // No letter yet: it says so, with no Preview, Edit or Download.
     const none = await open(withForm());
-    expect(none.querySelector('[data-job-letter] [data-letter-label]')?.textContent).toBe(COPY.tailor.letter.none);
-    expect(none.querySelector('[data-job-letter] [data-job-action="letter-preview"]')).toBeNull();
+    expect(none.querySelector('[data-job-letter] [data-letter-label]')?.textContent).toBe(COPY.docCards.letterStates.none);
+    expect(none.querySelector('[data-job-letter] .tia-docrow__tools')).toBeNull();
   });
 
   it('offers Preview on the cover-letter row when the fill attached a letter or TailorIT holds the person’s, Show always', async () => {
@@ -579,7 +604,6 @@ describe('the résumé’s choice after a run (v4 ui)', () => {
     worker.script.reports.set(5, [frameReport(0, { fields: [row('cv', { kind: 'file', category: 'file.resume',
       label: 'Resume/CV' })] })]);
     const root = await open(worker);
-    expect(root.querySelector('[data-job-resume]')).toBeNull();
     const change = root.querySelector<HTMLButtonElement>('li[data-category="file.resume"] button[data-action="change"]')!;
     expect([change.textContent, change.getAttribute('aria-expanded')]).toEqual([COPY.job.change, 'false']);
     await click(change);
@@ -628,17 +652,10 @@ describe('after a Submit, and the disclosure shown again (the v3 Phase 4 review)
     expect(worker.sentOfType('panel/retryApplied')).toEqual([{ v: 1, type: 'panel/retryApplied', tabId: 5 }]);
   });
 
-  it('says so when a job could not be chosen, or Apply without resume could not be kept', async () => {
+  it('says so when Apply without resume could not be kept', async () => {
     const worker = withForm();
-    worker.on('panel/chooseJob', () => ({ ok: false, error: 'expired' }));
     worker.on('panel/withoutResume', () => ({ ok: false, error: 'expired' }));
-    worker.on('panel/jobSearch', () => ({ ok: true, data: { outcome: 'found', items: [{ ref: 'j0', title: 'Backend',
-      company: 'Northwind', location: '' }] } }));
     const root = await open(worker);
-    await click(root.querySelector<HTMLButtonElement>('button[data-job-action="another"]')!);
-    await vi.waitFor(() => expect(root.querySelector('button[data-job-choice="j0"]')).not.toBeNull());
-    await click(root.querySelector<HTMLButtonElement>('button[data-job-choice="j0"]')!);
-    await vi.waitFor(() => expect(root.textContent).toContain(COPY.job.another.failed));
     await click(root.querySelector<HTMLButtonElement>('button[data-job-action="change"]')!);
     await vi.waitFor(() => expect(root.querySelector('button[data-resume-choice="without"]')).not.toBeNull());
     await click(root.querySelector<HTMLButtonElement>('button[data-resume-choice="without"]')!);
@@ -731,48 +748,43 @@ describe('the audit of 2026-11-06 (M1, m7, m8)', () => {
 });
 
 // ── v3.0 X1-EXT (autofill API 9) ──
-describe('v3.0 X1-EXT: the card’s lines about a closed posting, Report as closed, and a held job', () => {
+describe('v3.0 X1-EXT: the card’s lines about a closed posting and a held job', () => {
   const words = API9_COPY.card;
   const closedLine = (root: ParentNode) => root.querySelector<HTMLElement>('[data-job-closed]');
   const reportButton = (root: ParentNode) => root.querySelector<HTMLButtonElement>('[data-job-action="report-closed"]');
 
   it('says "This posting looks closed. Reported to TailorIT." once it went by itself, with no button', async () => {
-    const card = cardOf(await drawCard(jobCard({ closedSeen: true, reported: 'auto' }), { onReportClosed: () => undefined }))!;
+    const card = cardOf(await drawCard(jobCard({ closedSeen: true, reported: 'auto' })))!;
     expect(closedLine(card)?.textContent).toBe(`${words.looksClosed} ${words.reportedAuto}`);
     expect(closedLine(card)?.dataset.jobClosed).toBe('reported');
     expect(reportButton(card)).toBeNull();
   });
 
-  it('offers Report as closed after "This posting looks closed." when it did not go by itself (the setting off)', async () => {
-    const pressed: string[] = [];
-    const card = cardOf(await drawCard(jobCard({ closedSeen: true, reportable: true }),
-      { onReportClosed: () => void pressed.push('report') }))!;
+  // 2026-12-06 (the owner: "Remove `Not This Job?` and `Report as Closed`. If the job on link is expired, extension will
+  // report it automatically"): with the setting off, the card says what it saw and offers nothing to press.
+  it('says "This posting looks closed." alone when it did not go by itself, with no button', async () => {
+    const card = cardOf(await drawCard(jobCard({ closedSeen: true, reportable: true })))!;
     expect(closedLine(card)?.dataset.jobClosed).toBe('seen');
-    expect(closedLine(card)?.textContent).toContain(words.looksClosed);
-    await click(reportButton(card));
-    expect(pressed).toEqual(['report']);
-    expect(reportButton(card)?.textContent).toBe(words.report);
-    // While it is on its way.
-    const busy = cardOf(await drawCard(jobCard({ closedSeen: true, reportable: true }),
-      { onReportClosed: () => undefined, reporting: true }))!;
-    expect(reportButton(busy)?.disabled).toBe(true);
-    expect(reportButton(busy)?.textContent).toBe(words.reporting);
+    expect(closedLine(card)?.textContent).toBe(words.looksClosed);
+    expect(reportButton(card)).toBeNull();
+    expect(card.querySelector('button')).toBeNull();
   });
 
   it('says "You reported this posting as closed." for the person’s own report, with no button', async () => {
-    const card = cardOf(await drawCard(jobCard({ closedSeen: true, reported: 'person' }), { onReportClosed: () => undefined }))!;
+    const card = cardOf(await drawCard(jobCard({ closedSeen: true, reported: 'person' })))!;
     expect(closedLine(card)?.textContent).toBe(words.reportedYours);
     expect(reportButton(card)).toBeNull();
   });
 
-  it('offers Report as closed under the card for any open job it may, and never for a closed job or without `reportable`', async () => {
-    const open = cardOf(await drawCard(jobCard({ reportable: true }), { onReportClosed: () => undefined }))!;
-    expect(closedLine(open)).toBeNull();
-    expect(reportButton(open)?.className).toBe('tia-linkbutton');
-    expect(reportButton(cardOf(await drawCard(jobCard(), { onReportClosed: () => undefined }))!)).toBeNull();
-    expect(reportButton(cardOf(await drawCard(jobCard({ reportable: true, job: { ...JOB, closed: true } }),
-      { onReportClosed: () => undefined }))!)).toBeNull();
-    expect(reportButton(cardOf(await drawCard(jobCard({ reportable: true })))!)).toBeNull();
+  it('offers neither Report as closed nor "Not this job?" under any card (2026-12-06)', async () => {
+    for (const card of [jobCard({ reportable: true }), jobCard(), jobCard({ reportable: true, chosen: true }),
+      jobCard({ reportable: true, job: { ...JOB, closed: true } })]) {
+      const drawn = cardOf(await drawCard(card))!;
+      expect(closedLine(drawn)).toBeNull();
+      expect(reportButton(drawn)).toBeNull();
+      expect(drawn.querySelector('[data-job-action="another"], [data-another-job], .tia-job__foot')).toBeNull();
+      expect(drawn.textContent).not.toMatch(/Not this job|Report as closed/i);
+    }
   });
 
   it('says a held job is the person’s alone until approved', async () => {
@@ -781,32 +793,16 @@ describe('v3.0 X1-EXT: the card’s lines about a closed posting, Report as clos
     expect(cardOf(await drawCard(jobCard()))!.querySelector('[data-job-held]')).toBeNull();
   });
 
-  it('says what came of Report as closed, in TailorIT’s own words for its daily cap', async () => {
-    const limited = cardOf(await drawCard(jobCard({ reportable: true }), { onReportClosed: () => undefined,
-      reportOutcome: { outcome: 'limited', message: 'You can report up to 50 closed jobs a day.' } }))!;
-    expect(limited.querySelector('[data-report-outcome]')?.textContent).toBe('You can report up to 50 closed jobs a day.');
-    for (const outcome of ['closed', 'already-closed', 'not-allowed', 'private', 'not-connected', 'unavailable'] as const) {
-      const card = cardOf(await drawCard(jobCard({ reportable: true }), { onReportClosed: () => undefined,
-        reportOutcome: { outcome } }))!;
-      expect(card.querySelector('[data-report-outcome]')?.textContent, outcome).toBe(words.outcomes[outcome]);
-    }
-    const without = cardOf(await drawCard(jobCard(), { reportOutcome: { outcome: 'limited' } }))!;
-    expect(without.querySelector('[data-report-outcome]')?.textContent).toBe(words.outcomes.limited);
-    // 'reported': the card's own line says it.
-    expect(cardOf(await drawCard(jobCard(), { reportOutcome: { outcome: 'reported' } }))!
-      .querySelector('[data-report-outcome]')).toBeNull();
-  });
-
-  it('in the panel: Report as closed asks the worker for the tab, says what came of it and reads the card again', async () => {
-    const worker = withForm(jobCard({ closedSeen: true, reportable: true }));
-    worker.script.reportClosed = { outcome: 'limited', message: 'You can report up to 50 closed jobs a day.' };
-    const root = await open(worker);
-    expect(reads(worker, 'panel/job')).toBe(1);
-    await click(reportButton(root));
-    expect(worker.sentOfType('panel/reportClosed')).toEqual([{ v: 1, type: 'panel/reportClosed', tabId: 5 }]);
-    expect(root.querySelector('[data-report-outcome]')?.textContent).toBe('You can report up to 50 closed jobs a day.');
-    expect(reads(worker, 'panel/job')).toBe(2);
-  });
+  it('in the panel: a closed posting offers nothing to press, and the panel never asks to report it or to search jobs',
+    async () => {
+      const worker = withForm(jobCard({ closedSeen: true, reportable: true }));
+      const root = await open(worker);
+      expect(closedLine(root)?.textContent).toBe(words.looksClosed);
+      expect(reportButton(root)).toBeNull();
+      expect(root.querySelector('[data-job-action="another"]')).toBeNull();
+      expect(worker.sentOfType('panel/reportClosed')).toEqual([]);
+      expect(worker.sentOfType('panel/jobSearch')).toEqual([]);
+    });
 
   it('in the panel: reads the card again when the worker says what a card says of a closed posting changed', async () => {
     const worker = withForm(jobCard());

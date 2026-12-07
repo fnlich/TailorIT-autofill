@@ -127,15 +127,16 @@ test.describe('the automatic job adds (v3.9.1)', () => {
     await page.close();
   });
 
-  test('sends nothing with "Add new jobs I open to TailorIT automatically" off, shown in Options › Job postings', async ({
+  test('sends nothing with "Add new jobs I open to TailorIT automatically" off, shown in Settings › TailorIT', async ({
     extContext, connected: ext, routeLog }) => {
-    const options = await ext.page();
-    await options.reload();
-    const card = options.locator('[data-card="reports"]');
-    await expect(card.locator('h2')).toHaveText(V391_COPY.options.heading);
+    // 2026-12-06: the panel's Settings, Autofill Settings' TailorIT group (Options › Job postings until then).
+    const options = await ext.settings();
+    const card = options.locator('[data-setting-section="tailorit"]');
+    await expect(card.locator('h4')).toHaveText(COPY.settingsView.groups.tailorit);
+    await expect(card).toContainText(V391_COPY.options.toggle);
     const toggle = card.locator('input[data-setting="reports.newAuto"]');
     await expect(toggle).toBeChecked();
-    await shoot(options, 'options-job-postings', card);
+    await shoot(options, 'settings-tailorit', card);
     await toggle.click();
     await expect.poll(async () => (await ext.local())['reports:newAuto']).toBe(false);
     routeLog.serve(ROUTES);

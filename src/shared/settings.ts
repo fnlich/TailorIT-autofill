@@ -1,8 +1,8 @@
 /*
  * The settings schema and where they are kept. The worker reads and writes them; content scripts receive the part
- * they need with run/begin and never touch storage. Version 11 (v1.5 QX: the sequential auto-apply's `queue`; version
- * 10, v1.5 X: the extension's UI choices, `ui`) is stored under the same key; a version 1 to 10 value read there is
- * migrated (core/types/settings.ts migrateSettings, migrateSettingsV2 to migrateSettingsV10) and stored again.
+ * they need with run/begin and never touch storage. Version 12 (2026-12-06: the anonymous counters' opt-in gone;
+ * version 11, v1.5 QX: the sequential auto-apply's `queue`) is stored under the same key; a version 1 to 11 value read
+ * there is migrated (core/types/settings.ts migrateSettings, migrateSettingsV2 to migrateSettingsV11) and stored again.
  * The older versions' schemas, which only the worker reads, are in ./settings-stored.ts (the behaviour review of
  * 2026-11-06: kept out of the content script's bundle, and its budget).
  */
@@ -72,13 +72,12 @@ export const QueueSettingsSchema = z.strictObject({
 // end v1.5 QX
 
 export const SettingsSchema = z.strictObject({
-  version: z.literal(11),
+  version: z.literal(12),
   panel: z.enum(PANEL_PLACES),
   view: z.enum(PANEL_VIEWS),
   modes: ModesSchema,
   preapprovedConsent: Consents,
   llm: Llm,
-  telemetry: z.strictObject({ optIn: z.boolean() }),
   offerToSaveAnswers: z.boolean(),
   interpretations: Interpretations,
   ui: UiChoicesSchema, // v1.5 X

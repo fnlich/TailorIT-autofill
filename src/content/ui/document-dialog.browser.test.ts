@@ -164,6 +164,24 @@ describe('the preview dialog over the page (v1.5 X)', () => {
     expect(third.dialog.dialog.open).toBe(true);
   });
 
+  it('closes on a person\'s click outside it (on its backdrop), not on one inside it, nor on a page\'s click (2026-12-06)', async () => {
+    const { dialog } = preview();
+    const box = dialog.dialog.getBoundingClientRect();
+    // A page's untrusted click at the corner: nothing.
+    dialog.dialog.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 2, clientY: 2 }));
+    expect(dialog.dialog.open).toBe(true);
+    // A person's click inside the window, on its frame's edge: nothing.
+    const head = part(dialog, 'h2');
+    await trustedClick(dialog, head);
+    expect(dialog.dialog.open).toBe(true);
+    // A person's click on the backdrop, left of the window: it closes.
+    expect(box.left).toBeGreaterThan(4);
+    const host = dialog.host.getBoundingClientRect();
+    await userEvent.click(dialog.host, { force: true, position: { x: 2 - host.left, y: box.top + box.height / 2 - host.top } });
+    await dialog.closed;
+    expect([dialog.dialog.open, dialog.host.isConnected]).toEqual([false, false]);
+  });
+
   it('keeps Tab inside: the ×, the tabs, Open In A New Tab and the document, round', async () => {
     const { dialog } = preview();
     const root = rootOf(dialog);

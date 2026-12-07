@@ -2,19 +2,13 @@
  * The optional accessibility check (Phase 6; docs/design/runtime.md §12): @axe-core/playwright 4.13.0 over the report
  * page after a trap run (in TailorIT's look: its brand, Autofill, the progress and the field lists, v3 Phase 3; the
  * custom question's box opened, v4 ui), over the side panel's Settings view with a tooltip showing and its set-up view
- * with the disclosure unfolded (v4 ui), and over the options page with the anonymous counters showing,
- * none with a serious or critical violation; every fold is opened first, since axe skips a closed one (the Phase F1
- * review). v2: also the job card with its resume picker open, the custom question, and a problem strip.
- * Along the way it checks the counters end to end: opted in, a fill counts its fields with the
- * five fields and nothing else, and Clear empties them. The settings and the counts go back to their defaults
- * afterwards: the extension's context outlives this test.
+ * with the disclosure unfolded (v4 ui), and over the options page (its connection and Sign-up Information), none with a
+ * serious or critical violation; every fold is opened first, since axe skips a closed one (the Phase F1 review). v2:
+ * also the job card with its resume picker open, the custom question, and a problem strip.
+ * 2026-12-06 (the owner: the anonymous counters, "remove it completely"): a fill keeps no counts.
  */
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { TELEMETRY_FIELDS } from '../../src/core/telemetry/events';
-import { DEFAULT_SETTINGS } from '../helpers/settings.ts';
-import type { TelemetryAnswer } from '../../src/messaging/schemas';
-import { COPY } from '../../src/shared/copy';
 import { expect, test } from '../fixtures.ts';
 import { trap } from '../helpers/traps.ts';
 import { shownReports } from '../../src/ui/report/model';
@@ -35,42 +29,29 @@ async function seriousViolations(page: Page): Promise<Array<{ id: string; impact
 }
 
 test('the report page and the options page have no serious or critical accessibility violation', async ({ extContext, connected: ext, routeLog }) => {
-  await ext.data({ v: 1, type: 'settings/save', settings: { ...DEFAULT_SETTINGS, telemetry: { optIn: true } } });
-  try {
-    await ext.data({ v: 1, type: 'telemetry/clear' });
-    const served = trap('06');
-    routeLog.serve({ [served.url]: served.file });
-    const page = await extContext.newPage();
-    await page.goto(served.url);
-    const tabId = await ext.fill(page);
-    const report = await ext.settled(tabId);
-    expect(report.fields.length).toBeGreaterThan(0);
+  const served = trap('06');
+  routeLog.serve({ [served.url]: served.file });
+  const page = await extContext.newPage();
+  await page.goto(served.url);
+  const tabId = await ext.fill(page);
+  const report = await ext.settled(tabId);
+  expect(report.fields.length).toBeGreaterThan(0);
 
-    const panel = await ext.reportPage(tabId);
-    await panel.bringToFront();
-    // v4 ui (D8): every row but a blocked one.
-    await expect(panel.locator('li[data-field-key]')).toHaveCount(shownReports([report])[0]!.fields.length);
-    expect(await seriousViolations(panel), 'the report page').toEqual([]);
+  const panel = await ext.reportPage(tabId);
+  await panel.bringToFront();
+  // v4 ui (D8): every row but a blocked one.
+  await expect(panel.locator('li[data-field-key]')).toHaveCount(shownReports([report])[0]!.fields.length);
+  expect(await seriousViolations(panel), 'the report page').toEqual([]);
 
-    // The fill was counted: exactly the five fields and a count per entry.
-    const { counts } = await ext.data<TelemetryAnswer>({ v: 1, type: 'telemetry/get' });
-    expect(counts.length).toBeGreaterThan(0);
-    for (const count of counts) expect(Object.keys(count).sort()).toEqual([...TELEMETRY_FIELDS, 'count'].sort());
-    expect(counts.every((count) => count.platform === 'lever')).toBe(true);
+  // 2026-12-06: the anonymous counters are gone; a fill keeps no counts.
+  expect(Object.keys(await ext.local())).not.toContain('telemetry:v1');
 
-    const options = await extContext.newPage();
-    await options.goto(ext.url('options.html'));
-    await expect(options.locator('[data-telemetry="counts"]')).toBeVisible();
-    await expect(options.locator('a[data-telemetry-export]')).toHaveAttribute('download', COPY.options.telemetry.exportName);
-    expect(await seriousViolations(options), 'the options page').toEqual([]);
-
-    await options.getByRole('button', { name: COPY.options.telemetry.clear, exact: true }).click();
-    await expect(options.locator('[data-telemetry="empty"]')).toBeVisible();
-    expect((await ext.data<TelemetryAnswer>({ v: 1, type: 'telemetry/get' })).counts).toEqual([]);
-  } finally {
-    await ext.data({ v: 1, type: 'telemetry/clear' }).catch(() => undefined);
-    await ext.data({ v: 1, type: 'settings/save', settings: DEFAULT_SETTINGS });
-  }
+  // The options page keeps the connection and Sign-up Information, and has no serious violation.
+  const options = await extContext.newPage();
+  await options.goto(ext.url('options.html'));
+  await expect(options.locator('[data-card="signup"]')).toBeVisible();
+  await expect(options.locator('[data-telemetry]')).toHaveCount(0);
+  expect(await seriousViolations(options), 'the options page').toEqual([]);
 });
 
 test('the side panel’s Settings view, a tooltip and its set-up view have no serious or critical accessibility violation (v4 ui)', async ({ extContext, connected: ext, routeLog }) => {
@@ -123,8 +104,9 @@ test('the report page with the job card, its resume picker, the custom question 
   await ext.frameWithForm(tabId);
   const panel = await ext.reportPage(tabId);
   await expect(panel.locator('[data-job-card]')).toHaveAttribute('data-job-state', 'found');
-  await panel.getByRole('button', { name: COPY.job.change, exact: true }).click();
-  await expect(panel.locator('[data-resume-choice=""]').first()).toBeVisible();
+  // 2026-12-06: the Resume card's search, open: the combobox and its list.
+  await panel.locator('button[data-job-action="change"]').click();
+  await expect(panel.locator('[role="option"][data-resume-choice=""]').first()).toBeVisible();
   expect(await seriousViolations(panel), 'the report page with the job card').toEqual([]);
   try {
     // TailorIT now speaks another version: the connection line becomes a problem strip with its settings link.

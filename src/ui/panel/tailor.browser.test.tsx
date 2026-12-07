@@ -88,7 +88,8 @@ describe('the job card’s tailoring (v1.4 F)', () => {
     const root = await open(worker);
     await moved(worker, { state: 'done', kind: 'coverLetter', title: 'Northwind - Senior Backend Engineer', letter: true,
       score: null, scoreBefore: null });
-    expect(root.querySelector('[data-job-letter] [data-letter-label]')?.textContent).toBe(WORDS.letter.tailored);
+    expect(root.querySelector('[data-job-letter] [data-letter-label]')?.textContent)
+      .toBe(COPY.docCards.letterStates.written);
     expect(rowOf(root, 'coverLetter').querySelector('[data-tailor-done]')?.textContent)
       .toBe(`${WORDS.done('Northwind - Senior Backend Engineer')} · ${WORDS.letterWritten}`);
     await click(root.querySelector('[data-job-letter] button[data-job-action="letter-edit"]'));
@@ -173,29 +174,35 @@ describe('TailorIT’s words when its AI refuses (v2.0 fix wave, REQ-1)', () => 
 });
 // ── end v2.0 fix wave ──
 
-describe('the templates in the panel’s Settings view (v1.4 F, PLAN decision 18)', () => {
-  it('reads them, saves the two choices alone, and shows what was saved', async () => {
+describe('the default templates, in Settings › Autofill Information › Cover Letter & Resume (v1.4 F; 2026-12-06)', () => {
+  it('shows each as a picture, the profile’s chosen, and saves a new choice with Update as the default', async () => {
     const worker = withForm();
+    worker.on('panel/saveProfile', () => ({ ok: true, data: { outcome: 'saved', revision: 2, flaggedLines: [] } }));
     const root = await open(worker);
     await click(root.querySelector('button[data-panel-settings]'));
+    // No templates section of its own in Settings any more.
+    expect(root.querySelector('[data-settings-documents]')).toBeNull();
+    await click(root.querySelector('button[data-open-profile]'));
     await settle();
-    const fields = root.querySelector<HTMLElement>('[data-settings-documents] [data-documents="ready"]')!;
-    const select = (kind: string) => fields.querySelector<HTMLSelectElement>(`[data-template-field="${kind}"] select`)!;
-    expect([...select('resume').options].map((option) => option.textContent))
-      .toEqual([COPY.documents.ownTemplate, 'Slate', 'Double Column']);
-    expect([...select('coverLetter').options].map((option) => option.textContent))
-      .toEqual([COPY.documents.noTemplate, COPY.documents.system('Classic'), 'My letter']);
-    const save = fields.querySelector<HTMLButtonElement>('button[data-action="save-documents"]')!;
-    expect(save.disabled).toBe(true);
-    await act(async () => {
-      select('resume').value = 'double-column';
-      select('resume').dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(save.disabled).toBe(false);
-    await click(save);
-    expect(worker.sentOfType('panel/documents').at(-1)).toEqual({ v: 1, type: 'panel/documents',
-      save: { resumeTemplateId: 'double-column', coverLetterTemplateId: null } });
-    expect(fields.querySelector('[data-documents-note]')?.textContent).toBe(COPY.documents.saved);
-    expect(select('resume').value).toBe('double-column');
+    await click(root.querySelector('[data-info-tab="documents"]'));
+    const gallery = (kind: string) => root.querySelector<HTMLElement>(`[data-template-gallery="${kind}"]`)!;
+    expect([...gallery('resume').querySelectorAll('.tia-gallery__name')].map((name) => name.textContent))
+      .toEqual([COPY.profile.templateOwn, 'Slate', 'Double Column']);
+    expect([...gallery('coverLetter').querySelectorAll('.tia-gallery__name')].map((name) => name.textContent))
+      .toEqual([COPY.profile.templateNone, 'Classic', 'My letter']);
+    // 2026-12-06: the pictures (TailorIT's own images): a system letter by its name ("Classic" is none of TailorIT's ten,
+    // so a blank page), a person's own one for them all.
+    const thumbs = (kind: string) => [...gallery(kind).querySelectorAll<HTMLElement>('canvas.tia-thumb')]
+      .map((thumb) => thumb.dataset.thumb);
+    expect(thumbs('resume')).toEqual(['resume-own', 'resume-one-column-slate', 'resume-double-column']);
+    expect(thumbs('coverLetter')).toEqual(['letter-none', 'blank', 'letter-yours']);
+    await click(gallery('resume').querySelector('[data-template-choice="double-column"] input'));
+    expect(gallery('resume').querySelector('[data-chosen]')?.getAttribute('data-template-choice')).toBe('double-column');
+    // Nothing is saved on its own: Update saves it with the profile.
+    expect(worker.sentOfType('panel/documents').filter((message) => message.save !== undefined)).toEqual([]);
+    await click(root.querySelector('button[data-profile-save]'));
+    const sent = worker.sentOfType('panel/saveProfile').at(-1)!;
+    expect((sent.profile as { documents: Record<string, unknown> }).documents)
+      .toMatchObject({ resumeTemplateId: 'double-column', coverLetterTemplateId: null });
   });
 });

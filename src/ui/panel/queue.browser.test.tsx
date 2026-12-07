@@ -15,9 +15,8 @@ import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { COPY } from '../../shared/copy';
 import { adoptPageStyles } from '../page/styles';
-import { Options } from '../options/Options';
 import {
-  button, click, createFakeWorker, manualClock, mount, queueItem, queueStatus, SEEN_AT_ONCE, settle, typeInto,
+  click, createFakeWorker, manualClock, mount, queueItem, queueStatus, SEEN_AT_ONCE, settle, typeInto,
   unmountAll, type FakeWorker,
 } from '../ui.testkit';
 import { Panel } from './Panel';
@@ -315,43 +314,37 @@ describe('the Queue tab (v1.5 QX)', () => {
   });
 });
 
-describe('the settings’ layout (v1.5 QX, PLAN decision 10)', () => {
-  /** The rows a group's cards sit on: their tops, deduplicated. */
-  const rowsOf = (group: Element) => [...new Set([...group.querySelectorAll('.tia-radiocard')]
-    .map((card) => Math.round(card.getBoundingClientRect().top)))];
-
-  it('puts the panel’s Settings in the owner’s order: All Settings top right, the connection, Autofill Information, (jr6) Sign-up Information, Documents, Queue, Autofill', async () => {
+describe('the settings’ layout (v1.5 QX, PLAN decision 10; 2026-12-06: rows of switches and boxes)', () => {
+  it('puts the panel’s Settings in the owner’s order: the connection, Autofill Information, Autofill Settings, Queue Settings', async () => {
     const root = await open(createFakeWorker());
     await click(root.querySelector('button[data-panel-settings]'));
     const settings = root.querySelector<HTMLElement>('[data-settings-view]')!;
-    const all = settings.querySelector<HTMLElement>('a[data-open-settings]')!;
-    const head = settings.querySelector('.tia-settings__head')!;
-    expect(all.parentElement).toBe(head);
-    expect(Math.round(all.getBoundingClientRect().right)).toBeGreaterThan(Math.round(head.getBoundingClientRect().right) - 20);
-    expect([...settings.querySelectorAll<HTMLElement>('[data-settings-section]')].map((each) => each.dataset.settingsSection))
-      .toEqual(['connection', 'autofill-info', 'signup', 'documents', 'queue', 'autofill']);
-    expect(settings.querySelector('[data-settings-section="connection"]')?.textContent).toBe(COPY.panel.connectedAs('Morgan Lee'));
+    // No All Settings link: every setting is here.
+    expect(settings.querySelector('a[data-open-settings]')).toBeNull();
+    expect([...settings.querySelectorAll<HTMLElement>('.tia-settings__body > [data-settings-section]')]
+      .map((each) => each.dataset.settingsSection)).toEqual(['connection', 'autofill-info', 'autofill', 'queue']);
+    const connection = settings.querySelector('[data-settings-section="connection"]')!;
+    expect(connection.querySelector('.tia-connection')?.textContent).toBe(COPY.settingsView.connectedWith('Morgan Lee'));
+    expect(connection.querySelector('button[data-action="disconnect"]')?.textContent).toBe(COPY.settingsView.disconnect);
     expect([...settings.querySelectorAll('[data-settings-section] > h3')].map((title) => title.textContent))
-      .toEqual([COPY.settingsView.signUp, COPY.documents.title, COPY.settingsView.queue, COPY.settingsView.autofill]);
+      .toEqual([COPY.settingsView.autofill, COPY.settingsView.queue]);
   });
 
-  it('lays each radio group out side by side, two to a row (2 x 2 for more), the skip rules one per line', async () => {
+  it('draws a Manual/Auto choice on one line: its name left, the hand, the switch and the robot right', async () => {
     const root = await open(createFakeWorker());
     await click(root.querySelector('button[data-panel-settings]'));
-    const group = (name: string) => root.querySelector(`[data-setting-group="${name}"]`)!;
-    // Two choices: one row.
-    for (const name of ['queue.autofillOnOpen', 'modes.afterPageTurn', 'modes.submit', 'view']) {
-      expect([name, rowsOf(group(name)).length]).toEqual([name, 1]);
+    for (const name of ['modes.afterPageTurn', 'modes.next', 'modes.submit', 'queue.autofillOnOpen']) {
+      const group = root.querySelector(`[data-setting-group="${name}"]`)!;
+      const row = group.getBoundingClientRect();
+      const label = group.querySelector('.tia-setrow__name')!.getBoundingClientRect();
+      const toggle = group.querySelector('.tia-modeswitch')!.getBoundingClientRect();
+      // One line: the name and the switch overlap vertically, the switch at the row's right.
+      expect([name, label.bottom > toggle.top && toggle.bottom > label.top]).toEqual([name, true]);
+      expect([name, label.right <= toggle.left]).toEqual([name, true]);
+      expect([name, Math.round(row.right - toggle.right) <= 1]).toEqual([name, true]);
     }
-    // Five choices: two to a row, three rows; the two of a row side by side, as wide.
-    const times = group('modes.notifications');
-    expect(rowsOf(times)).toHaveLength(3);
-    const [first, second] = [...times.querySelectorAll('.tia-radiocard')].map((card) => card.getBoundingClientRect());
-    expect(first!.top).toBe(second!.top);
-    expect(first!.right).toBeLessThan(second!.left);
-    expect(Math.round(first!.width)).toBe(Math.round(second!.width));
-    // The skip rules: a box per line.
-    expect(rowsOf(group('modes.agentSkip'))).toHaveLength(3);
+    // The skip rules: a box each.
+    expect(root.querySelectorAll('.tia-setrow--rules input[type="checkbox"]')).toHaveLength(3);
   });
 
   it('keeps the queue’s fields in the draft until Save, and refuses seconds out of bounds', async () => {
@@ -373,7 +366,10 @@ describe('the settings’ layout (v1.5 QX, PLAN decision 10)', () => {
     expect(acceleration.getAttribute('aria-invalid')).toBe('true');
     expect(root.querySelector('[data-setting-group="queue.accelerationSec"] [role="alert"]')?.textContent)
       .toBe(COPY.options.queue.invalid.accelerationSec);
-    await click(root.querySelector('input[data-setting="queue.autofillOnOpen.manual"]'));
+    // 2026-12-06: Autofill when a queued tab opens is a switch (on is Auto).
+    const onOpen = root.querySelector<HTMLInputElement>('input[data-setting="queue.autofillOnOpen"]')!;
+    expect([onOpen.getAttribute('role'), onOpen.checked]).toEqual(['switch', true]);
+    await click(onOpen);
     const tabsOpen = root.querySelector<HTMLSelectElement>('select[data-setting="queue.maxOpenTabs"]')!;
     await act(async () => {
       tabsOpen.value = '3';
@@ -385,23 +381,6 @@ describe('the settings’ layout (v1.5 QX, PLAN decision 10)', () => {
       autofillOnOpen: 'manual', maxOpenTabs: 3 } });
   });
 
-  it('gives Options a Queue card between Documents and Modes, its radio groups side by side too', async () => {
-    adoptPageStyles(document);
-    const worker = createFakeWorker();
-    const root = await mount(<Options platform={worker.platform} />);
-    await settle();
-    // jr6: Sign-up Information right after the connection, as the panel's Settings orders it.
-    expect([...root.querySelectorAll<HTMLElement>('[data-card]')].map((card) => card.dataset.card).slice(1, 5))
-      .toEqual(['signup', 'documents', 'queue', 'modes']);
-    const card = root.querySelector('[data-card="queue"]')!;
-    expect(card.querySelector('.tia-card__head [role="tooltip"]')?.textContent).toBe(COPY.options.queue.intro);
-    expect(rowsOf(card.querySelector('[data-setting-group="queue.autofillOnOpen"]')!)).toHaveLength(1);
-    expect(rowsOf(root.querySelector('[data-card="modes"] [data-setting-group="modes.notifications"]')!)).toHaveLength(3);
-    // A choice saves at once, as every Options choice does.
-    await click(card.querySelector('input[data-setting="queue.autofillOnOpen.manual"]'));
-    expect(worker.sentOfType('settings/save').at(-1)!.settings).toMatchObject({ queue: { autofillOnOpen: 'manual' } });
-    expect(button(root, WORDS.start)).toBeNull();
-  });
 });
 
 // ── v2.0 P9 (autofill API 8; docs/design/v2.0/09-extension-api8.md) ──

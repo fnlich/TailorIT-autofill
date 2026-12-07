@@ -20,7 +20,7 @@
  * replaces the one open. None in a hidden tab (the worker falls back). Every control takes trusted clicks only, each
  * counted once that control has been seen without a break for CONTROL_SEEN_MS (visible.ts), the sidebar's rule: a
  * page cannot press Continue or switch a tab for the person, nor harvest a click aimed at its own decoy. Escape (the
- * dialog's own trusted cancel) closes it; Tab and Shift+Tab cycle inside it; the focus starts on the close × (the
+ * dialog's own trusted cancel) closes it, and (2026-12-06) a trusted click on the dimmed page around it; Tab and Shift+Tab cycle inside it; the focus starts on the close × (the
  * confirm: Cancel) and goes back where it was when the dialog closes (the dialog's own restoring).
  * Nothing is stored or logged but value-free codes; the file's name is the person's own, shown in the closed root.
  */
@@ -216,6 +216,16 @@ function frame(doc: Document, options: DialogBase, kind: 'preview' | 'confirm', 
     if (event.isTrusted) finish();
   });
   dialog.addEventListener('close', finish);
+  // 2026-12-06 (the owner: "all Dialog … will be removed if the other area except dialog is clicked"): a trusted click
+  // on the dimmed page around the window (the ::backdrop, whose clicks Chrome gives the dialog itself, outside its box)
+  // closes it, as the close × does. A page cannot make one.
+  dialog.addEventListener('click', (event) => {
+    if (!event.isTrusted || event.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) {
+      finish();
+    }
+  });
   dialog.addEventListener('keydown', (event) => {
     if (event.key !== 'Tab') return;
     const order = [...controls, ...dialog.querySelectorAll('iframe')].filter((each) => !each.closest('[hidden]'));
