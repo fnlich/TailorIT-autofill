@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { InstantSchema } from './common';
 
 // The resumes the extension may attach (GET /api/autofill/resumes) and the file it uploads into a form
-// (GET /api/autofill/resumes/:id/file, which answers the bytes themselves, not JSON).
+// (GET /api/autofill/resumes/:id/file, which answers the bytes themselves, not JSON). What a resume says of the
+// person's roles and skills (GET /api/autofill/resumes/:id/facts) is AutofillResumeFacts, in profile.ts beside the
+// profile's experience it fills (profile.ts imports this file, so the schema cannot live here).
 
 export const AUTOFILL_RESUME_KINDS = ['built', 'uploaded'] as const;
 export type AutofillResumeKind = (typeof AUTOFILL_RESUME_KINDS)[number];

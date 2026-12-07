@@ -16,11 +16,12 @@
  * - Update (the save) sits at the dialog's foot for every category but Sign-up Information; a save with problems opens
  *   the first problem's category, and each category with a problem carries a dot.
  * - The roles' summaries and the skills come from the resume chosen ("Summary of each Work Experience and skills will
- *   be fetched from selected resume"): panel/resumeFacts (TailorIT's GET /profile/seed for that resume) as the dialog
+ *   be fetched from selected resume"): panel/resumeFacts (2026-12-07: TailorIT's GET /resumes/:id/facts) as the dialog
  *   opens, into the empty descriptions and an empty skills line; Fill From Resume, and a resume chosen to attach, put
  *   them over what is there. A role is matched by its company and title (else its company and start); one the profile
- *   lacks is added. Nothing is saved until Update. A TailorIT that keeps that read to its own Settings page answers 403,
- *   said as such.
+ *   lacks is added. Nothing is saved until Update. A 403 is said as such. 2026-12-07 (the owner: "so user don't need to
+ *   fill this work experience summary"): a role's summary is optional, as its note says: each application fills it
+ *   from the resume it attaches for that job (core/profile/resume-summaries.ts).
  *
  * - Reading: panel/profile, answered by the worker from TailorIT (GET /profile, and the sensitive part only where the
  *   connection may read it). A refusal says why, with Try again.
@@ -870,7 +871,7 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
                       <Dates path={['experience', at]} entry={entry} edit={edit} problem={problem}
                         nowLabel={FIELDS.workingNow} />
                       <Text label={FIELDS.description} multiline rows={4} value={entry.description}
-                        {...bind<string>(['experience', at, 'description'])} />
+                        help={WORDS.summaryHelp} {...bind<string>(['experience', at, 'description'])} />
                     </Entry>
                   ))}
                   <button type="button" className="tia-button" data-profile-add="experience"

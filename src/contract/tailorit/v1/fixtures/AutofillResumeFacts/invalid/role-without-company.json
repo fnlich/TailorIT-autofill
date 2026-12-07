@@ -1,0 +1,21 @@
+{
+  "resumeId": "c5a3e1f0-6b2d-4c8e-9f17-2a4b6d8e0c13",
+  "experience": [
+    {
+      "id": "exp-1",
+      "company": "",
+      "title": "Senior Software Engineer",
+      "location": {
+        "city": "Austin",
+        "region": "TX",
+        "country": "US"
+      },
+      "startDate": "2021-06",
+      "endDate": null,
+      "current": true,
+      "description": "Lead the ingestion platform team of five."
+    }
+  ],
+  "skills": [],
+  "fromAi": false
+}

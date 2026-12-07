@@ -61,6 +61,7 @@ import {
 import {
   AutofillProfileEnvelopeSchema,
   AutofillProfileSchema,
+  AutofillResumeFactsSchema,
   AutofillSeedQuerySchema,
   AutofillSeedSchema,
   AutofillSensitiveEnvelopeSchema,
@@ -115,6 +116,7 @@ export const AUTOFILL_CONTRACT_SCHEMAS = {
   PutAutofillProfileResponse: PutAutofillProfileResponseSchema,
   AutofillSeedQuery: AutofillSeedQuerySchema,
   AutofillSeed: AutofillSeedSchema,
+  AutofillResumeFacts: AutofillResumeFactsSchema,
   AutofillLookupRequest: AutofillLookupRequestSchema,
   AutofillLookupResponse: AutofillLookupResponseSchema,
   AutofillAddJobRequest: AutofillAddJobRequestSchema,
@@ -420,6 +422,17 @@ export const AUTOFILL_ROUTES = [
     request: null,
     status: 200,
     response: null,
+    accepted: null,
+  },
+  // Additive within API 10: what a resume says of the person's roles and skills, for a form's role summaries.
+  {
+    method: 'GET',
+    path: '/api/autofill/resumes/:id/facts',
+    caller: 'either',
+    scope: 'resumes:read',
+    request: null,
+    status: 200,
+    response: 'AutofillResumeFacts',
     accepted: null,
   },
   {

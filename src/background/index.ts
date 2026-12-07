@@ -67,6 +67,7 @@ import { createDocumentDialogs } from './document-dialog'; // v1.5 X
 import { fillsFromProfileOnly, latestReport, saysNoAi } from '../shared/report';
 import { SIGNUP_SECTION } from '../shared/sidebar';
 import { createResumeChooser } from './resume-choice';
+import { createResumeRoles } from './resume-roles';
 import { createResumeTransfer } from './resume-transfer';
 import { createRouter, type ContentChannel } from './router';
 import { beginRun, keyFitsFrame, RUN_BEGIN_LIMIT } from './run-begin';
@@ -85,6 +86,7 @@ import { createSites, RECOGNISED_LIMIT } from './sites';
 import { systemTimers, type Timers } from './timers';
 import { bundledVocab } from './vocab';
 import { createEngineService, type EngineService } from './engine/service';
+import { pageSearchOf, type FrameScripting } from './engine/page-search';
 import type { EngineHandlerDeps } from './engine/handlers';
 import { ENGINE_PORT } from './engine/wire';
 import { createCaptureWorkerPlatform, createClosedScripting } from '../platform/chrome';
@@ -366,6 +368,8 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   // mid-run applies to every file not uploaded yet).
   const chooseResume = createResumeChooser({ runs, server, profiles: profileCache, generation: () => keeper.generation,
     chosen: (tabId) => jobs.chosen(tabId), chosenJob: (tabId, applicationKey) => jobs.chosenJob(tabId, applicationKey) });
+  // 2026-12-07: the roles of the resume a run attaches, whose summaries the run fills (the planner's and the engine's).
+  const resumeRoles = createResumeRoles({ runs, server, generation: () => keeper.generation });
   // The LLM steps' tasks on TailorIT (Phase 4), shared by every run; each run keeps its own questions (ai-tasks.ts).
   const aiTasks = createAiTasks({ server, timers, now });
   // The accepted-match cache (Phase 6): storage.session, in memory, sealed under the session's secret; a match goes in
@@ -374,7 +378,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   const accepts = createAcceptBook(matchCache);
   // Cover letters (Phase G): a run asks TailorIT for its letter once (cover-letters.ts), and the resume port sends it.
   const letters = { server, timers, now };
-  const planner = createPlanner({ runs, profiles: profileCache, settings, core, chooseResume, ai: aiTasks,
+  const planner = createPlanner({ runs, profiles: profileCache, settings, core, chooseResume, resumeRoles, ai: aiTasks,
     aiTaskIds: runStates, cache: matchCache, accepts, letters, now, knownForms, timers,
     withoutResume: (tabId, applicationKey) => jobs.without(tabId, applicationKey),
     // v5 p2-stream: a run's frame is told when its AI answers come in (plan/ready).
@@ -806,6 +810,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   };
   // The autofill engine: the reference's site fillers (engine/README.md), begun as run/begin begins a content script's
   // run, answered by the planner under that run, its files and searches from TailorIT and the site.
+  const frameScripting: FrameScripting = createClosedScripting<unknown[]>();
   engineService = createEngineService({
     scripting: platform.scripting,
     session,
@@ -825,9 +830,12 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     letters,
     countryName: (alpha2) => countryNameOf(core, alpha2),
     chooseResume,
+    resumeRoles,
     putReport: (message, from) => reports.put(message, from),
     ...(options.engineReference === undefined ? {} : { reference: options.engineReference }),
     search: { fetch: (input, init) => fetch(input, init), timers },
+    // 2026-12-07: Rippling's Google Places and a site's same-origin search, made in the frame that asked.
+    pageSearch: (from) => pageSearchOf(frameScripting, from),
   });
   const ownId = platform.runtime.id;
   const ownPagesPrefix = platform.runtime.getURL('/');

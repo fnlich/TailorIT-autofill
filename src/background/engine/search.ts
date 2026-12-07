@@ -154,26 +154,64 @@ export interface SearchDeps {
   timers: Timers;
 }
 
-async function fetchOptions(deps: SearchDeps, request: { url: string; headers: Record<string, string> }):
-  Promise<string[] | null> {
-  const controller = new AbortController();
-  const cancelTimer = deps.timers.after(SEARCH_TIMEOUT_MS, () => controller.abort());
+/** What the frame that asked can search itself (page-search.ts, 2026-12-07): Google's Places with the page's own key,
+ *  and a GET on the page's own origin with its cookies. */
+export interface PageSearch {
+  /** The asking frame's origin ('' when unknown). */
+  origin: string;
+  places(input: string): Promise<string[] | null>;
+  fetchText(url: string, headers: Record<string, string>): Promise<string | null>;
+}
+
+/** Google's Places prediction request, as Rippling's Location filler reads it from the page
+ *  (rippling/location-operation.js GOOGLE_PLACES_PREDICTIONS_PATH: /maps/api/place/js/...GetPredictionsJson). */
+export function isPlacesPredictions(url: string): boolean {
   try {
-    const response = await deps.fetch(request.url, { method: 'GET', headers: request.headers, credentials: 'omit',
-      signal: controller.signal, redirect: 'follow' });
-    if (!response.ok) return null;
-    const raw = await response.text();
-    if (raw.length > MAX_SEARCH_BYTES) return null;
-    return optionTexts(JSON.parse(raw));
+    const address = new URL(url);
+    return address.hostname === 'maps.googleapis.com'
+      && /^\/maps\/api\/(?:place\/)?js\/AutocompletionService\.GetPredictionsJs(?:on)?$/.test(address.pathname);
   } catch {
-    return null;
-  } finally {
-    cancelTimer();
+    return false;
   }
 }
 
+const parsedOptions = (raw: string | null): string[] | null => {
+  if (raw === null || raw.length > MAX_SEARCH_BYTES) return null;
+  try {
+    return optionTexts(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+};
+
+/** The search's options: the worker's own GET first; where that fails and the search is on the asking page's own
+ *  origin, the frame's (its cookies: SmartRecruiters' City search, 2026-12-07). */
+async function fetchOptions(deps: SearchDeps, request: { url: string; headers: Record<string, string> },
+  page?: PageSearch): Promise<string[] | null> {
+  const controller = new AbortController();
+  const cancelTimer = deps.timers.after(SEARCH_TIMEOUT_MS, () => controller.abort());
+  let own: string[] | null = null;
+  try {
+    const response = await deps.fetch(request.url, { method: 'GET', headers: request.headers, credentials: 'omit',
+      signal: controller.signal, redirect: 'follow' });
+    own = response.ok ? parsedOptions(await response.text()) : null;
+  } catch {
+    own = null;
+  } finally {
+    cancelTimer();
+  }
+  if (own !== null || page === undefined || page.origin === '') return own;
+  let sameOrigin = false;
+  try {
+    sameOrigin = new URL(request.url).origin === page.origin;
+  } catch {
+    sameOrigin = false;
+  }
+  return sameOrigin ? parsedOptions(await page.fetchText(request.url, request.headers)) : null;
+}
+
 /** resolveAutofillOperation's answer for one operation (the reference's `{ operation, result }`). */
-export async function resolveOperation(deps: SearchDeps, operation: unknown):
+export async function resolveOperation(deps: SearchDeps, operation: unknown, page?: PageSearch):
   Promise<{ operation: unknown; result: OperationResult }> {
   const failure: OperationResult = { action: 'RETRYABLE_FAILURE', selected_values: [] };
   if (operation === null || typeof operation !== 'object') return { operation, result: failure };
@@ -189,10 +227,24 @@ export async function resolveOperation(deps: SearchDeps, operation: unknown):
       : { action: 'SELECT_OPTIONS', selected_values: [chosen] } };
   }
   let searched = false;
+  const schema = record.search_request_schema;
+  const schemaUrl = schema !== null && typeof schema === 'object' ? text((schema as Record<string, unknown>).url) : '';
+  if (isPlacesPredictions(schemaUrl)) {
+    // Rippling's Location (page-search.ts): Google answers only the page, so the page's own Places is asked.
+    if (page === undefined) return { operation, result: failure };
+    for (const term of searchTerms(answer, fieldType)) {
+      const predictions = await page.places(term);
+      if (predictions === null) continue;
+      searched = true;
+      const chosen = bestPlace(answer, predictions);
+      if (chosen !== null) return { operation, result: { action: 'SELECT_OPTIONS', selected_values: [chosen] } };
+    }
+    return { operation, result: searched ? { action: 'RETURN_EMPTY', selected_values: [] } : failure };
+  }
   for (const term of searchTerms(answer, fieldType)) {
     const request = searchUrl(record.search_request_schema, term);
     if (request === null) break;
-    const options = await fetchOptions(deps, request);
+    const options = await fetchOptions(deps, request, page);
     if (options === null) continue;
     searched = true;
     const chosen = chooseOption(answer, options, fieldType);

@@ -928,6 +928,24 @@ Five reports of one day, each fixed on a branch of its own and merged together. 
 - **RippleHire's Apply and "Email ID"** (2026-12-07, the owner: "fix RippleHire too"): the person's Autofill presses a RippleHire posting's Apply once by its id, whatever its words ("APPLY" at Mphasis, where the reference's filler waited for "Apply now"), and a field labelled "Email ID" is the person's email from the profile, never the AI's. Where the site's Apply is drawn late (RippleHire's, about 9 s after its page loads), the person's Autofill waits for it, up to 12 s; the panel's Cancel meanwhile ends the wait and nothing is pressed.
 - **Unchanged:** no new permission, manifest key, web-accessible resource or content-script match; when a company page is looked up (when the person opens the panel or starts Autofill, never as it loads); what the disclosure says goes to TailorIT.
 
+## 28. The engine's speed, and location on Rippling and SmartRecruiters (the owner, 2026-12-07)
+
+**The owner's words (verbatim):** "Currently some ats platform auto-apply delay time is so slow. If element ask for delay time(e.g.  like location or the other searchable box on greenhouse or ashby, ...), it will need delay time. But normal don't need more delay"; "And location on smartrecruiter or rippling is not working. I think it comes from delay time too. Please adjust it(if possible, you can copy or refer the refer-source)".
+
+- **The waits** (ARCHITECTURE "The engine's speed..."): a field waits only where its element needs it (a searchable box's typing and its list, a select's menu, a site's own save of the answer). The reference's main-world helpers run again (they failed in every build, which made each Greenhouse select wait 3 to 6 s, and each Workday field 1 to 3 s, for an answer that never came; the owner: "myworkday is also same").
+- **Rippling's Location:** chosen from Google's own predictions for the person's place, which the page's Places gives; the person's place goes to Google through the page, as typing it into the field would send it. Nothing goes to TailorIT or anywhere else.
+- **SmartRecruiters' City:** where the extension's own request for the site's city list fails, the page asks its own site for it, with its own cookies, as it does when the person types. Only the page's own origin is ever asked.
+- **Unchanged:** no new permission or manifest key; nothing more goes to TailorIT; what the disclosure says goes where.
+
+## 29. Each role's summary from the job's resume (the owner, 2026-12-07)
+
+**The owner's words (verbatim):** "And also each job summary on work experience should be fetched from resume. Because resume is different for every jobs, so job summary for auto-fill should be matched with resume. so user don't need to fill this work experience summary on auto-fill account details".
+
+- **The summaries** (ARCHITECTURE "Each role's summary from the job's resume"): a run fills each work-experience role's summary from the resume it attaches for that job (the person's Change, else TailorIT's suggestion, the job's tailored resume once there is one). The roles themselves (company, title, place, dates) stay the profile's. A role the resume does not have keeps the profile's own summary. A role's summary in the profile is optional, and the dialog says so.
+- **What goes where:** the worker reads the resume's roles and skills from TailorIT (GET /resumes/:id/facts, under `resumes:read`, which already lets the token download the whole file). Nothing new goes to TailorIT or anywhere else; the roles are kept in the run's memory only, and no log names one.
+- **The Autofill Information dialog** reads the same route for Fill From Resume (2026-12-06 asked GET /profile/seed, which TailorIT keeps to its Settings page, so it was refused to every connection).
+- **Unchanged:** autofill API 10 (a new endpoint is additive); no new permission, scope or manifest key; GET /profile/seed stays TailorIT's Settings page's.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

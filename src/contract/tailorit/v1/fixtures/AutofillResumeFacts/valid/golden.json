@@ -1,0 +1,40 @@
+{
+  "resumeId": "c5a3e1f0-6b2d-4c8e-9f17-2a4b6d8e0c13",
+  "experience": [
+    {
+      "id": "exp-1",
+      "company": "Lumen Analytics",
+      "title": "Senior Software Engineer",
+      "location": {
+        "city": "Austin",
+        "region": "TX",
+        "country": "US"
+      },
+      "startDate": "2021-06",
+      "endDate": null,
+      "current": true,
+      "description": "Lead the ingestion platform team of five.\n- Cut pipeline latency by 40% with a streaming rewrite"
+    },
+    {
+      "id": "exp-2",
+      "company": "BrightPath Labs",
+      "title": "Software Engineering Intern",
+      "location": {
+        "city": "Houston",
+        "region": "TX",
+        "country": "US"
+      },
+      "startDate": "2018-05",
+      "endDate": "2018-08",
+      "current": false,
+      "description": "- Built internal dashboards in React and TypeScript"
+    }
+  ],
+  "skills": [
+    "TypeScript",
+    "Python",
+    "PostgreSQL",
+    "Kubernetes"
+  ],
+  "fromAi": false
+}

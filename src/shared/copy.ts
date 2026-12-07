@@ -949,6 +949,8 @@ const PROFILE = {
   /** An expected pay of 0 or less. */
   salaryAboveZero: { min: 'Enter an amount above 0, or choose Not provided.', max: 'Enter an amount above 0, or leave it empty.' },
   skillsHelp: 'Separate them with commas.',
+  /** 2026-12-07: a role's summary is optional: each application fills it from the resume it attaches for that job. */
+  summaryHelp: 'Optional: each application fills this from the resume it attaches for that job.',
   anythingElseHelp: "Details for TailorIT's AI to consider when it answers for you.",
   /** The note's lines TailorIT keeps from the AI (its anythingElseFlaggedLines, from 0), named from 1. */
   flagged: (lines: readonly number[]) => {

@@ -90,10 +90,15 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
    - resume and cover-letter files: from TailorIT through the worker's authenticated client.
    - `resolveAutofillOperation`, `resolveAutofillClientSearchStep`: the site's own search, run by the worker, with a fuzzy
      match on the person's answer (`search.ts`, `match.ts`); a list still loading is read again first
-     (`CLIENT_SEARCH_PENDING`, as the reference's backend answered). No AI and no TailorIT call is involved.
+     (`CLIENT_SEARCH_PENDING`, as the reference's backend answered). No AI and no TailorIT call is involved. Two are made
+     in the frame that asked (`page-search.ts`, 2026-12-07): Google's Places predictions (Rippling's Location), through
+     the page's own `AutocompleteService`; and a search on the page's own origin whose worker request failed
+     (SmartRecruiters' City), same-origin with the page's cookies.
    - the reference's browser-only handlers (main-world React/Workday/Ashby helpers, Oracle and iCIMS readers, the
      Greenhouse custom board's job metadata): run unchanged from `dist/background.js`, with the sender Chrome gave them
-     (the frame's tab, frame, document and address, and this extension's id, which some of them check).
+     (the frame's tab, frame, document and address, and this extension's id, which some of them check). Chrome runs a
+     main-world function's own source in the page, so `dist/background.js` is built without esbuild's `keepNames`
+     (2026-12-07): its `__name(...)` calls are undefined in the page, and each such helper threw before it ran.
    - telemetry, credits and attribution: answered as a success that changes nothing.
 3. While it fills, the driver's progress snapshots (labels and statuses only, never values) are the frame's progress:
    the reference's tracker (`fieldRequiredStatus`, `filledFields`, `missingFields`, `currentField`, and its

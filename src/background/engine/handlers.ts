@@ -9,6 +9,7 @@
  *   (TailorIT has no credits; the extension's own submission recording stays its own).
  * An unknown name answers null, as a handler that found nothing did.
  */
+import { withResumeSummaries, type ResumeRole } from '../../core/profile/resume-summaries';
 import type { Profile } from '../../core/types/profile';
 import { log } from '../../shared/log';
 import { toBase64 } from '../bytes';
@@ -17,7 +18,7 @@ import type { ProfileCache } from '../profile-cache';
 import type { ServerClient } from '../server-client';
 import type { AnswerRun, EngineRule } from './answerer';
 import type { EngineFrom } from './bridge';
-import { resolveOperation, type SearchDeps } from './search';
+import { resolveOperation, type PageSearch, type SearchDeps } from './search';
 import { autofillInfoOf, type CountryName } from './structured';
 
 /** What the engine's fill of one frame knows (service.ts): its run, and the posting and resume it is for. */
@@ -25,6 +26,8 @@ export interface EngineRunInfo {
   answer: AnswerRun;
   jobId: number | null;
   resumeId: string | null;
+  /** 2026-12-07: the roles of the run's resume, whose summaries the run fills (resume-roles.ts). */
+  roles?: readonly ResumeRole[];
   company: string;
   jobTitle: string;
   jobText: string;
@@ -38,6 +41,9 @@ export interface EngineHandlerDeps {
   letters: LetterDeps;
   countryName: CountryName;
   search: SearchDeps;
+  /** What the asking frame can search itself (page-search.ts pageSearchOf): Rippling's Google Places, and a site's
+   *  same-origin search with the page's cookies where the worker's own fails. Absent: the worker's searches alone. */
+  pageSearch?(from: EngineFrom): PageSearch;
   clientSearch: { step(body: unknown): Record<string, unknown> };
   /** The frame's engine run (null: none, as for a message from a frame between runs). */
   runOf(from: EngineFrom): EngineRunInfo | null;
@@ -68,9 +74,10 @@ function dataUrl(bytes: Uint8Array, kind: string | null): string {
 }
 
 export function createEngineHandlers(deps: EngineHandlerDeps) {
-  async function profileNow(): Promise<Profile | null> {
+  /** The profile now, with each role's summary from the resume the asking frame's run attaches (2026-12-07). */
+  async function profileNow(from: EngineFrom): Promise<Profile | null> {
     const loaded = await deps.profiles.get();
-    return loaded.ok ? loaded.value.profile : null;
+    return loaded.ok ? withResumeSummaries(loaded.value.profile, deps.runOf(from)?.roles) : null;
   }
 
   async function resumeBlob(id: string): Promise<{ base64URL: string; extension: string }> {
@@ -96,8 +103,8 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
   }
 
   const handlers: Record<string, (body: Record<string, unknown>, from: EngineFrom) => Promise<unknown>> = {
-    async getAutofillInfo(body) {
-      const profile = await profileNow();
+    async getAutofillInfo(body, from) {
+      const profile = await profileNow(from);
       if (profile === null) return null;
       const data = autofillInfoOf(profile, deps.countryName);
       return body.withAutoUpdate === true ? { data, autoUpdate: true, revision: null } : data;
@@ -147,8 +154,8 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     async getCurrentCoverLetter(_body, from) {
       return letterOf(deps.runOf(from), false);
     },
-    async resolveAutofillOperation(body) {
-      return resolveOperation(deps.search, body.operation);
+    async resolveAutofillOperation(body, from) {
+      return resolveOperation(deps.search, body.operation, deps.pageSearch?.(from));
     },
     async resolveAutofillClientSearchStep(body) {
       return deps.clientSearch.step(body);
@@ -159,8 +166,8 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     async getCreditSwitchStatus() {
       return { enabled: false };
     },
-    async getUserProfile() {
-      const profile = await profileNow();
+    async getUserProfile(_body, from) {
+      const profile = await profileNow(from);
       if (profile === null) return { data: { userStage: null, userProfile: null } };
       return { data: { userStage: { logined: true }, userProfile: { step: 5, profile: autofillInfoOf(profile,
         deps.countryName) } } };

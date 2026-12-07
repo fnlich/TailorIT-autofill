@@ -1,0 +1,24 @@
+{
+  "resumeId": "7d9f2b14-3e6a-4f80-b2c5-91e3a7d4f650",
+  "experience": [
+    {
+      "id": "experience-1",
+      "company": "Lumen Analytics",
+      "title": "Senior Software Engineer",
+      "location": {
+        "city": "Austin",
+        "region": "TX",
+        "country": "US"
+      },
+      "startDate": "2021-06",
+      "endDate": null,
+      "current": true,
+      "description": "- Lead the ingestion platform team of five"
+    }
+  ],
+  "skills": [
+    "TypeScript",
+    "Python"
+  ],
+  "fromAi": true
+}

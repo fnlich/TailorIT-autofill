@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildEngine } from '../engine/build.mjs';
 
@@ -64,6 +65,39 @@ describe("the engine's background bundle", () => {
   it('answers not-handled for a name it does not hold, the final-submit helpers among them', async () => {
     expect(await bundle.handleReferenceMessage('submitIcimsPacketLeaf', {}, SENDER)).toEqual({ handled: false });
     expect(await bundle.handleReferenceMessage('getGptResults', {}, SENDER)).toEqual({ handled: false });
+  });
+
+  // 2026-12-07 (the owner: "some ats platform auto-apply delay time is so slow"): a function the handlers run in the
+  // page (executeScript `func`, world MAIN) is sent as its own source, so it may name nothing of the bundle's. With
+  // esbuild's keepNames each held `__name(inner, "inner")`, threw in the page before it listened, and every Greenhouse
+  // select waited out its 3 s answer.
+  it("hands the page functions that run on their own source, naming none of the bundle's helpers", async () => {
+    expect(readFileSync(join(dir, 'background.js'), 'utf8')).not.toContain('__name');
+    const before = scripted.length;
+    await bundle.handleReferenceMessage('injectReactSelectFiber', {}, SENDER);
+    const { func } = scripted.at(-1) as { func: () => void };
+    expect(scripted).toHaveLength(before + 1);
+    const listened: string[] = [];
+    const page = vm.createContext({ document: { addEventListener: (type: string) => listened.push(type),
+      dispatchEvent: () => true, querySelector: () => null }, CustomEvent: class {} });
+    page.window = page;
+    expect(() => vm.runInContext(`(${func.toString()})()`, page)).not.toThrow();
+    expect(listened).toEqual(['__ti_react_select_request', '__ti_react_select_click_request']);
+  });
+
+  // The owner, 2026-12-07: "myworkday is also same". Workday's filler reads and sets every text box, select, date and
+  // checkbox through its own main-world helper, and waited out 1 to 3 s for each answer while that helper threw.
+  it("hands Workday's page helper over runnable on its own source, listening for each kind of field", async () => {
+    await bundle.handleReferenceMessage('injectWorkdayFiber', {}, SENDER);
+    const { func, world } = scripted.at(-1) as { func: () => void; world: string };
+    expect(world).toBe('MAIN');
+    const listened: string[] = [];
+    const page = vm.createContext({ document: { addEventListener: (type: string) => listened.push(type),
+      dispatchEvent: () => true, querySelector: () => null }, CustomEvent: class {} });
+    page.window = page;
+    expect(() => vm.runInContext(`(${func.toString()})()`, page)).not.toThrow();
+    expect(listened).toEqual(['__ti_workday_text_request', '__ti_workday_select_request',
+      '__ti_workday_select_options_request', '__ti_workday_date_request', '__ti_workday_checkbox_request']);
   });
 });
 

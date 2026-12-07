@@ -13,9 +13,9 @@
     "forms.ts": "6ad2fc38d6d9b6bde9714c52a1deb7e4403d7f6ec31f821ae7170d9a651d10f3",
     "index.ts": "86cab394a8793ebd0f760d842347b29e2d7eed9fea531b91d8286f7619ed0cad",
     "lookup.ts": "ea3f50538beb1a0eefcaba07dd94e61dfe28ea354ff2241a37b64931d4a574f7",
-    "profile.ts": "00760724de2dd64cc0fb1105738142b22715890cdaefb6efef1bf80e55918bcf",
-    "registry.ts": "bd3445241a3d391844e2a053a1919785d0b82c2e0b10162a3bdc9acdd3099ce5",
-    "resumes.ts": "4ff18ed3654e5127b36f7c747f665dcd5e8c3f301e238a20f85fef1655de46f4",
+    "profile.ts": "fe77af28b23cf240d54d9a09083ba843ca26ce49083583bf8295a17e2a39e44a",
+    "registry.ts": "db68ba400ff3c4f3a439385f8694ec5ce1dc0c19801da27f60e3372097168432",
+    "resumes.ts": "1505b849fa46a4461e0f5d121c954f01041834cde900924b6367df0cadee7f39",
     "sites.ts": "8277ea2ad73f9b4253f89c460af91c4635d3aee2b6f29b94024e5482e3abf3ef",
     "tailor.ts": "d1dbd11c6717a0da6ab4090b5cd14c353ea5e8a91cccfc8bbdd3c54a5f3491cc",
     "tracker.ts": "eedd57d9587aa6766d17e68fec1e6ab5af12d42dc10893ee25877169930d880c",
@@ -352,6 +352,11 @@
     "AutofillRedeemResponse/invalid/unknown-scope.json": "0672238a91da074614b9b78408947da3e582e83eaa8e42fd5ed0489d5e00d37f",
     "AutofillRedeemResponse/valid/golden.json": "af7ba8e95b21726bd04f5c4c8c8c8e12710c2620772d3d664ce89730ca13bb82",
     "AutofillRedeemResponse/valid/without-sensitive.json": "0c621f2a7f7b2d010484b39c67a304b6ef25ecab12a3bb70fd47fa6bcdafb122",
+    "AutofillResumeFacts/invalid/no-from-ai.json": "b08846990bb5c474db4481e259bd5277acf86e1fdc9be76054ec11913d96c1b7",
+    "AutofillResumeFacts/invalid/role-without-company.json": "17bb8a666c081c23cdf58b57dc5710c031b6ef65912dc886da122dfe80c81735",
+    "AutofillResumeFacts/valid/golden.json": "098c834d1948454dd90eb26af5485a11f3d14c9964b60ea35ba5a808ff3837a0",
+    "AutofillResumeFacts/valid/upload-read.json": "c2adf045473766a7e857e9e214ed1c6613c75d9ac8c1a01394f7ad951566f108",
+    "AutofillResumeFacts/valid/upload-unread.json": "4def8ed98d064961e59f2963a04ddd3068b2933e549e71a993db81d2a621c114",
     "AutofillResumeList/invalid/unknown-file-kind.json": "837aa7db5027680296c9f5a5ebdfab381a4b1df6497043cd575790676aa9114e",
     "AutofillResumeList/invalid/unknown-made-by.json": "8f8e08596bde0d3e6108e518735d936687ea8b0f4b667215a691a796932edbf4",
     "AutofillResumeList/valid/golden.json": "17149c5ab1e720b124d6ac9c6bb3996ec365e96587048c4840fed0de67eff11b",
@@ -10530,6 +10535,126 @@
       ],
       "additionalProperties": false
     },
+    "AutofillResumeFacts": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "resumeId": {
+          "type": "string"
+        },
+        "experience": {
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,40}$"
+              },
+              "company": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "location": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "region": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "country": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Z]{2}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "city",
+                  "region",
+                  "country"
+                ],
+                "additionalProperties": false
+              },
+              "startDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}(-(0[1-9]|1[0-2]))?$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "endDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d{4}(-(0[1-9]|1[0-2]))?$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "current": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "id",
+              "company",
+              "title",
+              "location",
+              "startDate",
+              "endDate",
+              "current",
+              "description"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "skills": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "fromAi": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "resumeId",
+        "experience",
+        "skills",
+        "fromAi"
+      ],
+      "additionalProperties": false
+    },
     "AutofillLookupRequest": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -19337,6 +19462,16 @@
       "request": null,
       "status": 200,
       "response": null,
+      "accepted": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/autofill/resumes/:id/facts",
+      "caller": "either",
+      "scope": "resumes:read",
+      "request": null,
+      "status": 200,
+      "response": "AutofillResumeFacts",
       "accepted": null
     },
     {

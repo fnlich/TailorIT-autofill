@@ -575,6 +575,21 @@ export const AutofillSeedSchema = z.object({
 });
 export type AutofillSeed = z.infer<typeof AutofillSeedSchema>;
 
+/**
+ * GET /api/autofill/resumes/:id/facts (Settings or a token, resumes:read): what one of the account's resumes says of the
+ * person's roles and skills, read as "Fill from my resume" reads them (a built resume as it prints; an upload from the
+ * AI's reading TailorIT already keeps, else nothing), never the account's or the preferences'. The extension fills a
+ * form's role summaries from the resume it attaches for that job.
+ */
+export const AutofillResumeFactsSchema = z.object({
+  resumeId: z.string(),
+  experience: z.array(AutofillExperienceSchema).max(30),
+  skills: z.array(textOf(80)).max(200),
+  /** The roles and skills are the AI's reading of an uploaded file: worth checking. */
+  fromAi: z.boolean(),
+});
+export type AutofillResumeFacts = z.infer<typeof AutofillResumeFactsSchema>;
+
 /** Empty strings and lists, and null for what may be null: what GET answers before the first save. */
 export const EMPTY_AUTOFILL_PROFILE: AutofillProfile = {
   name: { first: '', middle: '', last: '', suffix: '', preferred: '' },

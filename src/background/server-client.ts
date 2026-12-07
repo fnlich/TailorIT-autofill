@@ -99,13 +99,13 @@ import {
   AutofillTailorAcceptedSchema,
   AutofillTailorTaskSchema,
   AutofillTemplateListSchema,
-  AutofillSeedSchema, // 2026-12-06
+  AutofillResumeFactsSchema, // 2026-12-07
   TailorTaskIdSchema,
   type AutofillTailorAccepted,
   type AutofillTailorRequest,
   type AutofillTailorTask,
   type AutofillTemplateList,
-  type AutofillSeed, // 2026-12-06
+  type AutofillResumeFacts, // 2026-12-07
   // v1.3 B
   AutofillFormsKnownResponseSchema,
   AutofillSubmissionResponseSchema,
@@ -324,11 +324,12 @@ export interface ServerClient {
   tailorTask(id: string): Promise<ServerResult<AutofillTailorTask>>;
   /** GET /templates: the resume and cover-letter templates the profile's documents may name. */
   templates(): Promise<ServerResult<AutofillTemplateList>>;
-  /** 2026-12-06 (the Autofill Information dialog's roles and skills): GET /profile/seed?resumeId=, what TailorIT reads
-   *  from that resume (else its default, else the last) as a whole profile. TailorIT's contract keeps the route for its
-   *  Settings page (caller `session`) until it lets the token read it (profile:read): a 403 (forbidden) until then. It
-   *  writes nothing and never starts the AI's reading. Absent on a test double without it. */
-  profileSeed?(resumeId?: string): Promise<ServerResult<AutofillSeed>>;
+  /** 2026-12-07: GET /resumes/:id/facts (resumes:read), the roles (each with its summary) and skills TailorIT reads
+   *  from one of the account's resumes, as its "Fill from my resume" reads them: the Autofill Information dialog's
+   *  roles and skills, and a run's roles' summaries from the resume it attaches (resume-roles.ts). It writes nothing
+   *  and never starts the AI's reading; an id that is not a resume id is refused before any request. Absent on a test
+   *  double without it. (2026-12-06 asked GET /profile/seed, which TailorIT keeps for its Settings page.) */
+  resumeFacts?(id: string): Promise<ServerResult<AutofillResumeFacts>>;
   // ── end v1.4 F ──
   // ── v1.5 QX (PLAN decision 6; queue-source.ts) ──
   /** GET /agent/queue?state=queued (API 6, v1.5 Q2, scope agent:run): a page of the person's queued jobs, oldest
@@ -953,8 +954,14 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
       return json({ method: 'GET', path: `/api/autofill/tailor/${id}`, token: 'current' }, AutofillTailorTaskSchema);
     },
     templates: () => json({ method: 'GET', path: '/api/autofill/templates', token: 'current' }, AutofillTemplateListSchema),
-    profileSeed: (resumeId) => json({ method: 'GET', path: '/api/autofill/profile/seed', token: 'current',
-      ...(resumeId === undefined ? {} : { query: { resumeId } }) }, AutofillSeedSchema),
+    resumeFacts(id) {
+      if (!RESUME_ID.test(id)) {
+        log('server.path-refused');
+        return Promise.resolve(failure('refused-path'));
+      }
+      return json({ method: 'GET', path: `/api/autofill/resumes/${id}/facts`, token: 'current' },
+        AutofillResumeFactsSchema);
+    },
     // ── end v1.4 F ──
     // ── v1.5 QX ──
     queuePage(cursor) {

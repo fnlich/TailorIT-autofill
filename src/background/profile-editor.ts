@@ -28,9 +28,10 @@
  *   that failed (left out) and keeps its strip through a failure.
  * - 2026-12-06 (the owner's Autofill Information: "Summary of each Work Experience and skills will be fetched from
  *   selected resume"): panel/resumeFacts answers the account's resumes (GET /resumes: each one's id, name and whether it
- *   is the default) and what TailorIT reads from the one asked about (GET /profile/seed?resumeId=: its roles, each with
- *   its summary, and its skills; nothing else of that profile), for the editor to fill in. A TailorIT that keeps that
- *   read for its Settings page answers 403: `not-allowed`, and the resumes still come. Nothing is kept or logged.
+ *   is the default) and what TailorIT reads from the one asked about, else the default, else the one changed last
+ *   (2026-12-07: GET /resumes/:id/facts, its roles, each with its summary, and its skills; GET /profile/seed, which
+ *   TailorIT keeps for its own Settings page, is no longer asked), for the editor to fill in. A 403 is `not-allowed`,
+ *   and the resumes still come. Nothing is kept or logged.
  * - At most PROFILE_EDIT_LIMIT reads and saves a minute (one key: the side panel is one person's); the check has its
  *   own key under the same limit.
  * No value is ever logged: statuses and counts only.
@@ -55,8 +56,8 @@ type Of<T extends PageMessage['type']> = Extract<PageMessage, { type: T }>;
 /** What the editor's handlers need. */
 export interface ProfileEditorDeps {
   server: Pick<ServerClient, 'profile' | 'sensitive' | 'putProfile'>
-    & Partial<Pick<ServerClient, 'templates' | 'resumes' | 'aiUsage' | 'profileSeed'>>; // v3.9.2: resumes and aiUsage
-    // (2026-12-06: profileSeed)
+    & Partial<Pick<ServerClient, 'templates' | 'resumes' | 'aiUsage' | 'resumeFacts'>>; // v3.9.2: resumes and aiUsage
+    // (2026-12-07: resumeFacts)
   /** The worker's profile cache: dropped after a save, so plans read the profile as saved. */
   profiles: Pick<ProfileCache, 'drop'>;
   connected(): Promise<boolean>;
@@ -126,28 +127,32 @@ export function createProfileEditor(deps: ProfileEditorDeps) {
       const retry = deps.limit.take('facts');
       if (retry !== null) return ok({ outcome: 'rate-limited' });
       if (!(await deps.connected())) return ok({ outcome: 'not-connected' });
-      const [list, seed] = await Promise.all([deps.server.resumes?.(), deps.server.profileSeed?.(message.resumeId)]);
+      const list = await deps.server.resumes?.();
       if (list === undefined || !list.ok) {
         log('profile.resume-facts', { status: list === undefined || list.ok ? 0 : list.status ?? 0 });
         return ok({ outcome: list !== undefined && !list.ok && (list.failure === 'not-connected'
           || list.failure === 'unauthorized') ? 'not-connected'
           : list !== undefined && !list.ok && list.failure === 'rate-limited' ? 'rate-limited' : 'unavailable' });
       }
-      const resumes = list.value.items.filter((item) => item.id.length > 0 && item.id.length <= 64).slice(0, 200)
-        .map((item) => ({ id: item.id, label: cutAtWord(item.label, 200), isDefault: item.isDefault }));
+      const items = list.value.items.filter((item) => item.id.length > 0 && item.id.length <= 64).slice(0, 200);
+      const resumes = items.map((item) => ({ id: item.id, label: cutAtWord(item.label, 200), isDefault: item.isDefault }));
+      // The resume asked about, else the account's default, else the one changed last (as TailorIT's seed chose).
+      const latest = items.reduce<(typeof items)[number] | null>((best, item) =>
+        best === null || item.updatedAt > best.updatedAt ? item : best, null);
+      const wanted = message.resumeId ?? list.value.defaultResumeId ?? latest?.id ?? null;
+      const item = items.find((entry) => entry.id === wanted) ?? null;
+      const read = item === null ? undefined : await deps.server.resumeFacts?.(item.id);
       let facts: Extract<ResumeFactsAnswer, { outcome: 'ready' }>['facts'];
-      if (seed === undefined) facts = { state: 'not-allowed' };
-      else if (!seed.ok) {
-        facts = { state: seed.failure === 'forbidden' ? 'not-allowed' : seed.failure === 'rate-limited' ? 'rate-limited'
+      if (item === null) facts = { state: 'unavailable' };
+      else if (read === undefined) facts = { state: 'not-allowed' };
+      else if (!read.ok) {
+        facts = { state: read.failure === 'forbidden' ? 'not-allowed' : read.failure === 'rate-limited' ? 'rate-limited'
           : 'unavailable' };
       } else {
-        const { source, profile } = seed.value;
-        facts = { state: 'read',
-          source: source === null || source.resumeId.length === 0 || source.resumeId.length > 64 ? null
-            : { resumeId: source.resumeId, label: cutAtWord(source.label, 200) },
-          experience: profile.experience.slice(0, 30), skills: profile.skills.slice(0, 200) };
+        facts = { state: 'read', source: { resumeId: item.id, label: cutAtWord(item.label, 200) },
+          experience: read.value.experience.slice(0, 30), skills: read.value.skills.slice(0, 200) };
       }
-      log('profile.resume-facts', { status: seed !== undefined && !seed.ok ? seed.status ?? 0 : 200,
+      log('profile.resume-facts', { status: read !== undefined && !read.ok ? read.status ?? 0 : 200,
         read: facts.state === 'read' });
       return ok({ outcome: 'ready', resumes, facts });
     },

@@ -4,11 +4,13 @@ import type { FieldSpec } from '../core/types/field';
 import type { PlannedWrite } from '../core/types/fill';
 import type { ProfilePath } from '../core/types/intent';
 import { DEFAULT_SETTINGS } from '../core/types/settings';
+import type { CoreFunctions } from './core';
 import { PROFILE_IDLE_MS } from './profile-cache';
 import {
   askingCore,
   beginRun,
   contentSender,
+  fakeProfile,
   fieldSpec,
   goldens,
   pageSender,
@@ -372,6 +374,36 @@ describe('the resume a plan attaches', () => {
     expect(await planRequest(worker, runId, { specs: [fileSpec()] })).toMatchObject({ ok: true });
     expect(worker.core.calls.planFrame[0]!.profile.resume).toBeUndefined();
     expect(worker.tailorit.count(RESUMES)).toBe(0);
+  });
+
+  // 2026-12-07 (the owner: "job summary for auto-fill should be matched with resume").
+  /** The kit's canonical profile, with the wire profile's roles (the kit's own has none). */
+  const withRoles: CoreFunctions['canonicalizeProfile'] = (profile, sensitive) => ({
+    profile: { ...fakeProfile(profile), experience: profile.experience.map((entry) => ({ company: entry.company,
+      title: entry.title, current: entry.current, ...(entry.description === '' ? {} : { description: entry.description }) })) },
+    issues: [], sensitiveState: sensitive ? 'loaded' : 'not-loaded' });
+
+  it("gives each role the summary of the resume the run attaches, read once per run, the profile's roles kept", async () => {
+    const FACTS = `GET /api/autofill/resumes/${suggested.id}/facts`;
+    const own = goldens.profile.profile.experience;
+    const worker = await startTestWorker({ token: tokenRecord(), core: { canonicalizeProfile: withRoles } });
+    worker.tailorit.reply(FACTS, { json: { resumeId: suggested.id, fromAi: false, skills: [],
+      experience: [{ ...own[0]!, title: own[0]!.title.toUpperCase(), description: 'Tailored for this job.' }] } });
+    const runId = await beginRun(worker);
+    expect(await planRequest(worker, runId)).toMatchObject({ ok: true });
+    await planRequest(worker, runId);
+    const experience = worker.core.calls.planFrame.at(-1)!.profile.experience;
+    expect(experience.map((entry) => [entry.title, entry.description]))
+      .toEqual([[own[0]!.title, 'Tailored for this job.'], [own[1]!.title, own[1]!.description]]);
+    expect(worker.tailorit.count(FACTS)).toBe(1);
+  });
+
+  it("keeps the profile's own summaries when TailorIT cannot read the resume's roles", async () => {
+    const worker = await startTestWorker({ token: tokenRecord(), core: { canonicalizeProfile: withRoles } });
+    const runId = await beginRun(worker);
+    expect(await planRequest(worker, runId)).toMatchObject({ ok: true });
+    expect(worker.core.calls.planFrame[0]!.profile.experience.map((entry) => entry.description))
+      .toEqual(goldens.profile.profile.experience.map((entry) => entry.description));
   });
 });
 

@@ -87,6 +87,7 @@
  */
 import type { z } from 'zod';
 import type { PlanAsk, PlanOutput, PlanSensitiveState } from '../core/plan/types';
+import { withResumeSummaries, type ResumeRole } from '../core/profile/resume-summaries';
 import type { RepeatableAnswer } from '../core/steps/blocks';
 import type { BaseKey, FieldKey, FieldSpec } from '../core/types/field';
 import type { FillResult, PlannedWrite } from '../core/types/fill';
@@ -102,6 +103,7 @@ import type { AcceptBook, MatchCache } from './match-cache';
 import type { ProfileCache } from './profile-cache';
 import { companyOfUrl } from './saved-answers';
 import type { ResumeChooser } from './resume-choice';
+import type { ResumeRoles } from './resume-roles';
 import type { FrameRef, RunMemo, RunRegistry } from './runs';
 import type { RunStateStore } from './runstate-store';
 import type { SettingsStore } from './settings';
@@ -134,6 +136,9 @@ export interface PlannerDeps {
   core: Pick<CoreFunctions, 'planFrame' | 'vocab' | 'attachResume'>;
   /** The resume a run attaches; the resume port sends the same one. */
   chooseResume: ResumeChooser;
+  /** 2026-12-07: the roles of the resume a run attaches, whose summaries the run fills (resume-roles.ts). Absent: the
+   *  profile's own summaries. */
+  resumeRoles?: ResumeRoles;
   /** The AI task client (ai-tasks.ts), shared by every run. */
   ai: AiTasks;
   /** Each run's AI task ids: RunState.aiTasks (runstate-store.ts). */
@@ -309,6 +314,18 @@ export function createPlanner(deps: PlannerDeps) {
     || profileOnly.has(deps.runs.memo(run.runId));
 
   /**
+   * 2026-12-07 (the owner: "job summary for auto-fill should be matched with resume"): the roles of the resume the run
+   * attaches for its job, whose summaries its plans fill over the profile's own (core/profile/resume-summaries.ts),
+   * whether or not the person chose to apply without it. The run-start batch's plan reads only a resume already chosen.
+   */
+  async function rolesOf(run: RunRecord, url: string, known?: true): Promise<readonly ResumeRole[]> {
+    if (deps.resumeRoles === undefined) return [];
+    const resume = known === true ? deps.runs.memo(run.runId).resume ?? null
+      : await deps.chooseResume(run.runId, url).catch(() => null);
+    return resume === null ? [] : deps.resumeRoles(run.runId, resume.id);
+  }
+
+  /**
    * One plan of `planKeys` over a scan and its canaries: the sensitive part fetched once per run when the plan needs
    * it (then planned again), and the run's resume attached when it plans a file field.
    */
@@ -319,6 +336,8 @@ export function createPlanner(deps: PlannerDeps) {
     const planned = new Set<string>(planKeys);
     const resume = known !== true && context.specs.some((spec) => spec.kind === 'file' && planned.has(spec.key))
       ? await deps.chooseResume(run.runId, url) : null;
+    // 2026-12-07: each role's summary from the resume the run attaches for its job.
+    const roles = await rolesOf(run, url, known);
     // v1.3 B: the person's earlier submitted answers (the run-start batch's plan reads no more than the first read's).
     let submittedAnswers = await submittedOf(run);
     // v3 Phase 3b: "Apply without resume": the resume upload is left for the person, and nothing is attached.
@@ -345,7 +364,7 @@ export function createPlanner(deps: PlannerDeps) {
       specs: context.specs,
       planKeys,
       canaries: context.canaries,
-      profile: deps.core.attachResume(profile.value.profile, withoutResume ? null : resume),
+      profile: deps.core.attachResume(withResumeSummaries(profile.value.profile, roles), withoutResume ? null : resume),
       sensitiveState: state,
       savedAnswers: profile.value.savedAnswers,
       ...(submittedAnswers.length > 0 ? { submittedAnswers } : {}),

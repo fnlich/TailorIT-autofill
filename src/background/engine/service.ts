@@ -19,6 +19,7 @@
  */
 import { applicationOf } from '../../adapters';
 import type { Platform } from '../../core/enums';
+import { withResumeSummaries } from '../../core/profile/resume-summaries';
 import { sha256Hex } from '../../core/text/sha256';
 import type { Answer } from '../../messaging/envelope';
 import type { PortLike, SitesScripting, StorageArea } from '../../platform/types';
@@ -28,6 +29,7 @@ import type { FrameReport } from '../../shared/report';
 import type { LetterDeps } from '../cover-letters';
 import type { ProfileCache } from '../profile-cache';
 import type { ResumeChooser } from '../resume-choice';
+import type { ResumeRoles } from '../resume-roles';
 import type { FrameRef, RunRegistry } from '../runs';
 import type { ServerClient } from '../server-client';
 import type { Timers } from '../timers';
@@ -74,11 +76,16 @@ export interface EngineServiceDeps {
   /** The resume a run attaches (resume-choice.ts, the one the content script's runs use: the tab's choice, else
    *  TailorIT's suggestion for the posting, else the profile's); null: none. */
   chooseResume: ResumeChooser;
+  /** 2026-12-07: the roles of the resume a run attaches, whose summaries the run fills (resume-roles.ts). Absent: the
+   *  profile's own summaries. */
+  resumeRoles?: ResumeRoles;
   /** Stores a frame's report as a content script's report/put or report/live (reports.ts put). */
   putReport(message: { v: 1; type: 'report/put' | 'report/live'; runId: string; report: FrameReport },
     from: FrameRef): Promise<unknown>;
   reference?: EngineHandlerDeps['reference'];
   search: SearchDeps;
+  /** What the asking frame can search itself (handlers.ts EngineHandlerDeps pageSearch). */
+  pageSearch?: EngineHandlerDeps['pageSearch'];
 }
 
 export interface EngineService {
@@ -256,6 +263,7 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     letters: deps.letters,
     countryName: deps.countryName,
     search: deps.search,
+    ...(deps.pageSearch === undefined ? {} : { pageSearch: deps.pageSearch }),
     clientSearch,
     runOf: (from) => entryOf(from)?.info ?? null,
     answerRules: (run: AnswerRun, rules) => answerRules({ planner: deps.planner, countryName: deps.countryName,
@@ -286,13 +294,17 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     const job = memo.lookup?.job ?? null;
     const resume = await deps.chooseResume(runId, frame.url).catch(() => null);
     const resumeId = resume?.id ?? null;
+    // 2026-12-07: each role's summary from the resume the run attaches for its job.
+    const roles = resumeId === null || deps.resumeRoles === undefined ? []
+      : await deps.resumeRoles(runId, resumeId).catch(() => []);
     const platform: Platform = platformOfUrl(frame.url) ?? 'site';
     const entry: RunEntry = {
       info: {
-        answer: { runId, from, platform, profile: loaded.value.profile, passes: 0,
+        answer: { runId, from, platform, profile: withResumeSummaries(loaded.value.profile, roles), passes: 0,
           ...(mode.noAi ? { noAi: true } : {}), ...(mode.step ? { guessed: new Map<string, boolean>() } : {}) },
         jobId: job?.id ?? null,
         resumeId,
+        roles,
         company: job?.companyName ?? '',
         jobTitle: job?.title ?? '',
         jobText: job?.postingText ?? '',
@@ -305,7 +317,7 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       step: mode.step,
     };
     entries.set(keyOf(frame.tabId, frame.frameId), entry);
-    const autofillInfo = autofillInfoOf(loaded.value.profile, deps.countryName);
+    const autofillInfo = autofillInfoOf(entry.info.answer.profile, deps.countryName);
     const started = bridge.start(frame, {
       runId,
       // The reference's fillers read the resume's fields unguarded (its runs always had one): with none to attach, an

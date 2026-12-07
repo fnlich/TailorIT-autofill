@@ -10,6 +10,7 @@
  * restarts.
  */
 import type { AutofillLookupResponse } from '../contract/tailorit';
+import type { ResumeRole } from '../core/profile/resume-summaries';
 import type { CompanyScope } from '../core/resolver/saved';
 import type { StorageArea, WorkerPlatform } from '../platform/types';
 import { RUN_PREFIX, RunRecordSchema, type RunRecord } from '../shared/stored';
@@ -50,6 +51,9 @@ export interface RunMemo {
   letter?: RunLetter;
   /** v1.3 B: the job's known questions and the person's earlier answers (known-forms.ts), memory only. */
   known?: RunKnown;
+  /** 2026-12-07: the roles of the resume the run attaches, as TailorIT read them (resume-roles.ts), for its roles'
+   *  summaries; asked once per resume. */
+  roles?: { resumeId: string; roles: Promise<readonly ResumeRole[]> };
 }
 
 /** The runs the worker knows, by id. */
@@ -188,6 +192,7 @@ export function createRunRegistry(platform: Pick<WorkerPlatform, 'now' | 'random
         memo.letter = undefined;
         // v1.3 B: what the old connection's TailorIT knew of the form.
         memo.known = undefined;
+        memo.roles = undefined;
       }
       // The ids the old connection's lookup gave go from the records too (M6).
       for (const record of await all()) {

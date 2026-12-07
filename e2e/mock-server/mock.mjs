@@ -1973,6 +1973,13 @@ export function createMock() {
       : tailor(json)),
     'GET /api/autofill/tailor/:id': ({ params }) => tailorTask(params[0] ?? ''),
     'GET /api/autofill/templates': () => jsonAnswer(200, example('AutofillTemplateList')),
+    // 2026-12-07: a resume's roles and skills. The stand-in reads none from its golden resume, so a run fills the
+    // profile's own summaries, as it does against a TailorIT that cannot read an upload.
+    'GET /api/autofill/resumes/:id/facts': ({ params }) => {
+      const known = params[0] === GOLDEN_RESUME.id || (state.tailored && params[0] === TAILORED_RESUME.id);
+      if (!known) return refusal(404, 'not_found', 'That resume was not found.');
+      return jsonAnswer(200, { resumeId: params[0], experience: [], skills: [], fromAi: false });
+    },
     'GET /api/autofill/resumes/:id/file': ({ params }) => {
       // v1.4 F: the tailored resume, once a tailoring made it: the golden bytes under its own name.
       if (state.tailored && params[0] === TAILORED_RESUME.id) {

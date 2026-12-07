@@ -156,8 +156,12 @@ export async function buildEngine({ source = ENGINE_REF, outDir = ENGINE_DIST, d
     esbuild.build({ ...common, entryPoints: [join(ENTRIES, 'content.js')], format: 'iife', outfile: join(outDir, 'content.js'),
       inject: quietConsole }),
     // The background handlers see engine/shims/chrome-background.js as `chrome` (no webNavigation permission).
-    esbuild.build({ ...common, entryPoints: [join(ENTRIES, 'background.js')], format: 'esm', outfile: join(outDir, 'background.js'),
-      inject: [join(SHIMS, 'chrome-background.js'), ...quietConsole] }),
+    // 2026-12-07 (the owner: "some ats platform auto-apply delay time is so slow"): no keepNames here. Its handlers hand
+    // functions to chrome.scripting.executeScript({ func, world: 'MAIN' }), which runs each function's own source in the
+    // page; keepNames writes `__name(inner, "inner")` into them, and the page has no `__name`, so each one threw before
+    // it listened (Greenhouse's react-select helper: every select waited out its 3 s answer, twice when it clicked).
+    esbuild.build({ ...common, keepNames: false, entryPoints: [join(ENTRIES, 'background.js')], format: 'esm',
+      outfile: join(outDir, 'background.js'), inject: [join(SHIMS, 'chrome-background.js'), ...quietConsole] }),
   ]);
   if (missing.size > 0) {
     throw new Error(`The engine imports files its source does not hold:\n  ${[...missing].join('\n  ')}`);

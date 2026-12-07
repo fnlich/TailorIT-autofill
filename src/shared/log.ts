@@ -339,6 +339,8 @@ export const LOG_CODES = [
   'profile.documents',
   // 2026-12-06: the Autofill Information dialog's resumes and roles read (a status and whether it read, never a value).
   'profile.resume-facts',
+  // 2026-12-07: the roles of a run's resume read for its roles' summaries (a status and how many, never a value).
+  'resume.roles',
   // ── end v1.4 F ──
   // v1.3 B (counts only): the form capture failed in a frame; a submitted form held, refused or dropped by the worker;
   // sent to TailorIT (its status, how many questions and answers); its 400 fell back to POST /applied; the job's known

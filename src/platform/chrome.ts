@@ -332,18 +332,21 @@ function sitesScripting(): SitesScripting {
  * tab, in the isolated world, with its JSON arguments (chrome.scripting.executeScript `func` and `args`): what it
  * returned there, or undefined when Chrome named no result for that document. Rejects when Chrome refused (no host
  * permission, the document gone). The content script never imports this: nothing of the closed check is in its bundle.
+ * 2026-12-07 (background/engine/page-search.ts): `world` 'MAIN' runs it in the page's own world instead, for what only
+ * the page holds (its Google Places); the function must name nothing outside itself.
  */
 export function createClosedScripting<A extends unknown[]>(): {
-  run(tabId: number, target: { frameId: number; documentId?: string }, func: (...args: A) => unknown, args: A):
-    Promise<unknown>;
+  run(tabId: number, target: { frameId: number; documentId?: string }, func: (...args: A) => unknown, args: A,
+    world?: 'ISOLATED' | 'MAIN'): Promise<unknown>;
 } {
   type Run = (injection: { target: { tabId: number; frameIds?: number[]; documentIds?: string[] };
-    func: (...args: A) => unknown; args: A }) => Promise<Array<{ documentId?: string; frameId?: number; result?: unknown }>>;
+    func: (...args: A) => unknown; args: A; world?: 'ISOLATED' | 'MAIN' }) =>
+    Promise<Array<{ documentId?: string; frameId?: number; result?: unknown }>>;
   return {
-    async run(tabId, target, func, args) {
+    async run(tabId, target, func, args, world = 'ISOLATED') {
       const { scripting } = browser as unknown as { scripting: { executeScript: Run } };
       const results = await scripting.executeScript({ target: target.documentId === undefined
-        ? { tabId, frameIds: [target.frameId] } : { tabId, documentIds: [target.documentId] }, func, args });
+        ? { tabId, frameIds: [target.frameId] } : { tabId, documentIds: [target.documentId] }, func, args, world });
       const own = results.find((result) => (target.documentId === undefined ? result.frameId === target.frameId
         : result.documentId === target.documentId));
       return own?.result;

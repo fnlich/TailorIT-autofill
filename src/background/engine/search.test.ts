@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { bestOption, bestPlace, placeWords, similarity, words } from './match';
 import { bestDegree } from './match';
-import { createClientSearch, isPlaceType, optionTexts, resolveOperation, searchTerms, searchUrl } from './search';
+import { createClientSearch, isPlacesPredictions, isPlaceType, optionTexts, resolveOperation, searchTerms, searchUrl }
+  from './search';
 
 const timers = { after: () => () => undefined };
 
@@ -124,6 +125,59 @@ describe("the reference's searches, answered in the worker", () => {
     const failing = { fetch: (async () => new Response('', { status: 500 })) as unknown as typeof fetch, timers };
     expect((await resolveOperation(failing, { original_answer: 'Nowhere College', search_request_schema: schema })).result
       .action).toBe('RETRYABLE_FAILURE');
+  });
+
+  // 2026-12-07 (the owner: "location on smartrecruiter or rippling is not working"): page-search.ts.
+  it("asks the page's own Places for Rippling's Location, and never Google from the worker", async () => {
+    const seen: string[] = [];
+    const asked: string[] = [];
+    const page = { origin: 'https://ats.rippling.com', fetchText: async () => null,
+      places: async (input: string) => {
+        asked.push(input);
+        return ['Austin, TX, USA', 'Austin, MN, USA', 'Austintown, OH, USA'];
+      } };
+    const operation = { field_type: 'location', original_answer: 'Austin, Texas, United States', search_request_schema: {
+      url: 'https://maps.googleapis.com/maps/api/place/js/AutocompletionService.GetPredictionsJson?1sAustin&4sen&key=k',
+      allowed_methods: ['GET'], params: [{ name: 'token', location: 'query', default_value: '1', isMetaParam: true }] } };
+    const { result } = await resolveOperation({ fetch: fakeFetch({}, seen), timers }, operation, page);
+    expect(result).toEqual({ action: 'SELECT_OPTIONS', selected_values: ['Austin, TX, USA'] });
+    expect(asked).toEqual(['Austin, Texas, United States']);
+    expect(seen).toEqual([]);
+    // No page to ask (a frame the worker cannot reach) or a page without Places: the filler keeps the person's words.
+    expect((await resolveOperation({ fetch: fakeFetch({}, seen), timers }, operation)).result.action)
+      .toBe('RETRYABLE_FAILURE');
+    expect((await resolveOperation({ fetch: fakeFetch({}, seen), timers }, operation,
+      { ...page, places: async () => null })).result.action).toBe('RETRYABLE_FAILURE');
+    expect(seen).toEqual([]);
+    expect(isPlacesPredictions('https://maps.googleapis.com/maps/api/js/AutocompletionService.GetPredictionsJs?1sA'))
+      .toBe(true);
+    expect(isPlacesPredictions('https://maps.googleapis.com/maps/api/place/details/json?x=1')).toBe(false);
+    expect(isPlacesPredictions('https://evil.example/maps/api/place/js/AutocompletionService.GetPredictionsJson'))
+      .toBe(false);
+  });
+
+  it("makes a same-origin search in the page, with its cookies, only where the worker's own failed", async () => {
+    const operation = { field_type: 'location', original_answer: 'Austin, TX', search_request_schema: {
+      url: 'https://jobs.smartrecruiters.com/oneclick-ui/api/location/autocomplete', allowed_methods: ['GET'],
+      params: [{ name: 'q', location: 'query', isSearchParam: true }, { name: 'dcId', default_value: 'DCRA1' }] } };
+    const fetched: string[] = [];
+    const page = { origin: 'https://jobs.smartrecruiters.com', places: async () => null,
+      fetchText: async (url: string) => {
+        fetched.push(url);
+        return JSON.stringify({ content: [{ label: 'Austin, TX, United States' }, { label: 'Austin, MN, United States' }] });
+      } };
+    const refused = { fetch: (async () => new Response('Access is temporarily restricted', { status: 403 })) as unknown as
+      typeof fetch, timers };
+    expect((await resolveOperation(refused, operation, page)).result)
+      .toEqual({ action: 'SELECT_OPTIONS', selected_values: ['Austin, TX, United States'] });
+    expect(new URL(fetched[0]!).searchParams.get('q')).toBe('Austin, TX');
+    // The worker's own answer stands where it came; another origin than the page's is never asked of the page.
+    fetched.length = 0;
+    const answering = { fetch: fakeFetch({}), timers };
+    expect((await resolveOperation(answering, operation, page)).result.action).toBe('RETURN_EMPTY');
+    expect((await resolveOperation(refused, operation, { ...page, origin: 'https://evil.example' })).result.action)
+      .toBe('RETRYABLE_FAILURE');
+    expect(fetched).toEqual([]);
   });
 
   it('chooses among inline candidates without a search', async () => {
