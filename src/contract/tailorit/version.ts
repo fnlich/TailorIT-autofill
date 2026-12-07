@@ -68,8 +68,18 @@
  * review), and the extension's copy must say so: the bump makes both land together. It adds no scope: an extension
  * updated to 9 keeps its connection, and one still speaking 8 gets 409 `conflict` on every token request until it is
  * updated.
+ *
+ * 10 (2026-12-06; the owner: "server should update supported ats platform so that server is synced with extension",
+ * with the ATS kinds and this bump chosen that day): the platforms `trakstar`, `polymer`, `kula`, `gohire`, `jobscore`,
+ * `manatal`, `freshteam`, `catsone`, `hiringthing`, `comeet` and `ripplehire`, after `eightfold` in ATS_KINDS (new values
+ * in the lookup's `ats.kind`, the page's `employer.kind` and a saved answer's `platform` and `scope`), with their
+ * addresses in parseAtsUrl (RippleHire's job in its candidate page's fragment, which linkKey keeps as JobDiva's); each is
+ * also a board kind TailorIT reads through the platform's public API or feed. No migration: a saved answer's `platform`
+ * takes any lower-case name, and the owner starts from a fresh database. Add job, the agent's and the Queue tab's lists
+ * are unchanged. It adds no scope: an extension updated to 10 keeps its connection, and one still speaking 9 gets 409
+ * `conflict` on every token request until it is updated.
  */
-export const AUTOFILL_API_VERSION = 9;
+export const AUTOFILL_API_VERSION = 10;
 
 /**
  * Sent by the extension on every request, and by the server on every answer to a request that presents a tia_ bearer,

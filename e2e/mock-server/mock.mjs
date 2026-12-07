@@ -150,9 +150,9 @@ export function example(schema, name = 'golden') {
   return readJson(join(CONTRACT, 'fixtures', schema, 'valid', `${name}.json`));
 }
 
-/** The API version TailorIT speaks, as the contract's version.ts names it (9 since v3.0, TailorIT v30-ct, pulled by
- *  X1-EXT; 8 since v2.0, TailorIT v20-w0c). */
-export const MOCK_API_VERSION = 9;
+/** The API version TailorIT speaks, as the contract's version.ts names it (10 since 2026-12-06, TailorIT 91a2832's
+ *  eleven platforms; 9 since v3.0, TailorIT v30-ct, pulled by X1-EXT; 8 since v2.0, TailorIT v20-w0c). */
+export const MOCK_API_VERSION = 10;
 
 // ── v3.0 X1-EXT (API 9): the contract's closed lists (closed.ts), copied; test/mock-server.test.ts checks them ──
 export const CLOSED_SIGNALS = Object.freeze(['marker', 'valid_through_past', 'no_posting', 'redirected', 'person']);

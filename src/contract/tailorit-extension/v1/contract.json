@@ -1,11 +1,11 @@
 {
-  "apiVersion": 9,
+  "apiVersion": 10,
   "zod": "4.6.7",
   "files": {
     "ai-usage.ts": "6caee514a8a3f27bf3a788e6bb8883d40806d319c590047ba072fd4f06d43696",
     "apply-address.ts": "4ec004cb050487a4e10602c96ecdf18ec1476ba4e10d7716b792711e08afb6bb",
     "index.ts": "29a77d55272469f5f2e86931b44c5e342addbd7f16ad26dca20833b11c4153ba",
-    "posting-patterns.ts": "5e8c203410d659d34e58d6c6848e05e1a137ba445aa2a4ee78d4e98e28ae2e57",
+    "posting-patterns.ts": "90fca0d5a684402461bf2af5fffe673369410cc5ffd79d09c58a9408e913fafb",
     "postings.ts": "ae612461bb615ef56a799819fec01a746ee46101246e332b936f6f83bd1597c9",
     "report.ts": "56d61b087456d83dc8b780dde42d643255c004c980f7f7243b83ac0c6aea6c6c"
   },
@@ -28,7 +28,7 @@
     "AutofillJobReportResponse/invalid/queued-not-boolean.json": "9128025de78a41340d803116616eeb6be97feac957067b118dfe85bb6690100a",
     "AutofillJobReportResponse/valid/golden.json": "7e62ed33a5ab9b9482ebd5984be67ce91b933c2121b2cbe3f3b24b75a8a8a82c",
     "AutofillJobReportResponse/valid/not-queued.json": "14198d122f3a4e44c8736607daf37f2619359cbeabdf5a75efac29f7e06518f1",
-    "posting-links.json": "b05dec2af6b703a7cf3844d5ac6fc1c13085131b62eebbe1d288f468082418ec"
+    "posting-links.json": "bb919db053c2d2eb755533cdf5833bb2dcbe0f643ce2b6c4cce18ea57be4b12f"
   },
   "schemas": {
     "AutofillJobReportRequest": {
@@ -122,5 +122,5 @@
       "response": "AutofillAiUsageResponse"
     }
   ],
-  "patterns": 43
+  "patterns": 58
 }

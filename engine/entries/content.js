@@ -37,9 +37,20 @@ const ENTER_LOAD_MS = 4_000;
  *   in place (the public posting of that day), the frame the Comeet filler fills (comeet/rules.js
  *   isRunningInComeetIframe); its top frame waits for that frame's result (comeet/index.js doFillForm). Pressed again,
  *   the button closes the application: never pressed while the iframe shows.
+ * - gohire (2026-12-07, the live check of TailorIT's API 10 platforms: the application's frame was never the engine's):
+ *   a posting on jobs.gohire.io draws its application in a drawer, <iframe src="https://app.gohire.io/widget/<key>/<id>
+ *   ?host=jobs.gohire.io">, once its "Apply Now" is pressed; the GoHire filler of the top frame presses it itself, but
+ *   the drawn frame then holds no engine to answer it (gohire/index.js fillFormInWidgetIframe). Its control is the
+ *   reference's own APPLY_BUTTON_XPATH (an <a> or <button> reading "Apply Now", or whose onclick calls apply(), the first
+ *   in the document), as `xpath`.
  */
 const ENTRIES = {
   comeet: { control: 'button#showApplyForm', open: '#applyFormWrapper iframe' },
+  gohire: {
+    xpath: '//a[contains(normalize-space(.), "Apply Now") or contains(@onclick, "apply(")]'
+      + ' | //button[contains(normalize-space(.), "Apply Now") or contains(@onclick, "apply(")]',
+    open: 'iframe[src*="app.gohire.io/widget/"]',
+  },
 };
 
 if (!globalThis[DRIVER_KEY]) {
@@ -208,6 +219,15 @@ function shown(element) {
   return style.visibility !== 'hidden' && style.display !== 'none';
 }
 
+/** The first element an XPath names in the document (an entry's `xpath`), or null; never a throw. */
+function firstByXpath(xpath) {
+  try {
+    return document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+  } catch {
+    return null;
+  }
+}
+
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -246,7 +266,7 @@ async function enter() {
   const application = () => document.querySelector(entry.open);
   if (application() !== null) return { pressed: false, open: true };
   const running = globalThis[DRIVER_KEY]?.probe?.().running === true;
-  const control = document.querySelector(entry.control);
+  const control = entry.xpath ? firstByXpath(entry.xpath) : document.querySelector(entry.control);
   if (running || !shown(control) || control.disabled) return none;
   control.click();
   for (let waited = 0; waited < ENTER_WAIT_MS; waited += ENTER_POLL_MS) {

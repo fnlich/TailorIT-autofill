@@ -62,6 +62,19 @@ export const ATS_KINDS = [
   'paycom',
   'jobdiva',
   'eightfold',
+  // Version 10 (2026-12-06, the owner: "server should update supported ats platform so that server is synced with
+  // extension"): the platforms TailorIT now reads as job boards through their public APIs and feeds.
+  'trakstar',
+  'polymer',
+  'kula',
+  'gohire',
+  'jobscore',
+  'manatal',
+  'freshteam',
+  'catsone',
+  'hiringthing',
+  'comeet',
+  'ripplehire',
 ] as const;
 export type AtsKind = (typeof ATS_KINDS)[number];
 
@@ -96,6 +109,17 @@ export const ATS_NAMES: Readonly<Record<AtsKind, string>> = {
   paycom: 'Paycom',
   jobdiva: 'JobDiva',
   eightfold: 'Eightfold',
+  trakstar: 'Trakstar Hire',
+  polymer: 'Polymer',
+  kula: 'Kula',
+  gohire: 'GoHire',
+  jobscore: 'JobScore',
+  manatal: 'Manatal',
+  freshteam: 'Freshteam',
+  catsone: 'CATS',
+  hiringthing: 'HiringThing',
+  comeet: 'Comeet',
+  ripplehire: 'RippleHire',
 };
 
 /** The longest page address a lookup takes. */
@@ -494,6 +518,8 @@ interface UrlLike {
   username: string;
   password: string;
   pathname: string;
+  /** Version 10: RippleHire's candidate page names its job only here (#detail/job/<id>). */
+  hash: string;
   href: string;
   searchParams: Iterable<[string, string]>;
 }
@@ -538,8 +564,14 @@ const WORKABLE_SHORTCODE = /^[0-9a-f]{10}$/i;
 const WORKABLE_JOBS_HOST = 'jobs.workable.com';
 /** The job-search site's own id for a posting (22 letters and digits in the owner's capture), kept as written. */
 const WORKABLE_VIEW_ID = /^[A-Za-z0-9]{8,64}$/;
-/** The title's words after it. */
-const WORKABLE_VIEW_SLUG = /^[a-z0-9-]+$/;
+/**
+ * The title's words after it, as the site writes them: one path segment of any text. 2026-12-06 (the extension's
+ * workable/url.ts SLUG): the site's own links write a title's punctuation and accents in it, as written or
+ * percent-encoded (`civil-engineer-...-at-blew-%26-associates%2C-p.a.`, `(my)-engineer%2C-process-(alignment)-...`,
+ * `hybrid-ing%C3%A9nieur.e-...`); lower-case letters, digits and '-' alone left those postings unread. The segment is
+ * never kept: the canonical address is /view/<id>.
+ */
+const WORKABLE_VIEW_SLUG = /^[^/]{1,1024}$/;
 
 /**
  * Names that are Workable's own, never an account's: its hosts' labels (www.workable.com, apply., jobs., help., …)
@@ -743,8 +775,11 @@ function exactQueryValue(url: UrlLike, name: string): string | null {
 }
 
 /** A tenant's own Workday host: <tenant>.wd<n>.myworkdayjobs.com, or <tenant>.myworkdayjobs.com (never www or a bare
- *  wd<n>). */
-const WORKDAY_JOBS_HOST = /^(?!(?:www|wd\d{1,3})\.)([a-z0-9-]+)\.(?:wd\d{1,3}\.)?myworkdayjobs\.com$/;
+ *  wd<n>); 2026-12-06, as the extension's workday/url.ts reads them: a tenant's implementation (pre-production) host,
+ *  <tenant>[.wd<n>].myworkdayjobs-impl.com, alike (never added by a read: WORKDAY_IMPL_HOST). */
+const WORKDAY_JOBS_HOST = /^(?!(?:www|wd\d{1,3})\.)([a-z0-9-]+)\.(?:wd\d{1,3}\.)?myworkdayjobs(?:-impl)?\.com$/;
+/** A Workday implementation host: read for the lookup, never fetched (the reads' hosts are *.myworkdayjobs.com). */
+const WORKDAY_IMPL_HOST = /\.myworkdayjobs-impl\.com$/;
 /** The shared host of myworkdaysite.com: wd<n>.myworkdaysite.com, the tenant in the path. */
 const WORKDAY_SITE_HOST = /^wd\d{1,3}\.myworkdaysite\.com$/;
 /** A locale (en-US as Workday writes it, en-us, fr, zh-Hans): read as one only where a site follows it. */
@@ -968,6 +1003,23 @@ function successFactorsPosting(url: UrlLike): ParsedAtsUrl | null {
  */
 const ORACLE_HOST = /^[a-z0-9-]+\.fa(?:(?:\.[a-z0-9-]+)?\.oraclecloud|\.ocs\.oraclegovcloud)\.com$/;
 const ORACLE_ROOT = '/hcmUI/CandidateExperience/';
+/**
+ * 2026-12-06, as the extension's oracle/url.ts reads it: the same Candidate Experience on a company's own https domain,
+ * /hcmUI/CandidateExperience/<lang>/sites/<site>/... (the hcmUI prefix alone), read alike on any host but Oracle's own
+ * domains and those the extension never runs on (ORACLE_REFUSED_DOMAINS), its canonical address keeping its host.
+ */
+const ORACLE_OWN_DOMAIN_PATH = /^\/hcmUI\/CandidateExperience\/[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?\/sites\/[A-Za-z0-9_-]{1,40}\//;
+/** The domains no company's own Candidate Experience is read on, as the extension's oracle/url.ts lists them. */
+const ORACLE_REFUSED_DOMAINS: readonly string[] = ['oraclecloud.com', 'oraclegovcloud.com', 'linkedin.com', 'linkedin.cn',
+  'lnkd.in', 'licdn.com', 'myworkday.com', 'sapsf.com', 'sapsf.eu', 'bamboohr.com', 'clearcompany.com', 'dayforcehcm.com',
+  'ultipro.com', 'ukg.net', 'paylocity.com', 'paycor.com', 'rippling.com', 'hibob.com', 'adp.com', 'ultipro.ca'];
+const ORACLE_REFUSED = new RegExp(`(?:^|\\.)(?:${ORACLE_REFUSED_DOMAINS.map((domain) => domain.replace(/\./g, '\\.')).join('|')})$`);
+
+/** Oracle's Candidate Experience on a company's own domain (ORACLE_OWN_DOMAIN_PATH), or null. */
+function oracleOnCompanyDomain(url: UrlLike): ParsedAtsUrl | null {
+  if (!plainHttps(url) || ORACLE_REFUSED.test(url.hostname) || !url.hostname.includes('.')) return null;
+  return ORACLE_OWN_DOMAIN_PATH.test(url.pathname) ? oraclePosting(url) : null;
+}
 const ORACLE_LANGUAGE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/;
 const ORACLE_SITE = /^[A-Za-z0-9_-]{1,40}$/;
 const ORACLE_POSTING_ID = /^\d{1,15}$/;
@@ -987,7 +1039,8 @@ function oraclePosting(url: UrlLike): ParsedAtsUrl | null {
   if (!ORACLE_SITE.test(site)) return null;
   let at: number;
   if (rest[0] === 'job') at = 1;
-  else if (rest[0] === 'requisitions' && rest[1] === 'preview') at = 2;
+  // 2026-12-06: jobs/preview/<id>, the extension's other spelling of a posting, read as requisitions/preview is.
+  else if ((rest[0] === 'requisitions' || rest[0] === 'jobs') && rest[1] === 'preview') at = 2;
   else return null;
   const id = rest[at];
   const tail = rest.slice(at + 1);
@@ -1111,6 +1164,18 @@ function breezyPosting(url: UrlLike): ParsedAtsUrl | null {
 
 /** CareerPlug: a tenant's host, <tenant>.careerplug.com, under /jobs/. */
 const CAREERPLUG_HOST = /^[a-z0-9-]+\.careerplug\.com$/;
+/**
+ * 2026-12-06, as the extension's careerplug/url.ts reads them: CareerPlug's partner domains, sfagentjobs.com,
+ * sfagentcareers.com and apscareerportal.com (each host under them), read as its own hosts; the board is the host's
+ * first label after any www. (the domain's own name on the bare domain).
+ */
+const CAREERPLUG_PARTNER_HOST = /^(?:[a-z0-9-]+\.)*(?:sfagentjobs|sfagentcareers|apscareerportal)\.com$/;
+
+/** A CareerPlug host's board: its tenant (the first label), or on a partner domain the first label after any www. */
+function careerPlugBoardOf(host: string): string {
+  if (!CAREERPLUG_PARTNER_HOST.test(host)) return host.split('.')[0]!;
+  return host.replace(/^www\./, '').split('.')[0]!;
+}
 
 /** CareerPlug: /jobs/<id>/apps/new, a posting and its form on one page (?loc=es is the same page in Spanish). */
 function careerPlugPosting(url: UrlLike): ParsedAtsUrl | null {
@@ -1120,7 +1185,7 @@ function careerPlugPosting(url: UrlLike): ParsedAtsUrl | null {
     return null;
   }
   const canonical = [`https://${url.hostname}/jobs/${id}/apps/new`];
-  return { kind: 'careerplug', board: tenantOf(url), externalId: id, canonical };
+  return { kind: 'careerplug', board: careerPlugBoardOf(url.hostname), externalId: id, canonical };
 }
 
 /** Pinpoint: a tenant's host, <tenant>.pinpointhq.com, never app. (Pinpoint's own), under /en/postings/. */
@@ -1303,14 +1368,20 @@ function dayforcePosting(url: UrlLike): ParsedAtsUrl | null {
 /** Paylocity: its recruiting host, under /Recruiting/ (compared as written). */
 const PAYLOCITY_HOST = 'recruiting.paylocity.com';
 
-/** Paylocity: /Recruiting/Jobs/Apply/<id>, every step of the application; it names no board. */
+/**
+ * Paylocity: /Recruiting/Jobs/Apply/<id>, every step of the application; it names no board. 2026-12-06, as the
+ * extension's paylocity/url.ts reads them: /Recruiting/Jobs/Details/<id>, the posting whose Apply leads there (the link
+ * TailorIT's Paylocity boards keep), and either spelling with its words in any case (/recruiting/jobs/details/<id>).
+ * The canonical addresses are the application's, then the posting's, as written by Paylocity.
+ */
 function paylocityPosting(url: UrlLike): ParsedAtsUrl | null {
-  if (!url.pathname.startsWith('/Recruiting/')) return null;
-  const [recruiting, jobs, apply, id, ...rest] = segmentsOf(url);
-  if (recruiting !== 'Recruiting' || jobs !== 'Jobs' || apply !== 'Apply' || !id || !DIGITS.test(id) || rest.length > 0) {
+  const [recruiting, jobs, page, id, ...rest] = segmentsOf(url);
+  if (!/^recruiting$/i.test(recruiting ?? '') || !/^jobs$/i.test(jobs ?? '') || !/^(?:apply|details)$/i.test(page ?? '')) {
     return null;
   }
-  return { kind: 'paylocity', board: null, externalId: id, canonical: [`https://${PAYLOCITY_HOST}/Recruiting/Jobs/Apply/${id}`] };
+  if (!id || !DIGITS.test(id) || rest.length > 0) return null;
+  const origin = `https://${PAYLOCITY_HOST}/Recruiting/Jobs`;
+  return { kind: 'paylocity', board: null, externalId: id, canonical: [`${origin}/Apply/${id}`, `${origin}/Details/${id}`] };
 }
 
 /**
@@ -1334,8 +1405,13 @@ function dicePosting(url: UrlLike): ParsedAtsUrl | null {
   return { kind: 'dice', board: null, externalId: id, canonical };
 }
 
-/** ClearCompany: a tenant's host, never its cc- file hosts, under /careers/ alone (its other pages are not a candidate's). */
-const CLEARCOMPANY_HOST = /^(?!cc-)[a-z0-9-]+\.clearcompany\.com$/;
+/**
+ * ClearCompany: a tenant's host, never its cc- file hosts, under /careers/ alone (its other pages are not a candidate's).
+ * Version 10 (2026-12-06): never one of ClearCompany's own hosts either (apply., careers-api., careers-content. and the
+ * rest, as its board descriptor reads them), which name no company.
+ */
+const CLEARCOMPANY_HOST =
+  /^(?!cc-)(?!(?:www|app|api|help|support|blog|static|cdn|assets|login|apply|careers-api|careers-content)\.)[a-z0-9-]+\.clearcompany\.com$/;
 
 /**
  * ClearCompany: /careers/jobs/<uuid>/apply, the application's account step, and /careers/jobs/<uuid>/apply/<application
@@ -1387,6 +1463,8 @@ const SMARTRECRUITERS_POSTING = /^(\d{6,20})(?:-.*)?$/;
 const SMARTRECRUITERS_STEPS: ReadonlySet<string> = new Set(['', 'screening']);
 /** The host's own first segments, which are no company. */
 const SMARTRECRUITERS_RESERVED: ReadonlySet<string> = new Set(['oneclick-ui', 'external-referrals']);
+/** 2026-12-06: a job's id in a one-click address opened by its job, the posting's own number; a UUID is read too. */
+const SMARTRECRUITERS_JOB_ID = /^\d{6,20}$/;
 
 /**
  * SmartRecruiters: a posting, /<Company>/<number>-<slug> (its own canonical address /<Company>/<number>), and its
@@ -1399,6 +1477,18 @@ function smartRecruitersPosting(url: UrlLike): ParsedAtsUrl | null {
   const origin = `https://${SMARTRECRUITERS_HOST}`;
   if (parts[0] === 'oneclick-ui') {
     const [, company, board, publication, id, ...tail] = parts;
+    // 2026-12-06, as the extension's smartrecruiters/url.ts reads it: the one-click application opened by its job,
+    // /oneclick-ui/company/<Company>/job/<id>[/screening], the id the posting's own number (so its posting's address is
+    // a canonical address too) or a UUID (in lower case).
+    if (company === 'company' && publication === 'job' && board !== undefined && id !== undefined) {
+      const numbered = SMARTRECRUITERS_JOB_ID.test(id);
+      if (!SMARTRECRUITERS_COMPANY.test(board) || !(numbered || ANY_UUID.test(id))) return null;
+      if (!SMARTRECRUITERS_STEPS.has(tail.join('/'))) return null;
+      const externalId = id.toLowerCase();
+      const application = `${origin}/oneclick-ui/company/${board}/job/${externalId}`;
+      return { kind: 'smartrecruiters', board, externalId,
+        canonical: numbered ? [`${origin}/${board}/${externalId}`, application] : [application] };
+    }
     if (company !== 'company' || publication !== 'publication' || board === undefined || id === undefined) return null;
     if (!SMARTRECRUITERS_COMPANY.test(board) || !ANY_UUID.test(id) || !SMARTRECRUITERS_STEPS.has(tail.join('/'))) return null;
     const externalId = id.toLowerCase();
@@ -1527,6 +1617,208 @@ function eightfoldPosting(url: UrlLike): ParsedAtsUrl | null {
   return { kind: 'eightfold', board, externalId: pid, canonical: [`${careers}/apply?pid=${pid}`, `${careers}?pid=${pid}`, `${careers}/job/${pid}`] };
 }
 
+// Version 10 (2026-12-06 SYNC; the owner: "server should update supported ats platform so that server is synced with
+// extension" and "All job description and job list fetch will be run on api, not robot as possible"): the platforms
+// TailorIT reads as job boards through their public APIs and feeds (@tailorit/shared/sourcing, each kind's descriptor),
+// read here as their descriptors' links read them: the same board and id, the first canonical address the board's clean
+// link. Each from the public postings of 2026-12-06.
+
+/** A lower-case host label (a tenant, an account, a subdomain). */
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** Trakstar Hire: a board's host, <board>.hire.trakstar.com (never hire.trakstar.com itself nor app.), and its legacy
+ *  Recruiterbox host, <board>.recruiterbox.com, which redirects to the same path. */
+const TRAKSTAR_HOST = /^(?!(?:www|app|api|jsapi)\.)([a-z0-9-]+)\.(?:hire\.trakstar|recruiterbox)\.com$/;
+/** A Trakstar opening's id in its address (fk0z2v5): letters and digits, served in lower case. */
+const TRAKSTAR_ID = /^[a-z0-9]{6,12}$/i;
+
+/** Trakstar Hire: /jobs/<id>, the opening and (?apply=true) its form on one page. */
+function trakstarPosting(url: UrlLike): ParsedAtsUrl | null {
+  const board = TRAKSTAR_HOST.exec(url.hostname)?.[1];
+  const [jobs, id, ...rest] = segmentsOf(url);
+  if (!board || jobs !== 'jobs' || !id || !TRAKSTAR_ID.test(id) || rest.length > 0) return null;
+  const externalId = id.toLowerCase();
+  return { kind: 'trakstar', board, externalId, canonical: [`https://${board}.hire.trakstar.com/jobs/${externalId}`] };
+}
+
+/** Polymer: its jobs host; an organization's slug (case-sensitive, as written) and a job's number. */
+const POLYMER_HOST = 'jobs.polymer.co';
+const POLYMER_BOARD = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/;
+
+/** Polymer: /<organization>/<id>, the job and its form on one page. */
+function polymerPosting(url: UrlLike): ParsedAtsUrl | null {
+  const [board, id, ...rest] = segmentsOf(url);
+  if (!board || !POLYMER_BOARD.test(board) || !id || !/^\d{1,10}$/.test(id) || rest.length > 0) return null;
+  return { kind: 'polymer', board, externalId: id, canonical: [`https://${POLYMER_HOST}/${board}/${id}`] };
+}
+
+/** Kula: its careers host; an account (lower case; Kula redirects any other case to it) and a job's number. */
+const KULA_HOST = 'careers.kula.ai';
+const KULA_POST = /^(\d{1,10})(?:-[^/]*)?$/;
+const KULA_RESERVED: ReadonlySet<string> = new Set(['api', '_next', 'static', 'assets']);
+
+/** Kula: /<account>/<id>[-<slug>], the job, and /<account>/<id>/apply, its form. */
+function kulaPosting(url: UrlLike): ParsedAtsUrl | null {
+  const [account, post, apply, ...rest] = segmentsOf(url);
+  const id = post === undefined ? undefined : KULA_POST.exec(post)?.[1];
+  const board = account?.toLowerCase();
+  if (!board || !HOST_LABEL.test(board) || KULA_RESERVED.has(board) || !id || rest.length > 0) return null;
+  if (apply !== undefined && (apply !== 'apply' || post !== id)) return null;
+  const posting = `https://${KULA_HOST}/${board}/${id}`;
+  return { kind: 'kula', board, externalId: id, canonical: [posting, `${posting}/apply`] };
+}
+
+/** GoHire: its jobs host (never app., where its form's frame runs, nor careers.); a client's eight-character key. */
+const GOHIRE_HOST = 'jobs.gohire.io';
+const GOHIRE_KEY = /^(?:[a-z0-9-]+-)?([a-z0-9]{8})$/i;
+const GOHIRE_JOB = /^(?:[a-z0-9-]+-)?(\d{1,10})$/i;
+
+/** GoHire: /[<company>-]<key>/[<title>-]<id>, the job and its form on one page; the key read in lower case. */
+function gohirePosting(url: UrlLike): ParsedAtsUrl | null {
+  const [client, job, ...rest] = segmentsOf(url);
+  const key = client === undefined ? undefined : GOHIRE_KEY.exec(client)?.[1];
+  const id = job === undefined ? undefined : GOHIRE_JOB.exec(job)?.[1];
+  if (!key || !id || rest.length > 0) return null;
+  const board = key.toLowerCase();
+  return { kind: 'gohire', board, externalId: id, canonical: [`https://${GOHIRE_HOST}/${board}/${id}`] };
+}
+
+/** JobScore: its careers host; a company as written and a job's id, the last 22 characters of its segment. */
+const JOBSCORE_HOST = 'careers.jobscore.com';
+const JOBSCORE_COMPANY = /^[A-Za-z0-9_-]{1,100}$/;
+const JOBSCORE_JOB = /^(?:.*-)?([A-Za-z0-9_-]{22})$/;
+const JOBSCORE_ID = /^[A-Za-z0-9_-]{22}$/;
+/** The application's steps, each naming its job in job_id alone. */
+const JOBSCORE_APPLY: ReadonlySet<string> = new Set([
+  'apply_flow/applications/go',
+  'apply_flow/application_agreements/new',
+  'apply_flow/standard_applications/apply',
+  'apply_flow/resume_import/new',
+  'apply_flow/ofccp/form',
+]);
+
+/**
+ * JobScore: /careers/<company>/jobs/[<title>-]<id>, the posting, and the application's steps
+ * (/apply_flow/...?job_id=<id>), which name no company (no board). The id is the segment's last 22 characters, which
+ * may hold '_' or '-'.
+ */
+function jobscorePosting(url: UrlLike): ParsedAtsUrl | null {
+  const parts = segmentsOf(url);
+  if (JOBSCORE_APPLY.has(parts.join('/'))) {
+    const ids = exactQueryValues(url, 'job_id');
+    if (ids.length !== 1 || !JOBSCORE_ID.test(ids[0]!)) return null;
+    return { kind: 'jobscore', board: null, externalId: ids[0]!, canonical: [`https://${JOBSCORE_HOST}/apply_flow/applications/go?job_id=${ids[0]!}`] };
+  }
+  const [careers, company, jobs, job, ...rest] = parts;
+  const id = job === undefined ? undefined : JOBSCORE_JOB.exec(job)?.[1];
+  if (careers !== 'careers' || !company || !JOBSCORE_COMPANY.test(company) || jobs !== 'jobs' || !id || rest.length > 0) return null;
+  const posting = `https://${JOBSCORE_HOST}/careers/${company}/jobs/${id}`;
+  return { kind: 'jobscore', board: company, externalId: id, canonical: [posting, `https://${JOBSCORE_HOST}/apply_flow/applications/go?job_id=${id}`] };
+}
+
+/** Manatal's career pages: careers-page.com (with or without www.); a page's slug and a job's eight-character hash. */
+const MANATAL_HOST = /^(?:www\.)?careers-page\.com$/;
+const MANATAL_SLUG = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/;
+const MANATAL_HASH = /^[A-Z0-9]{8}$/;
+
+/** Manatal: /<slug>/job/<hash>, the job, and .../apply, its form. */
+function manatalPosting(url: UrlLike): ParsedAtsUrl | null {
+  const [slug, job, hash, apply, ...rest] = segmentsOf(url);
+  if (!slug || !MANATAL_SLUG.test(slug) || job !== 'job' || !hash || !MANATAL_HASH.test(hash) || rest.length > 0) return null;
+  if (apply !== undefined && apply !== 'apply') return null;
+  const posting = `https://www.careers-page.com/${slug}/job/${hash}`;
+  return { kind: 'manatal', board: slug, externalId: hash, canonical: [posting, `${posting}/apply`] };
+}
+
+/** Freshteam: a tenant's host, <tenant>.freshteam.com; a job's twelve-character id (as written). */
+const FRESHTEAM_HOST = /^(?!(?:www|app|api|support|assets)\.)([a-z0-9-]+)\.freshteam\.com$/;
+const FRESHTEAM_ID = /^[A-Za-z0-9_-]{12}$/;
+
+/** Freshteam: /jobs/<id>[/...], the job and its form on one page (any later segment serves the same page). */
+function freshteamPosting(url: UrlLike): ParsedAtsUrl | null {
+  const board = FRESHTEAM_HOST.exec(url.hostname)?.[1];
+  const [jobs, id] = segmentsOf(url);
+  if (!board || jobs !== 'jobs' || !id || !FRESHTEAM_ID.test(id)) return null;
+  return { kind: 'freshteam', board, externalId: id, canonical: [`https://${board}.freshteam.com/jobs/${id}`] };
+}
+
+/** CATS: a tenant's host, <tenant>.catsone.com (never its service hosts, nor careers. and jobs., which serve none). */
+const CATSONE_HOST = /^(?!(?:www|app|cp|careers|jobs|api)\.)([a-z0-9-]+)\.catsone\.com$/;
+const CATSONE_NUMBERED = /^(\d{1,10})(?:-[^/]*)?$/;
+
+/** CATS: /careers/<portal>[-<name>]/jobs/<id>[-<title>], the job, and .../apply, its form. */
+function catsonePosting(url: UrlLike): ParsedAtsUrl | null {
+  const board = CATSONE_HOST.exec(url.hostname)?.[1];
+  const [careers, portalSegment, jobs, jobSegment, apply, ...rest] = segmentsOf(url);
+  const portal = portalSegment === undefined ? undefined : CATSONE_NUMBERED.exec(portalSegment)?.[1];
+  const id = jobSegment === undefined ? undefined : CATSONE_NUMBERED.exec(jobSegment)?.[1];
+  if (!board || careers !== 'careers' || !portal || portal.length > 9 || jobs !== 'jobs' || !id || rest.length > 0) return null;
+  if (apply !== undefined && apply !== 'apply') return null;
+  const posting = `https://${board}.catsone.com/careers/${portal}/jobs/${id}`;
+  return { kind: 'catsone', board, externalId: id, canonical: [posting, `${posting}/apply`] };
+}
+
+/** HiringThing and its five other domains (one application, one id space): an account's subdomain on any of them. */
+const HIRINGTHING_HOST = /^(?!(?:www|login|support|api|app)\.)([a-z0-9-]+)\.(?:hiringthing|oasisrecruit|elevate-ats|prismhr-hire|gnahiring|rippling-ats)\.com$/;
+
+/** HiringThing: /job/<id>[/<title>], the job and its form on one page (/job/<id>/apply serves it too). */
+function hiringthingPosting(url: UrlLike): ParsedAtsUrl | null {
+  const board = HIRINGTHING_HOST.exec(url.hostname)?.[1];
+  const [job, id, ...rest] = segmentsOf(url);
+  if (!board || job !== 'job' || !id || !/^\d{1,10}$/.test(id) || rest.length > 1) return null;
+  return { kind: 'hiringthing', board, externalId: id, canonical: [`https://${url.hostname}/job/${id}`] };
+}
+
+/** Comeet: its postings' host and the host of its application's frame; a company's and a position's UID (2A.007). */
+const COMEET_UID = /^[0-9A-F]{2}\.[0-9A-F]{3}$/i;
+const COMEET_POSITION = /^[0-9A-F]{2}\.[0-9A-F]{3}(?:-[0-9A-F]{2}\.[0-9A-F]{3})?$/i;
+const COMEET_SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
+
+/**
+ * Comeet: /jobs/<company>/<company UID>/<title>/<position UID>, the posting (a multi-location position's variant
+ * <UID>-<UID> is a posting of its own), and /jobs/<company UID>/<position UID>/apply, its application's frame (on
+ * www.comeet.co, served on www.comeet.com too). The board is the company's UID, the id the position's, both upper case.
+ * The posting's address needs the company's name, which the frame's does not give: its canonical address is the frame's.
+ */
+function comeetPosting(url: UrlLike): ParsedAtsUrl | null {
+  const parts = segmentsOf(url);
+  if (parts[0] !== 'jobs') return null;
+  if (parts.length === 4 && parts[3] === 'apply') {
+    const [, company, position] = parts as [string, string, string, string];
+    if (!COMEET_UID.test(company) || !COMEET_POSITION.test(position)) return null;
+    const board = company.toUpperCase();
+    const externalId = position.toUpperCase();
+    return { kind: 'comeet', board, externalId, canonical: [`https://www.comeet.co/jobs/${board}/${externalId}/apply`] };
+  }
+  if (parts.length !== 5) return null;
+  const [, slug, company, title, position] = parts as [string, string, string, string, string];
+  if (!COMEET_SLUG.test(slug) || !COMEET_UID.test(company) || !title || !COMEET_POSITION.test(position)) return null;
+  const board = company.toUpperCase();
+  const externalId = position.toUpperCase();
+  return {
+    kind: 'comeet',
+    board,
+    externalId,
+    canonical: [`https://www.comeet.com/jobs/${slug}/${board}/${title}/${externalId}`, `https://www.comeet.co/jobs/${board}/${externalId}/apply`],
+  };
+}
+
+/** RippleHire: a company's host, <tenant>.ripplehire.com (never www.); its candidate page's job, named in the fragment. */
+const RIPPLEHIRE_HOST = /^(?!www\.)([a-z0-9-]+)\.ripplehire\.com$/;
+const RIPPLEHIRE_ROUTE = /^#(?:detail|apply)\/job\/([1-9]\d{0,9})(?:\/commid\/\d+)?\/?$/;
+
+/**
+ * RippleHire: /candidate/#detail/job/<id> (the posting) and #apply/job/<id> (its form), the job named only in the
+ * fragment's route, as JobDiva's; its query (the career site's token, source, lang) never kept.
+ */
+function ripplehirePosting(url: UrlLike): ParsedAtsUrl | null {
+  const board = RIPPLEHIRE_HOST.exec(url.hostname)?.[1];
+  if (!board || !/^\/candidate\/?$/.test(url.pathname)) return null;
+  const id = RIPPLEHIRE_ROUTE.exec(url.hash)?.[1];
+  if (!id) return null;
+  return { kind: 'ripplehire', board, externalId: id, canonical: [`https://${board}.ripplehire.com/candidate/#detail/job/${id}`] };
+}
+
 /**
  * The ATS posting an application page's address names, or null. Greenhouse: its boards and job boards (and their
  * .eu. twins) at /{board}/jobs/{id}, the embedded form at /embed/job_app?for={board}&token={id}, and a company page
@@ -1543,8 +1835,10 @@ function eightfoldPosting(url: UrlLike): ParsedAtsUrl | null {
  * jr7 7a (additive within version 6, the owner's snapshot7 of 2026-11-11): Dayforce's posting and its way-to-apply
  * choice, Rippling's boards under a locale, UltiPro's other recruiting hosts, Pinpoint's .../applications, iCIMS's
  * Assessments step and Dice's posting page, each read as the posting the platform's other pages name. Version 7: UKG
- * Ready, Paycom, JobDiva and Eightfold. Hosts are compared in lower case, and the query parameter names of Greenhouse,
- * Lever, Ashby and Workable too; the fragment never matters but on JobDiva's portal, whose job lives only there.
+ * Ready, Paycom, JobDiva and Eightfold. Version 10 (2026-12-06): Trakstar Hire, Polymer, Kula, GoHire, JobScore,
+ * Manatal, Freshteam, CATS, HiringThing (its six domains), Comeet and RippleHire, as their board descriptors read them.
+ * Hosts are compared in lower case, and the query parameter names of Greenhouse, Lever, Ashby and Workable too; the
+ * fragment never matters but on JobDiva's portal and RippleHire's candidate page, whose job lives only there.
  */
 export function parseAtsUrl(address: string): ParsedAtsUrl | null {
   const url = webUrl(address);
@@ -1557,7 +1851,7 @@ export function parseAtsUrl(address: string): ParsedAtsUrl | null {
   if (host === WORKABLE_HOST || host.endsWith('.workable.com')) return workablePosting(url);
   const reader = HOST_READERS.find(([pattern]) => (typeof pattern === 'string' ? pattern === host : pattern.test(host)))?.[1];
   if (reader) return plainHttps(url) ? reader(url) : null;
-  return greenhouseOnCompanyPage(url);
+  return greenhouseOnCompanyPage(url) ?? oracleOnCompanyDomain(url);
 }
 
 /** Whether an address is https on the default port, without a user name or password, as the adapters read theirs. */
@@ -1584,6 +1878,7 @@ const HOST_READERS: ReadonlyArray<readonly [RegExp | string, (url: UrlLike) => P
   [RIPPLING_HOST, ripplingPosting],
   [BREEZY_HOST, breezyPosting],
   [CAREERPLUG_HOST, careerPlugPosting],
+  [CAREERPLUG_PARTNER_HOST, careerPlugPosting],
   [PINPOINT_HOST, pinpointPosting],
   [PAYCOR_HOST, paycorPosting],
   [HIBOB_HOST, hiBobPosting],
@@ -1603,6 +1898,19 @@ const HOST_READERS: ReadonlyArray<readonly [RegExp | string, (url: UrlLike) => P
   [PAYCOM_HOST, paycomPosting],
   [JOBDIVA_HOST, jobDivaPosting],
   [EIGHTFOLD_HOST, eightfoldPosting],
+  // Version 10.
+  [TRAKSTAR_HOST, trakstarPosting],
+  [POLYMER_HOST, polymerPosting],
+  [KULA_HOST, kulaPosting],
+  [GOHIRE_HOST, gohirePosting],
+  [JOBSCORE_HOST, jobscorePosting],
+  [MANATAL_HOST, manatalPosting],
+  [FRESHTEAM_HOST, freshteamPosting],
+  [CATSONE_HOST, catsonePosting],
+  [HIRINGTHING_HOST, hiringthingPosting],
+  ['www.comeet.com', comeetPosting],
+  ['www.comeet.co', comeetPosting],
+  [RIPPLEHIRE_HOST, ripplehirePosting],
 ];
 
 /** A LinkedIn job, as parseLinkedInJobUrl reads its address. */
@@ -1720,7 +2028,7 @@ export function addablePosting(parsed: ParsedAtsUrl | null): AddablePosting | nu
     // The posting's own page, which workdayPosting put first.
     const url = webUrl(parsed.canonical[0] ?? '');
     const address = url ? workdayAddress(url) : null;
-    if (!address || address.reqId !== parsed.externalId) return null;
+    if (!address || address.reqId !== parsed.externalId || WORKDAY_IMPL_HOST.test(address.host)) return null;
     // Never a segment that would change the read's path, nor a path longer than WORKDAY_PATH_MAX.
     if (unsafeWorkdaySegment(address.location) || unsafeWorkdaySegment(address.posting)) return null;
     const path = `${address.prefix}/${address.site}/job/${address.location}/${address.posting}`;

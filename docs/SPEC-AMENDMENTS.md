@@ -917,6 +917,16 @@ Five reports of one day, each fixed on a branch of its own and merged together. 
 - **The job card across Change** (the owner, verbatim: "I've changed the resume, and then Job Summary, Resume&Coverletter was disappeared unexpectly. Plz find the reason and fix it as well"): a card read again for the same tab, page and connection never takes away the card already shown. It keeps the last answered card, with the chosen resume or "Apply without resume" on it, until the next answered card. A sidebar that opened by itself counts as opened by itself only until the person first presses or types in it.
 - **Unchanged:** autofill API 9; no new permission, manifest key, web-accessible resource or content-script match.
 
+## 27. Autofill API 10: TailorIT reads eleven more platforms (the owner, 2026-12-06)
+
+**The owner's words (verbatim):** "server should update supported ats platform so that server is synced with extension"; "All job description and job list fetch will be run on api, not robot as possible"; on the platforms: "9 with keyless APIs (Recommended), Comeet and RippleHire"; "Also add ATS kinds(API 10), but migration is useless, I will start from fresh database. current database is for test".
+
+- **The version:** TailorIT's autofill API is 10, and the extension asks for 10. TailorIT accepts only the exact version (`X-TailorIT-Autofill-Api`), so the extension and TailorIT ship together.
+- **The platforms** (ARCHITECTURE "Autofill API 10"): TailorIT's ATS_KINDS adds Trakstar Hire, Polymer, Kula, GoHire, JobScore, Manatal, Freshteam, CATS, HiringThing, Comeet and RippleHire after Eightfold. PLATFORMS adds them after Jibe, named as TailorIT's ATS_NAMES names them. No static match names their hosts: each of their pages stays a company page, filled by the reference extension's site fillers as before.
+- **What goes to TailorIT:** a company page that the contract's parseAtsUrl reads as a posting of one of the eleven is named by the contract's first canonical address of that posting, in every lookup, Add, applied and closed report, and in the job card's lookup. The address is built from the posting's company and id alone, so the page's query and tokens never go. RippleHire's job, named only in the fragment (`#detail/job/<id>`), and JobScore's application form, named by its `job_id`, now reach TailorIT; the company-page rule (origin and path) dropped both. Every other company page is named as before.
+- **GoHire's Apply Now** (2026-12-07, found by the live check): as Comeet's "Apply for this job" (§26), the person's Autofill presses a GoHire posting's "Apply Now" once, before the reference's filler fills the application it draws in its own frame. The press comes from the person's own Autofill, never from a run.
+- **Unchanged:** no new permission, manifest key, web-accessible resource or content-script match; when a company page is looked up (when the person opens the panel or starts Autofill, never as it loads); what the disclosure says goes to TailorIT.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

@@ -75,8 +75,8 @@
  * The cards themselves are memory only, and no log line names the job, the address, the resume or the person.
  */
 import { applicationOf } from '../adapters';
-import { addressForTailorIT, matchesSiteUrl } from '../adapters/site';
-import { tailoritAddressOf } from '../adapters/tailorit-address';
+import { matchesSiteUrl } from '../adapters/site';
+import { companyPageAddressOf, tailoritAddressOf } from '../adapters/tailorit-address';
 import {
   addablePosting, AUTOFILL_LOOKUP_URL_MAX, cutAtWord, parseAtsUrl, type AutofillLookupResponse,
 } from '../contract/tailorit';
@@ -143,7 +143,9 @@ export function canAdd(url: string): boolean {
 export function lookupAddressOf(url: string): string {
   // A company's own page: its origin and path, and a gh_jid or ashby_jid (the review's P3).
   try {
-    if (matchesSiteUrl(new URL(url))) return addressForTailorIT(url);
+    // 2026-12-06 SYNC (TailorIT's API 10): a posting TailorIT reads on a platform the extension has no match for, by
+    // the contract's canonical address (tailorit-address.ts companyPageAddressOf).
+    if (matchesSiteUrl(new URL(url))) return companyPageAddressOf(url);
   } catch {
     return url;
   }

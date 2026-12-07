@@ -29,6 +29,14 @@ export const PLATFORMS = ['greenhouse', 'lever', 'ashby', 'workday', 'workable',
   // src/shared/hosts.ts whose adapter is its package's (until then a stub that reads nothing: src/adapters/<platform>).
   'ukgready', 'paycom', 'jobdiva', 'eightfold', 'jibe',
   // ── end jr7 ENGINE-7 E0 ──
+  // ── 2026-12-06 SYNC (TailorIT's API 10; the owner: "server should update supported ats platform so that server is
+  // synced with extension"): the platforms TailorIT reads by their keyless APIs, in its ATS_KINDS order. No static
+  // match names them (src/shared/hosts.ts): each of their pages is a company page (src/adapters/site), filled by the
+  // reference extension's site fillers (src/background/engine) and named to TailorIT by the contract's reading of its
+  // posting (adapters/tailorit-address.ts companyPageAddressOf), never its origin and path alone. ──
+  'trakstar', 'polymer', 'kula', 'gohire', 'jobscore', 'manatal', 'freshteam', 'catsone', 'hiringthing', 'comeet',
+  'ripplehire',
+  // ── end 2026-12-06 SYNC ──
 ] as const;
 export type Platform = (typeof PLATFORMS)[number];
 

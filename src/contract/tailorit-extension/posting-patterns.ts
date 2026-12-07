@@ -14,7 +14,7 @@ interface GeneratedPostingPattern {
   readonly fragment?: string;
 }
 
-/** 43 patterns of 39 board kinds, in the registry's order. */
+/** 58 patterns of 51 board kinds, in the registry's order. */
 export const POSTING_PATTERNS: readonly GeneratedPostingPattern[] = [
   {"kind":"greenhouse","host":"^(?:job-)?boards(?:\\.eu)?\\.greenhouse\\.io$","path":"^/[^/]+/jobs/\\d+/?$"},
   {"kind":"greenhouse","host":"^(?:job-)?boards(?:\\.eu)?\\.greenhouse\\.io$","path":"^/embed/job_app/?$","need":["for","token"],"keep":["for","token"]},
@@ -50,6 +50,8 @@ export const POSTING_PATTERNS: readonly GeneratedPostingPattern[] = [
   {"kind":"jazzhr","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.applytojob\\.com$","path":"^/apply/[a-z0-9]{10}/[^/]+/?$"},
   {"kind":"dover","host":"^app\\.dover\\.com$","path":"^/apply/[^/]+/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"},
   {"kind":"dover","host":"^(?!(?:app|staging|www)\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.dover\\.com$","path":"^/(?:apply/)?[^/]+/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"},
+  {"kind":"clearcompany","host":"^(?!cc-)(?!(?:www|app|api|help|support|blog|static|cdn|assets|login|apply|careers-api|careers-content)\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.clearcompany\\.com$","path":"^/careers/jobs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:/apply(?:/[^/]+)?)?/?$"},
+  {"kind":"clearcompany","host":"^apply\\.clearcompany\\.com$","path":"^/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?/?$","need":["jobId"],"keep":["jobId"]},
   {"kind":"ukgready","host":"^secure\\d{0,2}\\.(?:entertimeonline|saashr)\\.com$","path":"^/ta/[^/]+\\.careers/?$","need":["ShowJob"],"keep":["ShowJob"]},
   {"kind":"bullhorn","host":null,"path":"^/(?:[^/]+/){0,8}wp-content/plugins/bullhorn-oscp/?(?:index\\.html?)?$","fragment":"^#/jobs/[1-9]\\d{0,11}"},
   {"kind":"hibob","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.careers\\.hibob\\.com$","path":"^/jobs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:/apply)?/?$"},
@@ -59,4 +61,17 @@ export const POSTING_PATTERNS: readonly GeneratedPostingPattern[] = [
   {"kind":"jibe","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.jibeapply\\.com$","path":"^/jobs/\\d+/?$"},
   {"kind":"isolvedhire","host":"^(?!(?:www|feeds)\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.(?:isolvedhire|applicantpro)\\.com$","path":"^/jobs/\\d+(?:\\.html)?/?$"},
   {"kind":"hireology","host":"^careers\\.hireology\\.com$","path":"^/[^/]+/\\d+/description/?$"},
+  {"kind":"trakstar","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.(?:hire\\.trakstar|recruiterbox)\\.com$","path":"^/jobs/[a-z0-9]{6,12}/?$"},
+  {"kind":"polymer","host":"^jobs\\.polymer\\.co$","path":"^/[a-z0-9][a-z0-9-]{0,99}/\\d{1,10}/?$"},
+  {"kind":"kula","host":"^careers\\.kula\\.ai$","path":"^/[a-z0-9][a-z0-9-]{0,62}/\\d{1,10}(?:-[^/]*)?(?:/apply)?/?$"},
+  {"kind":"gohire","host":"^jobs\\.gohire\\.io$","path":"^/(?:[a-z0-9-]+-)?[a-z0-9]{8}/(?:[a-z0-9-]+-)?\\d{1,10}/?$"},
+  {"kind":"jobscore","host":"^careers\\.jobscore\\.com$","path":"^/careers/[a-z0-9_-]{1,100}/jobs/(?:[^/]*-)?[a-z0-9_-]{22}/?$"},
+  {"kind":"jobscore","host":"^careers\\.jobscore\\.com$","path":"^/apply_flow/(?:applications/go|application_agreements/new|standard_applications/apply|resume_import/new|ofccp/form)/?$","need":["job_id"],"keep":["job_id"]},
+  {"kind":"manatal","host":"^(?:www\\.)?careers-page\\.com$","path":"^/[a-z0-9][a-z0-9-]{0,99}/job/[a-z0-9]{8}(?:/apply)?/?$"},
+  {"kind":"freshteam","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.freshteam\\.com$","path":"^/jobs/[a-z0-9_-]{12}(?:/[^/]+)*/?$"},
+  {"kind":"catsone","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.catsone\\.com$","path":"^/careers/\\d{1,9}(?:-[^/]*)?/jobs/\\d{1,10}(?:-[^/]*)?(?:/apply)?/?$"},
+  {"kind":"hiringthing","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.(?:hiringthing|oasisrecruit|elevate-ats|prismhr-hire|gnahiring|rippling-ats)\\.com$","path":"^/job/\\d{1,10}(?:/[^/]+)?/?$"},
+  {"kind":"comeet","host":"^www\\.comeet\\.(?:com|co)$","path":"^/jobs/[a-z0-9][a-z0-9_-]{0,99}/[0-9a-f]{2}\\.[0-9a-f]{3}/[^/]+/[0-9a-f]{2}\\.[0-9a-f]{3}(?:-[0-9a-f]{2}\\.[0-9a-f]{3})?/?$"},
+  {"kind":"comeet","host":"^www\\.comeet\\.(?:com|co)$","path":"^/jobs/[0-9a-f]{2}\\.[0-9a-f]{3}/[0-9a-f]{2}\\.[0-9a-f]{3}(?:-[0-9a-f]{2}\\.[0-9a-f]{3})?/apply/?$"},
+  {"kind":"ripplehire","host":"^(?!www\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.ripplehire\\.com$","path":"^/candidate/?$","fragment":"^#(?:detail|apply)/job/[1-9]\\d{0,9}"},
 ];

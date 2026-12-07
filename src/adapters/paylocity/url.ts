@@ -15,7 +15,8 @@
  * 2026-12-06 (the owner: "Apply is not working on paylocity"; the public posting fixtures/paylocity/details-ochin):
  * /Recruiting/Jobs/Details/<id> (either case, as above) is the posting, whose Apply links to /Recruiting/Jobs/Apply/<id>:
  * read as that application's posting, so its page says hello and Autofill presses its Apply (config.ts posting). TailorIT's
- * parseAtsUrl reads Apply alone and is asked by it (adapters/tailorit-address.ts), as its job links name Details.
+ * parseAtsUrl reads it too since its 642b6d1 (the same day), as its job links name Details; the extension still asks it
+ * by the Apply address (adapters/tailorit-address.ts).
  */
 import type { ApplicationUrl } from '../application-key';
 

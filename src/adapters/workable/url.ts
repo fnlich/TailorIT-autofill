@@ -23,9 +23,9 @@
  * site's own id for the posting (22 letters and digits in the capture), kept as written; <slug> is the title's words,
  * dropped from the canonical URL, https://jobs.workable.com/view/<id>. Every other page of the site (its search, a
  * company's jobs, sign-in) shows no posting.
- * TailorIT's parseAtsUrl reads the site the same since its API 6 (src/adapters/url.test.ts), except a title written with
- * anything but lower-case letters, digits and '-' (2026-12-06, SLUG below), which it reads none of: the extension asks it
- * by the canonical address (adapters/tailorit-address.ts), which it reads.
+ * TailorIT's parseAtsUrl reads the site the same since its API 6 (src/adapters/url.test.ts), and a title written with
+ * anything but lower-case letters, digits and '-' (2026-12-06, SLUG below) since its 642b6d1; the extension asks it by
+ * the canonical address (adapters/tailorit-address.ts).
  */
 import type { ApplicationPage, ApplicationUrl } from '../application-key';
 

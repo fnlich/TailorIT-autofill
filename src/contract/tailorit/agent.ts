@@ -237,6 +237,18 @@ export const AUTOFILL_QUEUE_ATS = [
   'paycom',
   'jobdiva',
   'eightfold',
+  // Version 10: each at its posting (parseAtsUrl's first canonical address), whose own Apply the extension presses.
+  'trakstar',
+  'polymer',
+  'kula',
+  'gohire',
+  'jobscore',
+  'manatal',
+  'freshteam',
+  'catsone',
+  'hiringthing',
+  'comeet',
+  'ripplehire',
 ] as const satisfies readonly AtsKind[];
 
 /**
@@ -250,8 +262,9 @@ export const AUTOFILL_QUEUE_ATS = [
  * …/portal/?a=<key>#/jobs/<id>, whose Apply Now leads to Quick Apply), or the application form where the platform has
  * one address for it (ADP's guest page, which opens the posting's details; BambooHR's /careers/<id>; JazzHR's page;
  * Rippling's form; version 7: Eightfold's /careers/apply?pid=<id>; Taleo, SuccessFactors, Breezy HR, CareerPlug,
- * Paycor, HiBob, Paylocity and ClearCompany as parseAtsUrl names them first). The answer reads as itself again, at most
- * AUTOFILL_AGENT_URL_MAX characters.
+ * Paycor, HiBob, Paylocity and ClearCompany as parseAtsUrl names them first; version 10: the posting of Trakstar Hire,
+ * Polymer, Kula, GoHire, JobScore, Manatal, Freshteam, CATS, HiringThing, Comeet and RippleHire, the last on its
+ * candidate page's #detail/job/<id>). The answer reads as itself again, at most AUTOFILL_AGENT_URL_MAX characters.
  */
 export function queueApplicationUrl(url: string): string | null {
   const agent = agentApplicationUrl(url);

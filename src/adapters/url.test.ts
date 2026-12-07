@@ -17,9 +17,10 @@
  * v5 p2-detect (the engine audit's gap 1a; each from Jobright's site list or its record of a platform's page after
  * submitting, read as its behaviour): the address variants of platforms already here and their pages after submitting.
  * A posting a variant reads is held to TailorIT's reading of the address the extension asks it with (tailoritAddressOf:
- * Pinpoint's other locales and Paylocity's lower-case path by their canonical address, which TailorIT reads), and a
- * variant on a host TailorIT's parseAtsUrl does not know yet (AHEAD_OF_CONTRACT: Workday's implementation hosts, UKG's
- * other recruiting hosts, CareerPlug's partner domains) is listed with its reason until TailorIT's contract reads it.
+ * Pinpoint's other locales by their canonical address, which TailorIT reads), and a variant on a host TailorIT's
+ * parseAtsUrl does not know yet would be listed with its reason (AHEAD_OF_CONTRACT) until TailorIT's contract reads it.
+ * 2026-12-06 (TailorIT 642b6d1): none is, and Paylocity's Details page and lower-case path, a jobs.workable.com title
+ * with punctuation, and Oracle's jobs/preview are TailorIT's reading too.
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
@@ -190,18 +191,6 @@ const P2_JAZZ = "JazzHR's page after submitting (v5 p2-detect, Jobright's record
 /** Why another spelling of a posting or of its application is read where TailorIT's parseAtsUrl reads none. */
 const P2_SPELLING = "another page of a posting Jobright's site registry reads (v5 p2-detect, the owner's word of "
   + '2026-11-08): TailorIT is asked by its canonical address (tailoritAddressOf), which it reads';
-/** 2026-12-06: why a jobs.workable.com posting whose title holds punctuation or accents is read where TailorIT's
- *  parseAtsUrl reads none. */
-const JOBS_TITLE = "a jobs.workable.com posting whose title the site writes with punctuation or accents (2026-12-06, "
-  + "workable/url.ts SLUG): TailorIT's parseAtsUrl takes lower-case words alone after the id, and is asked by the "
-  + 'canonical https://jobs.workable.com/view/<id> (tailoritAddressOf), which it reads';
-/** 2026-12-06: why Paylocity's Details page is read where TailorIT's parseAtsUrl reads none. */
-const PAYLOCITY_DETAILS = "Paylocity's posting page, /Recruiting/Jobs/Details/<id> (2026-12-06, the owner: \"Apply is not "
-  + 'working on paylocity"): the extension reads it as the posting so Autofill presses its Apply; '
-  + "TailorIT's parseAtsUrl reads /Recruiting/Jobs/Apply/<id> alone and is asked by it (tailoritAddressOf)";
-/** Why Paylocity's lower-case path is read where TailorIT's parseAtsUrl reads none. */
-const P2_CASE = "Paylocity's /recruiting/ in lower case (v5 p2-detect, Jobright's site list): TailorIT is asked by the "
-  + 'canonical /Recruiting/Jobs/Apply/<id> (tailoritAddressOf), which it reads';
 /** Why a Pinpoint posting in another locale, or none, is read where TailorIT's parseAtsUrl reads none. */
 const P2_LOCALE = "a Pinpoint posting in another locale or none (v5 p2-detect, Jobright's site list): TailorIT is asked "
   + 'by its /en/ canonical address (tailoritAddressOf), which it reads';
@@ -214,18 +203,11 @@ const B6_LOGIN = "Workday's sign-in page whose redirect names an application (jr
   + "reads it as that application's page, under its key, so the sign-in wall is told there; TailorIT's parseAtsUrl reads "
   + 'postings and reads none there, and is asked by the canonical …/apply/applyManually (tailoritAddressOf), which it reads';
 /** v5 p2-detect: the addresses whose posting the extension reads and TailorIT's contract does not, from the address
- *  the extension asks it with either: their hosts wait for TailorIT's API 7 (P2_AHEAD). */
-const AHEAD_OF_CONTRACT = new Set(['https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000159905715?dcr_ci=Xplor',
-  'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000159905715/screening',
-  'https://acme.wd5.myworkdayjobs-impl.com/en-US/External/job/Remote/Engineer_JR-1/apply/applyManually',
-  'https://acme.myworkdayjobs-impl.com/External/job/Remote/Engineer_JR-1',
-  // jr7 AUTO-7: UltiPro's recruiting2, recruiting.ultipro.ca and rec.pro.ukg.net hosts are TailorIT's since jr7-tailorit-a.
-  'https://smith-agency.sfagentjobs.com/jobs/1234567/apps/new', 'https://www.apscareerportal.com/jobs/1234567/apps/new',
-  'https://sfagentcareers.com/jobs/1234567/apps/7654321',
-  // The owner's word of 2026-11-08: Oracle's Candidate Experience on a company's own domain.
-  'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/job/12345', 'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/job/12345/apply/section/1',
-  // jr7 AUTO-7: recruiting2.ultipro.com's account step (the P2 review, security 2) is TailorIT's since jr7-tailorit-a.
-  ]);
+ *  the extension asks it with either (P2_AHEAD). None since TailorIT 642b6d1 (2026-12-06): its parseAtsUrl reads
+ *  SmartRecruiters' one-click application opened by its job, Workday's implementation hosts, CareerPlug's partner
+ *  domains and Oracle's Candidate Experience on a company's own domain (jr7 AUTO-7: UKG's other recruiting hosts since
+ *  jr7-tailorit-a). */
+const AHEAD_OF_CONTRACT = new Set<string>([]);
 // ── end v5 p2-detect ──
 
 const ROWS: Row[] = [
@@ -352,10 +334,10 @@ const ROWS: Row[] = [
   // 2026-12-06 (the owner: "Apply is not working on jobs.workable"): a title the site writes with punctuation, encoded.
   { url: 'https://jobs.workable.com/view/w5hVeRUDaTi6yHLfxtpD1e/civil-engineer-in-fayetteville-at-blew-%26-associates%2C-p.a.',
     ours: { platform: 'workable', board: null, jobId: 'w5hVeRUDaTi6yHLfxtpD1e', page: 'application',
-      canonical: 'https://jobs.workable.com/view/w5hVeRUDaTi6yHLfxtpD1e' }, contract: null, why: JOBS_TITLE },
+      canonical: 'https://jobs.workable.com/view/w5hVeRUDaTi6yHLfxtpD1e' } },
   { url: 'https://jobs.workable.com/view/i2nbKpJcSmWc9raCfKigix/(my)-engineer%2C-process-(alignment)-in-bayan-lepas-at-poet-technologies',
     ours: { platform: 'workable', board: null, jobId: 'i2nbKpJcSmWc9raCfKigix', page: 'application',
-      canonical: 'https://jobs.workable.com/view/i2nbKpJcSmWc9raCfKigix' }, contract: null, why: JOBS_TITLE },
+      canonical: 'https://jobs.workable.com/view/i2nbKpJcSmWc9raCfKigix' } },
   { url: 'https://jobs.workable.com/search?query=engineer', ours: null },
   { url: 'https://jobs.workable.com/company/iNNW8MH46uFLdta8kHbK5x/jobs-at-salvo-software', ours: null },
 
@@ -511,13 +493,13 @@ const ROWS: Row[] = [
   { url: `${PAYLOCITY_APPLY}/?x=1#top`, ours: newAts('paylocity', null, '4640311', 'application', PAYLOCITY_APPLY) },
   // 2026-12-06: the posting's Details page, read as the posting of its application.
   { url: 'https://recruiting.paylocity.com/Recruiting/Jobs/Details/4640311',
-    ours: newAts('paylocity', null, '4640311', 'posting', null, PAYLOCITY_APPLY), contract: null, why: PAYLOCITY_DETAILS },
+    ours: newAts('paylocity', null, '4640311', 'posting', null, PAYLOCITY_APPLY) },
   { url: 'https://recruiting.paylocity.com/recruiting/jobs/details/4640311/',
-    ours: newAts('paylocity', null, '4640311', 'posting', null, PAYLOCITY_APPLY), contract: null, why: PAYLOCITY_DETAILS },
+    ours: newAts('paylocity', null, '4640311', 'posting', null, PAYLOCITY_APPLY) },
   { url: 'https://recruiting.paylocity.com/Recruiting/Jobs/Details/4640311/more', ours: null },
   // v5 p2-detect: /recruiting/ in lower case is Paylocity's too (it was none before), its words in either case.
   { url: 'https://recruiting.paylocity.com/recruiting/Jobs/Apply/4640311',
-    ours: newAts('paylocity', null, '4640311', 'application', PAYLOCITY_APPLY), contract: null, why: P2_CASE },
+    ours: newAts('paylocity', null, '4640311', 'application', PAYLOCITY_APPLY) },
   // ── end New ATSs, builder B ──
   // ── New ATSs, builder C (DESIGN-NEW-ATS §5): each platform's postings, forms and confirmation as its snapshots show
   // them, then the edge cases: queries, trailing slashes, the boards, and pages no snapshot shows (read as none) ──
@@ -596,10 +578,10 @@ const ROWS: Row[] = [
   // jr6 SR-14 (SMARTRECRUITERS): the one-click application opened by its job, keyed on its own canonical address.
   { url: 'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000159905715?dcr_ci=Xplor',
     ours: { platform: 'smartrecruiters', board: 'Xplor', jobId: '744000159905715', page: 'application',
-      canonical: 'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000159905715' }, contract: null, why: P2_AHEAD },
+      canonical: 'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000159905715' } },
   { url: 'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000159905715/screening',
     ours: { platform: 'smartrecruiters', board: 'Xplor', jobId: '744000159905715', page: 'application',
-      canonical: 'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000159905715' }, contract: null, why: P2_AHEAD },
+      canonical: 'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000159905715' } },
   { url: 'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000159905715/success', ours: null },
   { url: `https://recruitingbypaycor.com/career/ShowConfirmation.action?clientId=${PAYCOR_CLIENT}&id=${PAYCOR_ID}`,
     ours: newAts('paycor', PAYCOR_CLIENT, PAYCOR_ID, 'confirmation', null, PAYCOR), contract: null, why: P2_AFTER },
@@ -620,10 +602,10 @@ const ROWS: Row[] = [
   { url: `https://prophetexchange.pinpointhq.com/deutsch/postings/${PIN_ID}`, ours: null },
   { url: 'https://acme.wd5.myworkdayjobs-impl.com/en-US/External/job/Remote/Engineer_JR-1/apply/applyManually',
     ours: phase6('workday', 'acme', 'JR-1', 'application',
-      'https://acme.wd5.myworkdayjobs-impl.com/external/job/x/Engineer_JR-1/apply/applyManually'), contract: null, why: P2_AHEAD },
+      'https://acme.wd5.myworkdayjobs-impl.com/external/job/x/Engineer_JR-1/apply/applyManually') },
   { url: 'https://acme.myworkdayjobs-impl.com/External/job/Remote/Engineer_JR-1',
     ours: phase6('workday', 'acme', 'JR-1', 'posting', null,
-      'https://acme.myworkdayjobs-impl.com/external/job/x/Engineer_JR-1/apply/applyManually'), contract: null, why: P2_AHEAD },
+      'https://acme.myworkdayjobs-impl.com/external/job/x/Engineer_JR-1/apply/applyManually') },
   { url: 'https://wd5.myworkdayjobs-impl.com/x', ours: null },
   { url: `https://recruiting2.ultipro.com/CAM1010CSII/JobBoard/${ULTIPRO_BOARD}/OpportunityApply?opportunityId=${ULTIPRO_ID}`,
     ours: newAts('ultipro', 'cam1010csii', ULTIPRO_ID, 'application',
@@ -647,28 +629,25 @@ const ROWS: Row[] = [
       `https://recruiting2.ultipro.com/cam1010csii/JobBoard/${ULTIPRO_BOARD}/OpportunityApply?opportunityId=${ULTIPRO_ID}`), }, // jr7 AUTO-7: TailorIT's since jr7-tailorit-a
   { url: 'https://acme.ukg.net/ACME1000/JobBoard/x', ours: null },
   { url: 'https://smith-agency.sfagentjobs.com/jobs/1234567/apps/new',
-    ours: newAts('careerplug', 'smith-agency', '1234567', 'application', 'https://smith-agency.sfagentjobs.com/jobs/1234567/apps/new'),
-    contract: null, why: P2_AHEAD },
+    ours: newAts('careerplug', 'smith-agency', '1234567', 'application', 'https://smith-agency.sfagentjobs.com/jobs/1234567/apps/new') },
   { url: 'https://www.apscareerportal.com/jobs/1234567/apps/new',
-    ours: newAts('careerplug', 'apscareerportal', '1234567', 'application', 'https://www.apscareerportal.com/jobs/1234567/apps/new'),
-    contract: null, why: P2_AHEAD },
+    ours: newAts('careerplug', 'apscareerportal', '1234567', 'application', 'https://www.apscareerportal.com/jobs/1234567/apps/new') },
   { url: 'https://sfagentcareers.com/jobs/1234567/apps/7654321',
     ours: newAts('careerplug', 'sfagentcareers', '1234567', 'confirmation', null, 'https://sfagentcareers.com/jobs/1234567/apps/new'),
-    contract: null, why: P2_AHEAD },
+    contract: null, why: P2_AFTER },
   { url: 'https://smith-agency.sfagentjobs.com/about', ours: null },
   { url: 'https://sfagentjobs.com.example/jobs/1234567/apps/new', ours: null },
   // The owner's word of 2026-11-08 ("Jobright is sample ... you can use it"): Oracle's Candidate Experience on a
   // company's own domain (recognised by the sentinel, never a static match), and Jobright's jobs/preview spelling.
-  { url: 'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/job/12345', ours: phase6('oracle', 'CX_1', '12345', 'posting', null, 'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/job/12345'), contract: null, why: P2_AHEAD },
-  { url: 'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/job/12345/apply/section/1', ours: phase6('oracle', 'CX_1', '12345', 'application', 'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/job/12345'), contract: null,
-    why: P2_AHEAD },
+  { url: 'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/job/12345', ours: phase6('oracle', 'CX_1', '12345', 'posting', null, 'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/job/12345') },
+  { url: 'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/job/12345/apply/section/1', ours: phase6('oracle', 'CX_1', '12345', 'application', 'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/job/12345') },
   { url: 'https://careers.acme-corp.example/hcmUI/CandidateExperience/en/sites/CX_1/my-profile', ours: null },
   { url: 'https://www.linkedin.com/hcmUI/CandidateExperience/en/sites/CX_1/job/12345', ours: null },
   { url: 'https://acme.paylocity.com/hcmUI/CandidateExperience/en/sites/CX_1/job/12345', ours: null },
   // The P2 review (security 1): the /hcmUI/ prefix alone (Jobright's site registry and every Oracle fixture name it).
   { url: 'https://careers.acme-corp.example/careers/CandidateExperience/en/sites/CX_1/job/12345', ours: null },
   { url: 'https://elhr.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs/preview/12946',
-    ours: phase6('oracle', 'CX_1001', '12946', 'posting', null, ORACLE_FORM), contract: null, why: P2_SPELLING },
+    ours: phase6('oracle', 'CX_1001', '12946', 'posting', null, ORACLE_FORM) },
   // Dayforce's posting and its way-to-apply choice (Jobright's isSameDayforceApplicationUrl), under the form's key.
   { url: 'https://jobs.dayforcehcm.com/en-US/savealot/candidateportal/jobs/9234',
     ours: newAts('dayforce', 'savealot', '9234', 'posting', null, DAYFORCE_FORM) }, // jr7 AUTO-7: TailorIT's since jr7-tailorit-a
@@ -811,7 +790,11 @@ describe('the URL table', () => {
       'hibob', 'ultipro', 'dayforce', 'paylocity', 'dice', 'clearcompany', 'adp', 'smartrecruiters']);
     // jr7 INT-7 round 2: API 7's four kinds come after them, none addable either (the table holds no row of theirs:
     // their own url tests and jr7-platforms.test.ts read them).
-    expect(ATS_KINDS.slice(ATS_KINDS.indexOf('smartrecruiters') + 1)).toEqual(['ukgready', 'paycom', 'jobdiva', 'eightfold']);
+    expect(ATS_KINDS.slice(ATS_KINDS.indexOf('smartrecruiters') + 1, ATS_KINDS.indexOf('eightfold') + 1))
+      .toEqual(['ukgready', 'paycom', 'jobdiva', 'eightfold']);
+    // 2026-12-06 SYNC: API 10's eleven follow, none addable either (adapters/api10-address.test.ts reads them).
+    expect(ATS_KINDS.slice(ATS_KINDS.indexOf('eightfold') + 1)).toEqual(['trakstar', 'polymer', 'kula', 'gohire',
+      'jobscore', 'manatal', 'freshteam', 'catsone', 'hiringthing', 'comeet', 'ripplehire']);
     for (const posting of ['https://secure7.saashr.com/ta/1234567.careers?ShowJob=987654321',
       `https://www.paycomonline.net/v4/ats/web.php/portal/${'0123456789abcdef'.repeat(2)}/jobs/123456`,
       'https://www2.jobdiva.com/portal/?a=abcdefghij0123456789#/jobs/12345', 'https://acme.eightfold.ai/careers?pid=123456789']) {

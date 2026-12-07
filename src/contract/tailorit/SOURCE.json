@@ -1,13 +1,13 @@
 {
   "repository": "TailorIT",
-  "branch": "v3.9.2",
-  "commit": "4715e504be14653004d01520a839e5fd845f9329",
+  "branch": "heads/v3.9.4",
+  "commit": "91a2832f15d7af6c9bdc17bbbb26f2124ef7c1a8",
   "folders": [
     "packages/shared/src/autofill",
     "packages/shared/contract/autofill/v1",
     "packages/shared/src/extension",
     "packages/shared/contract/extension/v1"
   ],
-  "apiVersion": 9,
+  "apiVersion": 10,
   "zod": "4.6.7"
 }

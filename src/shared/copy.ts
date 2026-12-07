@@ -371,6 +371,19 @@ const PLATFORM_NAMES = {
   eightfold: 'Eightfold',
   jibe: 'Jibe',
   // ── end jr7 ENGINE-7 E0 ──
+  // ── 2026-12-06 SYNC (TailorIT's API 10): the eleven platforms' names, as its ATS_NAMES writes them ──
+  trakstar: 'Trakstar Hire',
+  polymer: 'Polymer',
+  kula: 'Kula',
+  gohire: 'GoHire',
+  jobscore: 'JobScore',
+  manatal: 'Manatal',
+  freshteam: 'Freshteam',
+  catsone: 'CATS',
+  hiringthing: 'HiringThing',
+  comeet: 'Comeet',
+  ripplehire: 'RippleHire',
+  // ── end 2026-12-06 SYNC ──
 } as const satisfies Record<Platform, string>;
 
 

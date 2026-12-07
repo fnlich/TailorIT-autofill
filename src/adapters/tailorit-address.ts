@@ -21,7 +21,13 @@
  * postLogin step and UltiPro's account step by their posting's application, Dice's and ClearCompany's pages without
  * their per-application ids), else the page's origin and path. Never a query token, state, code, OTP or session
  * parameter of the page. Any other address goes as it is.
+ * 2026-12-06 SYNC (TailorIT's API 10): a company page on one of the platforms TailorIT reads but the extension matches
+ * no host of (core/enums.ts, the SYNC block of PLATFORMS) is named by the contract's first canonical address of its
+ * posting (companyPageAddressOf): RippleHire names its job only in the fragment (#detail/job/<id>) and JobScore's
+ * application form in a job_id parameter, both of which the company-page rule drops.
  */
+import { parseAtsUrl } from '../contract/tailorit/lookup';
+import type { Platform } from '../core/enums';
 import { platformOfUrl } from '../shared/hosts';
 import { atsAddressOf } from './ats-address';
 import { chainPageOf } from './chain';
@@ -50,5 +56,20 @@ export function tailoritAddressOf(url: string): string {
   // ── snapshot build 2026-11-06 (core pass Z1, item 37): every other page on an ATS host ──
   if (platformOfUrl(parsed.href) !== null) return atsAddressOf(parsed);
   // ── end core pass Z1, item 37 ──
+  return companyPageAddressOf(url);
+}
+
+// ── 2026-12-06 SYNC (TailorIT's API 10) ──
+/** The platforms whose pages are company pages to the extension (no static match) and whose postings TailorIT reads. */
+export const READ_AS_COMPANY_PAGES: ReadonlySet<Platform> = new Set<Platform>(['trakstar', 'polymer', 'kula', 'gohire',
+  'jobscore', 'manatal', 'freshteam', 'catsone', 'hiringthing', 'comeet', 'ripplehire']);
+
+/** A company page's address for TailorIT: the contract's first canonical address of its posting where it reads the page
+ *  as one of READ_AS_COMPANY_PAGES, else the company-page rule's (site/index.ts addressForTailorIT). */
+export function companyPageAddressOf(url: string): string {
+  const read = parseAtsUrl(url);
+  const first = read?.canonical[0];
+  if (read !== null && first !== undefined && READ_AS_COMPANY_PAGES.has(read.kind)) return first;
   return addressForTailorIT(url);
 }
+// ── end 2026-12-06 SYNC ──

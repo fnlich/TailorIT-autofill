@@ -68,7 +68,10 @@ const READING: ReadonlySet<Platform> = new Set<Platform>(['ukgready', 'paycom', 
 
 describe('the snapshot7 platforms (jr7 ENGINE-7 E0, FIX7PLAN §3.2)', () => {
   it('appends their ids in order, the four ATSs in TailorIT’s contract since its API 7, Jibe ahead of it for good, each named as the panel and the report show it', () => {
-    expect(PLATFORMS.slice(-5)).toEqual(STUBS.map((each) => each.platform));
+    // 2026-12-06 SYNC: TailorIT's API 10 platforms follow them (core/enums.ts).
+    const first = PLATFORMS.indexOf('ukgready');
+    expect(PLATFORMS.slice(first, first + 5)).toEqual(STUBS.map((each) => each.platform));
+    expect(PLATFORMS[first + 5]).toBe('trakstar');
     for (const { platform, name } of STUBS) {
       // jr7 INT-7 round 2: TailorIT's API 7 (7b) lists UKG Ready, Paycom, JobDiva and Eightfold; Jibe stays ahead (D-6).
       if (platform === 'jibe') expect(PLATFORMS_AHEAD_OF_CONTRACT, platform).toContain(platform);

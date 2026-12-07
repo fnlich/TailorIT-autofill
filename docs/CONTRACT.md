@@ -430,3 +430,18 @@ docs/ARCHITECTURE.md "v3.0: autofill API 9, closed-link reports" has the extensi
 - **What uses it:** `job-cards.ts` puts it on the card's job (`JobCard.answered.job.credit?`) and on each search item (`PanelJobSearchAnswer` `found.items[].credit?`), both `JobCardCreditSchema` (`messaging/page-schemas.ts`, strict, an https link only); `ui/panel/credit.tsx` draws it.
 - **The content script:** reads no credit (the card and the list are the sidebar's and the side panel's). Since this wave its build also drops every contract schema it never reads (`scripts/zod-pure.mjs`, docs/ARCHITECTURE.md "v3.0 fix wave"), so a field the contract adds to `lookup.ts` or `common.ts` no longer adds to it (the +66 bytes above went with them).
 - **The mock:** the scenario `job-credit` gives the lookup's job and every searched job `JOB_CREDIT` (`{text: 'Himalayas', url: 'https://himalayas.app/jobs'}`); `test/mock-server.test.ts` and e2e `72-job-credit` read it.
+
+## 2026-12-06 SYNC (API 10; the extension pulled TailorIT `v3.9.4` `91a2832`)
+The owner: "server should update supported ats platform so that server is synced with extension". `npm run contract:pull -- ../TailorIT` at `91a2832` (18 files, 478 examples; the extension contract 6 files, 19 examples). docs/ARCHITECTURE.md "Autofill API 10" has the extension's side.
+
+### What 10 changed
+- **`ATS_KINDS` and `ATS_NAMES`** (`lookup.ts`) add eleven platforms after Eightfold: trakstar (Trakstar Hire), polymer, kula, gohire (GoHire), jobscore (JobScore), manatal, freshteam, catsone (CATS), hiringthing (HiringThing), comeet and ripplehire (RippleHire). `parseAtsUrl` reads their postings; none is addable (`addablePosting` is null: TailorIT adds them from the page).
+- **RippleHire's job is in the fragment** (`<tenant>.ripplehire.com/candidate/#detail/job/<id>`, its form `#apply/job/<id>`): the canonical address keeps that fragment.
+- **ClearCompany's own hosts** (apply., careers-api., careers-content. and the rest) are no company to `parseAtsUrl`.
+- **The extension contract's posting patterns** name the eleven and ClearCompany's apply page (`apply.clearcompany.com/<company>?jobId=<id>`, `jobId` kept); RippleHire's pattern keeps its fragment as Bullhorn's does.
+- No route, schema field or scope changed. TailorIT answers only the exact version (`X-TailorIT-Autofill-Api`), so the extension and TailorIT ship together.
+
+### The tests that check the copy
+- `test/contract.test.ts`: the copy unedited, API version 10, ATS_KINDS equal to PLATFORMS without `site` and `jibe`, each name the panel's.
+- `test/mock-server.test.ts`: `MOCK_API_VERSION` 10 (`version-mismatch` speaks 11).
+- `src/adapters/api10-address.test.ts`: each platform's posting named by the contract's canonical address.
