@@ -90,7 +90,9 @@ the person's Next and Submit modes, the agent's skips, and the TailorIT agent an
 Each step of a run whose frame the engine owns is filled by the reference's filler, not by the run's own loop:
 
 1. The run asks for the step (`engine/fill`). The worker starts the frame's driver under the run's own id, with the run's
-   posting, resume and profile in the shape the reference read (`structured.ts`).
+   posting, resume and profile in the shape the reference read (`structured.ts`). Each education and employment entry
+   carries its period as the reference's backend named it, `Start` and `End` (YYYY-MM) and `isCurrent` (a current role
+   has no `End`), which UltiPro's, Workday's and iCIMS's fillers read for the dates (2026-12-08).
 2. The filler talks to the worker over a port named `tia-engine` (`wire.ts`). Each `sendToBackground` call becomes a
    `req` message, and `handlers.ts` answers it:
    - `getGptResults`: the form's rules become the planner's field specs, and the extension's own planner answers them
@@ -136,6 +138,17 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
      again.
    - An engine step's errors are the person's. No fix pass runs the filler over the whole step again.
    - The reference's page watch never adds a step beside the adapter's own signature (next section).
+8. A frame keeps one filler for the application it fills, as the reference kept one for the page
+   (`entries/keeper.js`, 2026-12-08, the owner: "In UltiPro, when it is entered to 2nd step(after 1st step), autofill
+   is re-applied for all ... 1st step and 2nd step is on 1 page"). The worker names the run's application in `start`
+   (`applicationKey`); a new filler is made only for another application, never because the address changed under the
+   same one (UltiPro's `#`), so the filler's own memory of what it filled (UltiPro's repeat fill) holds for the page.
+9. What the filler did in a document is the document's (`RunEnv.engineSteps`, `src/content/orchestrator.ts`
+   `engineAgain`; 2026-12-08, the owner: "In applytojob ... it is re-filled after I verify reCAPTCHA", "Oraclecloud is
+   same. when I submit, it is refilled again"). A run that goes on by itself (its pause gone, Continue, its next step)
+   never runs the filler again over a step it filled in this document: the step is judged as it stands. Once a Submit of
+   the application was pressed in the document, nothing the page draws after it is filled by itself. A fresh press of
+   Autofill fills its first step again, as each press of the reference's ran its filler.
 
 The side panel offers **Autofill** on a tab no frame of the extension is on yet where the reference supported the
 address alone (`engineSupportsAddress` in `entries/background.js`: its site registry's domains, patterns and constrained
@@ -164,15 +177,17 @@ All backend traffic goes to the extension's configured TailorIT origin. Nothing 
 
 | Shim | Replaces | Why |
 | --- | --- | --- |
-| `runtime.js` | `chrome.runtime.sendMessage` in the page | Requests go over the `tia-engine` port, which the worker accepts only from documents it injected. The port reconnects after a worker restart, and reads `runtime.lastError` when the browser closes it (a page moved into the back/forward cache), so Chrome reports nothing unchecked. Once the extension is reloaded, updated or removed (`alive()` false), a message is dropped and a request rejects, never an uncaught "Extension context invalidated." from a timer, and a fill still running in the page stops (2026-12-07). |
+| `runtime.js` | `chrome.runtime.sendMessage` in the page | Requests go over the `tia-engine` port, which the worker accepts only from documents it injected. The port reconnects after a worker restart, and reads `runtime.lastError` when the browser closes it (a page moved into the back/forward cache), so Chrome reports nothing unchecked. Once the extension is reloaded, updated or removed (`alive()` false), a message is dropped, never an uncaught "Extension context invalidated." from a timer, and a fill still running in the page stops (2026-12-07). A request then never settles, nor does one whose port closed because the extension went (a stopped worker's still fail): the reference awaits most of its asks without a catch, and each was an "Uncaught (in promise)" on the extension's Errors page (2026-12-08). |
 | `plasmo-messaging.js` | `@plasmohq/messaging` | `sendToBackground` posts on that port. |
 | `plasmo-storage.js` | `@plasmohq/storage` | The extension refuses content scripts any `chrome.storage` access, so in a page the engine keeps its state in memory for the page's lifetime. The worker side uses `chrome.storage` under a `tia-engine:` prefix. |
+| `chrome-content.js` | every `chrome` in the page bundle | 2026-12-08 (the owner, from Chrome's Errors page: "Uncaught Error: Extension context invalidated.", engine.js, on Rippling and Greenhouse): what the reference leaves in a page (its Submit tracking, field progress, storage watchers, version reads) calls Chrome's APIs after the extension is reloaded, updated or removed, and each call throws. Through this `chrome`, once `runtime.id` is gone, a call does nothing and answers `undefined`, a property read that throws answers `undefined`, and a promise an API answered never settles if it fails because the extension went. While the extension is there every call, answer and error is Chrome's own. Only code that names `chrome` goes through it (`globalThis.chrome` does not, and the entries' and `runtime.js`'s checks read that). |
 | `chrome-background.js` | `chrome.webNavigation` (background only) | The manifest holds no `webNavigation` permission, so frames are read with `chrome.scripting.executeScript`. |
 | `contents-index.js` | `contents/index.js` | The reference's in-page app entry; the driver in `entries/content.js` replaces it. |
 | `react-stub.js`, `ahooks-stub.js`, `textarea-generate-button.js` | the reference's React UI | The engine draws no UI; the extension's panel does. |
 | `env-resolver.js` | `api/env-resolver.js` | The reference's backend address becomes a reserved name that never resolves (`engine.invalid`), so a direct call fails at once. |
 | `parcel-helpers.js` | Parcel's interop helpers | Same behaviour as the originals. |
 | `console.js` | Node's `console` module | The bundle's own `console` (below). |
+| `entries/validity.js` | the validity reads of an input, in the engine's world | 2026-12-08 (the owner, from Chrome's Errors page: "Pattern attribute value ... is not a valid regular expression", engine.js `fillInputTextField` on Lever): a page's `pattern` Chrome cannot compile under its `v` flag (Lever's email) is ignored by Chrome, which says so once, naming the script that first read the box's validity with a value in it: the fillers, which read it right after writing. `checkValidity`, `reportValidity`, `validity` and `validationMessage` hide such a pattern for the moment of the read and put it back, so the answer is Chrome's and Chrome compiles nothing for the engine. Installed by the driver in the frame's isolated world; the page's own scripts never see it. Not covered: `input:invalid` selectors (iCIMS's validation relay) and a page that styles `:invalid`, where Chrome compiles the pattern as the value is written. |
 | `quiet-console.js` | every `console` in a production build | The fillers' ~660 warnings and errors would show on Chrome's Errors page for the extension, and name a page's labels (and at times the values filled) on its console. A production build writes nothing; `--dev` keeps the real console. |
 
 ## Deliberately left out

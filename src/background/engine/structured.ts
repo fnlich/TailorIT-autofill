@@ -210,7 +210,22 @@ export function educationRecord(entry: EducationEntry): Record<string, unknown> 
   putKey(record, 'rawDegree', degreeText(entry));
   putKey(record, 'rawMajor', majorText(entry));
   record.currentlyStudying = entry.inProgress;
+  putPeriod(record, start, end, entry.inProgress);
   return record;
+}
+
+/**
+ * 2026-12-08 (the owner: "start and end date of each role on work experience is not working now"): an entry's period
+ * under the names the reference's backend answered it with, which most of its site fillers read before any of their
+ * own (UltiPro's month and year boxes, getValueForEduExpField: entry.Start, entry.End, entry.isCurrent; Workday's From
+ * and To, copied from Start and End: myworkday/answer.js; iCIMS's Start Date and End Date, the same). The reference's
+ * labels are matched whole (contents/methods/answer.js isMatched), so Start never reads as Start Date.
+ */
+function putPeriod(record: Record<string, unknown>, start: YearMonth | undefined, end: YearMonth | undefined,
+  current: boolean): void {
+  putKey(record, 'Start', dateText(start));
+  putKey(record, 'End', dateText(end));
+  record.isCurrent = current;
 }
 
 /** A job as the reference's backend answered it in `profile_data.Employment`. */
@@ -231,6 +246,7 @@ export function employmentRecord(entry: ExperienceEntry): Record<string, unknown
   putKey(record, 'rawCompany', entry.company);
   putKey(record, 'rawTitle', entry.title);
   record.currentlyWorking = entry.current;
+  putPeriod(record, start, end, entry.current);
   return record;
 }
 

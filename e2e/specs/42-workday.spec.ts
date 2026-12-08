@@ -22,8 +22,9 @@
  *   (never the password or its length); the same list with its minimum met: typed and pressed as before;
  * - Sign In showing on arrival that the account waits for its email to be verified: nothing typed or pressed, the toast
  *   saying to confirm the email first;
- * - Sign In the site refuses (a wrong email or password): pressed once, never again, the toast saying the site did not
- *   accept the saved sign-in.
+ * - Sign In the site refuses (a wrong email or password), on Auto: pressed once, never again; since 2026-12-08 its
+ *   Create Account pressed next, the account made and the next step filled (before, the toast said the site did not
+ *   accept the saved sign-in).
  * The application's steps (the owner's signed-in snapshots of 2026-11-06; fixtures/synthetic/workday/steps.html, drawn
  * with their markup), Next on Auto:
  * - My Information: the Country dropdown chosen through its own list (its button's click, then the option's), the names
@@ -284,21 +285,27 @@ test.describe('the page’s own password rules and its account errors (jr6 SHELL
     expect(routeLog.submitted).toEqual([]);
   });
 
-  test('item 4: Sign In the site refuses (a wrong email or password): pressed once and never again, the toast says the site did not accept it', async ({ extContext, connected: ext, routeLog }) => {
+  // 2026-12-08 (the owner: "On myworkday, after create account(I should click `create account` manually. you should fix
+  // it too)"): before, the refusal was the person's to answer (the toast said the site did not accept it).
+  test('item 4: Sign In the site refuses (a wrong email or password) on Auto: pressed once, then its Create Account, whose account is made, and the next step filled', async ({ extContext, connected: ext, routeLog }) => {
     await withSignIn(ext);
     const page = await extContext.newPage();
     const url = `${ACCOUNT}?view=signin&refuse=wrong`;
     routeLog.serve({ [url]: ACCOUNT_PAGE });
     await page.goto(url);
     await ext.fill(page, { plain: true });
-    await expect.poll(() => datasetOf(page, 'submits'), { timeout: 30_000 }).toBe('1');
+    // Sign In's press, then Create Account's: the password twice, the terms ticked.
+    await expect.poll(() => datasetOf(page, 'submits'), { timeout: 45_000 }).toBe('2');
     expect(await datasetOf(page, 'emailOk')).toBe('true');
     expect(await datasetOf(page, 'passwordOk')).toBe('true');
+    expect(await datasetOf(page, 'confirmOk')).toBe('true');
+    expect(await datasetOf(page, 'terms')).toBe('true');
     await expect.poll(() => datasetOf(page, 'nativeGet')).toBe('prevented');
-    await toastSays(page, COPY.toasts.account['wrong-credentials']);
-    // No retry: the site's refusal is the person's to answer.
+    // The run goes on: the step that follows in the same flow page is filled.
+    await expect.poll(async () => page.locator('#first').inputValue(), { timeout: 30_000 }).not.toBe('');
+    // Sign In is never pressed again.
     await page.waitForTimeout(2_000);
-    expect(await datasetOf(page, 'submits')).toBe('1');
+    expect(await datasetOf(page, 'submits')).toBe('2');
     expect(page.url()).toBe(url);
     expect(routeLog.unexpected).toEqual([]);
     expect(routeLog.submitted).toEqual([]);

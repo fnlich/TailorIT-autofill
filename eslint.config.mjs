@@ -51,6 +51,16 @@ const SIGN_IN_PRELUDE_RULE = {
   message: "Only src/content/sign-in.ts presses a sign-in page's prelude control (Sign-in mode Auto).",
 };
 
+/** 2026-12-08: Sign-in mode Auto's press on a sign-in page's switch to the account's creation (Workday's Create
+ *  Account link, after the site refused the sign-in), named nowhere but src/content/sign-in.ts, as clickAdapterSignIn
+ *  is. */
+const SIGN_IN_SWITCH_RULE = {
+  selector: "ImportSpecifier[imported.name='clickAdapterCreateAccountSwitch'], "
+    + "ExportSpecifier[local.name='clickAdapterCreateAccountSwitch'], "
+    + "MemberExpression[property.name='clickAdapterCreateAccountSwitch']",
+  message: "Only src/content/sign-in.ts presses a sign-in page's switch to Create Account (Sign-in mode Auto).",
+};
+
 /** v3 Phase 5 review: the wrappers around those two doors, press.ts pressEntry and sign-in.ts signIn, are called by
  *  src/content/runtime.ts alone (the agent's agent/enter from the worker, a run's sign-in pause), so no other module can
  *  reach a door through them. */
@@ -132,6 +142,7 @@ const UNSAFE_SYNTAX = [
   SECOND_STEP_PRESS_RULE, // jr6 apply F2
   SIGN_IN_PRESS_RULE,
   SIGN_IN_PRELUDE_RULE,
+  SIGN_IN_SWITCH_RULE,
   ENTRY_WRAPPER_RULE,
   SIGN_IN_WRAPPER_RULE,
   UPLOAD_REVEAL_RULE, // jr6 ENGINE E2 (JZ-4)
@@ -313,7 +324,8 @@ export default tseslint.config(
   // v3 Phase 5: the one module that presses a sign-in form's button, and (v3 Phase 7b) a sign-in page's prelude control
   // (content/sign-in.ts's header).
   { files: ['src/content/sign-in.ts'], rules: { 'no-restricted-syntax': ['error',
-    ...UNSAFE_SYNTAX.filter((rule) => rule !== SIGN_IN_PRESS_RULE && rule !== SIGN_IN_PRELUDE_RULE)] } },
+    ...UNSAFE_SYNTAX.filter((rule) => rule !== SIGN_IN_PRESS_RULE && rule !== SIGN_IN_PRELUDE_RULE
+      && rule !== SIGN_IN_SWITCH_RULE)] } },
   // v3 Phase 5 review: the one module that calls the doors' wrappers (the agent's entry, a run's sign-in).
   { files: ['src/content/runtime.ts'], rules: { 'no-restricted-syntax': ['error',
     ...UNSAFE_SYNTAX.filter((rule) => rule !== ENTRY_WRAPPER_RULE && rule !== SIGN_IN_WRAPPER_RULE)] } },
@@ -343,7 +355,7 @@ export default tseslint.config(
   // But for the one test of Sign-in mode Auto's two doors on their own (the v3 Phase 6/7b review, C2).
   { files: ['src/dom/fillers/sign-in-doors.browser.test.ts'], rules: { 'no-restricted-syntax': ['error',
     ...UNSAFE_SYNTAX.filter((rule) => ![ENTRY_WRAPPER_RULE, SIGN_IN_WRAPPER_RULE, UPLOAD_REVEAL_WRAPPER_RULE,
-      SIGN_IN_PRESS_RULE, SIGN_IN_PRELUDE_RULE].includes(rule))] } },
+      SIGN_IN_PRESS_RULE, SIGN_IN_PRELUDE_RULE, SIGN_IN_SWITCH_RULE].includes(rule))] } },
   {
     files: ['src/ui/**/*.{ts,tsx}'],
     rules: {

@@ -228,7 +228,7 @@ describe('jr6 WD-02: Create Account’s own password rules (passwordRules)', () 
   });
 });
 
-describe('jr6 WD-03: the Sign In view’s Create Account link (createAccountSwitch), never pressed', () => {
+describe('jr6 WD-03: the Sign In view’s Create Account link (createAccountSwitch), never a run’s press', () => {
   it.each([['workday-sign-in', wdSignIn], ['jr6-brookfield-sign-in', brookSignIn], ['snap-sign-in', snapSignIn],
     ['verily-sign-in-verify', verilyVerify]])('%s: the link, which neverPress still names', async (_name, html) => {
     const { doc } = await load(html);

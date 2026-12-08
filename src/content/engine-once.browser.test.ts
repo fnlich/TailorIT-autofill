@@ -6,13 +6,21 @@
  *   saves it back; Apple's chooses to apply by hand and presses its own Continue) leaves the step it filled: the run
  *   validates that one, never reading it as a step changed under it to fill again;
  * - the errors an engine step shows are the person's: no fix pass runs the filler over the whole step again.
+ * 2026-12-08 (the owner: "In applytojob, first, all field is filled. but it is re-filled after I verify reCAPTCHA",
+ * "Oraclecloud is same. when I submit, it is refilled again", and UltiPro's refill once its Submit was pressed): what
+ * the filler did in a document is the document's (RunEnv.engineSteps). A run that goes on after its pause judges the
+ * step it filled as it stands, a step drawn after a Submit was pressed is never filled by itself, and a fresh press of
+ * Autofill fills its step again, as each press of the reference's did. The person's Cancel while the filler fills tells
+ * it to stop and ends the run stopped, with nothing filled again after it.
  * The engine is the fake worker's stand-in (content.testkit.ts `engine`): engine/fill runs a function that writes the
  * page as a filler would. The reference's own page watch (Workday's, SmartRecruiters') is engine-nav.browser.test.ts's.
  */
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS, type Settings } from '../core/types/settings';
 import { genericAdapter } from '../adapters/generic';
 import type { Adapter } from '../adapters/types';
 import { loadFixture, removeFixtures } from '../dom/fixture.testkit';
+import { deadline } from '../dom/time';
 import { createFakeWorker, testVocab, trapUrl } from './content.testkit';
 import { startContentRuntime, type ContentRuntime } from './runtime';
 
@@ -47,10 +55,10 @@ afterEach(() => {
   removeFixtures(document);
 });
 
-async function fillWith(filler: (doc: Document) => void, adapter: Adapter) {
+async function fillWith(filler: (doc: Document) => void, adapter: Adapter, settings?: Settings) {
   const fixture = await loadFixture(document, PAGE);
   let fills = 0;
-  const worker = createFakeWorker({ engine: { fill: () => {
+  const worker = createFakeWorker({ ...(settings === undefined ? {} : { settings }), engine: { fill: () => {
     fills += 1;
     filler(fixture.doc);
   } } });
@@ -60,7 +68,7 @@ async function fillWith(filler: (doc: Document) => void, adapter: Adapter) {
   });
   runtimes.push(runtime);
   const end = await runtime.fill({ dryRun: false });
-  return { fixture, worker, end, fills: () => fills };
+  return { fixture, worker, runtime, end, fills: () => fills };
 }
 
 function write(doc: Document, id: string, value: string): void {
@@ -104,4 +112,103 @@ describe('a step the engine fills is filled once', () => {
     expect(worker.messages.filter((message) => message.type === 'engine/fill')).toHaveLength(1);
     expect(worker.reports.at(-1)!.notices.map((notice) => notice.code)).toContain('validation');
   });
+
+  it('judges the step it filled as it stands once a pause the page showed goes, never filling it again', async () => {
+    // applytojob: the filler fills the form, the page's reCAPTCHA is left to the person; once they solved it, the run
+    // carries on by itself, over the same step.
+    const { fixture, worker, runtime, end, fills } = await fillWith((doc) => {
+      write(doc, 'first', 'Alex');
+      write(doc, 'city', 'Austin');
+      const check = doc.createElement('div');
+      check.className = 'g-recaptcha';
+      check.setAttribute('data-sitekey', '6Lc_test');
+      check.style.cssText = 'display:block;width:304px;height:78px';
+      doc.getElementById('app')!.append(check);
+    }, adapterOf());
+    expect(end).toBe('paused');
+    expect(worker.runStates.at(-1)).toMatchObject({ status: 'handoff', pauseReason: 'captcha' });
+    fixture.doc.querySelector('.g-recaptcha')!.remove();
+    await vi.waitFor(() => expect(worker.of('run/begin')).toHaveLength(2), { timeout: 5_000 });
+    await vi.waitFor(() => expect(runtime.run?.ended).toBe('waiting'), { timeout: 10_000 });
+    expect(fills()).toBe(1);
+    expect(worker.messages.filter((message) => message.type === 'engine/fill')).toHaveLength(1);
+    // What the filler wrote is still the step's.
+    expect((fixture.doc.getElementById('first') as HTMLInputElement).value).toBe('Alex');
+    expect(worker.reports.at(-1)!.fields.find((row) => row.label === 'First name')).toMatchObject({ status: 'filled' });
+  });
+
+  it('never fills a step the page draws after a Submit was pressed (UltiPro\'s documents dialog, Oracle\'s next page)',
+    async () => {
+      const auto: Settings = { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, submit: 'auto' } };
+      let presses = 0;
+      const adapter = {
+        ...adapterOf(),
+        nextButton: () => null,
+        submitButton: (root: Element) => root.querySelector<HTMLElement>('#next'),
+        isFinalStep: (doc: Document) => (doc.getElementById('app')?.getAttribute('data-state') === 'choice'
+          ? 'final' : 'unknown'),
+      } as Adapter;
+      const { fixture, worker, runtime, fills } = await fillWith((doc) => {
+        write(doc, 'first', 'Alex');
+        write(doc, 'city', 'Austin');
+        doc.getElementById('next')!.addEventListener('click', () => {
+          presses += 1;
+          // The page asks something of its own after the Submit, drawn over the application.
+          doc.getElementById('app')!.setAttribute('data-state', 'documents');
+        });
+      }, adapter, auto);
+      await vi.waitFor(() => expect(presses).toBe(1), { timeout: 10_000 });
+      expect(worker.of('submit/armed')).toHaveLength(1);
+      await vi.waitFor(() => expect(worker.runStates.at(-1)!.stepSignature).not.toBe(
+        worker.runStates.find((state) => state.status === 'validate')!.stepSignature), { timeout: 10_000 });
+      await vi.waitFor(() => expect(runtime.run?.ended).toBe('review'), { timeout: 10_000 });
+      expect(fills()).toBe(1);
+      expect(worker.messages.filter((message) => message.type === 'engine/fill')).toHaveLength(1);
+      expect(fixture.doc.getElementById('app')!.getAttribute('data-state')).toBe('documents');
+    });
+
+  it('fills the step again at a fresh press of Autofill, as each press of the reference\'s did', async () => {
+    const { worker, runtime, end, fills } = await fillWith((doc) => {
+      write(doc, 'first', 'Alex');
+      write(doc, 'city', 'Austin');
+    }, adapterOf());
+    expect(end).toBe('waiting');
+    expect(await runtime.fill({ dryRun: false })).toBe('waiting');
+    expect(fills()).toBe(2);
+    expect(worker.messages.filter((message) => message.type === 'engine/fill')).toHaveLength(2);
+  });
+
+  it('stops the step at the person\'s Cancel while the filler fills: the filler told, the run stopped, nothing again',
+    async () => {
+      const fixture = await loadFixture(document, PAGE);
+      let fills = 0;
+      let stops = 0;
+      const worker = createFakeWorker({ engine: {
+        fill: () => {
+          fills += 1;
+          write(fixture.doc, 'first', 'Alex');
+        },
+        // The filler goes on until it is told to stop, as the reference's does at its next checkpoint.
+        poll: (stop) => {
+          if (stop) stops += 1;
+          return stops > 0 ? 'stopped' : 'filling';
+        },
+      } });
+      const runtime = await startContentRuntime(worker.platform, fixture.doc, {
+        href: () => trapUrl('engine-once'), isTop: true, settle: { quietMs: 60 }, engine: { pollMs: 20 },
+        adapters: () => [adapterOf()],
+      });
+      runtimes.push(runtime);
+      const ended = runtime.fill({ dryRun: false });
+      await vi.waitFor(() => expect(fills).toBe(1));
+      expect(await worker.platform.deliver({ v: 1, type: 'run/cancel' })).toEqual({ ok: true, data: {} });
+      expect(await ended).toBe('stopped');
+      expect(stops).toBe(1);
+      expect(worker.runStates.at(-1)!.status).toBe('stopped');
+      // Nothing goes on by itself after it.
+      await deadline(600);
+      expect(fills).toBe(1);
+      expect(worker.of('run/begin')).toHaveLength(1);
+      expect((fixture.doc.getElementById('first') as HTMLInputElement).value).toBe('Alex');
+    });
 });

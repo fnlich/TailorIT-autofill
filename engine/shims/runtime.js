@@ -53,7 +53,10 @@ function connect() {
   next.onDisconnect.addListener(() => {
     readLastError();
     if (port === next) port = null;
-    for (const [, waiter] of pending) waiter.reject(new Error('The extension worker went away.'));
+    // 2026-12-08: a worker the browser stopped fails what was asked of it; an extension that is gone leaves it unanswered
+    // (request), so nothing the reference awaits throws on the page it left.
+    const went = alive();
+    for (const [, waiter] of pending) if (went) waiter.reject(new Error('The extension worker went away.'));
     pending.clear();
     // A frame that listens (the driver) opens a new port once the worker is back, and says so (onReconnect).
     if (!heard) refusals += 1;
@@ -112,8 +115,10 @@ export function post(message) {
   }
 }
 
-/** Asks the worker `name` with `body` and resolves its answer (one of the reference's background messages); rejects at
- *  once where the extension is gone. */
+/** Asks the worker `name` with `body` and resolves its answer (one of the reference's background messages). 2026-12-08
+ *  (the owner's error page: "Uncaught (in promise) Error: Extension context invalidated.", on Rippling and Greenhouse):
+ *  where the extension is gone it never answers. The reference awaits most of its asks without a catch (its Submit
+ *  tracking, its field progress), and a page the extension left has nothing to do with an answer or a failure. */
 export function request(name, body) {
   return new Promise((resolve, reject) => {
     const id = ++seq;
@@ -121,17 +126,17 @@ export function request(name, body) {
     try {
       if (post({ kind: 'req', id, name, body: body === undefined ? null : body })) return;
       pending.delete(id);
-      reject(contextError());
     } catch (error) {
       pending.delete(id);
-      reject(error);
+      if (alive()) reject(error);
     }
   });
 }
 
-/** Hears the worker's commands (anything but an answer). Opens the port if it is not open yet. */
+/** Hears the worker's commands (anything but an answer). Opens the port if it is not open yet, and the extension is
+ *  still there. */
 export function listen(listener) {
   listeners.add(listener);
-  if (!port) connect();
+  if (!port && alive()) connect();
   return () => listeners.delete(listener);
 }

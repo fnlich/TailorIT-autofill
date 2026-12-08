@@ -36,11 +36,14 @@
  *   Privacy Notice), is marked required nowhere but is the account's: it is declared its terms, drawn at opacity 0
  *   behind its visible label[for]. On the landing the form shows only after "Sign in with email"
  *   (button[data-automation-id=SignInWithEmailButton]), the one prelude declared; the tenant decides whether the account
- *   view opens on the landing (Workday, Snap) or on Create Account (Salesforce). The switch from Sign In to Create
- *   Account stays the person's: nothing tells whether the job-site sign-in has an account on this tenant. jr6
- *   (FIXPLAN §6.4): createAccountSwitch names that switch (createAccountLink, still never pressed: only SHELL's gated
- *   door may press it), passwordRules reads Create Account's "Password Requirements" list, and accountErrorKind tells
- *   the kind of the error above the form (verify the email, reset the password, wrong email or password).
+ *   view opens on the landing (Workday, Snap) or on Create Account (Salesforce). Nothing tells beforehand whether the
+ *   job-site sign-in has an account on this tenant. jr6 (FIXPLAN §6.4): createAccountSwitch names the switch from Sign
+ *   In to Create Account (createAccountLink, which neverPress still names: no run's press reaches it), passwordRules
+ *   reads Create Account's "Password Requirements" list, and accountErrorKind tells the kind of the error above the
+ *   form (verify the email, reset the password, wrong email or password). 2026-12-08 (the owner: "On myworkday, after
+ *   create account(I should click `create account` manually. you should fix it too)"): on Sign-in Auto, once Workday
+ *   refused the sign-in for its email or password, Sign-in's own door presses that switch once
+ *   (dom/fillers/not-submit.ts clickAdapterCreateAccountSwitch), and the account is made next.
  * - Never pressed (neverPress): the header's Sign In (utilityButtonSignIn), its menus and navigation, "View all jobs",
  *   the similar jobs, "Read more", the social links and the privacy link on the posting; the choice's Autofill with
  *   Resume, Use My Last Application, Apply with LinkedIn and Close; on the account views Apple's and Google's sign-ins,
@@ -517,7 +520,8 @@ export const workdayAdapter: Adapter = {
   authState,
   signInForm,
   signInPrelude,
-  // jr6 WD-02, WD-03, WD-05 (FIXPLAN §6.4): read by SHELL; the Create Account link is never pressed here.
+  // jr6 WD-02, WD-03, WD-05 (FIXPLAN §6.4): read by SHELL; the Create Account link is pressed only by Sign-in's own
+  // door after a refused sign-in on Auto (2026-12-08), never by a run.
   passwordRules,
   createAccountSwitch,
   accountErrorKind,

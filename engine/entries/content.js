@@ -15,7 +15,9 @@ import { setAutofillInstance, jobId as initialJobId } from '~contents';
 import { useAutofillInfoStore } from '~store/autofillInfo';
 import { useProfileStore } from '~store/profile';
 import { alive, listen, onReconnect, post } from '../shims/runtime.js';
+import { createKeeper } from './keeper.js';
 import { createNavigation } from './navigation.js';
+import { quietPatternChecks } from './validity.js';
 
 const DRIVER_KEY = Symbol.for('tailorit-autofill.engine');
 const GET_AUTOFILL_INSTANCE_KEY = '__tailoritGetAutofillInstance';
@@ -97,24 +99,22 @@ function frameFills() {
 }
 
 function startDriver() {
+  // 2026-12-08: the fillers' validity reads never compile a page's pattern Chrome cannot compile (validity.js), so
+  // Chrome's "Pattern attribute value ... is not a valid regular expression" is never the extension's.
+  quietPatternChecks(globalThis);
   const factory = factoryModule && factoryModule.default ? factoryModule.default : factoryModule;
-  let instance = null;
-  let instanceUrl = '';
-  let run = null;
-
-  function getInstance() {
-    // A single-page application that moved to another posting gets a new filler, as a reloaded page would.
-    if (instance && instanceUrl !== window.location.href && !run) instance = null;
-    if (!instance && frameFills()) {
-      instance = factory.create() || null;
-      instanceUrl = window.location.href;
-      if (instance) {
-        if (initialJobId) instance.currentJobId = initialJobId;
-        setAutofillInstance(instance);
-      }
+  // One filler for the application's life in the document (keeper.js), made only where one fills the frame.
+  const keeper = createKeeper(() => {
+    if (!frameFills()) return null;
+    const made = factory.create() || null;
+    if (made) {
+      if (initialJobId) made.currentJobId = initialJobId;
+      setAutofillInstance(made);
     }
-    return instance;
-  }
+    return made;
+  });
+  const getInstance = keeper.get;
+  let run = null;
   globalThis[GET_AUTOFILL_INSTANCE_KEY] = getInstance;
 
   function probe() {
@@ -151,7 +151,7 @@ function startDriver() {
 
   async function start(message) {
     const { runId } = message;
-    const filler = getInstance();
+    const filler = keeper.forRun(message.applicationKey, window.location.href, !!run);
     if (!filler) {
       post({ kind: 'event', event: 'done', runId, data: { outcome: 'not-supported', snapshot: emptySnapshot() } });
       return;
@@ -214,6 +214,7 @@ function startDriver() {
     if (!run || (runId && run.runId !== runId)) return;
     run.controller.abort();
     try {
+      const instance = keeper.current();
       if (instance && typeof instance.cancel === 'function') instance.cancel();
       else if (instance && typeof instance.cancelAutoFill === 'function') instance.cancelAutoFill();
     } catch (error) {
@@ -224,6 +225,7 @@ function startDriver() {
   function skip(runId) {
     if (!run || (runId && run.runId !== runId)) return;
     try {
+      const instance = keeper.current();
       if (instance && typeof instance.skip === 'function') instance.skip();
     } catch (error) {
       console.warn('[tia-engine] skip failed', error);

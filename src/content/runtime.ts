@@ -203,7 +203,8 @@ import { LATE_FORM_CAP_MS, lateAdapters, lateFormMs, watchForLateForm, watchForS
 import { watchLocation } from './location';
 import { postingNamesOf, postingTextOf, relayJob } from './job-relay';
 import {
-  FillRun, PASSWORD_WAIT_MS, RunFailure, type HeldAnswer, type RunEnd, type RunOptions, type RunPage, type RunRequest,
+  FillRun, PASSWORD_WAIT_MS, RunFailure, type EngineSteps, type HeldAnswer, type RunEnd, type RunOptions, type RunPage,
+  type RunRequest,
 } from './orchestrator';
 import { readPostingPage } from './policy';
 import { newSuccessSign, shownSignsOf, SIGN_RECHECK_MS, SUBMIT_CONFIRM_MS, SUBMIT_WATCH_MS, type PressSnapshot,
@@ -920,6 +921,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
 
   /** The steps Submit mode Auto pressed in this document (RunEnv.autoPressed): once each, whichever run. */
   const autoPressed = new Set<string>();
+  /** 2026-12-08: what the reference's site filler did in this document (RunEnv.engineSteps), whichever run: the steps it
+   *  filled, and the applications a Submit was pressed for (arm). */
+  const engineSteps: EngineSteps = { filled: new Map(), submitted: new Set() };
 
   /** A Submit armed in this document (the review, M1 and M6): when, by whom, the application and platform it was
    *  pressed for (read at the press, so a confirmation shown at an address the parser does not read still counts), the
@@ -979,7 +983,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
    *  quietly until SUBMIT_WATCH_MS (endArm), and for the page's refusal PRESS_REFUSAL_MS after the press (its errors,
    *  the fields its form marked, its failure message), which ends the wait at once. `runId`: the run that filled the
    *  form, when there is one. */
-  function arm(by: SubmitPresser, runId?: string, before?: PressSnapshot): void {
+  function arm(by: SubmitPresser, runId?: string, before?: PressSnapshot, pressed = true): void {
     // What the page showed at the press: its click may have moved it since (a confirmation drawn in place, an address
     // the parser does not read), which is the sign this arm waits for.
     const at = before ?? (app === null || page === null ? null : { applicationKey: app.applicationKey,
@@ -987,6 +991,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       platform: app.platform, root: page.root, adapter: page.adapter, url: readHref(),
       signs: shownSignsOf(doc, app.platform, { adapter: page.adapter, applicationKey: app.applicationKey }) }); // jr7
     if (stopped || at === null || !channel.valid()) return;
+    // 2026-12-08: a press of the application's own Submit (`pressed`; a form's submit after the person's Enter may be a
+    // step's Next): the reference's filler fills nothing more of it in this document by itself (RunEnv.engineSteps).
+    if (pressed) engineSteps.submitted.add(at.applicationKey);
     log('content.submit-armed', { page: by === 'page', panel: by === 'panel', auto: by === 'auto' });
     // The resume is named to the tracker only when the run's own upload row verified on this form.
     const resume = runId !== undefined && current !== null && current.begunAs === runId && current.resumeAttached();
@@ -1133,7 +1140,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       return;
     }
     if (event.type === 'submit') {
-      if (path.includes(on.root) && monotonicNow() - enterAt <= ENTER_SUBMIT_MS) arm('page', ownRun(on.app));
+      if (path.includes(on.root) && monotonicNow() - enterAt <= ENTER_SUBMIT_MS) {
+        arm('page', ownRun(on.app), undefined, false);
+      }
       return;
     }
     if ((event as MouseEvent).button !== 0) return;
@@ -1320,6 +1329,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     // paused one (the audit's m13): its Sign-in Auto may still be typing or pressing, which must never go on beside a
     // new run of the frame (abort ends it, writing the password it typed empty again).
     if (current !== null && (current.watching || current.ended === 'paused')) current.abort();
+    continueWhenForm = null;
     // v5 p2-fill (PLAN decision 14): the page patches in this document's page world, asked for once, as the first run
     // that writes begins (content/page-patches.ts); a write waits for that answer a moment at most.
     if (!request.dryRun) loadPagePatches(doc, () => channel.request({ v: 1, type: 'page/patches' }));
@@ -1366,6 +1376,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
         platform: app.platform, root: page.root, adapter: page.adapter, url: readHref(), // jr7 AUTO-7
         signs: shownSignsOf(doc, app.platform, { adapter: page.adapter, applicationKey: app.applicationKey }) }),
       autoPressed,
+      engineSteps,
       // v3 Phase 5, Sign-in mode Auto: once, on the page this run paused at, until the run stops or is cancelled; the
       // site taking it continues the run.
       // The jr6 review (sec-1): `page`, the document's own life, which guards a password left for the person's press.
@@ -1385,6 +1396,12 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
         if (current !== run) return;
         // v4: a pause that went carries the run on by itself, a bounded number of times in a document.
         if (autoContinues >= MAX_AUTO_CONTINUES) return;
+        // 2026-12-08: no form shows now (Workday's own sign-in page after its Create Account): the run goes on once the
+        // application's form shows again (continueAwaited).
+        if (pageNow() === null) {
+          continueWhenForm = run;
+          return;
+        }
         autoContinues += 1;
         continueRun(run.trigger);
       },
@@ -1404,6 +1421,25 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
 
   /** v4: how many times a paused run of this document carried on by itself (MAX_AUTO_CONTINUES). */
   let autoContinues = 0;
+
+  /**
+   * 2026-12-08 (the owner: "On myworkday, after create account ... autofilling is stopped"): a paused run whose pause
+   * went while the page showed no form, or null. Workday's Create Account routes the document to its own sign-in page
+   * (/login?redirect=... with "An email has been sent", the same application by its address), where the adapter finds
+   * no form: the run's Continue found no page to start on and ended there, and the form that came back after the person
+   * verified and signed in started nothing. It goes on once the application's form shows again (continueAwaited).
+   */
+  let continueWhenForm: FillRun | null = null;
+
+  /** The run that waited for its form (continueWhenForm) goes on, once, now that the form shows. */
+  function continueAwaited(): void {
+    const run = continueWhenForm;
+    if (run === null || pageNow() === null) return;
+    continueWhenForm = null;
+    if (current !== run || run.ended !== 'paused' || autoContinues >= MAX_AUTO_CONTINUES) return;
+    autoContinues += 1;
+    continueRun(run.trigger);
+  }
 
   /** v4 (D10): the settings where the job-site sign-in is saved, inside the person's click on a toast's Open. jr6: the
    *  extension's own settings page at Sign-up Information (no page may open it itself: the worker does, as for the
@@ -1476,6 +1512,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
    *  waits (a press already made stays made; none is made after). */
   function cancelRun(): void {
     entryCancel?.abort();
+    continueWhenForm = null;
     if (current === null) return;
     if (current.ended === null || current.watching) {
       current.stop();
@@ -1655,10 +1692,12 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   /** The watch for a posting's own text drawn late (readPosting), while one runs. */
   let postingWatch: Cancel | null = null;
 
-  /** The form was found: the launcher, the worker told, a stored run resumed (as at start-up). */
+  /** The form was found: the launcher, the worker told, a run that waited for it goes on (continueAwaited), or a stored
+   *  run resumed (as at start-up). */
   function formFound(): void {
     mountUi();
     void hello().catch(() => undefined);
+    continueAwaited();
     void resumeStored().catch(() => undefined);
   }
 
@@ -2651,6 +2690,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     if ((app?.applicationKey ?? null) !== before) {
       current?.abort();
       current = null;
+      continueWhenForm = null;
       lastRows = new Map();
       drafts.clear();
       answers.clear();
@@ -2658,7 +2698,10 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       ui?.setLauncher({ state: 'idle', action: 'fill' });
     }
     if (page === null) ui?.anchorTo(null);
-    else mountUi();
+    else {
+      mountUi();
+      continueAwaited();
+    }
     // v5 p1-shell: the pill follows what the address shows; a supported page reached by a route of the page's own opens
     // the sidebar by itself as one loaded would, once per document.
     pageShownNow();

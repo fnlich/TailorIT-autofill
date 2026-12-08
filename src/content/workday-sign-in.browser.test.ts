@@ -20,7 +20,11 @@
  *   enables once filled is waited for, and the typed password is written empty again when it never is (C4, S5), after
  *   the jr6 review (R1) once kept a while for the person's own press, as after a sign-in the site refused;
  * - refused, with nothing asked or typed: an http page, a host the every-site sign-in does not cover for a script-sent
- *   form, a hidden password box.
+ *   form, a hidden password box;
+ * - 2026-12-08 (the owner: "On myworkday, after create account(I should click `create account` manually. you should fix
+ *   it too)"): a sign-in Workday refuses for its email or password, pressed on Auto, is followed by a press of its
+ *   Create Account, whose account the run makes next; never after a refusal of another kind or on Manual, and what was
+ *   typed is kept for the person where Create Account never shows.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -42,7 +46,7 @@ import type { SignInCredential } from '../messaging/schemas';
 import { createFakeWorker, testVocab } from './content.testkit';
 import { pressEntry } from './press';
 import { startContentRuntime, type ContentRuntime } from './runtime';
-import { signIn, type SignInContext } from './sign-in';
+import { signIn, signInDetailOf, type SignInContext } from './sign-in';
 
 const WORKDAY_HOST = 'workday.wd5.myworkdayjobs.com';
 const ACCOUNT = `https://${WORKDAY_HOST}/en-US/Workday/job/x/Senior-Product-Manager--Technical_JR-0110787/apply/applyManually`;
@@ -820,4 +824,85 @@ describe('v4 (D7): Autofill at Workday’s “Start Your Application” choice, 
       runtime.stop();
     }
   });
+});
+
+describe('2026-12-08: Create Account pressed once Workday refuses the sign-in on Auto', () => {
+  /** Workday's Sign In view, its script standing in as far as this needs: a press of Sign In refused with `refusal`, a
+   *  press of Create Account drawing Create Account's view in its place (`switches`: false, the press draws nothing). */
+  async function refusing(refusal: string, switches = true) {
+    const fixture = await served(signInHtml, ACCOUNT, 'form[data-automation-id="signInFormo"]');
+    const createView = new DOMParser().parseFromString(createHtml, 'text/html')
+      .querySelector('[data-automation-id="signInContent"]')!;
+    const seen = { signIns: 0, switches: 0 };
+    const doc = fixture.doc;
+    doc.addEventListener('click', (event) => {
+      const id = (event.target as Element).getAttribute('data-automation-id');
+      const content = doc.querySelector('[data-automation-id="signInContent"]')!;
+      if (id === 'click_filter' && content.querySelector('[data-automation-id="signInSubmitButton"]') !== null) {
+        seen.signIns += 1;
+        const alert = doc.createElement('div');
+        alert.setAttribute('data-automation-id', 'errorMessage');
+        alert.setAttribute('role', 'alert');
+        alert.textContent = refusal;
+        content.prepend(alert);
+      } else if (id === 'createAccountLink') {
+        seen.switches += 1;
+        if (!switches) return;
+        const view = doc.importNode(createView, true);
+        const form = view.querySelector('form')!;
+        form.removeAttribute('action');
+        form.removeAttribute('method');
+        content.replaceWith(view);
+      }
+    });
+    const box = (id: string) => doc.querySelector<HTMLInputElement>(`input[data-automation-id="${id}"]`);
+    return { fixture, seen, box };
+  }
+  const WRONG = 'Wrong email address or password, or your account might be locked.';
+
+  it('presses Create Account, writes the typed password empty, and the account is made next', async () => {
+    const { fixture, seen } = await refusing(WRONG);
+    logs.mockClear();
+    const channel = channelAnswering({ ok: true, data: CREDENTIAL });
+    expect(await attempt(fixture, workdayAdapter, channel, ACCOUNT)).toBe('continue');
+    expect(seen).toEqual({ signIns: 1, switches: 1 });
+    expect(channel.asked).toEqual([{ v: 1, type: 'signin/credential', wall: 'sign-in' }]);
+    expect(fixture.doc.querySelector('[data-automation-id="createAccountSubmitButton"]')).not.toBeNull();
+    // The refusal said no more: the page asks for the account now.
+    expect(signInDetailOf(fixture.doc)).toBeNull();
+    expect(JSON.stringify(logs.mock.calls)).toContain('content.sign-in-switch');
+    expect(JSON.stringify(logs.mock.calls)).not.toContain(CREDENTIAL.password);
+    // The run's next sign-in, at Create Account: the password twice, the terms ticked, its button pressed.
+    const made = actAsWorkday(fixture);
+    const next = channelAnswering({ ok: true, data: CREDENTIAL });
+    expect(await attempt(fixture, workdayAdapter, next, ACCOUNT)).toBe('continue');
+    expect(next.asked).toEqual([{ v: 1, type: 'signin/credential', wall: 'create-account',
+      rules: { minLength: 8, requires: ['upper', 'lower', 'digit', 'special', 'alpha'] } }]);
+    expect(made.typed).toEqual({ email: CREDENTIAL.email, password: CREDENTIAL.password, verify: CREDENTIAL.password,
+      terms: true, bee: '' });
+  }, 20_000);
+
+  it('presses no Create Account after a refusal of another kind, nor on Manual', async () => {
+    const reset = await refusing('Your administrator has requested that you reset your password.');
+    expect(await attempt(reset.fixture, workdayAdapter, channelAnswering({ ok: true, data: CREDENTIAL }), ACCOUNT))
+      .toBe('failed');
+    expect(reset.seen).toEqual({ signIns: 1, switches: 0 });
+    expect(signInDetailOf(reset.fixture.doc)).toEqual({ account: 'reset-password' });
+    removeFixtures(document);
+    // Manual: typed for the person's own press, nothing pressed.
+    const manual = await refusing(WRONG);
+    expect(await attempt(manual.fixture, workdayAdapter,
+      channelAnswering({ ok: true, data: { ...CREDENTIAL, press: false } }), ACCOUNT)).toBe('typed');
+    expect(manual.seen).toEqual({ signIns: 0, switches: 0 });
+  }, 20_000);
+
+  it('keeps what was typed for the person where Create Account never shows', async () => {
+    const { fixture, seen, box } = await refusing(WRONG, false);
+    expect(await attempt(fixture, workdayAdapter, channelAnswering({ ok: true, data: CREDENTIAL }), ACCOUNT))
+      .toBe('failed');
+    expect(seen).toEqual({ signIns: 1, switches: 1 });
+    expect(signInDetailOf(fixture.doc)).toEqual({ account: 'wrong-credentials' });
+    expect(box('email')!.value).toBe(CREDENTIAL.email);
+    expect(box('password')!.value).toBe(CREDENTIAL.password);
+  }, 20_000);
 });

@@ -4,9 +4,12 @@
  * content/sign-in.ts, which calls them. The prelude door presses the adapter's declared control alone: never a control the
  * adapter names never to press anywhere on the page (Apple's and Google's sign-ins), never one that would submit a form,
  * never while the wall's form shows, never on http. The sign-in door never presses a button the adapter names never to
- * press (the Reset Password face Workday draws over its own button).
+ * press (the Reset Password face Workday draws over its own button). The Create Account switch door (2026-12-08) presses
+ * Workday's declared Create Account link on its Sign In view alone: never on http, never while a challenge shows, never
+ * a switch that would submit a form or sits in another never-pressed control, and nothing where the view shows none.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import createHtml from '../../../fixtures/workday/workday-create-account.html?raw';
 import forgotHtml from '../../../fixtures/workday/workday-forgot-password.html?raw';
 import landingHtml from '../../../fixtures/workday/workday-landing.html?raw';
 import signInHtml from '../../../fixtures/workday/workday-sign-in.html?raw';
@@ -14,7 +17,7 @@ import { workdayAdapter } from '../../adapters/workday';
 import type { Adapter } from '../../adapters/types';
 import { loadFixture, removeFixtures, type Fixture } from '../fixture.testkit';
 import { signInFormOf } from '../sign-in-form';
-import { clickAdapterSignIn, clickAdapterSignInPrelude } from './not-submit';
+import { clickAdapterCreateAccountSwitch, clickAdapterSignIn, clickAdapterSignInPrelude } from './not-submit';
 
 const ACCOUNT = 'https://workday.wd5.myworkdayjobs.com/en-US/Workday/job/x/Senior-Product-Manager--Technical_JR-0110787/apply/applyManually';
 const PAGE = new URL(ACCOUNT);
@@ -152,6 +155,56 @@ describe('the sign-in door', () => {
     expect(face).toBeDefined();
     const offeringReset: Adapter = { ...workdayAdapter, signInForm: () => ({ ...declared, button: face }) };
     expect(clickAdapterSignIn(offeringReset, fixture.doc, 'sign-in', PAGE)).toBeNull();
+    expect(clicks).toEqual([]);
+  });
+});
+
+describe('the Create Account switch door (2026-12-08)', () => {
+  it('presses Workday’s declared Create Account on its Sign In view, once, over https', async () => {
+    const { fixture, clicks } = await served(signInHtml);
+    expect(clickAdapterCreateAccountSwitch(workdayAdapter, fixture.doc, PAGE)?.getAttribute('data-automation-id'))
+      .toBe('createAccountLink');
+    expect(clicks).toEqual(['createAccountLink']);
+  });
+
+  it('presses nothing on http, while a challenge shows, or where the view shows no switch', async () => {
+    const signIn = await served(signInHtml);
+    expect(clickAdapterCreateAccountSwitch(workdayAdapter, signIn.fixture.doc,
+      new URL(ACCOUNT.replace('https:', 'http:')))).toBeNull();
+    const shield = signIn.fixture.doc.createElement('iframe');
+    shield.setAttribute('srcdoc', '');
+    shield.title = 'Human verification';
+    shield.src = 'https://shield.example/f';
+    shield.style.cssText = 'width:304px;height:78px;border:0';
+    signIn.fixture.doc.querySelector('[data-automation-id="signInContent"]')!.append(shield);
+    expect(clickAdapterCreateAccountSwitch(workdayAdapter, signIn.fixture.doc, PAGE)).toBeNull();
+    expect(signIn.clicks).toEqual([]);
+    removeFixtures(document);
+    // Create Account's own view, and the landing before "Sign in with email": no switch to press.
+    for (const html of [createHtml, landingHtml]) {
+      const { fixture, clicks } = await served(html);
+      expect(clickAdapterCreateAccountSwitch(workdayAdapter, fixture.doc, PAGE)).toBeNull();
+      expect(clicks).toEqual([]);
+      removeFixtures(document);
+    }
+  });
+
+  it('never presses a switch that would submit a form, or one inside another control never pressed', async () => {
+    const { fixture, clicks } = await served(signInHtml);
+    const submitting = fixture.doc.createElement('button');
+    submitting.type = 'submit';
+    submitting.textContent = 'Create Account';
+    submitting.style.cssText = 'display:block;width:160px;height:40px';
+    fixture.doc.querySelector('form')!.append(submitting);
+    const offering = (control: HTMLElement): Adapter => ({ ...workdayAdapter, createAccountSwitch: () => control });
+    expect(clickAdapterCreateAccountSwitch(offering(submitting), fixture.doc, PAGE)).toBeNull();
+    // A switch inside Workday's Sign In face, one of its never-pressed controls.
+    const face = fixture.doc.querySelector<HTMLElement>('[data-automation-id="click_filter"]')!;
+    const inner = fixture.doc.createElement('span');
+    inner.textContent = 'Create Account';
+    inner.style.cssText = 'display:inline-block;width:120px;height:20px';
+    face.append(inner);
+    expect(clickAdapterCreateAccountSwitch(offering(inner), fixture.doc, PAGE)).toBeNull();
     expect(clicks).toEqual([]);
   });
 });

@@ -10,6 +10,9 @@
  *   small), an http page, a form posting to another origin, or a sign-in for another host. Then nothing is typed, and
  *   (but for the host) the worker is never asked.
  * - A run paused at a sign-in with Sign-in on Auto says so, signs in, and goes on; with Manual it asks for nothing.
+ *   2026-12-08 (the owner: "On myworkday, after create account ... autofilling is stopped"): where the account's
+ *   creation routes the document to a page with no form (Workday's sign-in page, "An email has been sent"), the run goes
+ *   on once the application's form shows again, with no Continue.
  * - run/start {agent} and agent/enter are taken from the worker's own script alone; agent/enter presses Greenhouse's
  *   declared Apply on a page with no form, and nothing on a page with one.
  */
@@ -1357,3 +1360,48 @@ describe('a declared sign-in container’s gates (the behaviour review of 2026-1
   });
 });
 // ── end of the behaviour review's block (M7) ──
+
+describe('2026-12-08: the run goes on once the form shows again after its account was made (Workday)', () => {
+  it('waits at the sign-in page Create Account routes to, and fills the form once it shows, with no Continue', async () => {
+    const login = `https://${HOST}/en-US/careers/login?redirect=${
+      encodeURIComponent('/en-US/careers/job/x/Engineer_JR-0000001/apply/applyManually')}`;
+    let address = HREF;
+    const fixture = await loadFixture(document, CREATE_ACCOUNT, { width: 1100, height: 900 });
+    setBase(fixture.doc);
+    const settings = { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, signIn: 'auto' as const } };
+    const worker = createFakeWorker({ settings, script: { 'signin/credential': [{ ok: true, data: CREDENTIAL }] } as never });
+    const runtime = await startContentRuntime(worker.platform, fixture.doc, { href: () => address, isTop: true,
+      adapters: () => [genericAdapter], settle: { quietMs: 40 } });
+    runtimes.push(runtime);
+    const moved = (to: string) => {
+      address = to;
+      fixture.view.dispatchEvent(new PopStateEvent('popstate'));
+    };
+    // Workday's Create Account routes the document to its sign-in page, which says an email was sent: no form there.
+    fixture.doc.getElementById('create')!.addEventListener('submit', () => {
+      const sent = fixture.doc.createElement('p');
+      sent.textContent = 'An email has been sent to you. Please verify your account.';
+      fixture.doc.body.append(sent);
+      moved(login);
+    });
+    expect(await runtime.fill()).toBe('paused');
+    await vi.waitFor(() => expect(typedOn(fixture)).toMatchObject({ p1: CREDENTIAL.password, p2: CREDENTIAL.password }),
+      { timeout: 5_000 });
+    await deadline(1_500);
+    // Nothing to fill there: the run waits.
+    expect(worker.of('run/begin')).toHaveLength(1);
+    // The person verified the email and signed in: the application's form shows at its own address again.
+    const form = fixture.doc.createElement('form');
+    const label = fixture.doc.createElement('label');
+    label.htmlFor = 'first';
+    label.textContent = 'First Name';
+    const first = fixture.doc.createElement('input');
+    first.id = 'first';
+    first.name = 'first';
+    form.append(label, first);
+    fixture.doc.body.replaceChildren(form);
+    moved(HREF);
+    await vi.waitFor(() => expect(worker.of('run/begin')).toHaveLength(2), { timeout: 10_000 });
+    await vi.waitFor(() => expect(first.value).not.toBe(''), { timeout: 10_000 });
+  }, 30_000);
+});

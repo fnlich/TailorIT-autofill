@@ -144,7 +144,7 @@ import { clickIfAllowed } from '../dom/fillers';
 import { fireChange, fireInput, fireLeave, setValue } from '../dom/fillers/events';
 import { accountFormOf } from '../dom/account-section';
 import { ariaCheckboxState } from '../dom/sign-in-form';
-import { clickAdapterSignIn, clickAdapterSignInPrelude } from '../dom/fillers/not-submit';
+import { clickAdapterCreateAccountSwitch, clickAdapterSignIn, clickAdapterSignInPrelude } from '../dom/fillers/not-submit';
 import {
   captchaErrorsShown, checkboxCaptchasUnsolved, detectPause, pageChallenged, vendorFramesShown,
 } from '../dom/pause-detect';
@@ -756,6 +756,43 @@ async function formAfterPrelude(ctx: SignInContext, wall: SignInWall, asked: URL
   });
 }
 
+/**
+ * 2026-12-08 (the owner: "On myworkday, after create account(I should click `create account` manually. you should fix
+ * it too)"): Sign-in mode Auto pressed Sign In and the site refused the email or the password (Workday's "Wrong email
+ * address or password": a tenant where the job-site sign-in has no account yet, which nothing tells beforehand). The
+ * page's own switch to Create Account is pressed once (not-submit.ts clickAdapterCreateAccountSwitch, this module alone)
+ * and its form waited for SIGN_IN_PRELUDE_MS: true once the page shows the account's creation, whose run then makes the
+ * account (the worker answers that wall's press on its own, once). The password typed into Sign In is written empty
+ * once Create Account shows; a page that never shows it keeps what was typed for the person, as any refused press does.
+ * Never on Manual, an account section or a sign-in container.
+ */
+async function createAccountNext(ctx: SignInContext, asked: URL): Promise<boolean> {
+  if (ctx.signal.aborted || ctx.adapter.createAccountSwitch === undefined) return false;
+  const here = urlOf(ctx.href());
+  if (here === null || here.origin !== asked.origin) return false;
+  if (clickAdapterCreateAccountSwitch(ctx.adapter, ctx.doc, here) === null) return false;
+  log('content.sign-in-switch');
+  const shown = (): boolean => {
+    try {
+      return wallOf(ctx.doc, ctx.adapter) === 'create-account';
+    } catch {
+      return false;
+    }
+  };
+  return new Promise((resolve) => {
+    if (shown()) {
+      resolve(true);
+      return;
+    }
+    watchForLateForm(ctx.doc, ctx.preludeMs ?? SIGN_IN_PRELUDE_MS, () => {
+      if (!shown()) return false;
+      resolve(true);
+      return true;
+    }, ctx.signal, () => resolve(false));
+    ctx.signal.addEventListener('abort', () => resolve(false), { once: true });
+  });
+}
+
 /** Signs in once on the page the run paused at (module header). */
 export async function signIn(ctx: SignInContext): Promise<SignInOutcome> {
   if ((!ctx.isTop && ctx.claimed !== true) || ctx.signal.aborted) return 'unavailable';
@@ -885,6 +922,16 @@ export async function signIn(ctx: SignInContext): Promise<SignInOutcome> {
       if (kind !== null) {
         details.set(ctx.doc, { account: kind });
         log('content.sign-in', { account: ACCOUNT_ERROR_KINDS.indexOf(kind) });
+      }
+      // 2026-12-08: no account for that sign-in on this site yet: its account is made instead (createAccountNext).
+      if (kind === 'wrong-credentials' && wall === 'sign-in' && ctx.section !== true && ctx.container !== true
+        && ctx.typeOnly !== true) {
+        if (await createAccountNext(ctx, asked)) {
+          clearSecret(secret);
+          details.delete(ctx.doc);
+          outcome = 'continue';
+          return outcome;
+        }
       }
     }
     // v5 (PLAN decision 9): refused for the page's unticked check: the next press is the person's (module header).

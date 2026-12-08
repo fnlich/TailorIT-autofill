@@ -190,8 +190,10 @@ export async function buildEngine({ source = ENGINE_REF, outDir = ENGINE_DIST, d
   const quietConsole = dev ? [] : [join(SHIMS, 'quiet-console.js')];
   mkdirSync(outDir, { recursive: true });
   const [content, background] = await Promise.all([
+    // 2026-12-08: the page side sees engine/shims/chrome-content.js as `chrome`: once the extension is gone (reloaded,
+    // updated, removed), what the reference left in the page calls nothing and throws nothing.
     esbuild.build({ ...common, entryPoints: [join(ENTRIES, 'content.js')], format: 'iife', outfile: join(outDir, 'content.js'),
-      inject: quietConsole }),
+      inject: [join(SHIMS, 'chrome-content.js'), ...quietConsole] }),
     // The background handlers see engine/shims/chrome-background.js as `chrome` (no webNavigation permission).
     // 2026-12-07 (the owner: "some ats platform auto-apply delay time is so slow"): no keepNames here. Its handlers hand
     // functions to chrome.scripting.executeScript({ func, world: 'MAIN' }), which runs each function's own source in the

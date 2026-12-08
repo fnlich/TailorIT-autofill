@@ -109,8 +109,8 @@ export interface EngineService {
   stepping(tabId: number, frameId: number): boolean;
   /** engine/fill: fills the step of the content run `runId` in its frame's document with the reference's filler;
    *  'unsupported' where none owns the frame (or another engine run holds it). */
-  fillStep(from: FrameRef & { documentId: string; url: string }, runId: string, options: { noAi: boolean }):
-    Promise<'started' | 'unsupported'>;
+  fillStep(from: FrameRef & { documentId: string; url: string }, runId: string,
+    options: { noAi: boolean; applicationKey?: string }): Promise<'started' | 'unsupported'>;
   /** engine/poll: how that step stands; `stop` ends it first. */
   pollStep(from: FrameRef & { documentId: string }, runId: string, stop: boolean): EngineStepRead;
   forgetTab(tabId: number): Promise<void>;
@@ -273,16 +273,18 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
   async function startFrame(frame: EngineFrom & { site: string | null }): Promise<boolean> {
     const from: FrameRef & { url: string } = { tabId: frame.tabId, frameId: frame.frameId, documentId: frame.documentId,
       url: frame.url };
-    const begun = await deps.begin(from, engineApplicationKey(frame.url));
+    const applicationKey = engineApplicationKey(frame.url);
+    const begun = await deps.begin(from, applicationKey);
     if (!begun.ok) {
       log('engine.run-refused');
       return false;
     }
-    return startRun(frame, begun.data.runId, { step: false, noAi: false });
+    return startRun(frame, begun.data.runId, { step: false, noAi: false, applicationKey });
   }
 
   /** Starts a frame's driver under `runId` (a run the panel's press began, or a content run's step). */
-  async function startRun(frame: EngineFrom, runId: string, mode: { step: boolean; noAi: boolean }): Promise<boolean> {
+  async function startRun(frame: EngineFrom, runId: string,
+    mode: { step: boolean; noAi: boolean; applicationKey: string }): Promise<boolean> {
     const from: FrameRef & { url: string } = { tabId: frame.tabId, frameId: frame.frameId, documentId: frame.documentId,
       url: frame.url };
     const loaded = await deps.profiles.get();
@@ -328,6 +330,9 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       coverLetter: null,
       ...(job === null ? {} : { jobId: String(job.id) }),
       autofillInfo,
+      // 2026-12-08: the application the run fills, so the frame keeps one filler for it as the reference kept one for
+      // the page (entries/content.js fillerFor).
+      applicationKey: mode.applicationKey,
     });
     if (!started) {
       entries.delete(keyOf(frame.tabId, frame.frameId));
@@ -378,7 +383,8 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
         log('engine.step-unsupported');
         return 'unsupported';
       }
-      const started = await startRun(frame, runId, { step: true, noAi: options.noAi });
+      const started = await startRun(frame, runId, { step: true, noAi: options.noAi,
+        applicationKey: options.applicationKey ?? engineApplicationKey(frame.url) });
       log('engine.step-started', { started });
       return started ? 'started' : 'unsupported';
     },

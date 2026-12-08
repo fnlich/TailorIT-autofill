@@ -57,6 +57,22 @@ describe("the profile in the reference's shapes", () => {
     expect(data.greenhouseLocation).toBe('Austin, Texas, United States');
   });
 
+  // 2026-12-08 (the owner: "start and end date of each role on work experience is not working now"): the period under
+  // the reference backend's own names, which UltiPro's month and year boxes read (ultipro/answer.js
+  // getValueForEduExpField: entry.Start, entry.End, entry.isCurrent) and Workday's From and To are copied from.
+  it("gives each entry its period as the reference's backend named it", () => {
+    expect(educationRecord(profile.education[0]!)).toMatchObject({ Start: '2015-08', End: '2019-05', isCurrent: false });
+    const current = employmentRecord(profile.experience[0]!);
+    expect(current).toMatchObject({ Start: '2021-06', isCurrent: true });
+    expect(current).not.toHaveProperty('End');
+    const past = employmentRecord(profile.experience[1]!);
+    expect(past.isCurrent).toBe(false);
+    expect(past.Start).toMatch(/^\d{4}(-\d{2})?$/);
+    expect(past.End).toMatch(/^\d{4}(-\d{2})?$/);
+    // Matched whole, as the reference's isMatched reads a label: Start is never read as Start Date.
+    expect(matchKey('Start')).not.toBe(matchKey('Start Date'));
+  });
+
   it('never leaves two keys the reference would read as the same label', () => {
     expect(matchKey('  Start Date*: ')).toBe('start date');
     const record: Record<string, unknown> = { 'Start Date': '2015-08', School: 'UT' };

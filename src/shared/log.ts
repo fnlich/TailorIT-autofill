@@ -254,6 +254,8 @@ export const LOG_CODES = [
   'content.sign-in',
   'content.sign-in-refused',
   'content.sign-in-prelude',
+  // 2026-12-08: Sign-in Auto pressed the page's switch to Create Account after the site refused its sign-in.
+  'content.sign-in-switch',
   // The snapshot build of 2026-11-06 (core-x): Sign-in Auto typed into a form's account section (a flag, never a value);
   // the worker keyed a page whose address names no job by its tab's chain, or refused to (flags and counts only).
   'content.account-section',

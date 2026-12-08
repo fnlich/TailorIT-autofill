@@ -421,6 +421,49 @@ export function clickAdapterSignInPrelude(adapter: Adapter, doc: Document, wall:
   return control;
 }
 
+/**
+ * 2026-12-08 (the owner: "On myworkday, after create account(I should click `create account` manually. you should fix
+ * it too)"), Sign-in mode Auto: on a sign-in wall whose sign-in the site refused for its email or password (Workday's
+ * "Wrong email address or password": the job-site sign-in has no account on this tenant yet), presses the adapter's
+ * declared switch to the account's creation once (Adapter.createAccountSwitch: Workday's Create Account link), with an
+ * untrusted click(), as a person does next there. It finds the control itself; never on an http page, never while the
+ * page shows a challenge not known solved or a vendor's frame, never one that would submit a form, never one a person
+ * cannot see or press, never near the application form's Submit or Next or the wall's own Sign In button, and never
+ * near any never-pressed control but itself: the adapter names it never pressed, so no other door or run's press ever
+ * reaches it, and this one presses that element alone. Answers the element clicked, or null. Only
+ * src/content/sign-in.ts may call it (eslint.config.mjs).
+ */
+export function clickAdapterCreateAccountSwitch(adapter: Adapter, doc: Document, address: URL): HTMLElement | null {
+  if (address.protocol !== 'https:') return null;
+  if (pageChallenged(doc) || vendorFramesShown(doc) > 0) return null;
+  let control: HTMLElement | null = null;
+  try {
+    control = adapter.createAccountSwitch?.(doc) ?? null;
+  } catch {
+    return null;
+  }
+  if (control === null || control.ownerDocument !== doc || !pressableNow(control) || submitsForm(control)
+    || nearOthers(control, adapter, doc)) return null;
+  control.click();
+  return control;
+}
+
+/** Whether `el` is, holds or sits in the application form's Submit or Next or the sign-in wall's own button, or holds or
+ *  sits in a never-pressed control other than itself (clickAdapterCreateAccountSwitch). A hook that throws refuses. */
+function nearOthers(el: HTMLElement, adapter: Adapter, doc: Document): boolean {
+  const near = (other: Element | null | undefined) => other != null && other !== el
+    && (holdsIn(other, el, false) || holdsIn(el, other, false));
+  try {
+    const root = adapter.detect(doc)?.formRoot ?? null;
+    const buttons = [signInFormOf(adapter, doc, 'sign-in')?.button ?? null,
+      ...(root === null ? [] : [adapter.submitButton?.(root) ?? null, adapter.nextButton?.(root) ?? null])];
+    if (buttons.some((button) => button === el || near(button))) return true;
+    return (adapter.neverPress?.(doc.documentElement) ?? []).some((other) => near(other));
+  } catch {
+    return true;
+  }
+}
+
 /** Whether the Submit exception would let `el` through (for the tests and the checks that read it; it clicks
  *  nothing): exactly the adapter's own Submit, on a final step, and nothing near it. jr6 SHELL-B: `facts`, as
  *  clickAdapterSubmit takes them. */

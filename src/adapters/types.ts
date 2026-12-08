@@ -587,8 +587,9 @@ export interface Adapter {
   accountErrorKind?(el: Element): AccountErrorKind | null;
   /** jr6 FIXPLAN §3.1 item 14 (WD-03; Workday's Sign In page of a tenant where the person has no account,
    *  fixtures/workday/workday-sign-in.html, workday-landing.html and the jr6 case jr6-brookfield-sign-in): its "Create
-   *  Account" link while it shows, or null. Never pressed by a run: only SHELL's gated door may press it, after owner
-   *  question Q4 (FIXPLAN §6.12 item 8). */
+   *  Account" link while it shows, or null. Never pressed by a run: 2026-12-08, Sign-in mode Auto's own door presses it
+   *  once after the site refused the sign-in for its email or password (dom/fillers/not-submit.ts
+   *  clickAdapterCreateAccountSwitch, called by content/sign-in.ts alone). */
   createAccountSwitch?(doc: Document): HTMLElement | null;
   // ── end jr6 ENGINE E0 ──
   /** v3 Phase 5, the auto-apply agent: on a posting page that shows no form, the one control that opens the

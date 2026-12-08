@@ -309,8 +309,9 @@ export interface FakeWorkerOptions {
   storedLists?: false;
   /** 2026-12-07: the autofill engine fills the run's steps (run/begin answers `engine`, but for a dry run): engine/attach
    *  attaches, each engine/fill runs `fill` (the stand-in for the reference's site filler: it writes the page) and says
-   *  it started, and engine/poll says the step is done. */
-  engine?: { fill(): void | Promise<void> };
+   *  it started, and engine/poll says the step is done; 2026-12-08: or what `poll` says (`stop`: the run asks the filler
+   *  to stop). */
+  engine?: { fill(): void | Promise<void>; poll?(stop: boolean): 'filling' | 'done' | 'stopped' };
 }
 
 /** The fake worker's draft for a free-text question, when a test scripts none (Phase 6). */
@@ -591,7 +592,7 @@ export function createFakeWorker(options: FakeWorkerOptions = {}): FakeWorker {
         await options.engine.fill();
         return { ok: true, data: { state: 'started' } };
       case 'engine/poll':
-        return { ok: true, data: { state: 'done' } };
+        return { ok: true, data: { state: options.engine?.poll?.(message.stop === true) ?? 'done' } };
       default:
         return { ok: false, error: 'bad_message' };
     }

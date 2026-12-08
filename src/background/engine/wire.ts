@@ -73,6 +73,6 @@ export type EngineCommand =
   | { kind: 'cmd'; cmd: 'support'; ref: number; urls: string[] }
   | { kind: 'cmd'; cmd: 'enter'; ref: number }
   | { kind: 'cmd'; cmd: 'start'; runId: string; resumeInfo?: Record<string, unknown> | null; disableUploadResume?: boolean;
-    coverLetter?: Record<string, unknown> | null; jobId?: string; autofillInfo?: unknown }
+    coverLetter?: Record<string, unknown> | null; jobId?: string; autofillInfo?: unknown; applicationKey?: string }
   | { kind: 'cmd'; cmd: 'cancel'; runId?: string }
   | { kind: 'cmd'; cmd: 'skip'; runId?: string };

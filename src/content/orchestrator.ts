@@ -297,6 +297,37 @@ export interface HandedCaptcha {
   elements: ReadonlySet<Element>;
 }
 
+/**
+ * What the reference's site filler did in one document (RunEnv.engineSteps; 2026-12-08, the owner: "In applytojob,
+ * first, all field is filled. but it is re-filled after I verify reCAPTCHA", "Oraclecloud is same. when I submit, it is
+ * refilled again", and UltiPro's refill after its Submit). The reference ran its filler once for each press of its
+ * Autofill, and again by itself only when its own page watch saw the application move to its next page; a check
+ * solved, a Submit pressed or the page's dialog after it was never a reason to fill again. A run that went on after its
+ * pause (Continue, or the pause gone) scanned the step again and ran the filler over it again, and a step drawn in the
+ * page after a Submit (UltiPro's documents dialog over the application, Oracle's page after its Submit) read as a new
+ * step to fill.
+ */
+export interface EngineSteps {
+  /** The steps the filler filled, by engineStepKey (the application and the step's signature as the filler left it):
+   *  the list it left, which the report shows again when the step is judged once more. */
+  filled: Map<string, EngineStepMemo>;
+  /** The applications a Submit was pressed for in this document (by the run, the panel, or the person's own click on
+   *  the step's Submit; never a form's submit after an Enter, which may be a Next). */
+  submitted: Set<string>;
+}
+
+/** What the filler left on a step it filled (EngineSteps.filled). */
+export interface EngineStepMemo {
+  progress?: EngineProgress;
+  guesses: readonly string[];
+  legalGuess: boolean;
+}
+
+/** A step of an application in EngineSteps.filled. */
+export function engineStepKey(applicationKey: string, signature: string): string {
+  return `${applicationKey}\u{0}${signature}`;
+}
+
 /** The page a run fills: its application, adapter and form root, as they were when it started. */
 export interface RunPage {
   app: ApplicationRef;
@@ -378,6 +409,9 @@ export interface RunEnv {
   /** The review: the steps Submit mode Auto pressed in this document (application key, step index and signature),
    *  shared by every run of the document, so Auto presses a step at most once whatever starts the run again. */
   autoPressed?: Set<string>;
+  /** 2026-12-08: what the reference's site filler did in this document (EngineSteps), shared by every run of it, so a
+   *  run that goes on never runs the filler over a step it filled. Memory only. */
+  engineSteps?: EngineSteps;
   /** v3 Phase 5, Sign-in mode Auto: signs in once on the page the run paused at (content/sign-in.ts), until `signal`
    *  (the run stopped, cancelled at its pause, or gone) aborts. jr6: `typeOnly`, Sign-in on Manual with a password
    *  saved: the email and the password are typed, and the press is the person's ('typed'). */
@@ -767,6 +801,9 @@ export class FillRun {
   /** The step the engine filled, as its filler last told its progress (engine/poll's `progress`): the report lists
    *  the reference's fields from it (engine-step.ts engineViewRows); null on a step the run filled itself. */
   private engineView: { progress: EngineProgress; guesses: readonly string[]; stopped: boolean } | null = null;
+  /** 2026-12-08: the run asked for an engine step already (engineAgain: only the first step of a fresh press is filled
+   *  whatever this document's filler did before). */
+  private engineAsked = false;
   /** The planned fields the page may offer Edit with AI on, by base key: each plan answer's `aiEditable`. */
   private readonly aiEditable = new Set<BaseKey>();
   /** The field whose Edit with AI is on its way (one at a time). */
@@ -2706,6 +2743,9 @@ export class FillRun {
    */
   private async engineFillStep(): Promise<RunEvent | null> {
     const { env } = this;
+    const again = this.engineAgain();
+    this.engineAsked = true;
+    if (again !== null) return this.engineJudged(again);
     const started = await this.call((runId) => ({ v: 1, type: 'engine/fill', runId,
       ...(this.noAi ? { noAi: true as const } : {}) }));
     if ('failed' in started || started.state !== 'started') {
@@ -2753,15 +2793,62 @@ export class FillRun {
       env.onRows(this.rows);
       return { type: 'USER_STOPPED' };
     }
+    const memo: EngineStepMemo = { ...(end.progress === undefined ? {} : { progress: end.progress }),
+      guesses: end.guesses ?? [], legalGuess: end.legalGuess === true };
+    return this.engineJudged(memo, true);
+  }
+
+  /**
+   * 2026-12-08: the list the filler left on this step when this document's filler filled it already and the run only
+   * goes on over it (EngineSteps), else null: the filler runs. A fresh press of Autofill fills its first step whatever
+   * was filled before, as each press of the reference's ran its filler (UltiPro's own second run fills only the fields
+   * still empty). A run that goes on (Continue, the pause gone, the agent's run again, each next step of a run) never
+   * runs the filler over a step it filled, and none after a Submit of the application was pressed in this document:
+   * the step is judged as it stands, its errors the person's, and the run carries on from it (validation, Next, Submit).
+   */
+  private engineAgain(): EngineStepMemo | null {
+    const steps = this.env.engineSteps;
+    if (steps === undefined) return null;
+    const { trigger, from, carry } = this.request;
+    if (!this.engineAsked && from === undefined && carry === undefined && (trigger === 'panel' || trigger === 'launcher')) {
+      return null;
+    }
+    const application = this.env.page.app.applicationKey;
+    const signature = this.state.stepSignature;
+    const memo = signature === null ? undefined : steps.filled.get(engineStepKey(application, signature));
+    if (memo !== undefined) return memo;
+    return steps.submitted.has(application) ? { guesses: [], legalGuess: false } : null;
+  }
+
+  /** The engine's step as the page shows it once the filler is done (`filled`: it ran now, and the step it left is
+   *  remembered in the document), or as it stands when it ran before (engineAgain): the page settles, a pause it shows
+   *  is the person's, and its rows are what a fresh scan shows (FILLED, with the step the filler left). */
+  private async engineJudged(memo: EngineStepMemo, filled = false): Promise<RunEvent> {
+    const { env } = this;
+    if (!filled) {
+      log('content.engine-step', { started: false, again: true });
+      this.engineFilled = true;
+      this.fillStartedAt = monotonicNow();
+      this.rows = [];
+      this.savedBlocks = new Set();
+      this.addsLeft = 0;
+      this.repeatableCounts = [];
+      if (memo.progress !== undefined) this.engineView = { progress: memo.progress, guesses: memo.guesses, stopped: false };
+      this.drawAiEdits();
+    }
     const settled = await settle(this.rootNow(), { adapter: env.page.adapter, signal: this.controller.signal,
       ...(env.options.settle ?? {}) });
     this.alive();
     if (this.stopRequested) return { type: 'USER_STOPPED' };
+    // The step as the filler left it (2026-12-07), remembered before a pause it shows is handed to the person: the run
+    // that goes on once it went judges the step, never fills it again.
+    const signature = this.signatureNow();
+    if (filled) env.engineSteps?.filled.set(engineStepKey(env.page.app.applicationKey, signature), memo);
     const paused = this.pauseNow();
     if (paused !== null) return pauseEventOf(paused);
     const after = this.scanNow();
-    const rows = engineStepRows(after, end.guesses ?? []);
-    this.engineLegalGuess = end.legalGuess === true;
+    const rows = engineStepRows(after, memo.guesses);
+    this.engineLegalGuess = memo.legalGuess;
     this.noticesFromRows(rows);
     this.counters = { passes: 1, hiddenControlsIgnored: after.counters.hiddenControlsIgnored,
       deferredFields: after.counters.deferredFields };
@@ -2774,7 +2861,6 @@ export class FillRun {
     // filler left, which it may have moved through the adapter's states itself (UltiPro's uploads the resume, which
     // draws the resume review, and saves that review back into the application). Read as a step changed under the run,
     // it was scanned and filled again by the same filler.
-    const signature = this.signatureNow();
     return { type: 'FILLED', filledKeys: rows.filter((row) => row.wrote).map((row) => row.key), flagged: counts.flagged,
       blocked: counts.blocked, unresolved: counts.unresolved,
       ...(signature === this.state.stepSignature ? {} : { signature }) };

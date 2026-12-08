@@ -113,6 +113,13 @@ test.describe('the autofill engine (the reference site fillers)', () => {
     test.setTimeout(120_000);
     routeLog.serve(routesOf('lever/location-open'));
     const page = await extContext.newPage();
+    // 2026-12-08 (the owner, from Chrome's Errors page): Lever's email pattern is no regular expression to Chrome, which
+    // says so the first time the box's validity is read with a value in it. The engine's reads never compile it
+    // (engine/entries/validity.js), so that message is never the extension's.
+    const patternSaid: string[] = [];
+    page.on('console', (message) => {
+      if (message.text().startsWith('Pattern attribute value')) patternSaid.push(message.location().url);
+    });
     await page.goto(LEVER);
     await expect(page.locator('input[name="name"]')).toBeVisible();
     const tabId = await ext.fill(page);
@@ -132,6 +139,7 @@ test.describe('the autofill engine (the reference site fillers)', () => {
     expect(await page.locator('input[type="file"]').first().evaluate((input) => (input as HTMLInputElement).files?.length))
       .toBe(1);
     expect((await ext.reports(tabId)).map((report) => report.frameId)).toEqual([0]);
+    expect(patternSaid.filter((url) => url.startsWith('chrome-extension://'))).toEqual([]);
     expect(page.url()).toBe(LEVER);
     expect(routeLog.submitted).toEqual([]);
   });

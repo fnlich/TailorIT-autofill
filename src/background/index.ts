@@ -1242,9 +1242,11 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
           if (engineService === null || from.documentId === undefined || !(await engineAllowed())) {
             return ok({ state: 'unsupported' as const });
           }
-          if ((await runs.find(message.runId, from)) === null) return refuse('expired');
+          const record = await runs.find(message.runId, from);
+          if (record === null) return refuse('expired');
           return ok({ state: await engineService.fillStep({ tabId: from.tabId, frameId: from.frameId,
-            documentId: from.documentId, url: from.url }, message.runId, { noAi: message.noAi === true }) });
+            documentId: from.documentId, url: from.url }, message.runId, { noAi: message.noAi === true,
+            applicationKey: record.applicationKey }) });
         },
         'engine/attach': async (message, from) => {
           if (engineService === null || from.documentId === undefined || !(await engineAllowed())) {
