@@ -11,7 +11,9 @@
  * (ui/panel/seen.ts) stands inside it. A link to the extension's own settings page, which a page may not open, is sent
  * to the worker instead (`options`: its fragment), on the same trusted, seen click; a link to Chrome's side panel
  * (sidepanel.html: what the sidebar leaves to the extension's own pages, the review's S6 and S7) asks the worker to
- * open it (`sidePanel`), inside that click.
+ * open it (`sidePanel`), inside that click. 2026-12-07 (docs/SPEC-AMENDMENTS.md §32): a link to the practice page
+ * (shared/tutorial.ts TUTORIAL_PAGE: the set-up view's "See How It Works", the Settings view's row) asks the worker to
+ * open it (`tutorial`), never the settings page in its place.
  * The review of 2026-11-08:
  * - S2: a step's or the main button's click (`[data-step-action]`, `[data-main-action]`: Continue, Submit Application,
  *   Submit Anyway, Autofill; v1.4 F `[data-tailor-action]`: the job card's tailoring) counts only once that button
@@ -43,6 +45,7 @@ import { every, startDeadline, type Cancel } from '../../dom/time';
 import { PAGE_COPY } from '../../shared/copy';
 import { log } from '../../shared/log';
 import { SIDEBAR_WIDTH_PX, type SidebarApp, type SidebarMount } from '../../shared/sidebar';
+import { TUTORIAL_PAGE } from '../../shared/tutorial'; // 2026-12-07 (§32)
 import { landedInside } from './landed';
 import { CONTROL_SEEN_MS } from './visible';
 
@@ -63,6 +66,8 @@ export interface SidebarFrameHandlers {
   options(section: string | undefined): void;
   /** The review's S6 and S7: a trusted, seen click on a link to Chrome's side panel (sidepanel.html), inside the click. */
   sidePanel?(): void;
+  /** 2026-12-07 (§32): a trusted, seen click on a link to the practice page (tutorial.html). */
+  tutorial?(): void;
 }
 
 /** The sidebar's frame, drawn. */
@@ -105,16 +110,20 @@ const EDITS = ['keydown', 'paste', 'cut', 'drop', 'compositionstart', 'compositi
 /** S4: the input types that take typed text (execCommand edits these). */
 const TEXT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number']);
 
+/** The extension's own pages a link of the views opens through the worker. */
+type OwnPage = 'side-panel' | 'options' | 'tutorial';
+
 /** A settings page fragment the worker opens (messaging/schemas.ts sidebar/options). */
 const SECTION = /^[a-z][a-z-]{0,39}$/;
 
-/** Which of the extension's own pages `href` is (its host the extension's id, on an extension scheme), or null. */
-function ownPage(href: string, ownId: string | undefined): 'side-panel' | 'options' | null {
+/** Which of the extension's own pages `href` is (its host the extension's id, on an extension scheme), or null. 2026-12-07
+ *  (§32): the practice page is its own; every other is the settings page, as before. */
+function ownPage(href: string, ownId: string | undefined): OwnPage | null {
   if (ownId === undefined) return null;
   try {
     const url = new URL(href);
     if (url.hostname !== ownId || !/extension:$/.test(url.protocol)) return null;
-    return url.pathname === '/sidepanel.html' ? 'side-panel' : 'options';
+    return url.pathname === '/sidepanel.html' ? 'side-panel' : url.pathname === TUTORIAL_PAGE ? 'tutorial' : 'options';
   } catch {
     return null;
   }
@@ -147,7 +156,7 @@ export function createSidebarFrame(doc: Document, options: { visibility: Sidebar
   el.append(body);
 
   /** The extension page a click's link names, and its fragment, or null (no such link). */
-  const ownLink = (event: Event): { page: 'side-panel' | 'options'; section: string | undefined } | null => {
+  const ownLink = (event: Event): { page: OwnPage; section: string | undefined } | null => {
     const path = event.composedPath();
     const at = path.indexOf(el);
     const anchor = path.slice(0, at < 0 ? path.length : at).find((node) => (node as Element).nodeType === 1
@@ -206,6 +215,7 @@ export function createSidebarFrame(doc: Document, options: { visibility: Sidebar
       // Chrome's side panel beside the page.
       event.preventDefault();
       if (link.page === 'side-panel') handlers.sidePanel?.();
+      else if (link.page === 'tutorial') handlers.tutorial?.();
       else handlers.options(link.section);
     }
   };

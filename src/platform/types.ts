@@ -96,7 +96,9 @@ export interface WorkerPlatform {
     onMessage(handler: Handler): void;
     onMessageExternal(handler: Handler): void;
     onConnect(cb: (port: PortLike) => void): void;
-    onInstalled(cb: () => void): void;
+    /** runtime.onInstalled, with its reason ('install', 'update', 'chrome_update', 'shared_module_update'): 2026-12-07
+     *  (§32), the practice page opens on 'install' alone. */
+    onInstalled(cb: (reason: string) => void): void;
     /** The browser and operating system, for the redeem request. Never rejects: what it cannot tell is 'other'. */
     clientInfo(): Promise<ClientInfo>;
   };

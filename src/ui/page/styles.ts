@@ -18,6 +18,8 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-page a:focus-visible { outline: 2px solid var(--tia-focus); outline-offset: 2px; border-radius: 4px; }
 .tia-page a.tia-button { color: var(--tia-fg); text-decoration: none; }
 .tia-page a.tia-button--quiet { color: var(--tia-ink); }
+/* 2026-12-07 (§32): the Settings view's row that is a link (the practice page) reads as its button siblings do. */
+.tia-page a.tia-linkrow { color: var(--tia-fg); text-decoration: none; }
 .tia-page .tia-strip a { color: inherit; }
 
 .tia-panel { display: flex; flex-direction: column; gap: 12px; max-width: 480px; margin: 0 auto; padding: 16px 16px 28px; }
@@ -462,6 +464,7 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-consent-fold__notice { margin: 8px 0 0; }
 .tia-consent-fold .tia-disclosure__summary { margin: 0 0 6px; font-size: 12.5px; }
 .tia-consent-fold .tia-disclosure__full { margin: 0; }
+.tia-setup__tutorial { justify-self: center; } /* 2026-12-07 (§32): the practice page's link, centred */
 .tia-setup__start { width: auto; min-width: 180px; padding: 0 28px; border-radius: 999px; }
 .tia-setup__start:disabled, .tia-setup__start:disabled:hover { opacity: 1; background: var(--tia-track); color: var(--tia-muted); }
 

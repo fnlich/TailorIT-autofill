@@ -637,6 +637,9 @@ const contentMessages = [
   /** The sidebar's link to the extension's own settings page (a page may not open an extension page itself): the
    *  worker opens options.html at `section` (its fragment, an id of that page) in a new tab. Frame 0 alone. */
   z.strictObject({ v, type: z.literal('sidebar/options'), section: z.string().regex(/^[a-z][a-z-]{0,39}$/).optional() }),
+  /** 2026-12-07 (docs/SPEC-AMENDMENTS.md §32): the sidebar's link to the practice page (shared/tutorial.ts): the worker
+   *  opens tutorial.html in a new tab. No field: the page is the worker's own address. Frame 0 alone. */
+  z.strictObject({ v, type: z.literal('sidebar/tutorial') }),
   // ── v5 p2-fill (PLAN decision 14) ──
   /** A frame of ours with a form, as a run begins there: the worker runs the page patches' bundle
    *  (background/page-patches.ts PAGE_PATCHES_FILE) in that one document, world MAIN, once; the patches then hold the
@@ -1104,6 +1107,7 @@ export const CONTENT_ANSWER_SCHEMAS = {
   // v5 p1-shell
   'sidebar/load': SidebarLoadAnswerSchema,
   'sidebar/options': DoneAnswerSchema,
+  'sidebar/tutorial': DoneAnswerSchema, // 2026-12-07 (§32)
   // v5 p2-fill
   'page/patches': DoneAnswerSchema,
   // v1.5 X

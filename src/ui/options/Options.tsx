@@ -21,12 +21,14 @@
  * counters, whose stored settings stay as they are (off for the counters unless turned on before).
  * v4 ui (the owner, 2026-11-07: "all explanation will be tooltip"): each card's explanation is a "?" (HelpTip) beside
  * its title; the first-run disclosure stays as text (v3.2 EXT, E5: its summary, the full notice one click away).
+ * 2026-12-07 (docs/SPEC-AMENDMENTS.md §32): after the note, a link to the practice page (shared/tutorial.ts).
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { formatConnectCode, normalizeConnectCode } from '../../contract/tailorit/connect';
 import type { ErrorCode } from '../../messaging/envelope';
 import type { PagePlatform } from '../../platform/types';
 import { COPY } from '../../shared/copy';
+import { TUTORIAL_PAGE } from '../../shared/tutorial'; // 2026-12-07 (§32)
 import { LogoMark, Wordmark } from '../brand/Logo';
 import { DisclosureChanged, DisclosureText } from '../page/disclosure';
 import { HelpTip } from '../page/HelpTip';
@@ -73,6 +75,12 @@ export function Options({ platform, now = Date.now, frames = animationFrames }: 
         <SignUpFields platform={platform} onChanged={auth.refresh} accountEmail={auth.status?.account?.email ?? null} />
       </Card>
       <p className="tia-note" data-options-moved="">{TEXT.moved}</p>
+      {/* 2026-12-07 (§32): the practice page (ui/tutorial), in a new tab. */}
+      <p className="tia-note">
+        <a href={platform.runtime.getURL(TUTORIAL_PAGE)} target="_blank" rel="noreferrer" data-open-tutorial="">
+          {COPY.settingsView.tutorial}
+        </a>
+      </p>
     </main>
   );
 }

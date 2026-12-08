@@ -66,6 +66,7 @@ import { createTailoring, editorUrlOf, OPEN_DOCUMENT_LIMIT, TAILOR_LIMIT, type T
 import { createDocumentDialogs } from './document-dialog'; // v1.5 X
 import { fillsFromProfileOnly, latestReport, saysNoAi } from '../shared/report';
 import { SIGNUP_SECTION } from '../shared/sidebar';
+import { TUTORIAL_PAGE } from '../shared/tutorial'; // 2026-12-07 (§32)
 import { createResumeChooser } from './resume-choice';
 import { createResumeRoles } from './resume-roles';
 import { createResumeTransfer } from './resume-transfer';
@@ -1407,6 +1408,16 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
             : `#${message.section}`}`));
           return ok({});
         },
+        // 2026-12-07 (§32): the sidebar's link to the practice page (its set-up view's "See How It Works", its Settings
+        // view's row): the worker opens its own page, from the tab's top frame alone, under the launcher's limit. No
+        // address comes from the sender.
+        'sidebar/tutorial': async (_message, from) => {
+          if (!sidebarChannel(from)) return refuse('bad_sender');
+          const retry = launcherLimit.take(`${from.tabId}/`);
+          if (retry !== null) return { ok: false, error: 'rate_limited', retryAfterSeconds: retry };
+          await platform.tabs.create(platform.runtime.getURL(TUTORIAL_PAGE));
+          return ok({});
+        },
         // ── v1.5 X (PLAN decisions 2 and 3): the documents' dialogs over the page, the tab's top frame alone ──
         // The preview dialog's "Open In A New Tab": the full-window page of the sender's own tab, while a preview grant of
         // that tab names the document (its dialog was shown), under panel/openDocument's limit.
@@ -1774,12 +1785,17 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     port.disconnect();
   });
 
-  platform.runtime.onInstalled(() => {
+  platform.runtime.onInstalled((reason) => {
     void restrict();
     // v5 p1-shell: Chrome opens the side panel on the icon's click only while the panel's place is the side panel.
     void placeIcon();
     // v3 Phase 8: the sentinel's registrations, as the person's choice and Chrome's permissions stand.
     void sites.reconcile().catch(() => undefined);
+    // 2026-12-07 (docs/SPEC-AMENDMENTS.md §32): the practice page, in a tab of its own, on the first install alone: never
+    // on an update, and never in the e2e build, whose specs count and wait for the pages they open.
+    if (reason === 'install' && !__E2E__) {
+      void platform.tabs.create(platform.runtime.getURL(TUTORIAL_PAGE)).catch(() => undefined);
+    }
   });
 
   // v3 Phase 8: the person granted or took back a host permission (in Options, or in Chrome's own settings).

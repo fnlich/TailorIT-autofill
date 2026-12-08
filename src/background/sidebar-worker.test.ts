@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS } from '../core/types/settings';
 import { SITES_MATCH } from '../shared/hosts';
 import { SIDEBAR_APP_FILE } from '../shared/sidebar';
 import { LOOKUP_ON_LOAD_LIMIT } from './job-cards';
+import { LAUNCHER_LIMIT } from './launcher';
 import { NOTES_KEY, SIDEBAR_LOAD_LIMIT } from './sidebar';
 import { contentSender, EXTENSION_ID, frameReport, goldens, LEVER_URL, NO_RECEIVER, pageSender, sentToFrames,
   startTestWorker, tokenRecord, typeOfSent, type TestWorker } from './worker.testkit';
@@ -258,6 +259,37 @@ describe('the sidebar on the page (v5 p1-shell)', () => {
     expect(await worker.deliver({ v: 1, type: 'sidebar/options' }, SUBFRAME)).toEqual({ ok: false, error: 'bad_sender' });
     expect(await worker.deliver({ v: 1, type: 'sidebar/options', section: 'https://example.org' }, TOP))
       .toEqual({ ok: false, error: 'bad_message' });
+  });
+
+  // 2026-12-07 (docs/SPEC-AMENDMENTS.md §32): the set-up view's "See How It Works" and the Settings view's row.
+  it("opens the practice page a sidebar's link names, for the top frame alone, at the launcher's pace", async () => {
+    const worker = await startTestWorker();
+    const before = (await fakeBrowser.tabs.query({})).length;
+    expect(await worker.deliver({ v: 1, type: 'sidebar/tutorial' }, TOP)).toEqual({ ok: true, data: {} });
+    const tabs = await fakeBrowser.tabs.query({});
+    expect(tabs).toHaveLength(before + 1);
+    expect(tabs.at(-1)?.url).toBe(`chrome-extension://${EXTENSION_ID}/tutorial.html`);
+    expect(await worker.deliver({ v: 1, type: 'sidebar/tutorial' }, SUBFRAME)).toEqual({ ok: false, error: 'bad_sender' });
+    // No address comes from the sender.
+    expect(await worker.deliver({ v: 1, type: 'sidebar/tutorial', url: 'https://example.org' }, TOP))
+      .toEqual({ ok: false, error: 'bad_message' });
+    for (let sent = 1; sent < LAUNCHER_LIMIT.count; sent += 1) {
+      expect(await worker.deliver({ v: 1, type: 'sidebar/tutorial' }, TOP)).toEqual({ ok: true, data: {} });
+    }
+    expect(await worker.deliver({ v: 1, type: 'sidebar/tutorial' }, TOP)).toMatchObject({ ok: false,
+      error: 'rate_limited' });
+    expect(await fakeBrowser.tabs.query({})).toHaveLength(before + LAUNCHER_LIMIT.count);
+  });
+
+  it('opens the practice page on a first install alone, never on an update', async () => {
+    await startTestWorker();
+    const before = (await fakeBrowser.tabs.query({})).length;
+    await fakeBrowser.runtime.onInstalled.trigger({ reason: 'update', previousVersion: '0.0.9' });
+    await fakeBrowser.runtime.onInstalled.trigger({ reason: 'chrome_update' });
+    expect(await fakeBrowser.tabs.query({})).toHaveLength(before);
+    await fakeBrowser.runtime.onInstalled.trigger({ reason: 'install' });
+    await vi.waitFor(async () => expect(await fakeBrowser.tabs.query({})).toHaveLength(before + 1));
+    expect((await fakeBrowser.tabs.query({})).at(-1)?.url).toBe(`chrome-extension://${EXTENSION_ID}/tutorial.html`);
   });
 
   describe('the toolbar icon', () => {

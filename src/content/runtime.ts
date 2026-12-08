@@ -1766,6 +1766,10 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
           sidePanel: () => {
             if (channel.valid()) channel.fire({ v: 1, type: 'panel/open' });
           },
+          // 2026-12-07 (§32): the practice page, which the worker opens (a page may not open the extension's pages).
+          tutorial: () => {
+            if (channel.valid()) channel.fire({ v: 1, type: 'sidebar/tutorial' });
+          },
           ownId: platform.runtime.id,
         } } : {}),
         panel: {

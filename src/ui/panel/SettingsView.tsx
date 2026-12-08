@@ -27,12 +27,16 @@
  * Information and the documents' templates as two of its categories), Autofill Settings (every setting, the options
  * page's included, as rows: ui/page/modes.tsx, setting-rows.tsx, settings-extras.tsx), then Queue Settings. The
  * settings are still one draft saved with Save; Auto-apply's, the job postings' and the saved runs' controls act at once.
+ *
+ * 2026-12-07 (docs/SPEC-AMENDMENTS.md §32): "How TailorIT Autofill Works" under Autofill Information, a row that opens
+ * the practice page (shared/tutorial.ts TUTORIAL_PAGE) in a new tab, whether or not the settings have been read.
  */
 import { useId, useState } from 'react';
 import type { Settings } from '../../core/types/settings';
 import type { AuthStatus } from '../../messaging/schemas';
 import type { PagePlatform } from '../../platform/types';
 import { COPY } from '../../shared/copy';
+import { TUTORIAL_PAGE } from '../../shared/tutorial'; // 2026-12-07 (§32)
 import { Icon } from '../brand/Icon';
 import { ModesFields, QueueFields, signInAvailability } from '../page/modes';
 import { request } from '../page/request';
@@ -120,6 +124,13 @@ export function SettingsView({ platform, settings, status, onClose, onSaved, onA
             <span className="tia-linkrow__label">{WORDS.autofillInfo}</span>
             <Icon name="chevron-right" size={16} className="tia-icon tia-linkrow__chevron" />
           </button>
+          {/* 2026-12-07 (§32): the practice page, in a new tab. */}
+          <a className="tia-linkrow" href={platform.runtime.getURL(TUTORIAL_PAGE)} target="_blank" rel="noreferrer"
+            data-open-tutorial="">
+            <Icon name="play" size={18} className="tia-icon tia-linkrow__icon" />
+            <span className="tia-linkrow__label">{WORDS.tutorial}</span>
+            <Icon name="chevron-right" size={16} className="tia-icon tia-linkrow__chevron" />
+          </a>
         </div>
         {draft === null ? <p className="tia-note" role="status">{WORDS.loading}</p> : (
           <>

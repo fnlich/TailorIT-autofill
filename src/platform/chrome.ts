@@ -378,7 +378,7 @@ export function createWorkerPlatform(): WorkerPlatform {
       onMessageExternal: (handler) => listen(browser.runtime.onMessageExternal as never, handler),
       onConnect: (cb) => browser.runtime.onConnect.addListener((port) => cb(wrapPort(port,
         port.sender ? toSender(port.sender as RawSender) : undefined))),
-      onInstalled: (cb) => browser.runtime.onInstalled.addListener(() => cb()),
+      onInstalled: (cb) => browser.runtime.onInstalled.addListener((details) => cb(details.reason)),
       clientInfo,
     },
     tabs: {

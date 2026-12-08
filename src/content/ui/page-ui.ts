@@ -103,8 +103,10 @@ export interface PageUiHandlers {
   edge?: { placed(top: number): void; hidden(scope: HideScope): void };
   /** v5 p1-shell: the sidebar's frame, in the top frame (with `edge`): its views' minimise, and a link of theirs to the
    *  extension's settings page (its fragment), which a page may not open; `ownId`, the extension's id, which names its
-   *  pages' host. The review's S6 and S7: `sidePanel`, a link of theirs to Chrome's side panel, inside the click. */
-  sidebar?: { minimised(): void; options(section: string | undefined): void; sidePanel?(): void; ownId: string | undefined };
+   *  pages' host. The review's S6 and S7: `sidePanel`, a link of theirs to Chrome's side panel, inside the click.
+   *  2026-12-07 (§32): `tutorial`, a link of theirs to the practice page. */
+  sidebar?: { minimised(): void; options(section: string | undefined): void; sidePanel?(): void; tutorial?(): void;
+    ownId: string | undefined };
 }
 
 /** The mounted in-page UI. */
@@ -284,6 +286,7 @@ export function mountPageUi(doc: Document, handlers: PageUiHandlers): PageUi {
       minimised: () => sidebarHandlers.minimised(),
       options: (section) => sidebarHandlers.options(section),
       sidePanel: () => sidebarHandlers.sidePanel?.(),
+      tutorial: () => sidebarHandlers.tutorial?.(), // 2026-12-07 (§32)
     } });
   // v5 p1-shell (the review's S3): a page that restyled our host (put back at once): every control's seen time starts
   // again.

@@ -92,7 +92,14 @@ function fakeApp() {
         target.container.append(layer);
         layer.showModal();
       });
-      target.container.append(button, link, side, text, opener);
+      // 2026-12-07 (§32): a link to the practice page, as the set-up and Settings views draw one.
+      const tutorial = doc.createElement('a');
+      tutorial.href = 'chrome-extension://memory-extension/tutorial.html';
+      tutorial.target = '_blank';
+      tutorial.dataset.app = 'tutorial';
+      tutorial.textContent = 'See How It Works';
+      tutorial.style.cssText = 'display:block;width:200px;height:24px;margin:20px 40px';
+      target.container.append(button, link, side, text, opener, tutorial);
       return { unmount: () => {
         unmounted += 1;
       } };
@@ -515,6 +522,17 @@ describe('the sidebar on the page (v5 p1-shell)', () => {
       await clickInUi(runtime, ui.sidebar!.container.querySelector('a[data-app="side"]')!);
       expect(fake.of('panel/open')).toEqual([{ v: 1, type: 'panel/open' }]);
       expect(fake.of('sidebar/options')).toEqual([]);
+    });
+
+    it('asks the worker for the practice page on a seen click on a link to it, never the settings page (2026-12-07)', async () => {
+      const { fake, runtime } = await start();
+      await vi.waitFor(() => expect(runtime.ui?.sidebarOpen).toBe(true));
+      const ui = runtime.ui!;
+      await vi.waitFor(() => expect(ui.readyNow(ui.sidebar!.el)).toBe(true), { timeout: 3_000 });
+      await clickInUi(runtime, ui.sidebar!.container.querySelector('a[data-app="tutorial"]')!);
+      expect(fake.of('sidebar/tutorial')).toEqual([{ v: 1, type: 'sidebar/tutorial' }]);
+      expect(fake.of('sidebar/options')).toEqual([]);
+      expect(fake.of('panel/open')).toEqual([]);
     });
   });
 

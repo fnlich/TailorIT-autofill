@@ -93,7 +93,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { Settings } from '../../core/types/settings';
 import type { Answer } from '../../messaging/envelope';
 import type {
-  AddJobOutcome, AskLength, PageMessage, PageState, PanelLauncherAnswer, SiteRequestOutcome, WallWaits,
+  AddJobOutcome, AskLength, PageState, PanelLauncherAnswer, SiteRequestOutcome, WallWaits,
 } from '../../messaging/schemas';
 import type { ResumeListAnswer, TailorKind } from '../../messaging/page-schemas'; // 2026-12-06
 import type { PagePlatform } from '../../platform/types';
@@ -114,6 +114,8 @@ import { AskQuestion } from './Ask';
 import { useTabJob } from './job';
 import { JobCard, ResumePicker } from './JobCard';
 import { LetterCard, ResumeCard, TemplateDialog, type ChosenTemplate, type DocumentHow } from './DocumentCards'; // 2026-12-06
+import { TAILORIT_LINKS } from './links'; // 2026-12-07 (§32)
+import { MainButton, type MainMeaning, type RunMessage } from './MainButton'; // 2026-12-07 (§32)
 import { templatePictures } from './TemplateThumb'; // 2026-12-06
 import { useOnPage } from './on-page';
 import { receivePreview, saveFile } from './preview';
@@ -128,7 +130,7 @@ import { SetupView } from './Setup';
 import { QueueView } from './QueueView'; // v1.5 QX
 import { TabBar, tabIds, type PanelTab } from './TabBar'; // v1.5 QX
 import { useProfileCheck, type ProfileCheck } from './profile-check';
-import { BROWSER_SEEN_CLOCK, useShownFor, type SeenClock } from './seen';
+import { BROWSER_SEEN_CLOCK, type SeenClock } from './seen';
 import { useFollowedTab } from './tab';
 import { adoptPanelV5Styles } from './v5-styles';
 
@@ -168,16 +170,6 @@ async function clipboardCopy(text: string): Promise<boolean> {
   }
 }
 
-type RunMessage = Extract<PageMessage, { type: 'panel/fill' | 'panel/continue' | 'panel/cancel' }>;
-
-/** The person's TailorIT (the build's origin): where their autofill information and their tracker live. */
-const TAILORIT_LINKS = {
-  autofillInfo: `${__TAILORIT_ORIGIN__}/settings/autofill`,
-  tracker: `${__TAILORIT_ORIGIN__}/tracker`,
-  // v3.9.2 (E-5): where the person uploads a resume (TailorIT's Documents, its Resumes tab).
-  resumes: `${__TAILORIT_ORIGIN__}/documents?tab=resumes`,
-} as const;
-
 /** The run statuses at which a run waits for the person's word to go on (the machine's pauses: a hand-off, a sign-in,
  *  each answered by run/continue's CONTINUE). The main button then sends panel/continue. A run resting on a new step
  *  under Autofill after page turn: Manually is at 'review' (v4, D7: it raises no page-turned notice any more), and its
@@ -197,18 +189,6 @@ const PAGE_WAITS: Readonly<Record<WallWaits, string>> = {
 /** jr6 apply F1 (APPLYPLAN F1 item 4): how long after this panel's own Autofill an entry refused 'none' (no Apply and no
  *  form came) is its answer, said in the "no form" modal rather than the strip alone. */
 const ENTRY_MODAL_MS = 30_000;
-
-/** What the main button says and sends: Autofill, Sign up & Autofill, or (labelled Autofill) go on with a paused run;
- *  v5 p2-fill: 'open', on a posting whose site offers its own Apply (a panel/fill: its frame presses it). jr6 apply F1
- *  (the owner, 2026-11-10: "`Autofill` word will be kept"): 'open' reads Autofill too, and shares 'fill''s seen key. */
-type MainMeaning = 'fill' | 'sign-up' | 'continue' | 'open';
-
-/** The main button's message for what it means. */
-function mainMessageOf(meaning: MainMeaning, tabId: number): RunMessage {
-  if (meaning === 'sign-up') return { v: 1, type: 'panel/fill', tabId, dryRun: false, signIn: true };
-  if (meaning === 'continue') return { v: 1, type: 'panel/continue', tabId };
-  return { v: 1, type: 'panel/fill', tabId, dryRun: false };
-}
 
 /** What a refusal means to the person. */
 function refusalOf(error: Exclude<Answer<unknown>, { ok: true }>['error']): string {
@@ -954,41 +934,6 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
       )}
       {infoDialog}
     </main>
-  );
-}
-
-/** The main button (v4 ui): big and teal, "Autofill" or "Sign up & Autofill" (its "?" beside it), spinning while a run
- *  works. The v4 review (L4): it takes no click until what it means (what it sends, to which tab) has been shown
- *  CONTROL_SEEN_MS (seen.ts), disabled meanwhile; a click then sends the message of the meaning it shows. The jr6 review
- *  (R5): with no job-site password saved (`saved` false), Sign up & Autofill's "?" says to save one first. jr6 apply F1:
- *  on a page whose site offers its own Apply ('open') it reads Autofill, its "?" saying that Autofill presses that
- *  Apply first; while the frame presses or waits (PageState.entering) it spins, disabled, its word unchanged. The F1
- *  fixer (the line P review, C4): busy (aria-busy) while it spins, and its click says whether it had the focus. */
-function MainButton({ tabId, meaning, working, clock, onRun, saved }: { tabId: number; meaning: MainMeaning;
-  working: boolean; clock: SeenClock; onRun(message: RunMessage, focused: boolean): void; saved: boolean }) {
-  // jr6 apply F1 (APPLYPLAN D1): 'open' and 'fill' read the same word and send the same panel/fill, so they share one
-  // seen key: an Apply the page draws late, flipping 'fill' to 'open', never drops a click the person aimed at Autofill.
-  const seen = useShownFor(`${tabId}|${meaning === 'open' ? 'fill' : meaning}`, clock);
-  // jr6 apply F1: one word, Autofill, for every meaning but Sign Up & Autofill at an account wall (OQ1: kept).
-  const label = meaning === 'sign-up' ? COPY.mainView.signUpFill : COPY.panel.fill;
-  return (
-    <div className="tia-toolbar">
-      <button type="button" className="tia-cta" disabled={working || !seen} data-working={working ? 'true' : undefined}
-        aria-busy={working ? 'true' : undefined} data-main-action={meaning} onClick={(event) => {
-          // Decided at the click, on what this render shows: a meaning not yet shown long enough is never acted on.
-          if (seen && !working) onRun(mainMessageOf(meaning, tabId), event.currentTarget.matches(':focus'));
-        }}>
-        {working && <Icon name="spinner" size={20} className="tia-icon tia-spin" />}
-        {label}
-      </button>
-      {meaning === 'sign-up' && (
-        <HelpTip text={saved ? COPY.mainView.signUpHelp : COPY.mainView.signUpNeedsPassword}
-          topic={COPY.mainView.signUpFill} className="tia-toolbar__tip" />
-      )}
-      {meaning === 'open' && (
-        <HelpTip text={COPY.mainView.entryHelp} topic={COPY.panel.fill} className="tia-toolbar__tip" />
-      )}
-    </div>
   );
 }
 

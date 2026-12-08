@@ -1798,6 +1798,8 @@ const SETUP = {
   waiting: 'Waiting…',
   typeCode: 'Have a connect code? Type it in the settings',
   start: 'Start Applying', // v5 p1-panel
+  // 2026-12-07 (§32): the link to the practice page (ui/tutorial), under the steps. A draft for the owner's review.
+  tutorial: 'See How It Works',
 } as const;
 
 /** jr6 apply F1: no application form and no Apply on the page: the entry's refusal 'none' and the "no form" modal.
@@ -1876,6 +1878,8 @@ const SETTINGS_VIEW = {
   notSaved: 'Not saved: the extension did not accept the change. Try again.',
   loading: 'Loading…',
   autofillInfo: 'Autofill Information', // v5 p1-panel
+  // 2026-12-07 (§32): the row that opens the practice page (ui/tutorial). A draft for the owner's review.
+  tutorial: 'How TailorIT Autofill Works',
   allSettings: 'All Settings', // v5 p1-panel
   // v1.5 QX (PLAN decision 10): the sections, in the owner's order.
   notConnected: 'Not connected to TailorIT',

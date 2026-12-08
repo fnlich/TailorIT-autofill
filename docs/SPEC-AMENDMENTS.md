@@ -962,6 +962,18 @@ Five reports of one day, each fixed on a branch of its own and merged together. 
 - **No job description added:** the owner decided (2026-12-07: "don't need to send job description to AI to generate the answer") that no AI request gains a job description it did not send before: the engine's steps send none, and TailorIT's stored copy of a job is never sent in its place.
 - **Unchanged:** what is sent and what is never sent (the sensitive screens, hidden text, canaries) stay as §11 and the hard rules below say.
 
+## 32. A tutorial page for new users (the owner, 2026-12-07)
+
+**The owner's words (verbatim):** "You have to make the tutorial page so that a new user can see and know how to work it. You can refer simplify tutorial pages from F:\Develop\Refer\tutorial - simplify. You should make my extension tutorial page".
+
+- **The page** (ARCHITECTURE "The practice page"): `tutorial.html`, an extension page of its own. A made-up employer's two-page application sits beside the real panel's views (the job card, the Resume and Cover Letter cards, Autofill, the progress list and the dock), with the content script's own pill and Edit With AI on the page. A nine-step tour points at each part in turn, from the pill to Submit Application, and the person can close it and explore on their own. Its words are TailorIT's own; nothing of Simplify's (words, names, pictures) is used.
+- **When it opens:** once, in a new tab, when the extension is first installed (never on an update, never in the e2e build). After that, from the set-up view's "See How It Works", the Settings view's "How TailorIT Autofill Works" and the options page. The sidebar on a job page asks the worker to open it (`sidebar/tutorial`, which carries nothing, under the launcher's limit), since a page may not open an extension page.
+- **A local practice:** the practice fill runs in the page alone. It asks no AI and reaches no network for the fill, and Submit Application sends nothing: the made-up employer's form has no action, its open answer is a written sample, and its tips say what Tailor Resume, Generate and the rest would do on a real job.
+- **It shows what a real fill does by default:** the panel's Autofill fills the profile's details, attaches the resume shown, writes the open answer's draft, leaves the EEO question at its decline default and presses Next only on Continue To The Next Page; Submit stays the person's.
+- **The person's own details:** when connected, the page reads the profile once without its sensitive part (`panel/profile`, `sensitive: false`) and the resumes' titles (`panel/resumeFacts`, whose roles and skills are dropped as the answer lands), so the practice fills with their own details. Not connected, or when a read is refused, it practises with a sample person. Nothing is stored or sent, and the form keeps nothing for the browser to remember (autocomplete off).
+- **The done view** shows "Application Submitted!" and the panel's own set-up view, its consent line and pairing included, so a new person can connect from there.
+- **Unchanged:** no new permission, manifest key, web-accessible resource or content-script match; the disclosure and its version; what goes to TailorIT.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

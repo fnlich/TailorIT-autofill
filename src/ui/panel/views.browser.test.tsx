@@ -123,6 +123,19 @@ describe('the set-up view (v4 ui)', () => {
       .toBe('chrome-extension://memory-extension/options.html#settings-connection');
   });
 
+  // 2026-12-07 (docs/SPEC-AMENDMENTS.md §32): the practice page, before connecting too, in a tab of its own.
+  it('links to the practice page between the steps and Start Applying, connected or not', async () => {
+    const worker = createFakeWorker();
+    worker.script.auth = authStatus({ connection: 'not-connected', account: null, scopes: [], expiresAt: null });
+    const root = await open(worker);
+    const link = root.querySelector<HTMLAnchorElement>('.tia-setup a[data-open-tutorial]')!;
+    expect([link.textContent, link.getAttribute('href'), link.target, link.rel]).toEqual([WORDS.tutorial,
+      'chrome-extension://memory-extension/tutorial.html', '_blank', 'noreferrer']);
+    // After the steps, before Start Applying.
+    expect(link.compareDocumentPosition(root.querySelector('.tia-setup__steps')!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(link.compareDocumentPosition(start(root)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('shows only "Complete your profile details" when connected with a profile not complete, naming what is missing', async () => {
     const worker = createFakeWorker();
     worker.script.profile = incomplete();
@@ -301,6 +314,17 @@ describe('the Settings view (v4 ui; 2026-12-06: switches and boxes)', () => {
     expect(root.querySelector<HTMLInputElement>('input[data-setting="modes.next"]')!.checked).toBe(false);
     expect(root.querySelector<HTMLButtonElement>('button[data-action="save-settings"]')!.disabled).toBe(true);
     expect(worker.sentOfType('settings/save')).toEqual([]);
+  });
+
+  // 2026-12-07 (docs/SPEC-AMENDMENTS.md §32): the practice page's row beside Autofill Information, in a tab of its own.
+  it('links to the practice page from a row under Autofill Information', async () => {
+    const worker = createFakeWorker();
+    const root = await open(worker);
+    await click(root.querySelector('button[data-panel-settings]'));
+    const link = root.querySelector<HTMLAnchorElement>('.tia-settings__links a.tia-linkrow[data-open-tutorial]')!;
+    expect([link.textContent, link.getAttribute('href'), link.target, link.rel]).toEqual([COPY.settingsView.tutorial,
+      'chrome-extension://memory-extension/tutorial.html', '_blank', 'noreferrer']);
+    expect(link.previousElementSibling?.matches('button[data-open-profile]')).toBe(true);
   });
 
   it('opens Autofill Information as a dialog over Settings, closed by ✕, Escape or a click outside it', async () => {
