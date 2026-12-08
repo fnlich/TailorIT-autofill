@@ -28,6 +28,17 @@ node engine/build.mjs --dev   # unminified, inline source maps
 node engine/build.mjs --vendor <reference>/src   # re-vendor engine/ref from the reference's sources
 ```
 
+`engine/ref` is never edited. Where a reference filler must behave differently, `SOURCE_PATCHES` in `build.mjs` makes
+an exact edit to the file as it is bundled. Each edit's text must occur exactly once and its file must be bundled, so
+a re-vendored reference that changed the code fails the build instead of shipping unpatched. `test/engine-patches.test.ts`
+runs each patched function. Today there is one:
+
+- Paylocity's Available to Start (`contents/sites/paylocity/operations.js` `typeCharacters`, 2026-12-07). The filler
+  types the date a character at a time and wrote each part ("2", "20" … "2026-12-1") to the box. A date box rejects
+  each part with a "does not conform to the required format" warning, which showed on Chrome's Errors page, and clears
+  itself. On a date, month, week, time or datetime-local box only the whole value is written now. The keystrokes, the
+  waits and the final value are the same.
+
 The build fails if a vendored module imports a file that `engine/ref` does not hold. `scripts/check-build.mjs` checks
 that every build ships `engine.js` within its budget and that the bundle names none of the reference's backend hosts.
 `test/engine-bundle.test.ts` builds the engine into a temporary folder and checks that every reference background
@@ -116,6 +127,15 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
    education and employment row as an Education or Work Experience entry whose fields are categorized by their labels
    (school, degree, discipline; title, company, dates). Each listed label is linked to the scanned field it names, so the
    row keeps that field's key (the panel's focus) and shows a field the person filled since as filled.
+7. The filler runs once per step, as the reference ran it once per press (2026-12-07, the owner: "autofill is applied
+   twice or more on some platforms (especially, ultipro, sometimes workday, sometimes smartrecruiter)"):
+   - The step is the one the filler left. Some fillers move the page through the adapter's own states. UltiPro's
+     uploads the resume, which draws UltiPro's resume review, and saves that review back into the application. Apple's
+     chooses to apply by hand and presses its own Continue. The run validates the page the filler left (`FILLED`'s
+     `signature`, `src/core/steps/machine.ts`). It no longer reads that page as a step changed under it and fills it
+     again.
+   - An engine step's errors are the person's. No fix pass runs the filler over the whole step again.
+   - The reference's page watch never adds a step beside the adapter's own signature (next section).
 
 The side panel offers **Autofill** on a tab no frame of the extension is on yet where the reference supported the
 address alone (`engineSupportsAddress` in `entries/background.js`: its site registry's domains, patterns and constrained
@@ -132,7 +152,7 @@ adapter's own hooks answer as before.
 | --- | --- |
 | the step's Next, Submit, and whether the step is the last | its helper button's target (`NextPageButton getNavigationTarget`: `continue` on a step that is not the last, `submit` on the last), else the site's submission rule's button (`ATS_SUBMISSION_RULES[site].button`) |
 | how to press it | its per-site click (`clickNavigationTarget`, the iCIMS continue request with its page-change checks), only after the press's own door allowed it (`src/dom/fillers/not-submit.ts`: the step machine's Next, the Submit exception) |
-| whether the page changed to a new step | its own page watch (`core/pagenation.js OBSERVER_LIST`), heard by the wait for the next step and counted in the step's signature where the adapter's own signature did not change with it |
+| whether the page changed to a new step | its own page watch (`core/pagenation.js OBSERVER_LIST`), heard by the wait for the next step (a reason to look again). Its page changes are the step's signature only where the adapter has no signature of its own (2026-12-07: counted beside the adapter's signature, one Next was two steps, because the two see it at different moments: Workday's watch waits for the new step's body, and SmartRecruiters' polls every 800 ms and counts a page whose errors showed after Next) |
 | whether a Submit went through | its success rules (`findCompletionMatches`, new since the press) as success signs, and its address-only rules as the page after submitting |
 | what went wrong after a Submit | its submission errors, added to the step's errors |
 
@@ -144,7 +164,7 @@ All backend traffic goes to the extension's configured TailorIT origin. Nothing 
 
 | Shim | Replaces | Why |
 | --- | --- | --- |
-| `runtime.js` | `chrome.runtime.sendMessage` in the page | Requests go over the `tia-engine` port, which the worker accepts only from documents it injected. The port reconnects after a worker restart, and reads `runtime.lastError` when the browser closes it (a page moved into the back/forward cache), so Chrome reports nothing unchecked. |
+| `runtime.js` | `chrome.runtime.sendMessage` in the page | Requests go over the `tia-engine` port, which the worker accepts only from documents it injected. The port reconnects after a worker restart, and reads `runtime.lastError` when the browser closes it (a page moved into the back/forward cache), so Chrome reports nothing unchecked. Once the extension is reloaded, updated or removed (`alive()` false), a message is dropped and a request rejects, never an uncaught "Extension context invalidated." from a timer, and a fill still running in the page stops (2026-12-07). |
 | `plasmo-messaging.js` | `@plasmohq/messaging` | `sendToBackground` posts on that port. |
 | `plasmo-storage.js` | `@plasmohq/storage` | The extension refuses content scripts any `chrome.storage` access, so in a page the engine keeps its state in memory for the page's lifetime. The worker side uses `chrome.storage` under a `tia-engine:` prefix. |
 | `chrome-background.js` | `chrome.webNavigation` (background only) | The manifest holds no `webNavigation` permission, so frames are read with `chrome.scripting.executeScript`. |

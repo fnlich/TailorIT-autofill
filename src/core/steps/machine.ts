@@ -151,8 +151,12 @@ export type RunEvent =
    *  v4: policyHits is a count the content script reports, which stops nothing (D6: no policy card). */
   | { type: 'SCANNED'; signature: string; policyHits: number; tripwireHits: number; canaries: readonly string[] }
   /** The step's fill ended (its repeatable sections, then the reactive loop): the keys written, and the counts of the
-   *  step's rows as they stand after it, as RunState.lastFill holds them (report.ts lastFillOf). */
-  | { type: 'FILLED'; filledKeys: readonly FieldKey[]; flagged: number; blocked: number; unresolved: number }
+   *  step's rows as they stand after it, as RunState.lastFill holds them (report.ts lastFillOf). `signature`: the step
+   *  as the fill left it, where that differs from the one scanned (2026-12-07: a step the autofill engine filled, whose
+   *  reference site filler moves the page through the adapter's states itself, as UltiPro's does uploading the resume
+   *  into its review and saving it); the step is that one from then on, never another step to fill. */
+  | { type: 'FILLED'; filledKeys: readonly FieldKey[]; flagged: number; blocked: number; unresolved: number;
+    signature?: string }
   /** The step was validated: the errors it shows, how many of them a fix pass could address, and the step's facts. */
   | { type: 'VALIDATED'; errors: number; fixable: number; step: StepFacts }
   /** Next was pressed: by the extension (press-next's click), or by the person before the extension would have. */
@@ -608,11 +612,21 @@ function startFill(state: RunState, patch: Partial<RunState>, before: RunEffect[
 
 /** The fill's keys (stored form, each once, capped) and counts are recorded, then the step is validated. */
 function filled(state: RunState, event: Extract<RunEvent, { type: 'FILLED' }>): Outcome {
-  const signature = state.stepSignature;
-  if (signature === null) return move(enter(state, 'review'), [review('error', 'internal-error')]);
+  const scanned = state.stepSignature;
+  if (scanned === null) return move(enter(state, 'review'), [review('error', 'internal-error')]);
+  // The step as the fill left it (the event's `signature`): it takes the scanned step's attempts, so it is filled no
+  // more often than that step would be. One the step guard would refuse stays the scanned step.
+  const left = event.signature;
+  const moved = left !== undefined && left !== scanned && isStepSignature(left)
+    && (Object.hasOwn(state.stepAttempts, left) || Object.keys(state.stepAttempts).length < MAX_STEPS);
+  const signature = moved ? left : scanned;
+  const stepAttempts = moved ? { ...state.stepAttempts,
+    [signature]: Math.max(state.stepAttempts[signature] ?? 0, state.stepAttempts[scanned] ?? 1) } : state.stepAttempts;
   const keys = [...new Set([...(state.filledFieldKeys[signature] ?? []), ...event.filledKeys.map(storedFieldKey)])]
     .slice(0, MAX_FILLED_KEYS_PER_STEP);
   return move(enter(state, 'validate', {
+    ...(moved ? { stepSignature: signature, stepIndex: positionOf({ ...state, stepAttempts }, signature), stepAttempts }
+      : {}),
     filledFieldKeys: { ...state.filledFieldKeys, [signature]: keys },
     lastFill: { flagged: whole(event.flagged), blocked: whole(event.blocked), unresolved: whole(event.unresolved) },
   }), [{ type: 'validate' }]);

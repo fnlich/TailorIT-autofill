@@ -482,10 +482,18 @@ export function answerBatches(items: readonly AnswerItem[], context: DraftContex
     + (shared.resumeId ?? '').length + shared.canaries.reduce((sum, canary) => sum + canary.length, 0);
   const batches: AnswerBatch[] = [];
   // v5 p2-stream (one round): items that ask their category go in batches of their platform, which names it.
-  const platformOf = (item: AnswerItem): AtsKind | null => (item.classify === true ? item.platform as AtsKind : null);
+  // 2026-12-07 (the owner: "improve the quality reducing the token usage"): the plain items of a scope ride with the
+  // first platform's, not in a request of their own that sends the resume's, the profile's and the job's text again.
+  // TailorIT reads a request's platform only for the items that ask their category (its prompt names the form's ATS
+  // only when one does, and a plain item's cached answer is keyed without it).
   for (const scope of ['standard', 'all'] as const satisfies readonly AnswerScope[]) {
     const inScope = sendable.filter(({ item }) => item.scope === scope);
-    for (const platform of [...new Set(inScope.map(({ item }) => platformOf(item)))]) {
+    const platforms = [...new Set(inScope.flatMap(({ item }) => (item.classify === true ? [item.platform as AtsKind]
+      : [])))];
+    const plainWith = platforms[0] ?? null;
+    const platformOf = (item: AnswerItem): AtsKind | null => (item.classify === true ? item.platform as AtsKind
+      : plainWith);
+    for (const platform of platforms.length === 0 ? [null] : platforms) {
       let chunk: typeof sendable = [];
       let size = sharedText;
       const flush = () => {

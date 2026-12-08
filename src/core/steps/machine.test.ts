@@ -360,6 +360,35 @@ describe('the transition table', () => {
       const state = at('validate');
       expect(reduceRun(state, filled(), OFF)).toEqual({ state, effects: [] });
     });
+
+    // 2026-12-07 (the owner: "autofill is applied twice or more ... especially ultipro"): the engine's filler moved the
+    // page through the adapter's states itself; the step it left is the one filled, never another step to fill.
+    it('FILLED with the step as the fill left it: that step is the one filled, with the scanned step\'s attempts', () => {
+      const key = 'ultipro|application|email|none|0';
+      const { state, effects } = reduceRun(at('fill-step'), { ...filled({}, [key]), signature: S2 } as RunEvent, OFF);
+      expect(state.status).toBe('validate');
+      expect(state.stepSignature).toBe(S2);
+      expect(state.stepAttempts).toEqual({ [S1]: 1, [S2]: 1 });
+      expect(state.stepIndex).toBe(1);
+      expect(state.filledFieldKeys[S2]).toEqual([storedFieldKey(key as FieldKey)]);
+      expect(effects).toEqual([{ type: 'persist' }, { type: 'report' }, { type: 'validate' }]);
+      // The validation then names no step changed: the page's step is the run's. A step the run had tried more often
+      // keeps its count.
+      const tried = reduceRun(at('fill-step', { stepAttempts: { [S1]: 1, [S2]: 2 } }),
+        { ...filled(), signature: S2 } as RunEvent, OFF).state;
+      expect(tried.stepAttempts[S2]).toBe(2);
+      // The same signature, or none, keeps the step; one the step guard would refuse keeps the scanned one.
+      expect(reduceRun(at('fill-step'), { ...filled(), signature: S1 } as RunEvent, OFF).state.stepAttempts)
+        .toEqual({ [S1]: 1 });
+      const full = Object.fromEntries(Array.from({ length: MAX_STEPS }, (_, n) =>
+        [stepSignature({ heading: `Full ${n}`, anchors: [] }), 1]));
+      const guarded = reduceRun(at('fill-step', { stepAttempts: { ...full, [S1]: 1 } }),
+        { ...filled(), signature: S2 } as RunEvent, OFF).state;
+      expect(guarded.stepSignature).toBe(S1);
+      expect(Object.hasOwn(guarded.stepAttempts, S2)).toBe(false);
+      expect(reduceRun(at('fill-step'), { ...filled(), signature: 'not a signature' } as RunEvent, OFF).state
+        .stepSignature).toBe(S1);
+    });
   });
 
   describe('validate', () => {

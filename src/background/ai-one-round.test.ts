@@ -59,15 +59,18 @@ function server(result: { answers: AutofillAnswer[] }, stream?: (options: AiStre
 const LLM = { ...DEFAULT_SETTINGS.llm, answers: true };
 
 describe('one round: the worker (v5 p2-stream)', () => {
-  it('asks the category on the batch’s platform, plain items apart; one of a platform TailorIT does not name, plainly', () => {
+  // 2026-12-07 (token savings): the plain items ride with the platform's, in one request, not one of their own.
+  it('asks the category on the batch’s platform, plain items with them; one of a platform TailorIT does not name, plainly', () => {
     const { batches, classified } = answerBatches([once(1), once(2), choice(3), once(4, 'site')], CONTEXT, [], vocab);
     expect(batches.map((batch) => [batch.body.platform, batch.body.items.map((item) => [item.key, item.classify])]))
       .toEqual([
-        ['greenhouse', [[once(1).key, true], [once(2).key, true]]],
-        [undefined, [[choice(3).key, undefined], [once(4).key, undefined]]],
+        ['greenhouse', [[once(1).key, true], [once(2).key, true], [choice(3).key, undefined], [once(4).key, undefined]]],
       ]);
     for (const batch of batches) expect(AutofillAnswerRequestSchema.safeParse(batch.body).success).toBe(true);
     expect(classified).toEqual([{ key: once(4).key, category: null, why: 'unknown-field' }]);
+    // With no item asking its category, the request names no platform.
+    expect(answerBatches([choice(3)], CONTEXT, [], vocab).batches.map((batch) => batch.body.platform))
+      .toEqual([undefined]);
   });
 
   it('reads each classification as a classify task’s, and a missing one as missing', () => {

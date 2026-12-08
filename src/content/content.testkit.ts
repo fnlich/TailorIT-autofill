@@ -307,6 +307,10 @@ export interface FakeWorkerOptions {
    *  The stored lists it asks for are the worker's own (background/stored-lists.ts), unless `storedLists` is false. */
   learnedLists?: Array<{ key: string; labels: string[] }>;
   storedLists?: false;
+  /** 2026-12-07: the autofill engine fills the run's steps (run/begin answers `engine`, but for a dry run): engine/attach
+   *  attaches, each engine/fill runs `fill` (the stand-in for the reference's site filler: it writes the page) and says
+   *  it started, and engine/poll says the step is done. */
+  engine?: { fill(): void | Promise<void> };
 }
 
 /** The fake worker's draft for a free-text question, when a test scripts none (Phase 6). */
@@ -455,7 +459,8 @@ export function createFakeWorker(options: FakeWorkerOptions = {}): FakeWorker {
         runs.set(runId, { dryRun: message.dryRun === true, ai: { verdicts: new Map(), classifications: new Map(),
           drafts: new Map(), answers: new Map(), coming: new Map(), waiting: new Map() } });
         return { ok: true, data: { runId, settings,
-          policy: options.policy ?? { postingPage: 'unseen', storedCopy: 'clear' } } };
+          policy: options.policy ?? { postingPage: 'unseen', storedCopy: 'clear' },
+          ...(options.engine !== undefined && message.dryRun !== true ? { engine: true } : {}) } };
       }
       case 'plan/request': {
         const run = runs.get(message.runId as string);
@@ -579,6 +584,14 @@ export function createFakeWorker(options: FakeWorkerOptions = {}): FakeWorker {
         return { ok: true, data: {} };
       case 'ping':
         return { ok: true, data: { pong: true } };
+      case 'engine/attach':
+        return { ok: true, data: { attached: options.engine !== undefined } };
+      case 'engine/fill':
+        if (options.engine === undefined) return { ok: true, data: { state: 'unsupported' } };
+        await options.engine.fill();
+        return { ok: true, data: { state: 'started' } };
+      case 'engine/poll':
+        return { ok: true, data: { state: 'done' } };
       default:
         return { ok: false, error: 'bad_message' };
     }

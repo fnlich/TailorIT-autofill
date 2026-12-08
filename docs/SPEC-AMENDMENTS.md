@@ -946,6 +946,22 @@ Five reports of one day, each fixed on a branch of its own and merged together. 
 - **The Autofill Information dialog** reads the same route for Fill From Resume (2026-12-06 asked GET /profile/seed, which TailorIT keeps to its Settings page, so it was refused to every connection).
 - **Unchanged:** autofill API 10 (a new endpoint is additive); no new permission, scope or manifest key; GET /profile/seed stays TailorIT's Settings page's.
 
+## 30. A step the engine fills is filled once (the owner, 2026-12-07)
+
+**The owner's words (verbatim):** "And sometimes, autofill is applied twice or more on some platforms(especially, ultipro, sometimes workday, sometimes smartrecruiter) Fix it".
+
+- **One fill a step** (engine/README.md "Steps of a run", item 7): the reference's filler runs once on a step, as the reference ran it once per press. The step is the page the filler left: UltiPro's filler moves the page between its application and its resume review itself, and that is no new step to fill again. An engine step's errors are left to the person, with no fix pass that would run the filler again.
+- **Steps on Workday and SmartRecruiters:** the adapter's own signature says when the step changed. The reference's page watch is still a reason to look, but never a second step change for the same Next.
+- **Unchanged:** the run's own fill (a frame no reference filler owns) keeps its fix pass; nothing new goes to TailorIT or anywhere else.
+
+## 31. Better AI answers for fewer tokens (the owner, 2026-12-07)
+
+**The owner's words (verbatim):** "Please find the way to improve the quality reducing the token usage(token optimize)".
+
+- **One request where there were two:** questions that also ask their category now go in the same request as the plain ones, so the resume, profile and job text are sent once rather than twice. Nothing about the answers changes, because TailorIT reads the form's platform only for the questions that ask their category.
+- **No job description added:** the owner decided (2026-12-07: "don't need to send job description to AI to generate the answer") that no AI request gains a job description it did not send before: the engine's steps send none, and TailorIT's stored copy of a job is never sent in its place.
+- **Unchanged:** what is sent and what is never sent (the sensitive screens, hidden text, canaries) stay as §11 and the hard rules below say.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

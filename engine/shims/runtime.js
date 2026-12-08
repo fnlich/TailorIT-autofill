@@ -85,24 +85,43 @@ export function onReconnect(callback) {
   return () => reconnects.delete(callback);
 }
 
+/** Whether this frame's extension is still there: false once it was reloaded, updated or removed, when every call to it
+ *  throws "Extension context invalidated.". */
+export function alive() {
+  try {
+    return !!globalThis.chrome?.runtime?.id;
+  } catch {
+    return false;
+  }
+}
+
+/** Sends `message` to the worker; false where the extension is gone (alive), when nothing can hear it. 2026-12-07 (the
+ *  owner's error page: "Uncaught Error: Extension context invalidated."): such a message is dropped, never thrown from
+ *  the driver's progress timer. */
 export function post(message) {
+  if (!port && !alive()) return false;
   const open = port ?? connect();
   try {
     open.postMessage(message);
+    return true;
   } catch (error) {
     // 2026-12-06: a port the browser closed before its onDisconnect ran: dropped, and the next message opens a new one.
     if (port === open) port = null;
+    if (!alive()) return false;
     throw error;
   }
 }
 
-/** Asks the worker `name` with `body` and resolves its answer (one of the reference's background messages). */
+/** Asks the worker `name` with `body` and resolves its answer (one of the reference's background messages); rejects at
+ *  once where the extension is gone. */
 export function request(name, body) {
   return new Promise((resolve, reject) => {
     const id = ++seq;
     pending.set(id, { resolve, reject });
     try {
-      post({ kind: 'req', id, name, body: body === undefined ? null : body });
+      if (post({ kind: 'req', id, name, body: body === undefined ? null : body })) return;
+      pending.delete(id);
+      reject(contextError());
     } catch (error) {
       pending.delete(id);
       reject(error);

@@ -7,8 +7,8 @@
  * - the step machine's Next and the Submit exception press through the reference (pressOwn) only for the element it
  *   names, after the door's own checks; anything else takes the door's plain click;
  * - the reference's success signs, address rule and submission errors join the adapter's own;
- * - a page change the reference's watch saw changes the step's signature only where the adapter's own did not change
- *   with it, and only on a site whose pages it watches; the wait for the next step hears it.
+ * - a page change the reference's watch saw is a step only where the adapter tells no steps apart itself, on a site
+ *   whose pages it watches (2026-12-07: never beside the adapter's own signature); the wait for the next step hears it.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Adapter } from '../adapters/types';
@@ -177,24 +177,26 @@ describe("the reference's navigation in the run", () => {
     expect(wrapped.confirmationAfter?.(new URL('/apply', here), new URL('/elsewhere', here))).toBe(false);
   });
 
-  it("counts a page change the reference saw only where the adapter's own signature did not change with it", () => {
+  // 2026-12-07 (the owner: "autofill is applied twice or more ... sometimes workday, sometimes smartrecruiter"): a turn
+  // counted beside the adapter's own signature was the same Next seen twice, at two moments, and its step filled twice.
+  it("keeps an adapter's own step signature as it reads it, whatever the reference's watch saw", () => {
     const page = form();
     let heading = 'Step 1';
     const base = { ...adapterOf(page), stepSignature: () => ({ heading, anchors: [] as string[] }) } as Adapter;
     const wrapped = withEngineNav(base);
     const nav = fakeNav();
+    nav.paginated = true;
     install(nav);
-    const first = wrapped.stepSignature?.(document);
-    expect(first?.anchors).toEqual(['engine-turn:0']);
-    // The page and the reference's watch both moved on: one change, the adapter's.
+    expect(wrapped.stepSignature?.(document)).toEqual({ heading: 'Step 1', anchors: [] });
+    // The adapter's step moved on first, the reference's watch after it (Workday's waits for the step's body): one step.
     heading = 'Step 2';
+    expect(wrapped.stepSignature?.(document)).toEqual({ heading: 'Step 2', anchors: [] });
     nav.turns = 1;
-    expect(wrapped.stepSignature?.(document)).toEqual({ heading: 'Step 2', anchors: ['engine-turn:0'] });
-    // Only the reference's watch saw this one: the signature changes with it.
+    expect(wrapped.stepSignature?.(document)).toEqual({ heading: 'Step 2', anchors: [] });
+    // A turn only the reference's watch saw (SmartRecruiters' page showing its errors after Next) is no step either.
     nav.turns = 2;
-    expect(wrapped.stepSignature?.(document)).toEqual({ heading: 'Step 2', anchors: ['engine-turn:1'] });
-    expect(wrapped.stepSignature?.(document)).toEqual({ heading: 'Step 2', anchors: ['engine-turn:1'] });
-    // The wait for the next step hears each change the reference saw.
+    expect(wrapped.stepSignature?.(document)).toEqual({ heading: 'Step 2', anchors: [] });
+    // The wait for the next step still hears each change the reference saw, a reason to look again.
     let heard = 0;
     const off = wrapped.onPageTurn?.(() => (heard += 1));
     for (const listener of nav.listeners) listener();
@@ -203,13 +205,17 @@ describe("the reference's navigation in the run", () => {
     expect(nav.listeners.size).toBe(0);
   });
 
-  it("gives a one-page application no step signature unless the reference watches the site's pages", () => {
+  it("gives an adapter with no step signature of its own the reference's page changes as its steps", () => {
     const page = form();
     const wrapped = withEngineNav(adapterOf(page));
     const nav = fakeNav();
     install(nav);
+    // A one-page application: no signature unless the reference watches the site's pages.
     expect(wrapped.stepSignature).toBeUndefined();
     nav.paginated = true;
-    expect(typeof wrapped.stepSignature).toBe('function');
+    expect(wrapped.stepSignature?.(document)).toEqual({ anchors: ['engine-turn:0'] });
+    nav.turns = 1;
+    expect(wrapped.stepSignature?.(document)).toEqual({ anchors: ['engine-turn:1'] });
+    expect(wrapped.stepSignature?.(document)).toEqual({ anchors: ['engine-turn:1'] });
   });
 });

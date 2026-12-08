@@ -55,6 +55,36 @@ const MOVED_IMPORTS = [
   { from: 'contents/sites/eightfold/location-operation.js', path: './route', to: 'contents/sites/eightfold/careerhub/route.js' },
 ];
 
+/**
+ * Exact edits the engine makes to vendored files as it bundles them; engine/ref itself is never edited. Each `find`
+ * must occur exactly once in its file, and each file must be bundled, so a reference whose code changed fails the build
+ * rather than bundling unpatched.
+ */
+export const SOURCE_PATCHES = {
+  // 2026-12-07 (the owner's error page: 'The specified value "2" does not conform to the required format,
+  // "yyyy-MM-dd"', then "20", "202" … from Paylocity's Available to Start): its filler types the date a character at a
+  // time and writes each part to the box. A date box rejects every part ("2" … "2026-12-1") with that warning and
+  // clears itself, so only the last write ever held. On a box of a date's types only the whole value is written now:
+  // the same keystrokes, the same waits and the same value, without the rejected writes before it.
+  'contents/sites/paylocity/operations.js': [{
+    find: 'input.value = typedValue,',
+    replace: '(i === text.length - 1 || !/^(?:date|datetime-local|month|time|week)$/i.test(input.type))'
+      + ' && (input.value = typedValue),',
+  }],
+};
+
+/** `contents` of the vendored file at `rel` (its path in the source, with forward slashes), with SOURCE_PATCHES' edits
+ *  made. Throws where an edit's `find` does not occur exactly once. */
+export function patchSource(rel, contents) {
+  return (SOURCE_PATCHES[rel] ?? []).reduce((text, { find, replace }) => {
+    const at = text.indexOf(find);
+    if (at < 0 || text.indexOf(find, at + find.length) >= 0) {
+      throw new Error(`engine/build.mjs SOURCE_PATCHES: ${rel} no longer holds ${JSON.stringify(find)} exactly once`);
+    }
+    return text.slice(0, at) + replace + text.slice(at + find.length);
+  }, contents);
+}
+
 function isFile(path) {
   return existsSync(path) && statSync(path).isFile();
 }
@@ -68,7 +98,7 @@ function resolveFile(path) {
 
 const posix = (path) => path.split(sep).join('/');
 
-function referencePlugin(source, missing) {
+function referencePlugin(source, missing, patched) {
   const inSource = (file) => !relative(source, file).startsWith('..');
   const shimOfBase = (base) => {
     if (!inSource(base)) return null;
@@ -118,6 +148,12 @@ function referencePlugin(source, missing) {
         }
         return { path: file };
       });
+      build.onLoad({ filter: /\.js$/, namespace: 'file' }, (args) => {
+        const rel = inSource(args.path) ? posix(relative(source, args.path)) : '';
+        if (!SOURCE_PATCHES[rel]) return undefined;
+        patched.add(rel);
+        return { contents: patchSource(rel, readFileSync(args.path, 'utf8')), loader: 'js' };
+      });
       build.onLoad({ filter: /.*/, namespace: 'tailorit-empty' }, () => ({ contents: 'module.exports = {};', loader: 'js' }));
       build.onLoad({ filter: /.*/, namespace: 'tailorit-dataurl' }, (args) => ({
         contents: readFileSync(args.path), loader: 'dataurl' }));
@@ -133,6 +169,7 @@ export async function buildEngine({ source = ENGINE_REF, outDir = ENGINE_DIST, d
   const require = createRequire(join(ROOT, 'package.json'));
   const esbuild = require('esbuild');
   const missing = new Set();
+  const patched = new Set();
   /** @type {import('esbuild').BuildOptions} */
   const common = {
     bundle: true,
@@ -147,7 +184,7 @@ export async function buildEngine({ source = ENGINE_REF, outDir = ENGINE_DIST, d
     sourcemap: dev ? 'inline' : false,
     nodePaths: [join(ROOT, 'node_modules')],
     define: { 'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production') },
-    plugins: [referencePlugin(source, missing)],
+    plugins: [referencePlugin(source, missing, patched)],
   };
   // 2026-12-06: a production engine writes nothing to the console (engine/shims/quiet-console.js says why).
   const quietConsole = dev ? [] : [join(SHIMS, 'quiet-console.js')];
@@ -165,6 +202,10 @@ export async function buildEngine({ source = ENGINE_REF, outDir = ENGINE_DIST, d
   ]);
   if (missing.size > 0) {
     throw new Error(`The engine imports files its source does not hold:\n  ${[...missing].join('\n  ')}`);
+  }
+  const unpatched = Object.keys(SOURCE_PATCHES).filter((rel) => !patched.has(rel));
+  if (unpatched.length > 0) {
+    throw new Error(`engine/build.mjs SOURCE_PATCHES names files the engine no longer bundles:\n  ${unpatched.join('\n  ')}`);
   }
   writeFileSync(join(outDir, 'background.d.ts'), BACKGROUND_TYPES);
   const inputs = new Set([...Object.keys(content.metafile?.inputs ?? {}), ...Object.keys(background.metafile?.inputs ?? {})]

@@ -760,6 +760,10 @@ export class FillRun {
   /** The step the engine filled holds a legal answer that was the AI's guess (engine/poll's `legalGuess`): Submit mode
    *  Auto's skip rule reads it beside the rows'. */
   private engineLegalGuess = false;
+  /** 2026-12-07 (the owner: "autofill is applied twice or more"): the step being validated was filled by the engine's
+   *  reference filler. Its errors are the person's: a fix pass would run that filler over the whole step again, as the
+   *  reference never did by itself. */
+  private engineFilled = false;
   /** The step the engine filled, as its filler last told its progress (engine/poll's `progress`): the report lists
    *  the reference's fields from it (engine-step.ts engineViewRows); null on a step the run filled itself. */
   private engineView: { progress: EngineProgress; guesses: readonly string[]; stopped: boolean } | null = null;
@@ -2520,6 +2524,7 @@ export class FillRun {
     this.alive();
     if (this.stopRequested) return { type: 'USER_STOPPED' };
     this.engineLegalGuess = false;
+    this.engineFilled = false;
     this.engineView = null;
     // The autofill engine (engine/README.md "Steps of a run"): the step is filled by the reference's site filler where
     // one owns this frame; by the run's own loop where none does, and for an email gate the run fills as a step.
@@ -2707,6 +2712,7 @@ export class FillRun {
       log('content.engine-step', { started: false });
       return null;
     }
+    this.engineFilled = true;
     this.fillStartedAt = monotonicNow();
     this.rows = [];
     this.savedBlocks = new Set();
@@ -2764,8 +2770,14 @@ export class FillRun {
     env.onRows(this.rows);
     this.drawAiEdits();
     const counts = lastFillOf(countedAsShown(after, rows, this.touchedEver));
+    // 2026-12-07 (the owner: "autofill is applied twice or more ... especially ultipro"): the step is the one the
+    // filler left, which it may have moved through the adapter's states itself (UltiPro's uploads the resume, which
+    // draws the resume review, and saves that review back into the application). Read as a step changed under the run,
+    // it was scanned and filled again by the same filler.
+    const signature = this.signatureNow();
     return { type: 'FILLED', filledKeys: rows.filter((row) => row.wrote).map((row) => row.key), flagged: counts.flagged,
-      blocked: counts.blocked, unresolved: counts.unresolved };
+      blocked: counts.blocked, unresolved: counts.unresolved,
+      ...(signature === this.state.stepSignature ? {} : { signature }) };
   }
 
   /** What the loop found that RunState keeps beyond the machine's own events: the reveal edges (keys only), and the
@@ -2844,12 +2856,14 @@ export class FillRun {
     // hold auto-Next ('required-empty'), rows or none.
     const advanceFacts = finality === 'not-final' && !this.request.dryRun
       ? { requiredEmpty: this.requiredLeftIn(this.scanNow()) } : {};
-    return { type: 'VALIDATED', errors: errors.length, fixable: this.fixable(errors), step: { finality, nextVisible,
-      ...advanceFacts, // jr8 WORKDAY
-      settled: this.settledStep,
-      unconfirmedDrafts: this.rows.filter((row) => row.provenance === 'llm-draft' && row.needsUserAction).length,
-      captchaUnsolved: this.challengedNow(cache), ...submitFacts,
-      ...(accountLeftNow > 0 ? { accountLeft: accountLeftNow } : {}) } };
+    // An engine step's errors are the person's (engineFilled).
+    return { type: 'VALIDATED', errors: errors.length, fixable: this.engineFilled ? 0 : this.fixable(errors),
+      step: { finality, nextVisible,
+        ...advanceFacts, // jr8 WORKDAY
+        settled: this.settledStep,
+        unconfirmedDrafts: this.rows.filter((row) => row.provenance === 'llm-draft' && row.needsUserAction).length,
+        captchaUnsolved: this.challengedNow(cache), ...submitFacts,
+        ...(accountLeftNow > 0 ? { accountLeft: accountLeftNow } : {}) } };
   }
 
   /** What Submit mode Auto's verdict reads of the final step (v3 Phase 4): Submit shown, the required questions still

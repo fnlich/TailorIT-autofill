@@ -14,7 +14,7 @@ import { checkSupportDomain, checkSupportIframeSrc, shouldSkipAutofillIframeSrc 
 import { setAutofillInstance, jobId as initialJobId } from '~contents';
 import { useAutofillInfoStore } from '~store/autofillInfo';
 import { useProfileStore } from '~store/profile';
-import { listen, onReconnect, post } from '../shims/runtime.js';
+import { alive, listen, onReconnect, post } from '../shims/runtime.js';
 import { createNavigation } from './navigation.js';
 
 const DRIVER_KEY = Symbol.for('tailorit-autofill.engine');
@@ -178,7 +178,16 @@ function startDriver() {
       if (run) run.last = text;
       post({ kind: 'event', event: 'progress', runId, data: snapshot });
     };
-    const timer = setInterval(() => send(false), PROGRESS_EVERY_MS);
+    const timer = setInterval(() => {
+      if (alive()) {
+        send(false);
+        return;
+      }
+      // 2026-12-07: the extension went away mid-fill (reloaded, updated, removed). Nothing can see, report or stop this
+      // fill now, so it stops, as the run's own fill stops with its content script.
+      clearInterval(timer);
+      cancel(runId);
+    }, PROGRESS_EVERY_MS);
     post({ kind: 'event', event: 'started', runId, data: probe() });
     let outcome = 'done';
     let result = null;

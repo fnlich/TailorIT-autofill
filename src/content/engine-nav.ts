@@ -11,8 +11,13 @@
  *   CAPTCHA, Submit mode, auto-advance), which stay the extension's;
  * - the page after a Submit: the reference's success rules (findCompletionMatches, new since the press) as success
  *   signs, its address-only rules as the page after submitting, and its submission errors as the step's errors;
- * - a page change the reference's own watch sees (OBSERVER_LIST): a turn the wait for the next step hears, counted in
- *   the step's signature where the adapter's own signature did not change with it (the same turn is never two).
+ * - a page change the reference's own watch sees (OBSERVER_LIST): a turn the wait for the next step hears, and the
+ *   step's signature on a site whose adapter tells no steps apart itself. 2026-12-07 (the owner: "autofill is applied
+ *   twice or more ... ultipro, sometimes workday, sometimes smartrecruiter"): an adapter that reads its own steps keeps
+ *   its signature as it reads it. A turn counted beside it was one page change seen twice: the reference's watch and
+ *   the adapter see it at different moments (Workday's watch waits for the new step's body to draw, SmartRecruiters'
+ *   polls every 800 ms and counts a page whose errors showed after Next as a turn), so one Next read as two steps and
+ *   the step was filled again.
  * Where the reference names nothing (no target, no rule), the adapter's own hook answers as before. The driver shares
  * the content script's isolated world, so it is read synchronously; nothing here crosses to the page or the worker. A
  * frame the engine does not own reads the adapter untouched.
@@ -97,10 +102,6 @@ function call<T>(read: () => T, fallback: T): T {
   }
 }
 
-/** The step signature's turn count, kept for the document (the content script's own module state): the reference's
- *  turns the adapter's own signature did not change with (module header). */
-const turnCount = { seen: 0, counted: 0, lastParts: null as string | null };
-
 /** What a wrapped adapter answers with the adapter it wraps (adapterBehind). */
 const BEHIND = Symbol('engine-nav.behind');
 
@@ -159,18 +160,13 @@ export function withEngineNav(base: Adapter): Adapter {
       const added = elementsOf(call(() => nav.errors(), [] as unknown)).filter((el) => !seen.has(el));
       return added.length === 0 ? own : [...own, ...added.map((el) => ({ el }))];
     },
+    /** Only where the adapter has no signature of its own (the Proxy below): each page change the reference's watch
+     *  saw in this document is a step. */
     stepSignature(doc: Document): ReturnType<NonNullable<Adapter['stepSignature']>> {
-      const parts = base.stepSignature?.(doc) ?? { anchors: [] };
       const nav = engineNav();
-      if (nav === null) return parts;
+      if (base.stepSignature !== undefined || nav === null) return base.stepSignature?.(doc) ?? { anchors: [] };
       const turns = call(() => nav.turns(), 0 as unknown);
-      const key = JSON.stringify(parts);
-      if (typeof turns === 'number' && turns !== turnCount.seen) {
-        if (key === turnCount.lastParts) turnCount.counted += 1;
-        turnCount.seen = turns;
-      }
-      turnCount.lastParts = key;
-      return { ...parts, anchors: [...parts.anchors, `engine-turn:${turnCount.counted}`] };
+      return { anchors: [`engine-turn:${typeof turns === 'number' && Number.isInteger(turns) ? turns : 0}`] };
     },
     pressOwn(el: HTMLElement, kind: 'next' | 'submit'): boolean {
       const nav = engineNav();
@@ -191,10 +187,10 @@ export function withEngineNav(base: Adapter): Adapter {
       if (prop === BEHIND) return base;
       if (OWN_HOOKS.has(prop)) {
         const nav = engineNav();
-        // The step's signature is the reference's too only on a site whose pages the reference watched change: a
-        // one-page application keeps the adapter's own (none, for most: no watch for a next step).
-        if (nav !== null && (prop !== 'stepSignature' || base.stepSignature !== undefined
-          || call(() => nav.paginated(), false as unknown) === true)) {
+        // The step's signature is the reference's only where the adapter has none of its own, on a site whose pages
+        // the reference watched change (module header); a one-page application has none (no watch for a next step).
+        if (nav !== null && (prop !== 'stepSignature' || (base.stepSignature === undefined
+          && call(() => nav.paginated(), false as unknown) === true))) {
           return hooks[prop as keyof typeof hooks];
         }
       }
