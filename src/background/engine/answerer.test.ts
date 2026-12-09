@@ -65,6 +65,10 @@ describe("the engine's rules as the planner's fields", () => {
     expect(kindOf({ type: 'checkbox', options: ['Yes, I agree', 'No'] })).toBe('radio');
     expect(kindOf({ type: 'checkbox', options: ['Yes', 'No', 'Maybe'] })).toBe('checkbox-group');
     expect(kindOf({ type: 'checkbox', options: ['True', 'False'] })).toBe('checkbox-group');
+    // A group of radio buttons sent as a checkbox rule (UltiPro's), marked by the engine's build: one choice.
+    expect(kindOf({ type: 'checkbox', options: ['High school', "Bachelor's", "Master's"], inputType: 'radio' }))
+      .toBe('radio');
+    expect(kindOf({ type: 'checkbox', options: ['I agree'], inputType: 'radio' })).toBe('checkbox');
     expect(kindOf({ type: 'multi-select', options: ['A', 'B'] })).toBe('multiselect');
     expect(kindOf({ type: 'date' })).toBe('date');
     for (const type of ['file', 'submit', 'education', 'employment', 'password']) expect(kindOf({ type })).toBeNull();

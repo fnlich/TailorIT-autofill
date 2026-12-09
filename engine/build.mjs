@@ -71,6 +71,17 @@ export const SOURCE_PATCHES = {
     replace: '(i === text.length - 1 || !/^(?:date|datetime-local|month|time|week)$/i.test(input.type))'
       + ' && (input.value = typedValue),',
   }],
+  // 2026-12-08 (the owner's "can you make all select box work?"; UltiPro's "Please select the highest level of education
+  // you have attained.", fixtures/ultipro/jr7-ultipro2-apply-1): several site fillers draw a group of radio buttons as a
+  // checkbox rule ($checkboxs: the radio inputs; ultipro/rules.js), and the request's copy of a rule drops its elements,
+  // so the worker planned one choice as boxes, which TailorIT's AI never answers and few rules read. The copy now says
+  // when every one of its boxes is a radio button (background/engine/answerer.ts kindOf reads it).
+  'contents/methods/answer.js': [{
+    find: 'let serializedRule = (0, _lodashEs.omit)(rule, ...REQUEST_OMITTED_RULE_KEYS);',
+    replace: 'let serializedRule = (0, _lodashEs.omit)(rule, ...REQUEST_OMITTED_RULE_KEYS);'
+      + ' Array.isArray(rule?.$checkboxs) && rule.$checkboxs.length > 1'
+      + ' && rule.$checkboxs.every((box) => "radio" === box?.type) && (serializedRule.inputType = "radio");',
+  }],
 };
 
 /** `contents` of the vendored file at `rel` (its path in the source, with forward slashes), with SOURCE_PATCHES' edits

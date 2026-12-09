@@ -788,7 +788,9 @@ describe('answer vocabularies', () => {
       'I prefer not to self-identify', 'Do not wish to self-identify', 'Decline to specify', 'Prefer not to specify',
       'I do not wish to provide this information', "I don't want to disclose", 'I do not want to disclose', 'Not specified',
       'Not disclosed', 'Choose not to identify', "I'd prefer not to say", 'I would prefer not to answer',
-      'Decline to identify', 'Not Declared', 'I do not wish to answer this question']) {
+      'Decline to identify', 'Not Declared', 'I do not wish to answer this question',
+      // 2026-12-08: UltiPro's EEO lists (fixtures/ultipro/application).
+      'I decline to say', 'Decline to say']) {
       expect(vocab.answers.decline.has(keyFor(text, 'referral')), text).toBe(true);
       expect(vocab.answers.exclusive.has(keyFor(text, 'referral')), text).toBe(true);
     }

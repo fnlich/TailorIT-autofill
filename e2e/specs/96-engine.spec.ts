@@ -30,6 +30,10 @@
  * at least 3 days a week?": the mock answers a choice with its first option, Yes), the worker having planned each pair
  * as one choice (background/engine/answerer.ts isYesNoPair). A converted page runs no script, so a button's
  * aria-pressed (which the filler reads) follows its click as Ashby's React keeps it.
+ * UltiPro's application (fixtures/ultipro/jr7-ultipro2-apply-1), 2026-12-08: the reference sends a group of radio
+ * buttons as a checkbox rule; the engine's build marks it (engine/build.mjs SOURCE_PATCHES), the worker plans it as one
+ * choice, and the reference's UltiPro filler chooses the profile's answer: "Please select the highest level of education
+ * you have attained." takes the golden profile's Bachelor's degree.
  * The e2e build runs the engine only where a spec turns it on (storage.session `e2e:engine`, background/index.ts), so
  * the other specs keep testing the extension's own adapters, which fill every frame no reference filler claims.
  */
@@ -49,6 +53,8 @@ const JOBVITE = 'https://jobs.jobvite.com/sikichcareers/job/oEB1AfwA/apply';
 const WORKDAY_SELF_IDENTIFY = 'https://danafarber.wd5.myworkdayjobs.com/en-US/dana-farbernonrecruit/job/'
   + 'Boston-Job-Posting-Location/REDACTED-II_JR-8845/apply/autofillWithResume';
 const ASHBY_INCIDENT = 'https://jobs.ashbyhq.com/incident/3273dd8c-b333-4cf1-859a-431fba8e7f17/application';
+const ULTIPRO_APPLY = 'https://recruiting.ultipro.com/pre1019prsd/JobBoard/4c05f321-903e-43d5-a4c0-5d9dd55dc34d/'
+  + 'OpportunityApply?opportunityId=4d20739d-b2f5-4343-8f02-4a1fb28b5cc2';
 
 const routesOf = (fixture: string) => JSON.parse(readFileSync(resolve(`fixtures/${fixture}.routes.json`), 'utf8')) as RouteMap;
 
@@ -253,6 +259,27 @@ test.describe('the autofill engine (the reference site fillers)', () => {
       await ext.data({ v: 1, type: 'panel/cancel', tabId });
       await ext.settled(tabId, { timeout: 30_000 });
       expect(page.url()).toBe(ASHBY_INCIDENT);
+      expect(routeLog.submitted).toEqual([]);
+    });
+
+  test("chooses UltiPro's radio button for the profile's answer, with the reference filler",
+    async ({ extContext, connected: ext, routeLog }) => {
+      test.setTimeout(120_000);
+      routeLog.serve(routesOf('ultipro/jr7-ultipro2-apply-1'));
+      const page = await extContext.newPage();
+      await page.goto(ULTIPRO_APPLY);
+      const education = page.locator('input[name="MultipleChoiceResponse3"]');
+      const choice = (words: string) => page.locator('label.radio').filter({ hasText: words })
+        .locator('input[name="MultipleChoiceResponse3"]');
+      await expect(education.first()).toBeAttached();
+      const tabId = await ext.fill(page);
+
+      await expect(choice("Bachelor's level degree")).toBeChecked({ timeout: 60_000 });
+      await expect(page.locator('input[name="MultipleChoiceResponse3"]:checked')).toHaveCount(1);
+      expect((await ext.reports(tabId)).find((report) => report.frameId === 0)?.adapter).toBe('ultipro');
+
+      await ext.data({ v: 1, type: 'panel/cancel', tabId });
+      await ext.settled(tabId, { timeout: 30_000 });
       expect(routeLog.submitted).toEqual([]);
     });
 });

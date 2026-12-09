@@ -31,13 +31,17 @@ node engine/build.mjs --vendor <reference>/src   # re-vendor engine/ref from the
 `engine/ref` is never edited. Where a reference filler must behave differently, `SOURCE_PATCHES` in `build.mjs` makes
 an exact edit to the file as it is bundled. Each edit's text must occur exactly once and its file must be bundled, so
 a re-vendored reference that changed the code fails the build instead of shipping unpatched. `test/engine-patches.test.ts`
-runs each patched function. Today there is one:
+runs each patched function. Today there are two:
 
 - Paylocity's Available to Start (`contents/sites/paylocity/operations.js` `typeCharacters`, 2026-12-07). The filler
   types the date a character at a time and wrote each part ("2", "20" … "2026-12-1") to the box. A date box rejects
   each part with a "does not conform to the required format" warning, which showed on Chrome's Errors page, and clears
   itself. On a date, month, week, time or datetime-local box only the whole value is written now. The keystrokes, the
   waits and the final value are the same.
+- A group of radio buttons sent as a checkbox rule (`contents/methods/answer.js` `serializeRuleForRequest`, 2026-12-08).
+  UltiPro's filler, among others, draws a radio group as a checkbox rule whose boxes are the radio inputs, and the
+  request's copy of a rule drops its elements. The copy now carries `inputType: "radio"` when every box is a radio
+  button, and the worker plans the rule as one choice (`answerer.ts kindOf`).
 
 The build fails if a vendored module imports a file that `engine/ref` does not hold. `scripts/check-build.mjs` checks
 that every build ships `engine.js` within its budget and that the bundle names none of the reference's backend hosts.
@@ -102,8 +106,8 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
      legend "Please check one of the boxes below:" (Workday's Self Identify step), planned under the form's title
      "Voluntary Self-Identification of Disability", which the planner reads as the disability question; the answer
      still goes back under the legend (2026-12-08). A checkbox rule whose two options are a Yes and a No (Ashby's Yes/No
-     buttons) is planned as one choice, which TailorIT's AI may answer, and goes back as the one button's text in a list
-     (2026-12-08).
+     buttons), or whose boxes are radio buttons (`inputType: "radio"`, UltiPro's radio groups), is planned as one
+     choice, which TailorIT's AI may answer, and goes back as the chosen option's text in a list (2026-12-08).
    - `getAutofillInfo`, `getUserProfile`: the profile in the reference's shape.
    - resume and cover-letter files: from TailorIT through the worker's authenticated client.
    - `resolveAutofillOperation`, `resolveAutofillClientSearchStep`: the site's own search, run by the worker, with a fuzzy
