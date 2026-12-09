@@ -123,12 +123,27 @@ function childrenOf(rule: EngineRule): EngineRule[] {
     && typeof child === 'object' && !Array.isArray(child)) : [];
 }
 
+/**
+ * Whether a rule's boxes are a Yes and a No, one of which is chosen. 2026-12-08 (the owner, on an Ashby form whose
+ * screening questions, "Have you been the primary owner of production infrastructure on AWS, Azure, or GCP…?" and seven
+ * more, were left empty: "can you make all select box work?"): Ashby draws a yes/no question as two buttons, and the
+ * reference sends them as a checkbox rule whose options are "Yes" and "No" (its ashby/rules.js; its filler presses the
+ * one button the single answer names, ashby/operations.js fillCheckboxField). Planned as a group of boxes, such a
+ * question was answered only where the profile's rules knew its topic (work authorization, sponsorship): TailorIT's AI
+ * picks one option of a single choice (core/plan/answers.ts CHOICE_KINDS), never boxes. A Yes and a No are one choice.
+ */
+function isYesNoPair(options: readonly string[]): boolean {
+  if (options.length !== 2) return false;
+  const [first, second] = options.map((option) => option.trim().toLowerCase());
+  return (/^yes\b/.test(first!) && /^no\b/.test(second!)) || (/^no\b/.test(first!) && /^yes\b/.test(second!));
+}
+
 /** The planner's kind for a rule's type (core/enums.ts FIELD_TYPE in the reference); null: not planned. */
 export function kindOf(rule: EngineRule): FieldKind | null {
   const type = text(rule.type).toLowerCase();
   const options = optionsOf(rule);
   if (SKIPPED_TYPES.has(type) || type in GROUP_TYPES) return null;
-  if (type === 'checkbox') return options.length > 1 ? 'checkbox-group' : 'checkbox';
+  if (type === 'checkbox') return options.length > 1 ? isYesNoPair(options) ? 'radio' : 'checkbox-group' : 'checkbox';
   if (type === 'radio' || type === 'radio-group') return options.length > 0 ? 'radio' : 'text';
   if (type === 'multi-select' || type === 'skill_set') return options.length > 0 ? 'multiselect' : 'typeahead-remote';
   if (type === 'select' || type === 'dropdown' || type === 'select-original' || type === 'listbox'
@@ -261,8 +276,11 @@ export function valueOfWrite(write: WriteValue, rule: EngineRule): unknown {
   switch (write.kind) {
     case 'text':
       return write.text;
-    case 'option':
-      return options[write.index] ?? write.cleanLabel;
+    case 'option': {
+      const chosen = options[write.index] ?? write.cleanLabel;
+      // A Yes/No pair of boxes (isYesNoPair) is answered as its boxes always were: the one box's text, in a list.
+      return text(rule.type).toLowerCase() === 'checkbox' ? [chosen] : chosen;
+    }
     case 'options':
       return write.indices.map((index, at) => options[index] ?? write.cleanLabels[at] ?? '').filter((label) => label !== '');
     case 'query':

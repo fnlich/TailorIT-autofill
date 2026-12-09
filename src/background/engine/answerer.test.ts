@@ -59,6 +59,12 @@ describe("the engine's rules as the planner's fields", () => {
     expect(kindOf({ type: 'radio', options: ['Yes', 'No'] })).toBe('radio');
     expect(kindOf({ type: 'checkbox', options: ['I agree'] })).toBe('checkbox');
     expect(kindOf({ type: 'checkbox', options: ['A', 'B'] })).toBe('checkbox-group');
+    // Ashby's Yes and No buttons: one choice.
+    expect(kindOf({ type: 'checkbox', options: ['Yes', 'No'] })).toBe('radio');
+    expect(kindOf({ type: 'checkbox', options: ['No', 'Yes'] })).toBe('radio');
+    expect(kindOf({ type: 'checkbox', options: ['Yes, I agree', 'No'] })).toBe('radio');
+    expect(kindOf({ type: 'checkbox', options: ['Yes', 'No', 'Maybe'] })).toBe('checkbox-group');
+    expect(kindOf({ type: 'checkbox', options: ['True', 'False'] })).toBe('checkbox-group');
     expect(kindOf({ type: 'multi-select', options: ['A', 'B'] })).toBe('multiselect');
     expect(kindOf({ type: 'date' })).toBe('date');
     for (const type of ['file', 'submit', 'education', 'employment', 'password']) expect(kindOf({ type })).toBeNull();
@@ -69,6 +75,9 @@ describe("the engine's rules as the planner's fields", () => {
     expect(valueOfWrite({ kind: 'option', index: 1, cleanLabel: 'no' }, rule)).toBe('No');
     expect(valueOfWrite({ kind: 'options', indices: [0, 1], cleanLabels: ['yes', 'no'] }, rule)).toEqual(['Yes', 'No']);
     expect(valueOfWrite({ kind: 'check' }, { type: 'checkbox', options: ['I agree'] })).toEqual(['I agree']);
+    // A Yes/No pair of boxes chosen as one option: the box's text in a list, as its boxes were always answered.
+    expect(valueOfWrite({ kind: 'option', index: 1, cleanLabel: 'no' }, { type: 'checkbox', options: ['Yes', 'No'] }))
+      .toEqual(['No']);
     // A lone box with no label of its own: the reference's "Yes" (its fillers' checkbox convention).
     expect(valueOfWrite({ kind: 'check' }, { type: 'checkbox' })).toEqual(['Yes']);
     expect(valueOfWrite({ kind: 'query', queries: ['Austin, TX'] }, { type: 'location' })).toBe('Austin, TX');
@@ -169,6 +178,18 @@ describe('getGptResults, answered from TailorIT', () => {
     expect(requests[0]!.specs.map((spec) => [spec.label, spec.kind])).toEqual([
       ['Voluntary Self-Identification of Disability', 'checkbox-group']]);
     expect(answered.fill_data_list).toEqual([{ name: 'Please check one of the boxes below:', value: [boxes[1]] }]);
+  });
+
+  // 2026-12-08 (the owner, on an Ashby form whose eight screening Yes/No questions were left empty): Ashby's Yes and No
+  // buttons come as a checkbox rule; planned as one choice, TailorIT's AI may pick one (it picks no boxes), and the
+  // answer goes back as the one button's text, in a list, as the reference's Ashby filler reads it.
+  it("plans Ashby's Yes and No buttons as one choice, and answers with the one button", async () => {
+    const question = 'Have you built and owned CI/CD pipelines for production deployments?';
+    const { planner, requests } = fakePlanner({ [question]: { kind: 'option', index: 0, cleanLabel: 'yes' } });
+    const answered = await answerRules(deps(planner), { ...runOf(), platform: 'ashby' },
+      [{ type: 'checkbox', label: question, options: ['Yes', 'No'], required: true }]);
+    expect(requests[0]!.specs.map((spec) => [spec.label, spec.kind])).toEqual([[question, 'radio']]);
+    expect(answered.fill_data_list).toEqual([{ name: question, value: ['Yes'] }]);
   });
 
   it('keeps the legend where its boxes are not the disability answers (iCIMS asks its veteran question under it)', async () => {

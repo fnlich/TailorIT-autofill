@@ -1021,6 +1021,16 @@ I am currently using auto-mode for all"
 - **Now:** where a question's legend is "Please check one of the boxes below:" and at least two of its boxes speak of a disability, the extension reads it as the disability question, under the form's own title, as it already did on Workday without the engine. The box for the profile's answer is ticked: Yes, No, or "I do not want to answer" for a profile that declines. A profile with no answer still leaves the boxes to the person.
 - **Unchanged:** the same legend over other boxes (iCIMS's veteran question uses it) stays as it was. The answer comes from the profile alone, never from the AI, as for every EEO question.
 
+## 37. Ashby's Yes/No questions left unanswered by the autofill engine (the owner, 2026-12-08)
+
+**The owner's words (verbatim):** "can you make all select box work?", then, with a saved copy of an Ashby form (GridUnity's "Senior Cloud Engineer") and a screenshot of a Yes / No pair with neither pressed: "As you can see the snapshot, some checkbox like attached image didn't be selected automatically by extension. Find the issues and if possible, fix it". The owner chose the broad scope: every saved application page, every dropdown, checkbox and radio.
+
+- **What it was:** Ashby draws a yes/no question as two buttons, and the autofill engine reports them as a group of boxes whose options are "Yes" and "No". The extension's AI picks one option of a single choice, never boxes. So only the questions the profile's rules recognize (work authorization, sponsorship) were answered, and every screening question ("Have you built and owned CI/CD pipelines…?", "Are you familiar with compliance frameworks such as SOC 2…?") was left for the person, with no AI answer asked.
+- **Now:** a pair of boxes that is exactly a Yes and a No is one choice. The profile answers it where its rules know the topic, and TailorIT's AI answers the rest, as it answers any other yes/no question (the person's AI settings apply as everywhere). The chosen button is pressed.
+- **Unchanged:** boxes that are not a yes/no pair (a "select all that apply" list, Greenhouse's True/False "current role" box) stay boxes. Legal and self-identification questions still take only the profile's answer.
+- **Found by the broad check, and fixed:** "Where are you currently located?" over a list of countries (Cohere's Ashby form: Canada, United States, Other) was left empty, because the extension compared the profile's city ("Austin, TX") with the options, and none is a city. A list whose options are mostly countries now takes the profile's country ("United States"). A list of cities is still read by its cities, and a person whose country is not listed gets no country of another.
+- **Found, not changed:** on live pages the engine reads each dropdown's options before it asks for answers (Greenhouse, Workday and ADP open the list and read it). On a saved copy of a page, the site's own scripts do not run, so those lists come back empty there and their answers cannot be checked; that is a limit of the saved copies, not of the extension.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

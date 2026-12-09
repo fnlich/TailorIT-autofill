@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Profile } from '../types/profile';
+import type { PlanAi } from './types';
 import { fieldOf, goldenProfile, planOf, specOf } from './plan.testkit';
 
 const golden = goldenProfile();
@@ -96,5 +97,58 @@ describe('the disability form’s boxes (OFCCP CC-305), as Workday draws them', 
     const { write, row } = fieldOf(planOf([boxes], { profile: withDisability({ kind: 'value', value: false }) }), boxes);
     expect(row.category).not.toBe('eeo.disability');
     expect(write).toBeUndefined();
+  });
+});
+
+// 2026-12-08 (the owner, on an Ashby form whose eight screening Yes/No questions were left empty): the engine plans
+// Ashby's Yes and No buttons as one choice (background/engine/answerer.ts isYesNoPair), the kind TailorIT's AI answers.
+describe('a screening Yes/No question no rule reads', () => {
+  const QUESTION = 'Have you built and owned CI/CD pipelines for production deployments (GitLab CI, GitHub Actions, '
+    + 'Jenkins, or similar)?';
+  const choice = specOf(QUESTION, 'radio', { platform: 'ashby', optionLabels: ['Yes', 'No'] });
+  const boxes = specOf(QUESTION, 'checkbox-group', { platform: 'ashby', optionLabels: ['Yes', 'No'] });
+  const unknown = (spec: typeof choice): PlanAi => ({ verdicts: new Map(), classifications: new Map([[spec.key as string,
+    { key: spec.key, category: null, why: 'unknown-field' } as const]]) });
+
+  it('is asked of the AI as one choice, in one round or once classified unknown', () => {
+    expect(planOf([choice], { oneRound: true }).ask?.answers).toEqual([expect.objectContaining({ key: choice.key,
+      shape: 'choice' })]);
+    const classified = planOf([choice], { ai: unknown(choice) });
+    expect(classified.ask?.answers).toEqual([expect.objectContaining({ key: choice.key, shape: 'choice' })]);
+    expect(classified.awaiting).toEqual([choice.key]);
+  });
+
+  it('is never asked as a group of boxes, which the AI never ticks', () => {
+    expect(planOf([boxes], { oneRound: true }).ask?.answers ?? []).toEqual([]);
+    const classified = planOf([boxes], { ai: unknown(boxes) });
+    expect(classified.ask?.answers ?? []).toEqual([]);
+    expect(classified.awaiting).toEqual([]);
+    expect(fieldOf(classified, boxes).row.reason).toBe('unknown-field');
+  });
+});
+
+// 2026-12-08 (the owner's "can you make all select box work?"; Ashby's Cohere form, fixtures/ashby/cohere-closed): a
+// list of countries under "Where are you currently located?" asks the person's country, which the place match (a city
+// first) never found.
+describe('"Where are you currently located?" over a list of countries', () => {
+  const where = (options: string[]) => specOf('Where are you currently located?', 'select', { platform: 'ashby',
+    optionLabels: options });
+  const chosen = (spec: ReturnType<typeof where>, profile: Profile = golden) => {
+    const { write, row } = fieldOf(planOf([spec], { profile }), spec);
+    expect(row.category).toBe('location.current');
+    return write?.value.kind === 'option' ? write.value.cleanLabel : null;
+  };
+
+  it('is the profile’s country', () => {
+    expect(chosen(where(['Canada', 'United States', 'Other']))).toBe('United States');
+    expect(chosen(where(['United States', 'Canada']))).toBe('United States');
+    expect(chosen(where(['Select...', 'Canada', 'United States', 'Other']))).toBe('United States');
+  });
+
+  it('is never another country, and a list of cities is still read by its cities', () => {
+    const toronto: Profile = { ...golden, address: { ...golden.address!, city: 'Toronto',
+      region: { code: 'ON', name: 'Ontario' }, country: 'CA' } };
+    expect(chosen(where(['Mexico', 'United States']), toronto)).toBeNull();
+    expect(chosen(where(['Austin, TX', 'Dallas, TX', 'Remote']))).toBe('Austin, TX');
   });
 });

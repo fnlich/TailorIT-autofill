@@ -30,6 +30,7 @@ import { COVER_LETTER_TEXT_PATH, type FieldCategory, type NoValuePlaceholder, ty
   type ValueOrigin } from '../types/intent';
 import type { EducationEntry, ExperienceEntry, PhoneDeviceType, Profile, YearMonth, Ymd } from '../types/profile';
 import type { RepeatableKind } from '../types/run';
+import { keyFor } from '../vocab/lookup';
 import type { Vocab } from '../vocab/types';
 import { none, value, type Choice, type ValueResult } from './candidate';
 import { phoneText } from './format';
@@ -78,6 +79,21 @@ function placeValue(place: (PlaceParts & { text?: string }) | undefined, at: str
   const parts: PlaceParts = { city: place.city, ...(place.region ? { region: place.region } : {}),
     ...(place.country ? { country: place.country } : {}) };
   return value({ ...found.candidate, choice: { ...found.candidate.choice, place: parts } });
+}
+
+/**
+ * Whether a list's options are countries: at least two of them name a country, and they are at least half of the
+ * options a person sees. 2026-12-08 (the owner's "can you make all select box work?"; Ashby's Cohere form,
+ * fixtures/ashby/cohere-closed: "Where are you currently located?" over Canada, United States and Other): such a list
+ * asks the person's country, which the place match never finds, as it reads a city first (matcher/place.ts).
+ */
+function namesCountries(spec: FieldSpec, vocab: Vocab): boolean {
+  if (spec.options === 'lazy') return false;
+  const labels = spec.options.filter((option) => !option.disabled).map((option) => cutInjected(option.label).clean.trim())
+    .filter((label) => label !== '');
+  const countries = labels.filter((label) => vocab.lookup('country', keyFor(label, 'country'))
+    .some((hit) => vocab.entity(hit.id)?.kind === 'country'));
+  return countries.length >= 2 && countries.length * 2 >= labels.length;
 }
 
 /** The kinds that take several answers. */
@@ -405,6 +421,12 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
         choice: { intended: intendedCountry(country, country, vocab), domain: 'country' } });
     }
     case 'location.current': {
+      // A list of countries (namesCountries): the profile's country, chosen as the place's.
+      if (address?.country !== undefined && namesCountries(spec, vocab)) {
+        const name = vocab.countries.byAlpha2(address.country)?.name ?? address.country;
+        return value({ origin: fromProfile('address.country', 'location.compose'), confidence: VALUE_TRANSFORM,
+          text: name, choice: { intended: intendedCountry(address.country, address.country, vocab), domain: 'country' } });
+      }
       if (address?.city === undefined) return none('no-profile-value', false);
       return placeValue({ ...address, text: placeText(address, vocab) }, 'address', VALUE_TRANSFORM, 'location.compose');
     }

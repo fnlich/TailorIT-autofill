@@ -24,6 +24,12 @@
  * (the golden profile declines: "I do not want to answer"), the worker having planned the boxes under the form's title
  * (background/engine/answerer.ts plannedLabel). A converted page runs no script, so the page's own state of a box
  * (aria-checked, which the filler reads) follows its check as Workday's React keeps it.
+ * Ashby's application (fixtures/ashby/incident-closed), 2026-12-08 (the owner, on an Ashby form whose screening Yes/No
+ * questions were left empty): the reference's Ashby filler presses the Yes or the No of each question, the profile's
+ * answer to visa sponsorship (No) and TailorIT's AI's to a question no rule reads ("Are you happy to work from our office
+ * at least 3 days a week?": the mock answers a choice with its first option, Yes), the worker having planned each pair
+ * as one choice (background/engine/answerer.ts isYesNoPair). A converted page runs no script, so a button's
+ * aria-pressed (which the filler reads) follows its click as Ashby's React keeps it.
  * The e2e build runs the engine only where a spec turns it on (storage.session `e2e:engine`, background/index.ts), so
  * the other specs keep testing the extension's own adapters, which fill every frame no reference filler claims.
  */
@@ -42,6 +48,7 @@ const LEVER = 'https://jobs.lever.co/thinkahead/19f1f5f1-4d28-4d0d-b047-b3f9b603
 const JOBVITE = 'https://jobs.jobvite.com/sikichcareers/job/oEB1AfwA/apply';
 const WORKDAY_SELF_IDENTIFY = 'https://danafarber.wd5.myworkdayjobs.com/en-US/dana-farbernonrecruit/job/'
   + 'Boston-Job-Posting-Location/REDACTED-II_JR-8845/apply/autofillWithResume';
+const ASHBY_INCIDENT = 'https://jobs.ashbyhq.com/incident/3273dd8c-b333-4cf1-859a-431fba8e7f17/application';
 
 const routesOf = (fixture: string) => JSON.parse(readFileSync(resolve(`fixtures/${fixture}.routes.json`), 'utf8')) as RouteMap;
 
@@ -203,6 +210,49 @@ test.describe('the autofill engine (the reference site fillers)', () => {
       await ext.data({ v: 1, type: 'panel/cancel', tabId });
       await ext.settled(tabId, { timeout: 30_000 });
       expect(page.url()).toBe(WORKDAY_SELF_IDENTIFY);
+      expect(routeLog.submitted).toEqual([]);
+    });
+
+  test("presses Ashby's Yes or No for the profile's answer and the AI's, with the reference filler",
+    async ({ extContext, connected: ext, routeLog, tailorit }) => {
+      // Each field waits up to 15 s for Ashby's save of it (the reference's ashby/save-commit.js), which a converted page
+      // never makes, so the questions are reached a minute or more in.
+      test.setTimeout(240_000);
+      await tailorit.scenario('ai-answer');
+      routeLog.serve(routesOf('ashby/incident-closed'));
+      const page = await extContext.newPage();
+      // Ashby's place search finds nothing for the profile's city and its school search answers nothing (Location is left
+      // for the person; not this test's subject). The worker asks for places, so the context's route answers them.
+      await extContext.route(/^https:\/\/jobs\.ashbyhq\.com\/api\/non-user-graphql\?/, (route) => (route.request().url()
+        .includes('op=ApiAutocompleteGeoLocation') ? route.fulfill({ contentType: 'application/json',
+          body: JSON.stringify({ data: { autocompleteGeoLocation: { suggestions: [] } } }) })
+        : route.abort('blockedbyclient')));
+      // Ashby's React keeps a Yes/No button's aria-pressed with its click; the converted page runs none of it.
+      await page.addInitScript(() => document.addEventListener('click', (event) => {
+        const pressed = event.target instanceof Element
+          ? event.target.closest('.ashby-application-form-input-yesno-option') : null;
+        if (pressed === null || pressed.parentElement === null) return;
+        for (const option of pressed.parentElement.querySelectorAll('.ashby-application-form-input-yesno-option')) {
+          option.setAttribute('aria-pressed', String(option === pressed));
+        }
+      }, true));
+      await page.goto(ASHBY_INCIDENT);
+      const option = (question: string, answer: 'yes' | 'no') => page.locator('.ashby-application-form-field-entry')
+        .filter({ has: page.locator('label', { hasText: question }) }).locator(`button[data-option="${answer}"]`);
+      const OFFICE = 'Are you happy to work from our office at least 3 days a week?';
+      const SPONSORSHIP = 'Do you require visa sponsorship to work in the United States?';
+      await expect(option(OFFICE, 'yes')).toBeVisible();
+      const tabId = await ext.fill(page);
+
+      await expect(option(OFFICE, 'yes')).toHaveAttribute('aria-pressed', 'true', { timeout: 150_000 });
+      await expect(option(OFFICE, 'no')).toHaveAttribute('aria-pressed', 'false');
+      await expect(option(SPONSORSHIP, 'no')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
+      await expect(option(SPONSORSHIP, 'yes')).toHaveAttribute('aria-pressed', 'false');
+      expect((await ext.reports(tabId)).find((report) => report.frameId === 0)?.adapter).toBe('ashby');
+
+      await ext.data({ v: 1, type: 'panel/cancel', tabId });
+      await ext.settled(tabId, { timeout: 30_000 });
+      expect(page.url()).toBe(ASHBY_INCIDENT);
       expect(routeLog.submitted).toEqual([]);
     });
 });

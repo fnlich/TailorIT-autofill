@@ -101,7 +101,9 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
      YYYY-MM, digits only). A rule is planned under its own label, but for the disability form's boxes under its
      legend "Please check one of the boxes below:" (Workday's Self Identify step), planned under the form's title
      "Voluntary Self-Identification of Disability", which the planner reads as the disability question; the answer
-     still goes back under the legend (2026-12-08).
+     still goes back under the legend (2026-12-08). A checkbox rule whose two options are a Yes and a No (Ashby's Yes/No
+     buttons) is planned as one choice, which TailorIT's AI may answer, and goes back as the one button's text in a list
+     (2026-12-08).
    - `getAutofillInfo`, `getUserProfile`: the profile in the reference's shape.
    - resume and cover-letter files: from TailorIT through the worker's authenticated client.
    - `resolveAutofillOperation`, `resolveAutofillClientSearchStep`: the site's own search, run by the worker, with a fuzzy
