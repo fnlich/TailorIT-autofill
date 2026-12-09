@@ -31,7 +31,7 @@
  * as one choice (background/engine/answerer.ts isYesNoPair). A converted page runs no script, so a button's
  * aria-pressed (which the filler reads) follows its click as Ashby's React keeps it.
  * UltiPro's application (fixtures/ultipro/jr7-ultipro2-apply-1), 2026-12-08: the reference sends a group of radio
- * buttons as a checkbox rule; the engine's build marks it (engine/build.mjs SOURCE_PATCHES), the worker plans it as one
+ * buttons as a checkbox rule; the engine marks it (engine/src/fill/methods/answer.ts), the worker plans it as one
  * choice, and the reference's UltiPro filler chooses the profile's answer: "Please select the highest level of education
  * you have attained." takes the golden profile's Bachelor's degree.
  * The e2e build runs the engine only where a spec turns it on (storage.session `e2e:engine`, background/index.ts), so
@@ -135,7 +135,7 @@ test.describe('the autofill engine (the reference site fillers)', () => {
     const page = await extContext.newPage();
     // 2026-12-08 (the owner, from Chrome's Errors page): Lever's email pattern is no regular expression to Chrome, which
     // says so the first time the box's validity is read with a value in it. The engine's reads never compile it
-    // (engine/entries/validity.js), so that message is never the extension's.
+    // (engine/src/driver/validity.ts), so that message is never the extension's.
     const patternSaid: string[] = [];
     page.on('console', (message) => {
       if (message.text().startsWith('Pattern attribute value')) patternSaid.push(message.location().url);

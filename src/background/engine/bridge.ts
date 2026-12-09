@@ -3,7 +3,7 @@
  * engine.js, which the worker injects into a tab's frames when the person presses Autofill, and which answer on a port
  * of their own (`tia-engine`, wire.ts).
  *
- * - Which frames: the reference's own rule (engine/entries/content.js frameFills). The top frame is injected first;
+ * - Which frames: the reference's own rule (engine/src/entries/content.ts frameFills). The top frame is injected first;
  *   it says which of the tab's other frame addresses are an ATS form the reference fills inside an iframe (`support`),
  *   and those frames are injected too. A frame whose driver says it fills (`probe`) is the engine's.
  * - A port is accepted only from a document the worker injected (in memory, and in storage.session for a worker the
@@ -40,7 +40,7 @@ export interface EngineFrame extends EngineFrom {
   probe: EngineProbe;
 }
 
-/** A run event of a frame (engine/entries/content.js start): its progress, its end, or its port gone mid-run. */
+/** A run event of a frame (engine/src/entries/content.ts start): its progress, its end, or its port gone mid-run. */
 export type EngineRunEvent =
   | { event: 'started' }
   | { event: 'progress'; snapshot: EngineSnapshot }
@@ -85,7 +85,7 @@ export const ENGINE_READY_MS = 10_000;
 /** How long a driver may take to answer `probe` or `support`. */
 export const ENGINE_ASK_MS = 4_000;
 /** How long the top frame's driver may take to open the application (`enter`: its own waits in
- *  engine/entries/content.js, ENTER_FIND_MS for the control to be drawn, ENTER_WAIT_MS for the application and
+ *  engine/src/entries/content.ts, ENTER_FIND_MS for the control to be drawn, ENTER_WAIT_MS for the application and
  *  ENTER_LOAD_MS for its load, and the answer's way back). */
 export const ENGINE_ENTER_MS = 28_000;
 /** After a press that opened the application, how long the tab's frames are read again for the frame it drew, and how
@@ -268,7 +268,7 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
       connections.delete(key);
       if (connection.runId !== null) deps.onRun(connection.from, connection.runId, { event: 'gone' });
     });
-    // Said at once, so the frame's runtime counts the port as taken (engine/shims/runtime.js refusals).
+    // Said at once, so the frame's runtime counts the port as taken (engine/src/platform/runtime.ts refusals).
     post(connection, { kind: 'hello' });
   }
 

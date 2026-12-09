@@ -117,7 +117,7 @@ export interface ReportsDeps {
   /** v2.0 fix wave (REQ-1): TailorIT's words for its AI's refusal that a run among the tab's `runIds` met (ai-notice.ts
    *  of), or null. Absent: none. */
   aiNoticeOf?(tabId: number, runIds: readonly string[]): string | null;
-  /** The autofill engine: the reference's own support rule, read off a tab's address (engine/entries/background.js
+  /** The autofill engine: the reference's own support rule, read off a tab's address (engine/src/entries/background.ts
    *  engineSupportsAddress), and whether the engine fills now. Absent: no engine. */
   engineSite?: { supports(url: string): boolean; allowed(): Promise<boolean> };
 }

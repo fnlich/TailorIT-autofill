@@ -1,8 +1,8 @@
 /*
  * The autofill engine's bundles (engine/build.mjs), built afresh into a temporary folder: the background bundle loads
  * with Chrome's APIs stood in, and every reference handler it names answers as its Plasmo handler did (a function per
- * name: esbuild imports Parcel's CommonJS into an ES module the Node way, so a handler read without unwrapping would be
- * its module's `exports`, never called); and the page bundle names none of the reference's backend hosts.
+ * name: each handler module's default export, which engine/src/entries/background.ts reads); and the page bundle names
+ * none of the reference's backend hosts.
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

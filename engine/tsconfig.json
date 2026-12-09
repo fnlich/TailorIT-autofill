@@ -1,0 +1,26 @@
+{
+  // The autofill engine's TypeScript (engine/README.md). The checks are lenient: the code is the reference
+  // extension's, converted without changing what it does, and typed where that changed nothing at run time
+  // (engine/README.md "Types"). engine/build.mjs builds it with these same settings.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    // Every import is kept as written: importing a module runs it, in the order the reference ran its modules.
+    "verbatimModuleSyntax": true,
+    "strict": false,
+    // Strict-mode code throughout, as the reference's ran: its content bundle began with "use strict", and so does this
+    // one (the background bundle is an ES module, strict either way).
+    "alwaysStrict": true,
+    // Class fields as JavaScript defines them; a `declare` field is a type only.
+    "useDefineForClassFields": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": ["src/**/*.ts"]
+}

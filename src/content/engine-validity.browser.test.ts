@@ -1,5 +1,5 @@
 /*
- * The engine's quiet validity reads (engine/entries/validity.js). 2026-12-08, the owner, from Chrome's Errors page:
+ * The engine's quiet validity reads (engine/src/driver/validity.ts). 2026-12-08, the owner, from Chrome's Errors page:
  * "Pattern attribute value [a-zA-Z0-9.#$%&'*+\/=?^_`{|}~-]+@... is not a valid regular expression: Uncaught
  * SyntaxError: Failed to execute 'checkValidity' on 'HTMLInputElement' ... Invalid character in character class"
  * (engine.js fillInputTextField, on Lever's application). Each test installs the reads in a fixture frame's own world,
@@ -20,7 +20,7 @@ interface ValidityModule {
 }
 
 /** A page script the tools' typecheck does not read. */
-const MODULE = '../../engine/entries/validity.js';
+const MODULE = '../../engine/src/driver/validity.ts';
 const validity = async () => await import(/* @vite-ignore */ MODULE) as ValidityModule;
 
 const attr = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;');

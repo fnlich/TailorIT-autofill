@@ -171,9 +171,8 @@ const TIMERS = ['setTimeout', 'setInterval'].map((name) => ({
 const restrictImports = (patterns) => ['error', { patterns }];
 
 export default tseslint.config(
-  // engine/ref is the reference extension's code, vendored as it was; engine/dist is built from it (engine/README.md).
-  { ignores: ['node_modules/**', '.output*/**', '.wxt/**', 'e2e/artifacts/**', 'test-results/**', 'engine/ref/**',
-    'engine/dist/**'] },
+  // engine/dist is built from engine/src (engine/README.md).
+  { ignores: ['node_modules/**', '.output*/**', '.wxt/**', 'e2e/artifacts/**', 'test-results/**', 'engine/dist/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -374,31 +373,38 @@ export default tseslint.config(
     },
   },
   {
-    // The autofill engine's driver and shims (engine/README.md): plain scripts of a page's frame (content.js) or of the
-    // worker (chrome-background.js), and the CommonJS stand-ins the vendored modules require.
-    files: ['engine/entries/**/*.js', 'engine/shims/**/*.js'],
-    languageOptions: {
-      sourceType: 'module',
-      globals: { window: 'readonly', document: 'readonly', location: 'readonly', console: 'readonly', chrome: 'readonly',
-        setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly',
-        AbortController: 'readonly', URL: 'readonly', URLSearchParams: 'readonly', module: 'writable', exports: 'writable',
-        require: 'readonly' },
+    // The autofill engine (engine/README.md): the reference extension's code, converted to TypeScript without changing
+    // what it does, and typed loosely (engine/tsconfig.json; tsc checks what types it has). Every rule of the
+    // recommended sets applies, and the repository's consistent-type-imports, but these, which would each ask for a
+    // change the conversion does not make: to behaviour (an unused binding or parameter, `var` and its hoisting, a
+    // regular expression's source), or to the reference's own way of writing it (an empty catch, `a && b()` statements,
+    // an assignment in a condition, a lexical declaration in a case, `const self = this`, obj.hasOwnProperty, `let`
+    // never assigned again); and `any` is the type most of its values have.
+    files: ['engine/src/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-expressions': 'off',
+      '@typescript-eslint/no-this-alias': 'off',
+      'no-empty': ['error', { allowEmptyCatch: true }],
+      'no-cond-assign': 'off',
+      'no-useless-escape': 'off',
+      'no-control-regex': 'off',
+      'no-case-declarations': 'off',
+      'no-prototype-builtins': 'off',
+      'no-var': 'off',
+      'prefer-const': 'off',
     },
   },
   {
-    // The reference's Next and Submit (engine/README.md "Next, Submit and the confirmation"): its helper button's code
-    // copied verbatim from the reference build (its compiled style: `(0, fn)()` calls, `a && b()` statements, empty
-    // catches, helpers the copy keeps whole), as engine/ref is kept as it was.
-    files: ['engine/entries/navigation.js'],
-    languageOptions: {
-      globals: { MouseEvent: 'readonly', CustomEvent: 'readonly', Event: 'readonly', KeyboardEvent: 'readonly',
-        PointerEvent: 'readonly', HTMLElement: 'readonly', HTMLButtonElement: 'readonly', HTMLInputElement: 'readonly', Element: 'readonly', Node: 'readonly',
-        MutationObserver: 'readonly', getComputedStyle: 'readonly' },
-    },
-    rules: {
-      '@typescript-eslint/no-unused-expressions': 'off',
-      '@typescript-eslint/no-unused-vars': 'off',
-      'no-empty': 'off',
-    },
+    // The engine's ambient names: a script, not a module (an import would make its `chrome` no global), so it names the
+    // browser's types with an `import()` type.
+    files: ['engine/src/env.d.ts'],
+    rules: { '@typescript-eslint/consistent-type-imports': 'off' },
+  },
+  {
+    // The `console` package's stand-in, a CommonJS module (engine/src/platform/console.d.ts says why it stays one).
+    files: ['engine/src/platform/console.js'],
+    languageOptions: { sourceType: 'commonjs', globals: { module: 'writable', console: 'readonly' } },
   },
 );

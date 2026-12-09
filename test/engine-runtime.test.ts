@@ -1,5 +1,5 @@
 /*
- * The engine's line to the worker in a page (engine/shims/runtime.js). 2026-12-07 (the owner's error page: "Uncaught
+ * The engine's line to the worker in a page (engine/src/platform/runtime.ts). 2026-12-07 (the owner's error page: "Uncaught
  * Error: Extension context invalidated."): once the extension is reloaded, updated or removed, a message to it is
  * dropped (post answers false), never a throw from the driver's progress timer. 2026-12-08 (the owner's error page again,
  * on Rippling and Greenhouse: "Uncaught (in promise) Error: Extension context invalidated."): a request then never
@@ -75,7 +75,7 @@ async function within(promise: Promise<unknown>, ms = 50): Promise<string> {
 }
 
 /** The shim, loaded afresh (its port is module state); a page script the tools' typecheck does not read. */
-const RUNTIME = '../engine/shims/runtime.js';
+const RUNTIME = '../engine/src/platform/runtime.ts';
 
 async function load(): Promise<Runtime> {
   vi.resetModules();

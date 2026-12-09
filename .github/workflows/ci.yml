@@ -24,6 +24,8 @@ jobs:
       # The snapshot converter's test (test/mhtml-to-fixture.test.ts) renders in Playwright's Chromium.
       - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
+      # The engine's own TypeScript (engine/README.md "Building and checking"); npm run typecheck leaves it out.
+      - run: npx tsc -p engine/tsconfig.json
       - run: npm run lint
       - run: npm test
       - run: npm run build

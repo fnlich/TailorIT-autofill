@@ -1,5 +1,5 @@
 /*
- * What the autofill engine's frames say on their port (`tia-engine`, engine/shims/runtime.js and engine/entries/content.js),
+ * What the autofill engine's frames say on their port (`tia-engine`, engine/src/platform/runtime.ts and engine/src/entries/content.ts),
  * parsed before anything reads it: a page's frame is never trusted. Two kinds:
  * - `req`: one of the reference's background messages (Plasmo's sendToBackground), its name and body, answered `res`
  *   with the same id (bridge.ts);
@@ -10,7 +10,7 @@
 import { z } from 'zod';
 import { EngineProgressSchema, type EngineProgress } from '../../shared/engine-progress';
 
-/** The port's name, as engine/shims/runtime.js opens it. */
+/** The port's name, as engine/src/platform/runtime.ts opens it. */
 export const ENGINE_PORT = 'tia-engine';
 
 /** The public file the worker injects (wxt.config.ts publishes engine/dist/content.js under it). */
@@ -30,7 +30,7 @@ export const EngineSnapshotSchema = EngineProgressSchema;
 export type EngineSnapshot = EngineProgress;
 
 /** 2026-12-06 (the owner: "Apply is not working on comeet"): what the top frame's driver did when asked to open the
- *  application (engine/entries/content.js enter): whether it pressed the site's own control, and whether the
+ *  application (engine/src/entries/content.ts enter): whether it pressed the site's own control, and whether the
  *  application shows now. */
 export const EngineEnterSchema = z.object({ pressed: z.boolean(), open: z.boolean() });
 export type EngineEnter = z.infer<typeof EngineEnterSchema>;
@@ -67,7 +67,7 @@ export const EngineMessageSchema = z.union([
 ]);
 export type EngineMessage = z.infer<typeof EngineMessageSchema>;
 
-/** What the worker tells a frame's driver (engine/entries/content.js). */
+/** What the worker tells a frame's driver (engine/src/entries/content.ts). */
 export type EngineCommand =
   | { kind: 'cmd'; cmd: 'probe'; ref: number }
   | { kind: 'cmd'; cmd: 'support'; ref: number; urls: string[] }

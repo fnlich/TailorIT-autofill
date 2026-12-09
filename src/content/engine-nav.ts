@@ -1,8 +1,8 @@
 /*
  * The reference build's navigation in the extension's own run (engine/README.md "Next, Submit and the confirmation").
- * Where the autofill engine owns a frame (its driver, engine/entries/content.js, injected there and claiming it), the
+ * Where the autofill engine owns a frame (its driver, engine/src/entries/content.ts, injected there and claiming it), the
  * run's adapter is read through this wrapper, so every part of the run that asks the adapter asks the reference's rules
- * (engine/entries/navigation.js) first:
+ * (engine/src/driver/navigation.ts) first:
  * - the step's Next and Submit, and whether the step is the last: the reference helper button's target
  *   (NextPageButton getNavigationTarget: 'continue' is the step's Next on a step that is not the last, 'submit' the
  *   application's Submit on the last), else the site's submission rule's Submit (ATS_SUBMISSION_RULES[site].button);
@@ -24,7 +24,7 @@
  */
 import type { Adapter, ChainStepFacts } from '../adapters/types';
 
-/** Where the engine's driver keeps itself in the frame's isolated world (engine/entries/content.js DRIVER_KEY). */
+/** Where the engine's driver keeps itself in the frame's isolated world (engine/src/entries/content.ts DRIVER_KEY). */
 const DRIVER_KEY = Symbol.for('tailorit-autofill.engine');
 /** The driver's interface this file reads (its `version`). */
 const DRIVER_VERSION = 1;
@@ -36,7 +36,7 @@ interface NavTarget {
   element: HTMLElement;
 }
 
-/** The reference's navigation, as the driver offers it (engine/entries/navigation.js createNavigation). */
+/** The reference's navigation, as the driver offers it (engine/src/driver/navigation.ts createNavigation). */
 interface EngineNav {
   target(): unknown;
   press(type: NavType, element: HTMLElement): unknown;

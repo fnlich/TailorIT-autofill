@@ -140,7 +140,7 @@ export interface WorkerPlatform {
      *  Chrome gives it (with the career sites' permission). A flag only, never the address. */
     companySite?(tabId: number): Promise<boolean>;
     /** The autofill engine: whether a tab's address passes `test` (the reference's own support rule, read off its
-     *  address: engine/entries/background.js engineSupportsAddress), read while Chrome gives it. A flag only, never the
+     *  address: engine/src/entries/background.ts engineSupportsAddress), read while Chrome gives it. A flag only, never the
      *  address. */
     addressPasses?(tabId: number, test: (url: string) => boolean): Promise<boolean>;
   };

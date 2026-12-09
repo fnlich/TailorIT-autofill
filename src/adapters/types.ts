@@ -487,7 +487,7 @@ export interface Adapter {
    *  asked (FIXPLAN §6.12 item 2); absent or null elsewhere, and no caller passes them yet. */
   submitButton?(root: Element, facts?: ChainStepFacts | null): HTMLElement | null; // jr6 ENGINE
   /** v3.9.2 engine: presses `el`, the step's own Next ('next') or Submit ('submit') this adapter named, the way the
-   *  reference build pressed it (engine/entries/navigation.js, its per-site click and the page-change checks after
+   *  reference build pressed it (engine/src/driver/navigation.ts, its per-site click and the page-change checks after
    *  it), once the press's own door allowed it (dom/fillers/not-submit.ts: the step machine's Next, the Submit
    *  exception); answers whether it clicked. False: not this hook's element, and the door's own click() is
    *  made. Only the engine's wrapper (content/engine-nav.ts) declares it. */

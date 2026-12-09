@@ -1,5 +1,5 @@
 /*
- * The frame's one site filler (engine/entries/keeper.js). 2026-12-08, the owner: "In UltiPro, when it is entered to 2nd
+ * The frame's one site filler (engine/src/driver/keeper.ts). 2026-12-08, the owner: "In UltiPro, when it is entered to 2nd
  * step(after 1st step), autofill is re-applied for all ... 1st step and 2nd step is on 1 page". The driver made a filler
  * anew whenever the frame's address changed, and UltiPro's own `href="#"` links add a `#` to it, so the second step's
  * filler forgot the first run (UltiPro's hasCompletedRegularFillRun): it uploaded the resume again and refilled all.
@@ -13,7 +13,7 @@ interface Keeper {
 }
 
 /** A page script the tools' typecheck does not read. */
-const KEEPER = '../engine/entries/keeper.js';
+const KEEPER = '../engine/src/driver/keeper.ts';
 
 async function keeper(fills = true): Promise<{ keeper: Keeper; made: () => number }> {
   const { createKeeper } = await import(/* @vite-ignore */ KEEPER) as { createKeeper(make: () => object | null): Keeper };

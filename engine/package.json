@@ -1,0 +1,5 @@
+{
+  "name": "tailorit-autofill-engine",
+  "private": true,
+  "description": "Not a package of its own (engine/README.md). It is here to have no \"type\". Under the repository's \"type\": \"module\", esbuild would build engine/src as Node runs ES modules: a default import of a CommonJS package that sets __esModule (intl-tel-input/data) would be the package's whole exports, not the exports.default the reference's build read, and platform/console.js, which is CommonJS, would be built as an ES module. Under \"type\": \"commonjs\", esbuild would wrap every module in a lazy initializer. With no type, each file is built as what it is."
+}

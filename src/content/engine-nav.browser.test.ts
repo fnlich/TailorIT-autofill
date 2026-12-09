@@ -1,6 +1,6 @@
 /*
  * The reference build's navigation in the extension's run (engine-nav.ts), with a stand-in for the engine's driver in
- * the frame's world (engine/entries/content.js keeps itself under Symbol.for('tailorit-autofill.engine')):
+ * the frame's world (engine/src/entries/content.ts keeps itself under Symbol.for('tailorit-autofill.engine')):
  * - no driver, or one that does not own the frame, or one of another interface: the adapter reads untouched;
  * - the reference's target is the step's Next ('continue') or Submit ('submit'), and says whether the step is the last;
  *   where it names none, the adapter's own hooks answer;

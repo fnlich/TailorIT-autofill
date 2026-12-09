@@ -84,7 +84,7 @@ describe("the reference's searches, answered in the worker", () => {
   });
 
   it("puts the term inside a search parameter whose default is a JSON object (Ashby's location search)", () => {
-    // The reference's Ashby schema (engine/ref/contents/sites/ashby/location-operation.js), as a job page builds it.
+    // The reference's Ashby schema (engine/src/sites/ashby/location-operation.ts), as a job page builds it.
     const locationTypes = ['Country', 'Region', 'City'];
     const schema = { url: 'https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiLocationSearch', allowed_methods: ['GET'],
       headers: { accept: 'application/json', referer: 'https://jobs.ashbyhq.com/acme/1/application' },

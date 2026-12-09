@@ -1,0 +1,12 @@
+export const EXTERNAL_JOB_IMPORT_STATUS = {
+  NOT_FOUND: -1,
+  "-1": "NOT_FOUND",
+  INIT: 0,
+  0: "INIT",
+  ENQUEUED: 1,
+  1: "ENQUEUED",
+  IMPORTED: 2,
+  2: "IMPORTED",
+  FAILED: 3,
+  3: "FAILED"
+};

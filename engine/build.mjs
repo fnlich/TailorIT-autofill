@@ -1,186 +1,107 @@
-// Builds the autofill engine (engine/README.md): the reference extension's fillers, vendored in engine/ref, bundled with
-// the shims in engine/shims into two files:
+// Builds the autofill engine (engine/README.md) from its TypeScript in engine/src into two files:
 //   engine/dist/content.js     the driver and every site filler, one classic script the worker injects into a tab's
 //                              frames (chrome.scripting.executeScript); published in the extension as engine.js
-//   engine/dist/background.js  the reference's browser-only background handlers, an ES module the worker imports
-// wxt.config.ts runs this before every build; `npm run engine:build` runs it alone.
+//   engine/dist/background.js  the background handlers, an ES module the worker imports
+// wxt.config.ts runs this before every build; `npm run engine:build` runs it alone. esbuild only strips the types (it
+// checks none): `npx tsc -p engine/tsconfig.json` checks them (scripts/verify.mjs runs it).
 //
-// Usage: node engine/build.mjs [--dev] [--vendor <reference src folder>]
+// Usage: node engine/build.mjs [--dev]
 //   --dev     unminified, with inline source maps, and the fillers' console diagnostics kept (a production build
-//             silences them: engine/shims/quiet-console.js)
-//   --vendor  build from the reference's own src folder instead of engine/ref, then copy exactly the files the two
-//             bundles read into engine/ref (and nothing else), so engine/ref stays the reachable set
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+//             silences them: engine/src/platform/quiet-console.ts)
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ENGINE = dirname(fileURLToPath(import.meta.url)).replace(/^[a-z]:/, (drive) => drive.toUpperCase());
 const ROOT = resolve(ENGINE, '..');
-const SHIMS = join(ENGINE, 'shims');
-const ENTRIES = join(ENGINE, 'entries');
-export const ENGINE_REF = join(ENGINE, 'ref');
+export const ENGINE_SRC = join(ENGINE, 'src');
 export const ENGINE_DIST = join(ENGINE, 'dist');
-
-/** The vendored modules' package names the engine answers with a shim of its own (engine/shims). */
-const PACKAGE_SHIMS = {
-  '@parcel/transformer-js/src/esmodule-helpers.js': 'parcel-helpers.js',
-  '@plasmohq/messaging': 'plasmo-messaging.js',
-  '@plasmohq/storage': 'plasmo-storage.js',
-  react: 'react-stub.js',
-  'react-dom': 'react-stub.js',
-  'react-dom/client': 'react-stub.js',
-  'react/jsx-runtime': 'react-stub.js',
-  'react/jsx-dev-runtime': 'react-stub.js',
-  ahooks: 'ahooks-stub.js',
-  console: 'console.js',
-};
-/** Vendored files the engine replaces whole (engine/shims says why for each). */
-const FILE_SHIMS = {
-  'contents/index.js': 'contents-index.js',
-  'api/env-resolver.js': 'env-resolver.js',
-  'components/TextareaGenerateButton.js': 'textarea-generate-button.js',
-};
-/** Parcel's dynamic imports kept the bundle's module ids; the comment beside each names the file. */
-const PARCEL_IDS = {
-  '9e0fd0fecdcdba85': '~contents/methods/answer',
-  '6653ca6748e08ee0': '~contents/methods/answer',
-  a02371f5412f50f4: '~contents/methods/dom',
-  da3ae0c8d8acafe1: '~contents/sites/JobScore/rules',
-};
-/** Two Eightfold modules moved a folder up when the reference's sources were laid out: their imports, as written. */
-const MOVED_IMPORTS = [
-  { from: 'contents/sites/eightfold/careerhub.js', path: '../../option-resolve-rollout',
-    to: 'contents/sites/option-resolve-rollout.js' },
-  { from: 'contents/sites/eightfold/location-operation.js', path: './route', to: 'contents/sites/eightfold/careerhub/route.js' },
-];
+const TSCONFIG = join(ENGINE, 'tsconfig.json');
 
 /**
- * Exact edits the engine makes to vendored files as it bundles them; engine/ref itself is never edited. Each `find`
- * must occur exactly once in its file, and each file must be bundled, so a reference whose code changed fails the build
- * rather than bundling unpatched.
+ * The packages the engine imports, each pinned to the one file the reference's build loaded. The reference required
+ * them as CommonJS; an ES import would otherwise resolve some to their ES builds, other code than the reference ran.
  */
-export const SOURCE_PATCHES = {
-  // 2026-12-07 (the owner's error page: 'The specified value "2" does not conform to the required format,
-  // "yyyy-MM-dd"', then "20", "202" … from Paylocity's Available to Start): its filler types the date a character at a
-  // time and writes each part to the box. A date box rejects every part ("2" … "2026-12-1") with that warning and
-  // clears itself, so only the last write ever held. On a box of a date's types only the whole value is written now:
-  // the same keystrokes, the same waits and the same value, without the rejected writes before it.
-  'contents/sites/paylocity/operations.js': [{
-    find: 'input.value = typedValue,',
-    replace: '(i === text.length - 1 || !/^(?:date|datetime-local|month|time|week)$/i.test(input.type))'
-      + ' && (input.value = typedValue),',
-  }],
-  // 2026-12-08 (the owner's "can you make all select box work?"; UltiPro's "Please select the highest level of education
-  // you have attained.", fixtures/ultipro/jr7-ultipro2-apply-1): several site fillers draw a group of radio buttons as a
-  // checkbox rule ($checkboxs: the radio inputs; ultipro/rules.js), and the request's copy of a rule drops its elements,
-  // so the worker planned one choice as boxes, which TailorIT's AI never answers and few rules read. The copy now says
-  // when every one of its boxes is a radio button (background/engine/answerer.ts kindOf reads it).
-  'contents/methods/answer.js': [{
-    find: 'let serializedRule = (0, _lodashEs.omit)(rule, ...REQUEST_OMITTED_RULE_KEYS);',
-    replace: 'let serializedRule = (0, _lodashEs.omit)(rule, ...REQUEST_OMITTED_RULE_KEYS);'
-      + ' Array.isArray(rule?.$checkboxs) && rule.$checkboxs.length > 1'
-      + ' && rule.$checkboxs.every((box) => "radio" === box?.type) && (serializedRule.inputType = "radio");',
-  }],
+export const PACKAGE_FILES = {
+  '@webext-core/match-patterns': '@webext-core/match-patterns/dist/index.mjs',
+  'dataurl-to-blob': 'dataurl-to-blob/index.js',
+  dayjs: 'dayjs/dayjs.min.js',
+  'dayjs/plugin/customParseFormat': 'dayjs/plugin/customParseFormat.js',
+  'dayjs/plugin/relativeTime': 'dayjs/plugin/relativeTime.js',
+  'fuse.js': 'fuse.js/dist/fuse.cjs',
+  'intl-tel-input/data': 'intl-tel-input/build/js/data.js',
+  'intl-tel-input/i18n/en': 'intl-tel-input/build/js/i18n/en/index.js',
+  'libphonenumber-js/core': 'libphonenumber-js/core/index.cjs',
+  'libphonenumber-js/min/metadata': 'libphonenumber-js/metadata.min.json',
+  'lodash-es': 'lodash-es/lodash.js',
+  zustand: 'zustand/esm/index.js',
 };
 
-/** `contents` of the vendored file at `rel` (its path in the source, with forward slashes), with SOURCE_PATCHES' edits
- *  made. Throws where an edit's `find` does not occur exactly once. */
-export function patchSource(rel, contents) {
-  return (SOURCE_PATCHES[rel] ?? []).reduce((text, { find, replace }) => {
-    const at = text.indexOf(find);
-    if (at < 0 || text.indexOf(find, at + find.length) >= 0) {
-      throw new Error(`engine/build.mjs SOURCE_PATCHES: ${rel} no longer holds ${JSON.stringify(find)} exactly once`);
-    }
-    return text.slice(0, at) + replace + text.slice(at + find.length);
-  }, contents);
+/**
+ * The packages the engine answers with a stand-in of its own (engine/src/platform), whoever imports them, as the
+ * reference's build did: React for zustand's store hook, the others for the reference's own imports (which now name the
+ * stand-ins themselves). A path inside @plasmohq/messaging or @plasmohq/storage is that package's stand-in too.
+ */
+const STAND_INS = {
+  '@plasmohq/messaging': 'platform/messaging',
+  '@plasmohq/storage': 'platform/storage',
+  react: 'platform/react-stub',
+  'react-dom': 'platform/react-stub',
+  'react-dom/client': 'platform/react-stub',
+  'react/jsx-runtime': 'platform/react-stub',
+  'react/jsx-dev-runtime': 'platform/react-stub',
+  ahooks: 'platform/ahooks-stub',
+  console: 'platform/console',
+};
+
+/** Whether `file` is in the folder `dir` (on another drive, relative() answers an absolute path). */
+function isInside(/** @type {string} */ dir, /** @type {string} */ file) {
+  const path = relative(dir, file);
+  return !path.startsWith('..') && !isAbsolute(path);
 }
 
-function isFile(path) {
-  return existsSync(path) && statSync(path).isFile();
+/** A module of the engine's source, whichever language its file is in (engine/src is TypeScript; .js is accepted). */
+function sourceFile(source, path) {
+  const file = [`${path}.ts`, `${path}.js`].map((candidate) => join(source, candidate)).find((candidate) => existsSync(candidate));
+  if (!file) throw new Error(`engine/build.mjs: ${relative(ROOT, join(source, path))}.ts is missing`);
+  return file;
 }
 
-/** A module path as Parcel resolved it: the file, then .js, .json, the folder's index.js; a .mjs import is its .js. */
-function resolveFile(path) {
-  const candidates = [path, `${path}.js`, `${path}.json`, join(path, 'index.js')];
-  if (path.endsWith('.mjs')) candidates.push(path.replace(/\.mjs$/, '.js'));
-  return candidates.find(isFile) ?? null;
-}
-
-const posix = (path) => path.split(sep).join('/');
-
-function referencePlugin(source, missing, patched) {
-  const inSource = (file) => !relative(source, file).startsWith('..');
-  const shimOfBase = (base) => {
-    if (!inSource(base)) return null;
-    const rel = posix(relative(source, base)).replace(/\.js$/, '');
-    const key = [`${rel}.js`, `${rel}/index.js`].find((candidate) => FILE_SHIMS[candidate]);
-    return key ? join(SHIMS, FILE_SHIMS[key]) : null;
-  };
+/**
+ * The engine's imports of packages: a stand-in's (STAND_INS), from anywhere; the engine's own others, pinned
+ * (PACKAGE_FILES). Any other package import of the engine's own code fails the build: pin it first.
+ */
+function packagesPlugin(source, unpinned) {
+  const inSource = (/** @type {string} */ file) => isInside(source, file);
   return {
-    name: 'tailorit-reference',
-    setup(build) {
-      build.onResolve({ filter: /.*/ }, (args) => {
+    name: 'tailorit-engine-packages',
+    setup(/** @type {import('esbuild').PluginBuild} */ build) {
+      build.onResolve({ filter: /^[^./]/ }, (args) => {
         if (args.kind === 'entry-point') return undefined;
-        const spec = args.path;
-        if (PACKAGE_SHIMS[spec]) return { path: join(SHIMS, PACKAGE_SHIMS[spec]) };
-        const pkgRoot = spec.replace(/^(@[^/]+\/[^/]+|[^/@]+).*$/, '$1');
-        if ((pkgRoot === '@plasmohq/messaging' || pkgRoot === '@plasmohq/storage') && PACKAGE_SHIMS[pkgRoot]) {
-          return { path: join(SHIMS, PACKAGE_SHIMS[pkgRoot]) };
+        const packageName = args.path.replace(/^(@[^/]+\/[^/]+|[^/@]+).*$/, '$1');
+        const standIn = Object.hasOwn(STAND_INS, args.path) ? args.path
+          : packageName === '@plasmohq/messaging' || packageName === '@plasmohq/storage' ? packageName : null;
+        if (standIn) return { path: sourceFile(source, STAND_INS[/** @type {keyof typeof STAND_INS} */ (standIn)]) };
+        if (!args.importer || !inSource(args.importer)) return undefined;
+        if (Object.hasOwn(PACKAGE_FILES, args.path)) {
+          const pinned = PACKAGE_FILES[/** @type {keyof typeof PACKAGE_FILES} */ (args.path)];
+          return { path: join(ROOT, 'node_modules', ...pinned.split('/')) };
         }
-        if (PARCEL_IDS[spec]) return build.resolve(PARCEL_IDS[spec], { importer: args.importer, kind: args.kind, resolveDir: args.resolveDir });
-        if (spec.startsWith('~node_modules/')) {
-          return build.resolve(spec.slice('~node_modules/'.length), { importer: args.importer, kind: args.kind, resolveDir: ROOT });
-        }
-        if (/^(url|data-text|raw):/.test(spec)) return { path: spec, namespace: 'tailorit-empty' };
-        if (spec.startsWith('data-base64:')) {
-          const target = spec.slice('data-base64:'.length).replace(/^~\/?/, '');
-          const file = resolveFile(join(source, target));
-          if (!file) {
-            missing.add(`${spec} <- ${posix(relative(ROOT, args.importer))}`);
-            return { path: spec, namespace: 'tailorit-empty' };
-          }
-          return { path: file, namespace: 'tailorit-dataurl' };
-        }
-        let base = null;
-        if (spec.startsWith('~')) base = join(source, spec.slice(1).replace(/^\//, ''));
-        else if (spec.startsWith('.')) {
-          const importerRel = args.importer && inSource(args.importer) ? posix(relative(source, args.importer)) : '';
-          const moved = MOVED_IMPORTS.find((entry) => entry.from === importerRel && entry.path === spec);
-          base = moved ? join(source, moved.to) : join(args.resolveDir, spec);
-        } else return undefined;
-        // A file the engine replaces is answered by its shim whether or not engine/ref holds it (it never does).
-        const shimmed = shimOfBase(base);
-        if (shimmed) return { path: shimmed };
-        const file = resolveFile(base);
-        if (!file) {
-          missing.add(`${spec} <- ${posix(relative(ROOT, args.importer))}`);
-          return { path: spec, namespace: 'tailorit-empty' };
-        }
-        return { path: file };
+        unpinned.add(`${args.path} <- ${relative(ROOT, args.importer)}`);
+        return undefined;
       });
-      build.onLoad({ filter: /\.js$/, namespace: 'file' }, (args) => {
-        const rel = inSource(args.path) ? posix(relative(source, args.path)) : '';
-        if (!SOURCE_PATCHES[rel]) return undefined;
-        patched.add(rel);
-        return { contents: patchSource(rel, readFileSync(args.path, 'utf8')), loader: 'js' };
-      });
-      build.onLoad({ filter: /.*/, namespace: 'tailorit-empty' }, () => ({ contents: 'module.exports = {};', loader: 'js' }));
-      build.onLoad({ filter: /.*/, namespace: 'tailorit-dataurl' }, (args) => ({
-        contents: readFileSync(args.path), loader: 'dataurl' }));
     },
   };
 }
 
-/**
- * Builds both bundles. Throws on an error, or when a vendored module imports a file the source does not hold (the
- * reference's layout, not ours: engine/build.mjs MOVED_IMPORTS and PARCEL_IDS name the known ones).
- */
-export async function buildEngine({ source = ENGINE_REF, outDir = ENGINE_DIST, dev = false, quiet = false } = {}) {
+/** Builds both bundles from `source` (engine/src) into `outDir`. Throws on an error. */
+export async function buildEngine({ source = ENGINE_SRC, outDir = ENGINE_DIST, dev = false, quiet = false } = {}) {
   const require = createRequire(join(ROOT, 'package.json'));
+  /** @type {typeof import('esbuild')} */
   const esbuild = require('esbuild');
-  const missing = new Set();
-  const patched = new Set();
+  /** @type {Set<string>} */
+  const unpinned = new Set();
   /** @type {import('esbuild').BuildOptions} */
   const common = {
     bundle: true,
@@ -193,40 +114,37 @@ export async function buildEngine({ source = ENGINE_REF, outDir = ENGINE_DIST, d
     minify: !dev,
     keepNames: true,
     sourcemap: dev ? 'inline' : false,
+    tsconfig: TSCONFIG,
     nodePaths: [join(ROOT, 'node_modules')],
     define: { 'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production') },
-    plugins: [referencePlugin(source, missing, patched)],
+    plugins: [packagesPlugin(source, unpinned)],
   };
-  // 2026-12-06: a production engine writes nothing to the console (engine/shims/quiet-console.js says why).
-  const quietConsole = dev ? [] : [join(SHIMS, 'quiet-console.js')];
+  // 2026-12-06: a production engine writes nothing to the console (engine/src/platform/quiet-console.ts says why).
+  const quietConsole = dev ? [] : [sourceFile(source, 'platform/quiet-console')];
   mkdirSync(outDir, { recursive: true });
   const [content, background] = await Promise.all([
-    // 2026-12-08: the page side sees engine/shims/chrome-content.js as `chrome`: once the extension is gone (reloaded,
-    // updated, removed), what the reference left in the page calls nothing and throws nothing.
-    esbuild.build({ ...common, entryPoints: [join(ENTRIES, 'content.js')], format: 'iife', outfile: join(outDir, 'content.js'),
-      inject: [join(SHIMS, 'chrome-content.js'), ...quietConsole] }),
-    // The background handlers see engine/shims/chrome-background.js as `chrome` (no webNavigation permission).
+    // 2026-12-08: the page side sees engine/src/platform/chrome-content.ts as `chrome`: once the extension is gone
+    // (reloaded, updated, removed), what the engine left in the page calls nothing and throws nothing.
+    esbuild.build({ ...common, entryPoints: [sourceFile(source, 'entries/content')], format: 'iife',
+      outfile: join(outDir, 'content.js'), inject: [sourceFile(source, 'platform/chrome-content'), ...quietConsole] }),
+    // The background handlers see engine/src/platform/chrome-background.ts as `chrome` (no webNavigation permission).
     // 2026-12-07 (the owner: "some ats platform auto-apply delay time is so slow"): no keepNames here. Its handlers hand
     // functions to chrome.scripting.executeScript({ func, world: 'MAIN' }), which runs each function's own source in the
     // page; keepNames writes `__name(inner, "inner")` into them, and the page has no `__name`, so each one threw before
     // it listened (Greenhouse's react-select helper: every select waited out its 3 s answer, twice when it clicked).
-    esbuild.build({ ...common, keepNames: false, entryPoints: [join(ENTRIES, 'background.js')], format: 'esm',
-      outfile: join(outDir, 'background.js'), inject: [join(SHIMS, 'chrome-background.js'), ...quietConsole] }),
+    esbuild.build({ ...common, keepNames: false, entryPoints: [sourceFile(source, 'entries/background')], format: 'esm',
+      outfile: join(outDir, 'background.js'), inject: [sourceFile(source, 'platform/chrome-background'), ...quietConsole] }),
   ]);
-  if (missing.size > 0) {
-    throw new Error(`The engine imports files its source does not hold:\n  ${[...missing].join('\n  ')}`);
-  }
-  const unpatched = Object.keys(SOURCE_PATCHES).filter((rel) => !patched.has(rel));
-  if (unpatched.length > 0) {
-    throw new Error(`engine/build.mjs SOURCE_PATCHES names files the engine no longer bundles:\n  ${unpatched.join('\n  ')}`);
+  if (unpinned.size > 0) {
+    throw new Error(`The engine imports packages engine/build.mjs PACKAGE_FILES does not pin:\n  ${[...unpinned].join('\n  ')}`);
   }
   writeFileSync(join(outDir, 'background.d.ts'), BACKGROUND_TYPES);
   const inputs = new Set([...Object.keys(content.metafile?.inputs ?? {}), ...Object.keys(background.metafile?.inputs ?? {})]
     .map((input) => resolve(ROOT, input.replace(/^[a-z-]+:/, ''))));
   if (!quiet) {
-    const size = (name) => statSync(join(outDir, name)).size;
+    const size = (/** @type {string} */ name) => statSync(join(outDir, name)).size;
     console.log(`engine: content.js ${size('content.js')} bytes, background.js ${size('background.js')} bytes, `
-      + `${[...inputs].filter((input) => !relative(source, input).startsWith('..')).length} vendored modules`);
+      + `${[...inputs].filter((input) => isInside(source, input)).length} modules of engine/src`);
   }
   return { inputs: [...inputs] };
 }
@@ -239,30 +157,10 @@ export declare function handleReferenceMessage(name: string, body: unknown, send
   Promise<{ handled: false } | { handled: true; data: unknown }>;
 `;
 
-/** Copies the files a build from `source` read into engine/ref, replacing what was there. */
-function vendor(source, inputs) {
-  const files = inputs.filter((input) => !relative(source, input).startsWith('..') && isFile(input));
-  rmSync(ENGINE_REF, { recursive: true, force: true });
-  for (const file of files) {
-    const target = join(ENGINE_REF, relative(source, file));
-    mkdirSync(dirname(target), { recursive: true });
-    copyFileSync(file, target);
-  }
-  console.log(`engine: vendored ${files.length} files from ${source} into ${ENGINE_REF}`);
-}
-
 const isMain = process.argv[1] && resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
 if (isMain) {
-  const args = process.argv.slice(2);
-  const dev = args.includes('--dev');
-  const vendorAt = args.indexOf('--vendor');
   try {
-    if (vendorAt >= 0) {
-      const source = resolve(args[vendorAt + 1] ?? '');
-      const { inputs } = await buildEngine({ source, dev: true, quiet: true });
-      vendor(source, inputs);
-    }
-    await buildEngine({ dev });
+    await buildEngine({ dev: process.argv.slice(2).includes('--dev') });
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

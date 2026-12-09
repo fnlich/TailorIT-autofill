@@ -1,5 +1,5 @@
 /*
- * The `chrome` the engine's page code sees (engine/shims/chrome-content.js). 2026-12-08, the owner, from Chrome's Errors
+ * The `chrome` the engine's page code sees (engine/src/platform/chrome-content.ts). 2026-12-08, the owner, from Chrome's Errors
  * page: "Uncaught Error: Extension context invalidated.", engine.js, on Rippling's and Greenhouse's applications. A page
  * outlives the extension that filled it (reloaded, updated, removed), and what the reference left in it (its Submit
  * tracking, its field progress, its storage watchers) calls Chrome's APIs, which throw now. Its asks of the worker:
@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 type Listener = (...args: unknown[]) => void;
 
 /** A page script the tools' typecheck does not read. */
-const GUARD = '../engine/shims/chrome-content.js';
+const GUARD = '../engine/src/platform/chrome-content.ts';
 
 const GONE = 'Extension context invalidated.';
 const holder = globalThis as unknown as { chrome?: unknown };

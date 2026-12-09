@@ -24,6 +24,7 @@ const STEPS = [
   ['typecheck (core, no DOM)', bin('typescript', 'tsc'), ['-p', 'tsconfig.core.json']],
   ['typecheck (core tests)', bin('typescript', 'tsc'), ['-p', 'tsconfig.core-tests.json']],
   ['typecheck (tools)', bin('typescript', 'tsc'), ['-p', 'tsconfig.tools.json']],
+  ['typecheck (engine)', bin('typescript', 'tsc'), ['-p', 'engine/tsconfig.json']],
   ['lint', bin('eslint', 'eslint'), ['.']],
   ['test (core, ext)', bin('vitest', 'vitest'), ['run', '--project', 'core', '--project', 'ext']],
   ['test (dom)', bin('vitest', 'vitest'), ['run', '--project', 'dom']],

@@ -4,7 +4,7 @@
  * autofill engine fills outlives the extension that fills it (reloaded, updated, removed). The reference's code stays in
  * the page: the fill under way, and what it does when the person types or presses the page's own Submit (its field
  * progress, its submit tracking), ask the worker, which is gone, and read the extension's version. None of it may throw
- * on the page now (engine/shims/chrome-content.js, engine/shims/runtime.js).
+ * on the page now (engine/src/platform/chrome-content.ts, engine/src/platform/runtime.ts).
  *
  * It reloads the extension, so it runs last (the extension's suite in one worker, files in order); nothing after it
  * leans on the worker it had.
@@ -19,7 +19,7 @@ const FORM = 'https://job-boards.greenhouse.io/affirm/jobs/8011375003';
 const BOARD_API = 'https://boards.greenhouse.io/v1/boards/affirm/education';
 /** The application's own Submit. */
 const SUBMIT = 'button[type="submit"]';
-/** In the engine's world: its site filler (engine/entries/content.js publishes the getter) asks the worker to resolve an
+/** In the engine's world: its site filler (engine/src/entries/content.ts publishes the getter) asks the worker to resolve an
  *  answer (greenhouse/index.js resolveEducationOperation), without a catch, as the reference awaits its asks. */
 const ASK = `(() => {
   const filler = globalThis.__tailoritGetAutofillInstance?.();

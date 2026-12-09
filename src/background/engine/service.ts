@@ -331,7 +331,7 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       ...(job === null ? {} : { jobId: String(job.id) }),
       autofillInfo,
       // 2026-12-08: the application the run fills, so the frame keeps one filler for it as the reference kept one for
-      // the page (entries/content.js fillerFor).
+      // the page (engine/src/driver/keeper.ts createKeeper).
       applicationKey: mode.applicationKey,
     });
     if (!started) {

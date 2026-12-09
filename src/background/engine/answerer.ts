@@ -49,8 +49,8 @@ export interface EngineRule {
   required?: unknown;
   description?: unknown;
   maxLength?: unknown;
-  /** "radio": a checkbox rule whose boxes are all radio buttons (the engine's edit to serializeRuleForRequest,
-   *  engine/build.mjs SOURCE_PATCHES). */
+  /** "radio": a checkbox rule whose boxes are all radio buttons (TailorIT's fix to the reference's
+   *  serializeRuleForRequest, engine/src/fill/methods/answer.ts). */
   inputType?: unknown;
 }
 
@@ -147,8 +147,8 @@ export function kindOf(rule: EngineRule): FieldKind | null {
   const options = optionsOf(rule);
   if (SKIPPED_TYPES.has(type) || type in GROUP_TYPES) return null;
   if (type === 'checkbox') {
-    // One choice: a group of radio buttons a filler sends as a checkbox rule (UltiPro's among others; engine/build.mjs
-    // SOURCE_PATCHES marks it), or Ashby's Yes and No buttons (isYesNoPair).
+    // One choice: a group of radio buttons a filler sends as a checkbox rule (UltiPro's among others; the engine's
+    // serializeRuleForRequest marks it), or Ashby's Yes and No buttons (isYesNoPair).
     if (options.length <= 1) return 'checkbox';
     return text(rule.inputType) === 'radio' || isYesNoPair(options) ? 'radio' : 'checkbox-group';
   }
