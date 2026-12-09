@@ -149,6 +149,29 @@ function pageDescription(rule: EngineRule): string {
     : description.slice(0, 2000);
 }
 
+/** The legend of the US disability self-identification form (OFCCP's CC-305), the question its boxes answer: Workday's
+ *  Self Identify step (the reference's SELF_IDENTIFY_LABEL), iCIMS's and others'. */
+const CC305_LEGEND = 'please check one of the boxes below';
+/** The form's own title, which the planner reads as the disability question (as the Workday adapter names the boxes:
+ *  adapters/workday/application.ts disabilityTitleOf). */
+const DISABILITY_TITLE = 'Voluntary Self-Identification of Disability';
+
+/**
+ * The label a rule is planned under. 2026-12-08 (the owner, on a Workday tenant's Self Identify step, the boxes "Yes, I
+ * have a disability, or have had one in the past", "No, I do not have a disability and have not had one in the past" and
+ * "I do not want to answer": "This is not working on extension (can't select)"): the form's legend names no topic, so
+ * the planner left the boxes for the person, and the reference's fallback, the profile's bare "No" (structured.ts
+ * employmentInfo.disability), matches none of them (its Workday filler ticks a box whose words are the answer's). Planned
+ * under the form's title, the planner answers with the box for the profile's answer, and the answer still goes back
+ * under the rule's own label. Only where at least two boxes speak of a disability: iCIMS asks its veteran question under
+ * the same legend.
+ */
+function plannedLabel(label: string, options: readonly string[]): string {
+  const comparable = label.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+  if (comparable !== CC305_LEGEND) return label;
+  return options.filter((option) => /\bdisabilit(?:y|ies)\b/i.test(option)).length >= 2 ? DISABILITY_TITLE : label;
+}
+
 interface Planned {
   spec: FieldSpec;
   rule: EngineRule;
@@ -169,7 +192,8 @@ function specsOf(rules: readonly EngineRule[], profile: Profile, platform: Platf
     const kind = kindOf(rule);
     const label = text(rule.label).trim();
     if (kind === null || label === '') continue;
-    drafts.push({ rule, block: null, kind, section: { id: 'main' }, label, options: optionsOf(rule) });
+    const options = optionsOf(rule);
+    drafts.push({ rule, block: null, kind, section: { id: 'main' }, label: plannedLabel(label, options), options });
   }
   for (const group of ['education', 'experience'] as const) {
     const children = templates[group];

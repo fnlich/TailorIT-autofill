@@ -98,7 +98,10 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
    - `getGptResults`: the form's rules become the planner's field specs, and the extension's own planner answers them
      from the profile, saved answers and TailorIT's AI (`answerer.ts`). The answers go back as the option texts the
      rules named, in the formats their descriptions ask for (`format.ts`: "+1 United States", the national number,
-     YYYY-MM, digits only).
+     YYYY-MM, digits only). A rule is planned under its own label, but for the disability form's boxes under its
+     legend "Please check one of the boxes below:" (Workday's Self Identify step), planned under the form's title
+     "Voluntary Self-Identification of Disability", which the planner reads as the disability question; the answer
+     still goes back under the legend (2026-12-08).
    - `getAutofillInfo`, `getUserProfile`: the profile in the reference's shape.
    - resume and cover-letter files: from TailorIT through the worker's authenticated client.
    - `resolveAutofillOperation`, `resolveAutofillClientSearchStep`: the site's own search, run by the worker, with a fuzzy

@@ -1013,6 +1013,15 @@ I am currently using auto-mode for all"
 - **Now:** once the extension is gone, the engine in that page calls nothing and throws nothing (engine/README.md, "Shims": `chrome-content.js`, `runtime.js`). An ask of the worker is left unanswered, where it failed, and the code that awaited it stops there. A call to Chrome's extension APIs does nothing. While the extension is there, all of it is as before: an ask a stopped worker drops still fails, and the next one starts the worker again.
 - **Unchanged:** a fill under way when the extension goes stops, as it has since 2026-12-07; reloading the page gives it the extension again.
 
+## 36. Workday's disability boxes left unticked by the autofill engine (the owner, 2026-12-08)
+
+**The owner's words (verbatim):** "This is not working on extension.(can't select) Fix it", with a screenshot of a Workday tenant's Self Identify step: "Please check one of the boxes below:*" over the boxes "Yes, I have a disability, or have had one in the past", "No, I do not have a disability and have not had one in the past" and "I do not want to answer", and a saved copy of the page.
+
+- **What it was:** the autofill engine asks the extension for each field's answer under the field's own label, and this question's label, the form's legend, names no topic. So the extension left the boxes for the person. The engine then fell back on the profile's bare answer ("No", or "Decline to self-identify"), which matches none of the boxes' words, and ticked nothing.
+- **Now:** where a question's legend is "Please check one of the boxes below:" and at least two of its boxes speak of a disability, the extension reads it as the disability question, under the form's own title, as it already did on Workday without the engine. The box for the profile's answer is ticked: Yes, No, or "I do not want to answer" for a profile that declines. A profile with no answer still leaves the boxes to the person.
+- **Unchanged:** the same legend over other boxes (iCIMS's veteran question uses it) stays as it was. The answer comes from the profile alone, never from the AI, as for every EEO question.
+
+## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:
 

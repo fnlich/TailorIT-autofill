@@ -19,6 +19,11 @@
  *   the reference's frame rule matches as text, yet the engine enters neither: a CAPTCHA vendor's frame and LinkedIn's
  *   run no script of the extension (bridge.ts engineMayEnter), so the top frame is the tab's only report;
  * - both resume boxes take the person's resume from TailorIT.
+ * Workday's Self Identify step (fixtures/workday/danafarber-self-identify), 2026-12-08 (the owner: "This is not working on
+ * extension (can't select)"): the reference's Workday filler ticks the disability form's box for the profile's answer
+ * (the golden profile declines: "I do not want to answer"), the worker having planned the boxes under the form's title
+ * (background/engine/answerer.ts plannedLabel). A converted page runs no script, so the page's own state of a box
+ * (aria-checked, which the filler reads) follows its check as Workday's React keeps it.
  * The e2e build runs the engine only where a spec turns it on (storage.session `e2e:engine`, background/index.ts), so
  * the other specs keep testing the extension's own adapters, which fill every frame no reference filler claims.
  */
@@ -35,6 +40,8 @@ const FORM = 'https://job-boards.greenhouse.io/affirm/jobs/8011375003';
 const BOARD_API = 'https://boards.greenhouse.io/v1/boards/affirm/education';
 const LEVER = 'https://jobs.lever.co/thinkahead/19f1f5f1-4d28-4d0d-b047-b3f9b6031091/apply';
 const JOBVITE = 'https://jobs.jobvite.com/sikichcareers/job/oEB1AfwA/apply';
+const WORKDAY_SELF_IDENTIFY = 'https://danafarber.wd5.myworkdayjobs.com/en-US/dana-farbernonrecruit/job/'
+  + 'Boston-Job-Posting-Location/REDACTED-II_JR-8845/apply/autofillWithResume';
 
 const routesOf = (fixture: string) => JSON.parse(readFileSync(resolve(`fixtures/${fixture}.routes.json`), 'utf8')) as RouteMap;
 
@@ -167,6 +174,35 @@ test.describe('the autofill engine (the reference site fillers)', () => {
         .toBe(1);
       expect((await ext.reports(tabId)).map((report) => report.frameId)).toEqual([0]);
       expect(page.url()).toBe(JOBVITE);
+      expect(routeLog.submitted).toEqual([]);
+    });
+
+  test("ticks the box of Workday's disability form for the profile's answer, with the reference filler",
+    async ({ extContext, connected: ext, routeLog }) => {
+      test.setTimeout(120_000);
+      routeLog.serve(routesOf('workday/danafarber-self-identify'));
+      const page = await extContext.newPage();
+      // Workday's React keeps a box's aria-checked with its check; the converted page runs none of it.
+      await page.addInitScript(() => document.addEventListener('change', (event) => {
+        const box = event.target;
+        if (box instanceof HTMLInputElement && box.type === 'checkbox') box.setAttribute('aria-checked', String(box.checked));
+      }, true));
+      await page.goto(WORKDAY_SELF_IDENTIFY);
+      const box = (words: string) => page.locator('fieldset[data-automation-id="disabilityStatus-CheckboxGroup"] '
+        + 'div[role="cell"]').filter({ hasText: words }).locator('input[type="checkbox"]');
+      await expect(box('I do not want to answer')).toBeVisible();
+      const tabId = await ext.fill(page);
+
+      await expect(box('I do not want to answer')).toHaveAttribute('aria-checked', 'true', { timeout: 60_000 });
+      await expect(box('I do not want to answer')).toBeChecked();
+      for (const other of ['Yes, I have a disability', 'No, I do not have a disability']) {
+        await expect(box(other)).not.toBeChecked();
+      }
+      expect((await ext.reports(tabId)).find((report) => report.frameId === 0)?.adapter).toBe('workday');
+
+      await ext.data({ v: 1, type: 'panel/cancel', tabId });
+      await ext.settled(tabId, { timeout: 30_000 });
+      expect(page.url()).toBe(WORKDAY_SELF_IDENTIFY);
       expect(routeLog.submitted).toEqual([]);
     });
 });

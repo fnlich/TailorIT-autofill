@@ -69,3 +69,32 @@ describe('"Do you identify as disabled, or as having a disability?"', () => {
     expect(chosen(withDisability({ kind: 'decline' }))).toBe('I prefer not to answer');
   });
 });
+
+// 2026-12-08 (the owner, on a Workday tenant's Self Identify step: "This is not working on extension (can't select)"):
+// the autofill engine plans the disability form's boxes under the form's title (background/engine/answerer.ts
+// plannedLabel), since its legend names no topic.
+describe('the disability form’s boxes (OFCCP CC-305), as Workday draws them', () => {
+  const BOXES = ['Yes, I have a disability, or have had one in the past',
+    'No, I do not have a disability and have not had one in the past', 'I do not want to answer'];
+  const withDisability = (disability: NonNullable<Profile['eeo']>['disability']): Profile =>
+    ({ ...golden, eeo: { ...golden.eeo, disability } });
+
+  it('are the disability question under the form’s title, the box for the profile’s answer ticked', () => {
+    const boxes = specOf('Voluntary Self-Identification of Disability', 'checkbox-group', { optionLabels: BOXES });
+    const ticked = (profile: Profile) => {
+      const { write, row } = fieldOf(planOf([boxes], { profile }), boxes);
+      expect(row.category).toBe('eeo.disability');
+      return write?.value.kind === 'options' ? write.value.indices : null;
+    };
+    expect(ticked(withDisability({ kind: 'value', value: true }))).toEqual([0]);
+    expect(ticked(withDisability({ kind: 'value', value: false }))).toEqual([1]);
+    expect(ticked(withDisability({ kind: 'decline' }))).toEqual([2]);
+  });
+
+  it('are left for the person under the bare legend, which names no topic', () => {
+    const boxes = specOf('Please check one of the boxes below:', 'checkbox-group', { optionLabels: BOXES });
+    const { write, row } = fieldOf(planOf([boxes], { profile: withDisability({ kind: 'value', value: false }) }), boxes);
+    expect(row.category).not.toBe('eeo.disability');
+    expect(write).toBeUndefined();
+  });
+});

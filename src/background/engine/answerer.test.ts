@@ -154,6 +154,30 @@ describe('getGptResults, answered from TailorIT', () => {
     await expect(answerRules(deps(planner), runOf(), [{ type: 'text', label: 'First Name' }])).rejects
       .toThrow('plan_stale-run');
   });
+
+  // 2026-12-08 (the owner, on a Workday tenant's Self Identify step: "This is not working on extension (can't select)"):
+  // the disability form's legend names no topic, so its boxes are planned under the form's title, and the answer goes
+  // back under the legend, the rule's own label, where the reference's Workday filler reads it.
+  it("plans the disability form's boxes under its title, and answers them under their legend", async () => {
+    const boxes = ['Yes, I have a disability, or have had one in the past',
+      'No, I do not have a disability and have not had one in the past', 'I do not want to answer'];
+    const { planner, requests } = fakePlanner({
+      'Voluntary Self-Identification of Disability': { kind: 'options', indices: [1], cleanLabels: ['no'] },
+    });
+    const answered = await answerRules(deps(planner), { ...runOf(), platform: 'workday' },
+      [{ type: 'checkbox', label: 'Please check one of the boxes below:', options: boxes, required: true }]);
+    expect(requests[0]!.specs.map((spec) => [spec.label, spec.kind])).toEqual([
+      ['Voluntary Self-Identification of Disability', 'checkbox-group']]);
+    expect(answered.fill_data_list).toEqual([{ name: 'Please check one of the boxes below:', value: [boxes[1]] }]);
+  });
+
+  it('keeps the legend where its boxes are not the disability answers (iCIMS asks its veteran question under it)', async () => {
+    const { planner, requests } = fakePlanner({});
+    await answerRules(deps(planner), { ...runOf(), platform: 'icims' }, [{ type: 'radio',
+      label: 'Please check one of the boxes below:', options: ['I identify as one or more of the classifications of '
+        + 'protected veteran listed above', 'I am not a protected veteran', "I don't wish to answer"] }]);
+    expect(requests[0]!.specs.map((spec) => spec.label)).toEqual(['Please check one of the boxes below:']);
+  });
 });
 
 describe("an engine run's frame report", () => {
