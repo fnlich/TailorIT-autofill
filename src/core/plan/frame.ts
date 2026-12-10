@@ -72,6 +72,18 @@
  *   aiEditableField; never in a dry run, a profile-only run, or with settings.llm.drafts off). A request with
  *   PlanInput.rewrite plans that one field: its draft is asked with what it holds now (unless that names a sensitive
  *   answer or a contact detail: drafts.ts rewriteItemOf), and written over it once in.
+ * - 2026-12-09 (the owner's D1 and D1b, "TailorIT's AI decides the expected-salary figure"; "pay goes to the AI only
+ *   once v20 is accepted"): where the person allows it (PlanInput.payToAi, AI answers on with the `all` scope, the AI
+ *   allowed for the frame, no dry run), an expected salary is asked of TailorIT's AI whatever the profile holds, with
+ *   its pay context (answers.ts AnswerItem.pay: the target range, the years of experience from the work history, the
+ *   posted range and required years, the setting, the field's period and currency), and waits for it with nothing
+ *   written. Its figure is bound by D1 and written in the box's shape (resolver/pay.ts payAnswerText: into the posted
+ *   range while the person keeps within it, else into the target range), the llm-answer origin kept; a band list takes
+ *   the AI's band unless it lies wholly outside those bounds, then the band holding the bound it passed (bandPassed).
+ *   Without the AI, or when it gives no figure, the profile's minimum clamped the same way (values.ts), else the lead's
+ *   L1: the posted minimum while the person keeps within the posted range. A text box asking a range or one of its
+ *   ends keeps the profile's own range; one with nothing to place a figure by in its currency is asked by its words
+ *   alone, as before, and that answer's one figure is bound by D1 too. Current pay is never asked (D13).
  * - Save my answer (T6-1): `savable` names the planned fields whose answer the person may save, so the frame offers
  *   Save my answer on those only: a class whose saved answers are not 'never', a kind a saved answer can fill, and a
  *   question the classify screen lets through. Every other planned field, and any field no plan named, offers none.
@@ -106,7 +118,7 @@ import { NOTE_REASONS, type Choice } from '../resolver/candidate';
 import { phoneShownNationally } from '../resolver/format';
 import { classifiable, classifyItemOf, judgeClassification, SCREENED, screenForClassify, type ClassifyItem,
   type LlmClassification } from '../resolver/classify';
-import { namesAnotherPerson } from '../resolver/classifyRules';
+import { namesAnotherPerson, SIGNATURE_CONTEXT, typedNameAsSignature } from '../resolver/classifyRules';
 import { actionFor, classifyField, resolveField, type FieldClassification, type ResolvedField, type Shaped } from
   '../resolver/resolve';
 import { planRepeatables } from '../steps/blocks';
@@ -121,6 +133,14 @@ import { intendedDecline } from '../matcher/intended';
 import type { Match, MatchFlag, Resolution } from '../types/match';
 import type { UntrustedText, VisibleText } from '../types/text';
 import { CLASS_POLICIES, GUESS_ONLY_CATEGORIES, policyClassOf } from '../resolver/categories';
+import {
+  convertPay, isPayPeriod, PAY_YEARS_MAX, payAnswerText, payAskOf, payBasisOf, payBoundsOf, payFrameOf,
+  type AnyPayPeriod, type PayContext, type PayFit, type PayFrame, type PlacedPay, type PostedPay,
+} from '../resolver/pay';
+import { yearsOfExperience } from '../resolver/values';
+import { parseRange } from '../matcher/range';
+import type { AutofillPayContext, AutofillPayRange } from '../../contract/tailorit';
+import type { Salary } from '../types/profile';
 import { basisPickContradicts, postingCountryOf, type LegalContext } from '../resolver/policy';
 import { RESUME_MIME_TYPES, uploadName, withCoverLetter } from '../profile/canonicalize';
 import { answerItemOf, answerRefusal, answerText, answerWaitsForOptions, type AnswerItem, type AnswerVerdict }
@@ -132,7 +152,8 @@ import {
 } from './conditional';
 import { settleDeclineBoxes } from './eeoDeclineBox';
 import {
-  aiEditableField, draftItemOf, draftRefusal, rewriteItemOf, type DraftContext, type DraftItem, type DraftVerdict,
+  aiEditableField, draftItemOf, draftRefusal, draftText, rewriteItemOf, type DraftContext, type DraftItem,
+  type DraftVerdict,
 } from './drafts';
 import type { CacheCandidate, CoverLetterState, PlanInput, PlanOutput } from './types';
 
@@ -775,9 +796,12 @@ interface FieldPlan {
 function planDraft(spec: FieldSpec, resolution: Resolution, verdict: DraftVerdict, ctx: FieldPlanContext): FieldPlan {
   const { category } = resolution;
   if (verdict.text === null) return { row: rowWithout(spec, category, 'flagged', verdict.why, 0) };
-  const refusal = draftRefusal(spec, verdict.text);
+  // 2026-12-09 (D3): a one-line box's draft on one line (drafts.ts draftText); past the box's cap it is refused, never
+  // cut.
+  const text = draftText(spec, verdict.text);
+  const refusal = draftRefusal(spec, text);
   if (refusal !== null) return { row: rowWithout(spec, category, 'flagged', refusal, 0) };
-  const write: PlannedWrite = { key: spec.key, value: { kind: 'text', text: verdict.text },
+  const write: PlannedWrite = { key: spec.key, value: { kind: 'text', text },
     origin: { provenance: 'llm-draft', taskId: verdict.taskId, confirmedByUser: false }, match: NOT_APPLICABLE };
   const guarded = guardWrite(write, { spec, category }, ctx.guard);
   if (!guarded.ok) {
@@ -1092,6 +1116,156 @@ function streetWhereSplit(classified: ReadonlyArray<{ spec: FieldSpec; classific
   });
 }
 
+/**
+ * 2026-12-09 (D5: "the 'Please type your full name.' box it reveals gets the profile's full legal name …, in the same
+ * run"; the adp-esign study's FX6): a "type your full name" box in a section that also holds a field naming a signature
+ * or an attestation (its label or its options: ADP's self-attestation box "Yes, I agree to sign electronically.", under
+ * "Self Attestation is required.") is the signature typed (classifyRules typedNameAsSignature), where nothing else
+ * classified it. Every other classification stands.
+ */
+function nameBesideSignature(classified: ReadonlyArray<{ spec: FieldSpec; classification: FieldClassification }>):
+  Array<{ spec: FieldSpec; classification: FieldClassification }> {
+  // Only a box of text nothing else classified, whose label asks a name typed, is read again.
+  const open = (field: { spec: FieldSpec; classification: FieldClassification }) => {
+    const category = categoryOf(field.classification);
+    return (field.spec.kind === 'text' || field.spec.kind === 'textarea') && TYPED_NAME_HINT.test(field.spec.label)
+      && (field.classification.by === 'none' || category === 'unknown' || category === 'identity.fullName');
+  };
+  if (!classified.some(open)) return [...classified];
+  // A field signs: a signature among its consent kinds, or its words (a box's options too) name a signature, signing
+  // electronically or an attestation.
+  const signs = ({ spec, classification }: { spec: FieldSpec; classification: FieldClassification }) => {
+    const kinds = classification.by === 'rules' ? classification.rules.consentKinds ?? [] : [];
+    if (kinds.includes('consent.signature')) return true;
+    const options = spec.options === 'lazy' || !SIGNING_KINDS.has(spec.kind) || spec.options.length > SIGNING_OPTIONS
+      ? [] : spec.options.map((option) => option.label);
+    return [spec.label, ...options].some((text) => SIGNATURE_CONTEXT.test(normalizeLabel(text)));
+  };
+  const signed = new Set(classified.filter(signs).map((field) => sectionKey(field.spec.section)));
+  return classified.map((field) => {
+    if (!open(field) || !signed.has(sectionKey(field.spec.section))) return field;
+    const signature = typedNameAsSignature(field.spec);
+    return signature === null ? field : { ...field, classification: { by: 'rules', rules: signature } };
+  });
+}
+
+/** D5: a label that may ask a name typed ("Please type your full name."), before the rules read it. */
+const TYPED_NAME_HINT = /\b(?:type|enter|write|print)\b[\s\S]*?\bname\b/i;
+/** D5: the kinds whose options a signing field's words may be in (ADP's box: "Yes, I agree to sign electronically."
+ *  under "Self Attestation is required."), and how many of them are read at most. */
+const SIGNING_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kind']>(['checkbox', 'radio',
+  'checkbox-group']);
+const SIGNING_OPTIONS = 10;
+
+/**
+ * 2026-12-09 (D6: "Pay basis (Annually/Hourly): the profile's period, else the posting's, else Annually; the amount is
+ * written in that basis"): the period each section's one pay basis control takes (resolver/pay.ts payBasisOf, as
+ * values.ts payPeriodValue chooses it), so the section's amount is written in it. A section with two such controls has
+ * none.
+ */
+function payBasesOf(classified: ReadonlyArray<{ spec: FieldSpec; classification: FieldClassification }>,
+  profile: PlanInput['profile'], posted: AnyPayPeriod | null | undefined): Map<string, AnyPayPeriod> {
+  const salary = profile.preferences.expectedSalary;
+  const own = salary?.kind === 'value' ? salary.value.period : undefined;
+  const controls = new Map<string, FieldSpec[]>();
+  for (const { spec, classification } of classified) {
+    if (categoryOf(classification) !== 'salary.period') continue;
+    const at = sectionKey(spec.section);
+    controls.set(at, [...(controls.get(at) ?? []), spec]);
+  }
+  const bases = new Map<string, AnyPayPeriod>();
+  for (const [at, specs] of controls) {
+    const basis = specs.length === 1 ? payBasisOf(specs[0]!, own, posted) : null;
+    if (basis !== null) bases.set(at, basis.period);
+  }
+  return bases;
+}
+
+// ── 2026-12-09 (the owner's D1: "TailorIT's AI decides the expected-salary figure") ──
+
+/** The boxes an expected salary's text is typed into (a range question's two ends are written from the profile's own
+ *  range: the AI gives one figure). */
+const PAY_TEXT_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kind']>(['text', 'textarea']);
+
+/** A posted pay as the pay context names it (the contract's AutofillPayRange); null with no amount, or in a period no
+ *  figure converts from (every two weeks). */
+function postedRangeOf(posted: PostedPay | undefined): AutofillPayRange | null {
+  if (posted === undefined || posted.period === 'other') return null;
+  const amount = (value: number | null) => (value !== null && Number.isFinite(value) && value > 0 ? value : null);
+  const [min, max] = [amount(posted.min), amount(posted.max)];
+  if (min === null && max === null) return null;
+  const [lo, hi] = min !== null && max !== null && min > max ? [max, min] : [min, max];
+  const currency = posted.currency !== null && /^[A-Z]{3}$/.test(posted.currency) ? posted.currency : null;
+  return { min: lo, max: hi, period: posted.period, currency };
+}
+
+/**
+ * 2026-12-09 (the owner's D1: "It receives the profile's target range (min, max, period, currency), the person's
+ * experience (years from the profile's work history, and the job level), the job's posted range (min, max, period,
+ * currency) and required years of experience when known, and the 'keep within the posted range' setting"): an expected
+ * salary's pay context (the contract's AutofillPayContext), for the field's period and currency (`frame`, pay.ts
+ * payFrameOf): the profile's target range; the years of experience from its work history (to a tenth); the job's
+ * posted range (the lookup's) and required years; the setting; the field's period and currency. No level: TailorIT
+ * reads the levels the person's job preferences look for. Null when there is nothing to place a figure by in the
+ * field's currency (neither a target nor a posted range in it, never converted), or the field asks per a period no
+ * figure converts into (every two weeks): the question is then asked as before, by its words alone.
+ */
+function payContextOf(frame: PayFrame, target: Salary | undefined, posting: NonNullable<PlanInput['posting']>,
+  person: { years: number | null; keepWithinPosted: boolean }): AutofillPayContext | null {
+  if (frame.period === 'other') return null;
+  const own: AutofillPayRange | null = target !== undefined && target.min > 0 && /^[A-Z]{3}$/.test(target.currency)
+    ? { min: target.min, max: target.max !== undefined && target.max >= target.min ? target.max : null,
+      period: target.period, currency: target.currency } : null;
+  const posted = postedRangeOf(posting.pay);
+  const inCurrency = (range: AutofillPayRange | null) => range !== null
+    && (frame.currency === null || range.currency === null || range.currency === frame.currency);
+  if (!inCurrency(own) && !inCurrency(posted)) return null;
+  const required = posting.minYears;
+  return {
+    target: own,
+    experienceYears: person.years === null ? null
+      : Math.min(Math.round(person.years * 10) / 10, PAY_YEARS_MAX),
+    posted,
+    requiredYears: required !== undefined && Number.isInteger(required) && required >= 0
+      && required <= PAY_YEARS_MAX ? required : null,
+    keepWithinPosted: person.keepWithinPosted,
+    fieldPeriod: frame.period,
+    fieldCurrency: frame.currency,
+  };
+}
+
+/**
+ * 2026-12-09 (D1, wave 2: "A choice item (a band list) gets the AI's option, then checked against the clamp: if that
+ * band lies wholly outside the clamp range, take the band B's range matcher picks for the clamped figure"): the figure
+ * a band TailorIT's AI chose is moved to, the bound of D1's range it lies wholly above or below (pay.ts payBoundsOf: the
+ * posted range while the person keeps within it, else the target range), in the field's period and currency; null
+ * when the band may stand: inside the range or across a bound of it, no range known, or a band that cannot be read in
+ * the field's terms (no amounts, another currency, a period no figure converts in).
+ */
+function bandPassed(spec: FieldSpec, index: number, frame: PayFrame, fit: PayFit): PlacedPay | null {
+  const currency = frame.currency ?? fit.target?.currency ?? fit.posted?.currency ?? null;
+  if (spec.options === 'lazy' || currency === null || !isPayPeriod(frame.period)) return null;
+  const period = frame.period;
+  const option = spec.options.find((candidate) => candidate.index === index);
+  const band = option === undefined ? null : parseRange(cutInjected(option.label).clean);
+  if (band === null || (band.currency !== null && band.currency !== currency)) return null;
+  const unit = band.unit ?? period;
+  if (!isPayPeriod(unit)) return null;
+  const inPeriod = (amount: number) => (Number.isFinite(amount) ? convertPay(amount, unit, period) : amount);
+  const [lo, hi] = [inPeriod(band.lo), inPeriod(band.hi)];
+  const bounds = payBoundsOf(period, currency, fit);
+  if (lo === null || hi === null || bounds === null) return null;
+  if (bounds.hi !== null && (lo > bounds.hi || (lo === bounds.hi && band.loOpen))) {
+    return { amount: bounds.hi, period, currency };
+  }
+  if (bounds.lo !== null && (hi < bounds.lo || (hi === bounds.lo && band.hiOpen))) {
+    return { amount: bounds.lo, period, currency };
+  }
+  return null;
+}
+
+// ── end D1 ──
+
 /** The settings with every LLM step off: a run that fills from the profile only. */
 function withoutAi(settings: PlanInput['settings']): PlanInput['settings'] {
   return { ...settings, llm: { ...settings.llm, tiebreak: false, classify: false, drafts: false, answers: false } };
@@ -1261,8 +1435,9 @@ export function planFrame(asked: PlanInput): PlanOutput {
   const wanted = input.planKeys === undefined ? null : new Set<string>(input.planKeys);
   // jr6 RULES R3 (ICIMS-19): a "Please specify" list right after a referral source is its detail; (U-11) a "Middle" box
   // between the first and last names is the middle name.
-  const classified = middleBesideNames(referralDetailAfterSource(streetWhereSplit(input.specs.map((spec) => ({ spec,
-    classification: classifyField(spec, input.vocab) })))));
+  // 2026-12-09 (D5): a "type your full name" box beside a signature or an attestation is the signature typed.
+  const classified = nameBesideSignature(middleBesideNames(referralDetailAfterSource(streetWhereSplit(input.specs
+    .map((spec) => ({ spec, classification: classifyField(spec, input.vocab) }))))));
   // A phone number is written without its country code when the section has its own control for the code.
   const phoneCountrySections = new Set(classified
     .filter((field) => categoryOf(field.classification) === 'contact.phoneCountry')
@@ -1276,10 +1451,24 @@ export function planFrame(asked: PlanInput): PlanOutput {
   const specs = chosen.map((field) => field.spec);
   const posting = input.posting ?? {};
   const postingCountry = posting.location === undefined ? undefined : postingCountryOf(posting.location, input.vocab);
+  // 2026-12-09 (D1, D6): what a pay answer reads: the job's posted pay, the person's "Keep within the job's posted
+  // salary range", and each section's pay basis (payBasesOf), the amount written in it.
+  const payBases = payBasesOf(classified, profile, posting.pay?.period);
+  // Wave 2 (D6): the posting's country as the lookup names it, before the one its location names.
+  const payCountry = posting.countryCode ?? postingCountry;
+  const payOf = (spec: FieldSpec): PayContext => {
+    const basis = payBases.get(sectionKey(spec.section));
+    return { ...(posting.pay !== undefined ? { posted: posting.pay } : {}),
+      ...(input.keepWithinPosted === true ? { keepWithinPosted: true } : {}),
+      ...(basis !== undefined ? { basis } : {}),
+      ...(posting.countryCode !== undefined ? { postingCountry: posting.countryCode } : {}) };
+  };
   // The run used no AI at all only in a profile-only frame of a run that asked none before (PlanInput.aiUsed): an "I
   // did not use AI" attestation is then true, and ticked (the owner's decision of 2026-11-01).
   const aiFree = aiOff && asked.aiUsed !== true;
-  const resolveWith = (spec: FieldSpec, classification: FieldClassification) => resolveField(spec, {
+  /** `also` (2026-12-09, D1 wave 2): what a pay field is resolved with besides the plan's pay context (a figure placed
+   *  for it, or L1's posted minimum). */
+  const resolveWith = (spec: FieldSpec, classification: FieldClassification, also: PayContext = {}) => resolveField(spec, {
     profile, sensitiveState: input.sensitiveState, savedAnswers: input.savedAnswers, settings: input.settings, aiFree,
     vocab: input.vocab, now: input.now, separatePhoneCountry: phoneCountrySections.has(sectionKey(spec.section)),
     ...(input.company !== undefined ? { company: input.company } : {}),
@@ -1290,6 +1479,7 @@ export function planFrame(asked: PlanInput): PlanOutput {
     ...(currentBoxSections.has(sectionKey(spec.section)) ? { currentBox: true } : {}),
     ...(postingCountry !== undefined ? { postingCountry } : {}),
     ...(posting.company !== undefined && posting.company.trim() !== '' ? { postingCompany: posting.company } : {}),
+    pay: { ...payOf(spec), ...also },
   }, classification);
   // Only a field that could be written asks for the sensitive part or the LLM: never a honeypot, a disabled control or
   // a field no visible label names (checkHoneypot).
@@ -1377,6 +1567,101 @@ export function planFrame(asked: PlanInput): PlanOutput {
     const above = antecedentOf(spec, input.specs);
     return above === null ? null : answerWords(above, writing.get(above.key));
   };
+  // ── 2026-12-09 (the owner's D1 and D1b: "TailorIT's AI decides the expected-salary figure"; "pay goes to the AI only
+  // once v20 is accepted") ──
+  /** The person allows TailorIT's AI to decide an expected salary with its pay context: the notice that says so
+   *  accepted (PlanInput.payToAi), AI answers on with the `all` scope, the AI allowed for the frame, no dry run. */
+  const payAi = input.payToAi === true && answerAll && answering && !aiOff;
+  const expected = profile.preferences.expectedSalary;
+  const target = expected?.kind === 'value' ? expected.value : undefined;
+  /** What D1 clamps the AI's figure by: the target range, the posted pay and "Keep within the job's posted salary
+   *  range". */
+  const payFit: PayFit = { ...(target !== undefined ? { target } : {}),
+    ...(posting.pay !== undefined ? { posted: posting.pay } : {}),
+    ...(input.keepWithinPosted === true ? { keepWithinPosted: true } : {}) };
+  /** The period and currency a pay field asks its figure in (D6). */
+  const payFrameFor = (spec: FieldSpec): PayFrame => payFrameOf(spec, target, { ...payOf(spec),
+    ...(payCountry !== undefined ? { postingCountry: payCountry } : {}) }, profile.address?.country);
+  /** The pay context an expected salary's figure is placed by (payContextOf), at most once a field. */
+  const payContextFor = (frame: PayFrame): AutofillPayContext | null => payContextOf(frame, target, posting,
+    { years: yearsOfExperience(profile.experience, input.now), keepWithinPosted: input.keepWithinPosted === true });
+  /** The lead's L1: an expected salary planned as the posted minimum, where that writes. */
+  const postedMinimumPlan = (spec: FieldSpec, at: number): FieldPlan | null => {
+    if (input.keepWithinPosted !== true || posting.pay === undefined) return null;
+    const planned = planField(spec, resolveWith(spec, decided[at]!, { postedMinimum: true }), ctx);
+    return planned.write === undefined ? null : planned;
+  };
+  /** An expected salary no AI answer fills (the AI not allowed, not asked, or not answering): the profile's figure (D1:
+   *  "the profile minimum, clamped the same way"), else L1's posted minimum, else `left`. */
+  const payFallback = (spec: FieldSpec, at: number, standing: FieldPlan, left: FieldPlan = standing): FieldPlan => {
+    if (standing.write !== undefined || standing.asked !== undefined || standing.row.status === 'blocked') return standing;
+    return postedMinimumPlan(spec, at) ?? left;
+  };
+  /** An expected salary planned with TailorIT's AI's answer: a text's figure bound by D1 and written in the box's shape
+   *  (pay.ts payAnswerText), the llm-answer origin kept; a band the AI chose, unless it lies wholly outside D1's bounds,
+   *  then the band holding the bound it passed (the range matcher: bandPassed). Else why it gives no figure. A text
+   *  with no one figure in it: asked with the pay context (`placed`: TailorIT keeps only one plain number there), none;
+   *  asked by its words alone, written as before (a range, or words, which that scope may answer). */
+  const payAnswerOf = (spec: FieldSpec, at: number, standing: FieldPlan, verdict: AnswerVerdict, placed: boolean):
+    FieldPlan | ReasonCode => {
+    if (verdict.kind === 'none') return verdict.why;
+    const { resolution } = resolved[at]!;
+    const frame = payFrameFor(spec);
+    const written = (planned: FieldPlan): FieldPlan | ReasonCode => (planned.write === undefined ? planned.row.reason
+      : planned);
+    if (verdict.kind === 'text') {
+      const text = payAnswerText(spec, verdict.text, { ...payFit, basis: frame.period,
+        ...(frame.currency !== null ? { currency: frame.currency } : {}) });
+      if (text === null) {
+        return placed ? 'llm-invalid-output' : written(planAnswer(spec, resolution, standing.row, verdict, ctx));
+      }
+      return written(planAnswer(spec, resolution, standing.row, { ...verdict, text }, ctx));
+    }
+    const passed = bandPassed(spec, verdict.index, frame, payFit);
+    if (passed === null) return written(planAnswer(spec, resolution, standing.row, verdict, ctx));
+    return written(planField(spec, resolveWith(spec, decided[at]!, { placed: passed }), ctx));
+  };
+  /** An expected salary with an AI answer in: that answer (payAnswerOf), else the fallback (an optional question the
+   *  AI had nothing for stays skipped, as planAnswer leaves it). */
+  const payAnswered = (spec: FieldSpec, at: number, standing: FieldPlan, verdict: AnswerVerdict, placed: boolean):
+    FieldPlan => {
+    const answered = payAnswerOf(spec, at, standing, verdict, placed);
+    if (typeof answered !== 'string') return answered;
+    const left: FieldPlan = { row: standing.row.status === 'skipped' && QUIET_GAPS.has(answered) ? standing.row
+      : rowWithout(spec, resolved[at]!.resolution.category, 'flagged', answered, 0) };
+    return payFallback(spec, at, standing, left);
+  };
+  /**
+   * An expected salary whose figure TailorIT's AI decides (payAi), with its pay context: asked whatever the profile
+   * holds, its field waiting with nothing written until the answer is in (the profile's figure is the fallback, never
+   * written first: a field once written is no longer waited for). Null where the AI does not decide it here: a text
+   * box asking a range or one of its ends while the profile holds a range (written from that range: the AI gives one
+   * figure), a field with nothing to place a figure by in its currency (no target, no posted range: asked as before,
+   * by its words alone), or one the `all` scope's screens keep from the AI.
+   */
+  const planPayByAi = (spec: FieldSpec, at: number, standing: FieldPlan, canWrite: boolean): FieldPlan | null => {
+    // A person who declined to name an expected salary keeps that answer: no figure is placed for them.
+    if (expected?.kind === 'decline' || standing.asked !== undefined || standing.row.status === 'blocked') return null;
+    if (target !== undefined && PAY_TEXT_KINDS.has(spec.kind) && payAskOf(spec).part !== 'single') return null;
+    const context = payContextFor(payFrameFor(spec));
+    if (context === null) return null;
+    const item = answerItemOf(spec, decided[at]!, resolved[at]!.resolution, standing.row, canWrite, draftContext, true,
+      context);
+    if (item === null) return null;
+    const verdict = input.ai?.answers?.get(spec.key);
+    // An answer asked with the question's category (one round) went without its pay context: asked again with it.
+    if (verdict !== undefined && verdict.oneRound === undefined) return payAnswered(spec, at, standing, verdict, true);
+    answers.push(item);
+    return { row: standing.write === undefined ? standing.row
+      : rowWithout(spec, resolved[at]!.resolution.category, 'flagged', 'llm-unavailable', 0) };
+  };
+  /** A question only the AI could answer, in a profile-only frame: ai-off-for-posting; an expected salary there takes
+   *  L1's posted minimum first ("the AI not allowed"). */
+  const payOrOff = (spec: FieldSpec, at: number, standing: FieldPlan, pay: boolean): FieldPlan => {
+    const off: FieldPlan = { ...standing, row: offAi(standing.row) };
+    return pay ? payFallback(spec, at, standing, off) : off;
+  };
+  // ── end D1 ──
   const planOne = (spec: FieldSpec, at: number) => {
     const field = resolved[at]!;
     const classification = decided[at]!;
@@ -1459,9 +1744,17 @@ export function planFrame(asked: PlanInput): PlanOutput {
       }
       return { spec, ...standing };
     }
+    // 2026-12-09 (the owner's D1): an expected salary's figure is TailorIT's AI's where the person allows it
+    // (planPayByAi); without the AI, the profile's figure or L1's posted minimum (payFallback), and an AI answer asked
+    // by the question's words alone is bound by D1 (payAnswered).
+    const pay = field.resolution.category === 'salary.expected';
+    if (pay && payAi) {
+      const byAi = planPayByAi(spec, at, standing, canWrite);
+      if (byAi !== null) return { spec, ...byAi };
+    }
     const wouldAnswer = answering || (aiOff && wantedLlm.answers && !input.dryRun);
     if (!wouldAnswer || standing.write !== undefined || standing.asked !== undefined || classifying.has(spec.key)) {
-      return { spec, ...standing };
+      return { spec, ...(pay ? payFallback(spec, at, standing) : standing) };
     }
     const question = answerItemOf(spec, classification, field.resolution, standing.row, canWrite, draftContext,
       answerAll);
@@ -1469,13 +1762,13 @@ export function planFrame(asked: PlanInput): PlanOutput {
       // A lazy list it would answer: read first, asked at the next pass with its options (the Phase E review, M7).
       if (!answerWaitsForOptions(spec, classification, field.resolution, standing.row, canWrite, draftContext,
         answerAll)) {
-        return { spec, ...standing };
+        return { spec, ...(pay ? payFallback(spec, at, standing) : standing) };
       }
-      if (aiOff) return { spec, ...standing, row: offAi(standing.row) };
+      if (aiOff) return { spec, ...payOrOff(spec, at, standing, pay) };
       return { spec, ...standing, row: rowWithout(spec, field.resolution.category, 'flagged', 'waiting-for-options',
         standing.row.confidence) };
     }
-    if (aiOff) return { spec, ...standing, row: offAi(standing.row) };
+    if (aiOff) return { spec, ...payOrOff(spec, at, standing, pay) };
     const verdict = input.ai?.answers?.get(spec.key);
     // v5 p2-stream (one round): an answer asked with the question's category is used only where that category leaves
     // the question to the AI under the scope it was asked in: never for a category the profile fills (its value, or
@@ -1484,6 +1777,7 @@ export function planFrame(asked: PlanInput): PlanOutput {
     const usable = asked === undefined || (asked === question.scope
       && !(classification.by === 'llm' && classification.llm.kind === 'category'));
     if (verdict !== undefined && usable) {
+      if (pay) return { spec, ...payAnswered(spec, at, standing, verdict, false) };
       return { spec, ...planAnswer(spec, field.resolution, standing.row, verdict, ctx) };
     }
     answers.push(question);

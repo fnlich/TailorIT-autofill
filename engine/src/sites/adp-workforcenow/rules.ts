@@ -87,13 +87,20 @@ async function extractSelfAttestationRules() {
       const attestationLabel = attestationContainer.querySelector("h3")?.textContent?.trim() || "Self Attestation";
       const optionLabel = checkboxLabel?.textContent?.trim() || "Yes, I agree to sign electronically.";
       const isRequired = attestationCheckbox.getAttribute("aria-required") === "true" || attestationCheckbox.hasAttribute("required") || !!attestationContainer.querySelector(".self-review-signature-required");
+      // 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"): the box is answered now (index.ts getAnswerRules),
+      // so it carries what the person attests, the page's message, by which the worker's consent rules decide it (an
+      // employer's "I did not use AI" stays unticked in a run that used AI).
+      const attestationMessage = readAttestationMessage(attestationContainer.querySelector(".self-review-content-attestationMessage"));
       rules.push({
         type: FIELD_TYPE.CHECKBOX,
         label: attestationLabel,
         required: isRequired,
         $label: checkboxLabel || attestationCheckbox,
         $checkboxs: [attestationCheckbox],
-        options: [optionLabel]
+        options: [optionLabel],
+        ...(attestationMessage ? {
+          description: attestationMessage
+        } : {})
       });
     }
   }
@@ -113,6 +120,14 @@ async function extractSelfAttestationRules() {
     });
   }
   return rules;
+}
+/** The self-attestation's message as one line of text (its paragraphs are <br>s), at most the 2000 characters the
+ *  worker reads of a description; '' where the page draws none. */
+function readAttestationMessage(messageElement) {
+  if (!messageElement) return "";
+  const messageClone = messageElement.cloneNode(true);
+  messageClone.querySelectorAll("br").forEach(lineBreak => lineBreak.replaceWith(" "));
+  return (messageClone.textContent || "").replace(/\s+/g, " ").trim().slice(0, 2000);
 }
 async function extractFieldRule(fieldContainer, labelSelector) {
   const labelElement = fieldContainer.querySelector(labelSelector);
@@ -567,19 +582,33 @@ async function extractSalaryRules(questionContainer) {
   if (!salaryControls) return null;
   const currencyControl = salaryControls.currency.shadowRoot?.querySelector('[role="combobox"], input, button') || salaryControls.currency.querySelector("input, .MDFSelectBox__control") || salaryControls.currency;
   const currencyOptionElements = await getSelectOptionsElement(currencyControl);
-  return [{
-    type: getAdpQuestionTextFieldType(salaryControls.amountLabel),
-    label: salaryControls.amountLabel,
+  // 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"; the owner: "currency type is not applied automatically
+  // on adp ... fix it too"): the block's pay basis is a field the worker answers (salary.ts getAdpSalaryControls), and
+  // the block is filled in the order ADP checks it: the pay basis, the currency, then the amount, which ADP refuses
+  // while no currency is chosen (its emptyCurrencyField).
+  const firstBasisButton = salaryControls.basis?.querySelector("sdf-radio-button");
+  const basisRules = salaryControls.basis ? [{
+    type: FIELD_TYPE.RADIOGROUP,
+    label: salaryControls.basisLabel,
     required: salaryControls.required,
     $label: salaryControls.label,
-    $input: salaryControls.amount
-  }, {
+    $input: firstBasisButton?.querySelector("input[type='radio']") || firstBasisButton,
+    $radioParent: salaryControls.basis,
+    options: salaryControls.basisOptions
+  }] : [];
+  return [...basisRules, {
     type: FIELD_TYPE.SELECT,
     label: salaryControls.currencyLabel,
     required: salaryControls.required || salaryControls.currency.hasAttribute("required") || salaryControls.currency.getAttribute("aria-required") === "true",
     $label: salaryControls.label,
     $input: salaryControls.currency,
     options: (currencyOptionElements || []).map(getOptionText).filter(Boolean)
+  }, {
+    type: getAdpQuestionTextFieldType(salaryControls.amountLabel),
+    label: salaryControls.amountLabel,
+    required: salaryControls.required,
+    $label: salaryControls.label,
+    $input: salaryControls.amount
   }];
 }
 async function extractQuestionRules() {

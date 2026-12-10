@@ -44,7 +44,13 @@
  * - Answers: a plan that asks for drafts or answers sends them with the same job context (the posting text the frame
  *   read, the lookup's company and title, the resume the run attaches). Every plan reads the run's lookup for the
  *   posting's company and location ("Have you worked here before?", interpretation 1's country), from the worker's
- *   memory: the lookup never reaches the frame.
+ *   memory: the lookup never reaches the frame. 2026-12-09 (the owner's D1, D6): and its posted pay (the lookup's
+ *   structured job.pay, else its display text read by core/resolver/pay.ts parsePostedPay: postingOf), the years of
+ *   experience it requires and its country, with the person's "Keep within the job's posted salary range"
+ *   (settings.salary.withinPostedRange): an expected pay is clamped into that range, and a currency or a pay basis the
+ *   profile does not name takes the posting's. Wave 2 (D1, D1b): once the person accepted the notice that says what a
+ *   pay question gives TailorIT's AI (PlannerDeps.payToAiAllowed, the notice's version 20), the plan lets that AI
+ *   decide an expected salary's figure with its pay context (PlanInput.payToAi); before, never.
  * - Profile only: a request that says its run fills from the profile only (plan/request's noAi) is planned with no LLM
  *   step, and so are its fields when they are planned again; nothing is asked of TailorIT's AI. The first such request
  *   marks the run (in memory, by its memo), so its later plans and polls, those of keys asked before the mark included,
@@ -86,7 +92,8 @@
  *   dry run, a profile-only run, or with AI-written answers off: the same screens as any plan's.
  */
 import type { z } from 'zod';
-import type { PlanAsk, PlanOutput, PlanSensitiveState } from '../core/plan/types';
+import type { AutofillLookupResponse } from '../contract/tailorit';
+import type { PlanAsk, PlanInput, PlanOutput, PlanSensitiveState } from '../core/plan/types';
 import { withResumeSummaries, type ResumeRole } from '../core/profile/resume-summaries';
 import type { RepeatableAnswer } from '../core/steps/blocks';
 import type { BaseKey, FieldKey, FieldSpec } from '../core/types/field';
@@ -112,6 +119,8 @@ import type { WorkerPlatform } from '../platform/types';
 import { canaryWords, profileIndex } from '../core/guard/canary';
 import { checkHoneypot } from '../core/guard/honeypot';
 import type { Profile } from '../core/types/profile';
+import type { Settings } from '../core/types/settings';
+import { parsePostedPay } from '../core/resolver/pay';
 import type { Platform } from '../core/enums';
 import type { SubmittedAnswer } from '../core/types/submitted';
 import {
@@ -121,6 +130,44 @@ import type { Timers } from './timers';
 
 type PlanAnswer = z.infer<typeof PlanAnswerSchema>;
 type PlanRequest = Extract<ContentMessage, { type: 'plan/request' }>;
+
+/**
+ * 2026-12-09 (D1: 'The setting "Keep within the job's posted salary range" lives in the extension's Settings, off by
+ * default'): whether the person keeps a pay answer within the job's posted range (settings version 13's
+ * salary.withinPostedRange). Only a true counts: settings without it are off.
+ */
+export function keepWithinPostedOf(settings: Settings): boolean {
+  return (settings.salary as Settings['salary'] | undefined)?.withinPostedRange === true;
+}
+
+/** The lookup's job, as the run's memo holds it. */
+type LookupJob = NonNullable<AutofillLookupResponse['job']>;
+
+/**
+ * What the run's lookup knows of the posting, for the plan (PlanInput.posting; memory only): its company and location
+ * (the owner's amendments), and (2026-12-09, D1 and D6) its posted pay (the lookup's structured job.pay; its display
+ * text, "$120k - $150k/yr", read by parsePostedPay only where it has none), the years of experience it requires
+ * (job.requiredYears) and its country (job.countryCode: D6's "the posting country's" currency).
+ */
+export function postingOf(job: LookupJob): NonNullable<PlanInput['posting']> {
+  const structured = job.pay ?? null;
+  const pay = structured !== null && (structured.min !== null || structured.max !== null) ? structured
+    : parsePostedPay(job.salary);
+  return { company: job.companyName, location: job.location, ...(pay === null ? {} : { pay }),
+    ...(typeof job.requiredYears === 'number' ? { minYears: job.requiredYears } : {}),
+    ...(typeof job.countryCode === 'string' && job.countryCode !== '' ? { countryCode: job.countryCode } : {}) };
+}
+
+/** 2026-12-09 (D1b): whether pay may go to TailorIT's AI: the notice that says so accepted (PlannerDeps.payToAiAllowed);
+ *  false without the dep, and when it cannot be read. */
+async function payToAiOf(deps: Pick<PlannerDeps, 'payToAiAllowed'>): Promise<boolean> {
+  if (deps.payToAiAllowed === undefined) return false;
+  try {
+    return (await deps.payToAiAllowed()) === true;
+  } catch {
+    return false;
+  }
+}
 type PlanPoll = Extract<ContentMessage, { type: 'plan/poll' }>;
 type DraftRewrite = Extract<ContentMessage, { type: 'draft/rewrite' }>;
 
@@ -163,6 +210,12 @@ export interface PlannerDeps {
   /** v2.0 fix wave (REQ-1): where a run's refusal by TailorIT's AI (its tasks, its letter) is noted for its tab, once
    *  per run, for the panels (ai-notice.ts). Absent: not noted. */
   aiNotices?: Pick<AiNotices, 'note'>;
+  /**
+   * 2026-12-09 (the owner's D1b: "pay goes to the AI only once v20 is accepted (auth.payToAiAllowed())"): whether the
+   * person accepted the notice that says what a pay question gives TailorIT's AI (index.ts wires
+   * `() => auth.payToAiAllowed()`). Absent, or a failed read: false, and no pay context is ever sent.
+   */
+  payToAiAllowed?(): Promise<boolean>;
 }
 
 const profileRefusal = (failure: 'not-connected' | 'unavailable' | 'internal') =>
@@ -294,7 +347,7 @@ export function createPlanner(deps: PlannerDeps) {
     if ('refusal' in planned) return;
     const items = planned.output.ask?.answers ?? [];
     if (items.length === 0) return;
-    aiOf(run).prefetch?.(items, await withDraftContext(run, url, context), settings.llm);
+    aiOf(run).prefetch?.(items, await withDraftContext(run, url, context), settings.llm, planned.revision);
   }
   // v1.3 B end
 
@@ -352,8 +405,13 @@ export function createPlanner(deps: PlannerDeps) {
     const company = companyOfUrl(url);
     deps.runs.memo(run.runId).company = company;
     // What the run's lookup knows of the posting: its company and location (the owner's amendments). Memory only.
+    // 2026-12-09 (D1, D6): and its posted pay, required years and country (postingOf).
     const job = deps.runs.memo(run.runId).lookup?.job ?? null;
-    const posting = job === null ? null : { company: job.companyName, location: job.location };
+    const posting = job === null ? null : postingOf(job);
+    // 2026-12-09 (D1b): pay goes to TailorIT's AI only once the person accepted the notice that says so. 2026-12-10
+    // (FIX-1, the privacy review's finding 6): never in an engine-own run whose posting's AI policy is unknown or forbids
+    // AI under "Fill from my profile only" (RunMemo.payWithheld).
+    const payToAi = deps.runs.memo(run.runId).payWithheld !== true && await payToAiOf(deps);
     // The run's cover letter as far as it is known (Phase G): planFrame attaches it once ready.
     const letter = deps.runs.memo(run.runId).letter?.input();
     // Whether the run, or an earlier one of its application, asked TailorIT's AI anything (a task submitted, a cover
@@ -378,6 +436,10 @@ export function createPlanner(deps: PlannerDeps) {
       ...(context.repeatables === undefined ? {} : { repeatables: context.repeatables }),
       ...(context.revealEdges === undefined ? {} : { revealEdges: context.revealEdges }),
       ...(posting === null ? {} : { posting }),
+      // 2026-12-09 (D1): "Keep within the job's posted salary range" (the extension's Settings, off by default).
+      ...(keepWithinPostedOf(settings) ? { keepWithinPosted: true } : {}),
+      // 2026-12-09 (D1, D1b): an expected salary's figure may be TailorIT's AI's, with its pay context.
+      ...(payToAi ? { payToAi: true } : {}),
       ...(aiOffFor(run, context) ? { noAi: true } : {}),
       ...(aiUsed ? { aiUsed: true } : {}),
       ...(context.rewrite === undefined ? {} : { rewrite: context.rewrite }),

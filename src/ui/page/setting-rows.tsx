@@ -12,8 +12,9 @@ import { HelpTip } from './HelpTip';
 const WORDS = COPY.settingsView;
 
 /** A Manual/Auto choice: name, "?", hand, switch, robot. `blockedWhy`: Auto cannot be chosen now (said in the "?"), so
- *  the switch cannot be turned on; it can still be turned off. */
-export function ModeSwitch({ setting, name, help, auto, disabled, blockedWhy, onChange }: {
+ *  the switch cannot be turned on; it can still be turned off. `children` (2026-12-09, the owner's D8: "Every hold of
+ *  Auto becomes visible"): a line under the row, saying why Auto acts as Manual or cannot be chosen here, and its link. */
+export function ModeSwitch({ setting, name, help, auto, disabled, blockedWhy, onChange, children }: {
   setting: string;
   name: string;
   help: string;
@@ -21,6 +22,7 @@ export function ModeSwitch({ setting, name, help, auto, disabled, blockedWhy, on
   disabled: boolean;
   blockedWhy?: string | null;
   onChange(auto: boolean): void;
+  children?: ReactNode;
 }) {
   const nameId = useId();
   const tipId = useId();
@@ -43,6 +45,7 @@ export function ModeSwitch({ setting, name, help, auto, disabled, blockedWhy, on
           <Icon name="robot" size={18} />
         </span>
       </span>
+      {children}
     </div>
   );
 }

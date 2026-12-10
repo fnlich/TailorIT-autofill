@@ -130,6 +130,14 @@ export const LOG_CODES = [
   'content.next-refused',
   'content.step-review-error',
   'content.run-resumed',
+  // 2026-12-10 (wave 2, F1: iCIMS FX3, FX6): a run/start that waited for the run the page's load resumed by itself, and
+  // a run/begin refused for its rate that the run waited out (flags and counts only).
+  'content.start-waited',
+  'content.begin-waited',
+  // iCIMS FX7: a step's stale load errors left out once (their count).
+  'content.errors-stale',
+  // The lead's L2: iCIMS's own sign-in signed in to by itself under Sign-in Auto (which wall, as a flag).
+  'content.identity-sign-in',
   // The Phase 5 review: Next withheld because auto-advance was turned off since the validation (C-S2), a resting run
   // that stopped watching a page whose step kept changing with nothing to fill (X-S5), and a Cancel that ended a
   // paused run (C-S6).
@@ -412,6 +420,28 @@ export const LOG_CODES = [
   'content.engine-step',
   // 2026-12-06: the top frame pressed its site's own control to open the application (bridge.ts enterAndRead).
   'engine.entered',
+  // 2026-12-10 (wave 2 F2): a step waited for until its adapter says it is drawn (Adapter.stepReady: its looks, and
+  // whether it reached its cap); TailorIT's own fill of what an engine step left empty (the owner's D9: how many fields,
+  // how many written, its passes); a rest read again that found Next may be pressed now (RECHECK: its count on the step).
+  'content.step-ready',
+  'content.engine-gap',
+  'content.rechecked',
+  // 2026-12-10 (wave 2 F3): a run resting at the person's email step carried to the tab the email's link opened (whether
+  // another tab held it), and the queue's job following it there (the owner's D4); a typed signature written once after
+  // the person's own tick at rest (D5).
+  'runstate.adopted',
+  'queue.followed',
+  'content.signed-at-rest',
+  // 2026-12-10 (wave 2 F4; D2): a hidden frame's frame check answered by the worker (background/frame-shown.ts: shown,
+  // or unknown where a frame on the way could not be read); a queued or the agent's job tab the browser froze (a stall,
+  // logged once per freeze: QueueTabs/AgentWindows.frozen).
+  'frame.shown-asked',
+  'queue.frozen',
+  'agent.frozen',
+  // 2026-12-10 (wave 2 F4; D4): a paused run of the old tab ended quietly once its run was carried to the email link's
+  // tab (run/carried), and the worker's telling of it (how many frames it reached).
+  'content.run-carried',
+  'runstate.carried-told',
   // ── end the autofill engine ──
 ] as const;
 export type LogCode = (typeof LOG_CODES)[number];

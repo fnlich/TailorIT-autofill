@@ -13,7 +13,7 @@
  */
 import type { Adapter, UploadState } from '../../adapters/types';
 import { quietWait } from '../settle';
-import { UPLOAD_CONFIRM_CAP_MS, UPLOAD_QUIET_MS, UPLOAD_REVEAL_CAP_MS, UPLOAD_REVEAL_SETTLE_MS } from '../thresholds';
+import { capFor, UPLOAD_CONFIRM_CAP_MS, UPLOAD_QUIET_MS, UPLOAD_REVEAL_CAP_MS, UPLOAD_REVEAL_SETTLE_MS } from '../thresholds';
 import { isUserVisible } from '../visibility';
 import { windowOf } from './events';
 import { clickUploadReveal } from './not-submit';
@@ -30,13 +30,14 @@ export function uploadStateOf(adapter: Adapter | null, input: HTMLInputElement, 
 }
 
 /** Waits for the page's word on the upload of `fileName` into `input` (see the header): 'failed', 'confirmed', or
- *  'pending' at the cap; null at once when the adapter reads no upload for this input. */
+ *  'pending' at the cap (2026-12-09, D2: longer while the document is hidden, capFor, where no cap is given); null at
+ *  once when the adapter reads no upload for this input. */
 export async function awaitUpload(adapter: Adapter | null, input: HTMLInputElement, fileName: string,
   signal: AbortSignal | undefined, timing: { quietMs?: number; capMs?: number } = {}): Promise<UploadState | null> {
   if (uploadStateOf(adapter, input, fileName) === null) return null;
   const read = (): UploadState => uploadStateOf(adapter, input, fileName) ?? 'pending';
   const wait = quietWait<UploadState>({ view: windowOf(input), quietMs: timing.quietMs ?? UPLOAD_QUIET_MS,
-    capMs: timing.capMs ?? UPLOAD_CONFIRM_CAP_MS, signal, aborted: 'pending',
+    capMs: timing.capMs ?? capFor(UPLOAD_CONFIRM_CAP_MS, input.ownerDocument), signal, aborted: 'pending',
     atQuiet: () => {
       const state = read();
       return state === 'pending' ? null : state;
@@ -62,9 +63,10 @@ export interface RevealResult {
  * The upload filler's reveal (module header): for a file input whose adapter declares the link that shows it
  * (Adapter.uploadReveal), while a person cannot see the input, presses that link once through the reveal door, then
  * waits for the page to settle, at least UPLOAD_REVEAL_SETTLE_MS (Jobright's JazzHR uploadResume waits 300 ms, module
- * cgRxd) and each quiet window after, at most UPLOAD_REVEAL_CAP_MS, finding the input again each time (`refind`: the
- * pass's fresh guard scan, by the field's key) until a person can see it. A hook that throws refuses; the run's end
- * or the person's Skip ends the wait as refused (the caller decides what follows).
+ * cgRxd) and each quiet window after, at most UPLOAD_REVEAL_CAP_MS (2026-12-09, D2: longer while the document is hidden,
+ * capFor, where no cap is given), finding the input again each time (`refind`: the pass's fresh guard scan, by the
+ * field's key) until a person can see it. A hook that throws refuses; the run's end or the person's Skip ends the wait
+ * as refused (the caller decides what follows).
  */
 export async function revealUpload(adapter: Adapter | null, input: HTMLInputElement,
   refind: () => HTMLInputElement | null, signal: AbortSignal | undefined,
@@ -84,7 +86,8 @@ export async function revealUpload(adapter: Adapter | null, input: HTMLInputElem
     return again !== null && again.isConnected && isUserVisible(again) ? again : null;
   };
   const wait = quietWait<HTMLInputElement | null>({ view: windowOf(input),
-    quietMs: timing.settleMs ?? UPLOAD_REVEAL_SETTLE_MS, capMs: timing.capMs ?? UPLOAD_REVEAL_CAP_MS, signal,
+    quietMs: timing.settleMs ?? UPLOAD_REVEAL_SETTLE_MS,
+    capMs: timing.capMs ?? capFor(UPLOAD_REVEAL_CAP_MS, input.ownerDocument), signal,
     aborted: null, atQuiet: shownInput, atCap: shownInput });
   wait.observe(input.ownerDocument.documentElement);
   const shown = await wait.done;

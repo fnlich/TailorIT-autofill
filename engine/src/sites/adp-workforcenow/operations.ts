@@ -351,17 +351,15 @@ export async function prefillCountry(preferredCountry) {
   }
   return hasFilledCountry;
 }
-export async function preselectDesiredSalaryControls() {
-  const salaryQuestions = Array.from(document.querySelectorAll(".additional-question")).filter(question => normalizeText(question.textContent).includes("what is your desired salary"));
-  for (const salaryQuestion of salaryQuestions) {
-    checkpoint();
-    const radioButtons = Array.from(salaryQuestion.querySelectorAll<HTMLElement>("sdf-radio-button"));
-    const annuallyRadio = radioButtons.find(radioButton => {
-      const radioLabel = radioButton.getAttribute("label") || radioButton.getAttribute("value") || radioButton.textContent;
-      return normalizeText(radioLabel) === "annually";
-    });
-    if (!radioButtons.some(isRadioChecked) && annuallyRadio && isEnabledElement(annuallyRadio)) annuallyRadio.click();
-  }
+/** The ISO codes an ADP currency option writes ("United States Dollar ( USD )"). */
+function currencyCodesOf(text) {
+  return new Set(String(text).match(/\b[A-Z]{3}\b/g) ?? []);
+}
+/** Whether a currency the page shows is the answer's: the same words, or the one ISO code the answer writes. */
+function isSameAdpCurrency(shownCurrency, currencyAnswer) {
+  if (isMatched(shownCurrency, currencyAnswer)) return true;
+  const answerCodes = currencyCodesOf(currencyAnswer);
+  return answerCodes.size === 1 && currencyCodesOf(shownCurrency).has([...answerCodes][0]);
 }
 function normalizeText(text) {
   return (text || "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -380,10 +378,15 @@ export async function fillCustomSelectField(element, answer, labelSelector, befo
   const questionContainer = element?.closest(".additional-question, .qMainDiv");
   const salaryControls = questionContainer && getAdpSalaryControls(questionContainer);
   if (salaryControls?.currency === element) {
-    if (readAdpSalaryCurrency(element)) return true;
-    if (!isEnabledElement(element)) return false;
     const currencyAnswer = Array.isArray(answer) ? answer[0] : answer;
-    return !!String(currencyAnswer || "").trim() && selectDropdownOption(element, currencyAnswer, (optionText, optionValue) => isMatched(optionText, currencyAnswer) || !!optionValue && isMatched(optionValue, currencyAnswer));
+    const hasCurrencyAnswer = !!String(currencyAnswer || "").trim();
+    // 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"; the owner: "currency type is not applied
+    // automatically on adp ... fix it too"): a currency the page shows is kept only where it is the answer's (or there
+    // is no answer); the reference kept any, so ADP's own USD stood beside a profile's EUR pay.
+    const shownCurrency = readAdpSalaryCurrency(element);
+    if (shownCurrency && (!hasCurrencyAnswer || isSameAdpCurrency(shownCurrency, String(currencyAnswer)))) return true;
+    if (!isEnabledElement(element)) return false;
+    return hasCurrencyAnswer && selectDropdownOption(element, currencyAnswer, (optionText, optionValue) => isMatched(optionText, currencyAnswer) || !!optionValue && isMatched(optionValue, currencyAnswer));
   }
   const answerText = Array.isArray(answer) ? answer[0] : answer;
   return isAdpWfnDropdown(element) ? fillAdpWfnDropdown(element, answerText, labelSelector, beforeWrite) : element?.tagName === "TABLE" ? fillDijitTableSelect(element, answerText, beforeWrite) : selectDropdownOption(element, answerText, undefined, beforeWrite);

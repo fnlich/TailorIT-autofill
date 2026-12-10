@@ -7,6 +7,7 @@
 import type { MatchCacheEntry, MatchCacheStore } from '../matcher/cache';
 import type { TiebreakItem, TiebreakVerdict } from '../matcher/types';
 import type { ClassifyItem, ClassifyVerdict } from '../resolver/classify';
+import type { PostedPay } from '../resolver/pay';
 import type { CompanyScope } from '../resolver/saved';
 import type { RepeatableAnswer, RepeatableRequest } from '../steps/blocks';
 import type { BaseKey, FieldKey, FieldSpec } from '../types/field';
@@ -60,8 +61,26 @@ export interface PlanInput {
    *  draft's context (Phase 6 review, E2). Absent: none known. */
   revealEdges?: ReadonlyArray<readonly [BaseKey, BaseKey]>;
   /** What TailorIT's lookup knows of the posting (the run's lookup, in the worker's memory): its company, for "Have
-   *  you worked here before?", and its location, whose country interpretation 1 reads. Absent: no job was found. */
-  posting?: { company?: string; location?: string };
+   *  you worked here before?", and its location, whose country interpretation 1 reads. Absent: no job was found.
+   *  2026-12-09 (D1, D6): its posted pay (resolver/pay.ts PostedPay: the lookup's pay as the Jobs page writes it, read
+   *  by parsePostedPay), which a pay answer is clamped into while the person keeps within it, and whose currency and
+   *  period a currency and a pay basis take where the profile names none; and the years of experience it requires,
+   *  when known (wave 2's AI decision reads it; no rule here does). Wave 2: the pay is the lookup's structured job.pay
+   *  (its display text read only where it has none), the years its job.requiredYears, and `countryCode` the posting's
+   *  country as the lookup names it (ISO alpha-2: D6's "the posting country's" currency, before the one `location`
+   *  names). */
+  posting?: { company?: string; location?: string; pay?: PostedPay; minYears?: number; countryCode?: string };
+  /** 2026-12-09 (D1): the person's "Keep within the job's posted salary range" (the extension's Settings, off by
+   *  default): an expected pay is clamped into the posting's range when one in its currency is known. Absent: off. */
+  keepWithinPosted?: boolean;
+  /**
+   * 2026-12-09 (the owner's D1 and D1b: "pay goes to the AI only once v20 is accepted"): the person accepted the
+   * extension's notice that says what a pay question gives TailorIT's AI (the worker's auth.payToAiAllowed(), notice
+   * version 20). With it, AI answers on with the `all` scope and the AI allowed for the frame (no profile-only posting,
+   * no "I did not use AI" attestation), an expected salary's figure is TailorIT's AI's, asked with its pay context (the
+   * profile's target range among it: answers.ts AnswerItem.pay). Absent: false, and no pay context is ever sent.
+   */
+  payToAi?: boolean;
   /** The run fills from the profile only (the owner's amendments): its posting forbids AI, and the person's setting
    *  says so (settings.llm.whenForbidden). No tiebreak, classification, draft or answer is asked, and nothing is
    *  editable with AI; a question only the AI could answer is left for the person (ai-off-for-posting). */

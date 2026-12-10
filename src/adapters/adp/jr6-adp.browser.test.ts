@@ -530,8 +530,14 @@ describe('jr6 ADP-2, ADP-3, ADP-15: ADP’s own lists (wfn-dropdown-list, sdf-se
       const source = fieldOf(result, q(fixture, 'sdf-select-simple#question_7'))!;
       expect([source.label, source.kind, source.required]).toEqual(['How did you learn about this position?', 'combobox',
         true]);
+      // 2026-12-09 (adp-salary F4): the currency is titled by its block and the select's own words, as the autofill
+      // engine labels it (engine/src/sites/adp-workforcenow/salary.ts), so the engine's row is linked to this field.
       const currency = fieldOf(result, q(fixture, 'sdf-select-simple#add_info_select_box'))!;
-      expect([currency.label, currency.kind, currency.required]).toEqual(['Select currency type', 'combobox', true]);
+      expect([currency.label, currency.kind, currency.required]).toEqual([
+        'What is your desired salary? - Select currency type', 'combobox', true]);
+      const amount = fieldOf(result, q(fixture, 'input#desiredSalaryId'))!;
+      expect([amount.label, amount.labelSource, amount.labelVisible]).toEqual(['What is your desired salary?', 'adapter',
+        true]);
       expect(result.fields.some((field) => /filter your options/i.test(field.label))).toBe(false);
       // The source list's options, as the page draws them in its shadow listbox.
       const decl = adpAdapter.widgetFor!(q(fixture, 'sdf-select-simple#question_7'))!;
@@ -545,6 +551,24 @@ describe('jr6 ADP-2, ADP-3, ADP-15: ADP’s own lists (wfn-dropdown-list, sdf-se
       { platform: 'adp' });
       expect(fieldOf(plain, q(fixture, 'sdf-select-simple#question_7'))?.label).toBe('');
     });
+
+  // 2026-12-09 (adp-salary F4; the owner: "currency type is not applied automatically on adp ... fix it too"): a
+  // question's currency list (ADP-7) is titled by its question and its own words, as the autofill engine titles it
+  // (engine/src/sites/adp-workforcenow/salary.ts getAdpSalaryControls), so the engine's row is linked to this field.
+  it.each(['questions', 'jr6-questions-filled'])('%s: a question’s currency list is titled by its question', async (name) => {
+    const QUESTION = 'Based on the salary range provided in the job description for this role, what are your salary '
+      + 'expectations?';
+    const { fixture, result } = await scanned(name);
+    const currency = fieldOf(result, q(fixture, 'input#question_currency_type_8'))!;
+    expect([currency.label, currency.labelSource, currency.labelVisible, currency.kind, currency.required]).toEqual([
+      `${QUESTION} - Select currency type`, 'adapter', true, 'combobox', true]);
+    expect(fieldOf(result, q(fixture, 'input#question_8'))!.label).toBe(QUESTION);
+    // The rule undone (no labelFor for it): its own aria-label, as before.
+    const plain = scan(adpAdapter.detect(fixture.doc)!.formRoot, { ...adpAdapter,
+      labelFor: (control) => (control.matches('input[id^="question_currency_type_"]') ? null
+        : adpAdapter.labelFor!(control)) }, { platform: 'adp' });
+    expect(fieldOf(plain, q(fixture, 'input#question_currency_type_8'))?.label).toBe('Select currency type');
+  });
 
   it('no case shows a list’s filter box as a field', async () => {
     for (const name of Object.keys(TABLE)) {
@@ -641,7 +665,9 @@ describe('jr6 ADP-8 and ADP-16: the start-date picker’s layout and the pay bas
     const field = fieldOf(result, box)!;
     expect(field.label).toBe('If an offer is presented, how soon can you start?');
     expect(toFieldSpec(field).constraints).toMatchObject({ format: 'date', pattern: 'MM/DD/YYYY' });
-    expect(adpAdapter.formatFor!(q(fixture, 'input#desiredSalaryId'))).toBeNull();
+    // 2026-12-09 (adp-salary F7): the desired salary's amount is one amount of money, as the engine asks it.
+    expect(adpAdapter.formatFor!(q(fixture, 'input#desiredSalaryId'))).toEqual({ format: 'currency' });
+    expect(adpAdapter.formatFor!(q(fixture, 'textarea#question_11'))).toBeNull();
     // The rule undone: no layout.
     const plain = scan(adpAdapter.detect(fixture.doc)!.formRoot, { ...adpAdapter, formatFor: undefined }, { platform: 'adp' });
     expect(fieldOf(plain, box)?.constraints.format).toBeUndefined();
@@ -890,18 +916,26 @@ describe('jr6 P2 ADP-3, ADP-7, ADP-8, ADP-16, ADP-19, ADP-20: the employer-2 Que
     expect((source.options as Array<{ label: string }>).map((option) => option.label)).toContain(chosen);
   });
 
-  it('ADP-7, ADP-16, ADP-8: the golden profile (no expected pay, no start date) leaves the pay and asks the AI for the '
-    + 'start', async () => {
+  it('ADP-7, ADP-16, ADP-8: the golden profile (no expected pay, a US address, no start date) takes its address '
+    + 'country’s currency and Annually, and asks the AI for the amount and the start', async () => {
     const ran = await planned('jr6-questions2-blank');
-    // The currency list is the page's 158 rows: more than an AI answer takes (ANSWER_MAX_OPTIONS), so it is left.
+    // The currency list is the page's 158 rows: more than an AI answer takes (ANSWER_MAX_OPTIONS).
     expect((ran.field('add_info_select_box').options as unknown[]).length).toBe(158);
-    for (const label of ['add_info_select_box', 'What is your desired salary? pay basis', 'desiredSalaryId']) {
-      expect(ran.write(label), label).toBeUndefined();
+    // 2026-12-09 (the owner's decision D6): with no currency of the profile's or the posting's, the address country's
+    // (US gives USD); with no period of either, Annually.
+    expect(optionOf(ran.write('add_info_select_box'))).toBe('United States Dollar ( USD )');
+    expect(optionOf(ran.write('What is your desired salary? pay basis'))).toBe('Annually');
+    for (const label of ['add_info_select_box', 'What is your desired salary? pay basis']) {
       expect(ran.asked(label), label).toBeNull();
     }
-    expect(ran.row('add_info_select_box')).toMatchObject({ category: 'salary.currency', reason: 'no-profile-value' });
-    expect(ran.row('What is your desired salary? pay basis'))
-      .toMatchObject({ category: 'salary.period', reason: 'no-profile-value' });
+    expect(ran.row('add_info_select_box').category).toBe('salary.currency');
+    expect(ran.row('What is your desired salary? pay basis').category).toBe('salary.period');
+    // adp-salary F7: the amount, titled by its block, is asked of the AI in the `all` scope, as one amount of money.
+    expect(ran.write('desiredSalaryId')).toBeUndefined();
+    expect(ran.row('desiredSalaryId')).toMatchObject({ category: 'salary.expected', reason: 'no-profile-value' });
+    expect(ran.asked('desiredSalaryId')).toBe('all');
+    expect(ran.out.ask?.answers?.find((item) => item.key === ran.field('desiredSalaryId').key))
+      .toMatchObject({ question: 'What is your desired salary?', format: 'currency' });
     expect(ran.row('If an offer is presented, how soon can you start?'))
       .toMatchObject({ category: 'availability.startDate' });
     expect(ran.write('If an offer is presented, how soon can you start?')).toBeUndefined();
@@ -951,18 +985,20 @@ describe('jr6 P2 ADP-7, ADP-9, adp-new-2, ADP-19: the employer-1 Questions step 
   const ELIGIBLE = 'If you do not have a government security clearance, are you eligible to obtain and maintain one?';
   const AGENCY = 'Have you ever been employed as a civilian employee at a government agency?';
 
-  it('ADP-7: "Select currency type" is left for the golden profile (no expected pay, its list never needed); a pay in '
-    + 'GBP waits for the list, then takes GBP’s row', async () => {
+  it('ADP-7: "Select currency type" waits for its list, then takes the golden profile’s address country’s currency '
+    + '(D6, no expected pay); a pay in GBP takes GBP’s row', async () => {
     const currencies = menuCurrencies();
     expect(currencies).toHaveLength(158);
-    const unread: Readonly<Record<string, readonly string[]>> = {};
-    for (const lists of [unread, { question_currency_type_8: currencies }]) {
-      const left = await planned('questions', { lists });
-      expect(left.row('question_currency_type_8')).toMatchObject({ category: 'salary.currency',
-        reason: 'no-profile-value' });
-      expect([left.write('question_currency_type_8'), left.asked('question_currency_type_8')]).toEqual([undefined, null]);
-      removeFixtures(document);
-    }
+    // 2026-12-09 (the owner's decision D6): with no currency of the profile's or the posting's, the address country's.
+    const unread = await planned('questions');
+    expect(unread.row('question_currency_type_8')).toMatchObject({ category: 'salary.currency',
+      reason: 'waiting-for-options' });
+    expect([unread.write('question_currency_type_8'), unread.asked('question_currency_type_8')]).toEqual([undefined, null]);
+    removeFixtures(document);
+    const us = await planned('questions', { lists: { question_currency_type_8: currencies } });
+    expect(optionOf(us.write('question_currency_type_8'))).toMatch(/\( USD \)$/);
+    expect(us.asked('question_currency_type_8')).toBeNull();
+    removeFixtures(document);
     const gbp = paid('GBP', 'year', 120_000);
     expect((await planned('questions', { profile: gbp })).row('question_currency_type_8').reason)
       .toBe('waiting-for-options');

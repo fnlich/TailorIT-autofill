@@ -37,7 +37,7 @@ import { clickIfAllowed } from '../fillers/not-submit';
 import { isDisabled, isReadOnly } from '../kinds';
 import { cleanOptionLabel } from '../option-hash';
 import { quietWait } from '../settle';
-import { SEARCH_FIELD_BUDGET_MS, TAGS_ADD_CAP_MS, TAGS_FIELD_BUDGET_MS, WIDGET_QUIET_MS } from '../thresholds';
+import { capFor, SEARCH_FIELD_BUDGET_MS, TAGS_ADD_CAP_MS, TAGS_FIELD_BUDGET_MS, WIDGET_QUIET_MS } from '../thresholds';
 import { monotonicNow } from '../time';
 import type { FieldTarget, WidgetOptionRead } from '../types';
 import { isUserVisible } from '../visibility';
@@ -83,11 +83,13 @@ function addOf(tags: WidgetTags): HTMLElement | null {
   }
 }
 
-/** Waits until the box shows `value` as a chip: quiet windows on the form root, at most TAGS_ADD_CAP_MS. True when it
- *  does; false at the cap or when the run's signal ends the wait. */
+/** Waits until the box shows `value` as a chip: quiet windows on the form root, at most TAGS_ADD_CAP_MS (2026-12-09,
+ *  D2: longer while the document is hidden, capFor). True when it does; false at the cap or when the run's signal ends
+ *  the wait. */
 async function chipShown(tags: WidgetTags, value: string, ctx: WidgetContext): Promise<boolean> {
   if (shownAsChip(chipWords(tags), value)) return true;
-  const wait = quietWait<boolean>({ view: windowOf(ctx.root), quietMs: WIDGET_QUIET_MS, capMs: TAGS_ADD_CAP_MS,
+  const wait = quietWait<boolean>({ view: windowOf(ctx.root), quietMs: WIDGET_QUIET_MS,
+    capMs: capFor(TAGS_ADD_CAP_MS, ctx.root.ownerDocument),
     signal: ctx.signal, aborted: false, atQuiet: () => (shownAsChip(chipWords(tags), value) ? true : null),
     atCap: () => shownAsChip(chipWords(tags), value) });
   wait.observe(ctx.root);
@@ -176,7 +178,8 @@ async function addOne(target: FieldTarget, value: string, ctx: WidgetContext, ho
 }
 
 /** Writes a planned text into a box of several answers and reads it back by its chips (see the header). `budgetMs` is
- *  the time after which no further value is tried (TAGS_FIELD_BUDGET_MS). */
+ *  the time after which no further value is tried (TAGS_FIELD_BUDGET_MS; 2026-12-09, D2: longer while the document is
+ *  hidden, capFor, as each value's wait is). */
 export async function fillTags(target: FieldTarget, text: string, ctx: WidgetContext, hooks: TagsHooks,
   budgetMs: number = TAGS_FIELD_BUDGET_MS): Promise<TagsResult> {
   const none = (reason: ReasonCode, blocked = false): TagsResult => ({ added: 0, verified: false, reason, blocked });
@@ -205,7 +208,7 @@ export async function fillTags(target: FieldTarget, text: string, ctx: WidgetCon
     if (ctx.signal?.aborted) break;
     // jr6 line W review (ENG-REV-1): the field's budget, checked before each value after the first tried, added or
     // not: values none of which the page takes would otherwise each cost a search or an Add's wait.
-    if (tried > 0 && monotonicNow() - started >= budgetMs) break;
+    if (tried > 0 && monotonicNow() - started >= capFor(budgetMs, ctx.root.ownerDocument)) break;
     const now = current.widget?.tags ?? tags;
     const chips = chipWords(now);
     // The page may have added it meanwhile; a box at its cap takes no more.

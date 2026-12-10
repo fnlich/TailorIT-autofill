@@ -58,7 +58,11 @@ describe("the engine's background bundle", () => {
       data: SENDER.url });
     expect(await bundle.handleReferenceMessage('injectReactSelectFiber', {}, SENDER)).toMatchObject({ handled: true });
     expect(scripted).toHaveLength(1);
+    // 2026-12-09: the worker times a hidden document's waits for every frame of the engine (a Greenhouse one here), up to
+    // 30 s; the reference answered *.myworkdayjobs.com alone (test/engine-hidden-waits.test.ts).
     expect(await bundle.handleReferenceMessage('workdayDelay', { ms: 5 }, SENDER)).toEqual({ handled: true,
+      data: { elapsed: true } });
+    expect(await bundle.handleReferenceMessage('workdayDelay', { ms: 30_001 }, SENDER)).toEqual({ handled: true,
       data: { elapsed: false } });
   });
 

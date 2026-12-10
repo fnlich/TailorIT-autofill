@@ -50,6 +50,7 @@
  * profile's email is read as any Autofill reads the profile (index.ts profileEmail: the worker's copy, or fetched from
  * TailorIT when it holds none, as after five idle minutes).
  */
+import { identityAdapterOf } from '../adapters';
 import { AUTOFILL_ANY_HOST, AUTOFILL_SIGN_IN_LIMITS, HostNameSchema, signInHostCovered } from '../contract/tailorit';
 import { ok, refuse, type Answer } from '../messaging/envelope';
 import { SIGN_IN_RULE_KINDS, type ContentMessage, type SignInCredential, type SignInRefused } from '../messaging/schemas';
@@ -86,7 +87,12 @@ export interface SignInDeps {
    *  grant for that tab given for that origin (the v4 review, M1), is 'auto'. */
   signInAct(tabId: number, origin: string): Promise<SignInAct>;
   /** core-x, item 3: the tab's claim frame (frames.ts claimFrameOf), or null; absent: only a top frame is answered. */
-  claimFrame?(tabId: number): Promise<Pick<FrameEntry, 'frameId' | 'documentId'> | null>;
+  claimFrame?(tabId: number): Promise<Pick<FrameEntry, 'frameId' | 'documentId' | 'embedded'> | null>;
+  /** 2026-12-10 (FIX-1, the privacy review's finding 1): whether a subframe is shown on the pages around it now, as the
+   *  worker reads their frame elements (frame-shown.ts inTab: shown or hidden tab alike); null when it cannot say. A
+   *  claim frame embedded on another site's page (FrameEntry.embedded) is answered only while this says true; absent:
+   *  never. */
+  frameSeen?(tabId: number, frameId: number): Promise<boolean | null>;
   /** jr6: no saved password to use: none is saved (`none`), or the saved one can never be read again (`gone`: its key
    *  went, and the vault removed it). Sign-in Auto, which needs one, goes back to Manual (index.ts). */
   missing?(why: 'none' | 'gone'): Promise<void>;
@@ -107,6 +113,16 @@ function httpsPageOf(url: string): { host: string; path: string } | null {
   }
 }
 
+/** 2026-12-10 (FIX-1, the privacy review's finding 4): whether the sender's address is a platform's own identity page
+ *  (adapters/index.ts identityAdapterOf: login.icims.com), as Chrome reports it. */
+function identityPage(url: string): boolean {
+  try {
+    return identityAdapterOf(new URL(url)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** jr6 SHELL-A (BUILD D-d): a profile's contact email an email gate may be answered with: one the answer's schema takes
  *  (SignInCredentialAnswerSchema.email: 1 to AUTOFILL_SIGN_IN_LIMITS.email characters, trimmed), else null. */
 function gateEmail(email: string | null): string | null {
@@ -116,11 +132,30 @@ function gateEmail(email: string | null): string | null {
 
 /** The sign-in handler, as index.ts wires it. */
 export function createSignIn(deps: SignInDeps) {
-  /** core-x, item 3: whether a subframe is the tab's claim frame, in its document now. */
+  /** core-x, item 3: whether a subframe is the tab's claim frame, in its document now. 2026-12-10 (FIX-1, the privacy
+   *  review's finding 1): one embedded on another site's page (password FX4), only while the pages around it show it
+   *  (frameSeen): never a frame the page hides (opacity 0, an overlay, off its scroll area) gets the sign-in. */
   async function claims(from: ContentChannel): Promise<boolean> {
     const claim = (await deps.claimFrame?.(from.tabId).catch(() => null)) ?? null;
-    return claim !== null && claim.frameId === from.frameId && claim.frameId !== 0
-      && claim.documentId === (from.documentId ?? null);
+    if (claim === null || claim.frameId !== from.frameId || claim.frameId === 0
+      || claim.documentId !== (from.documentId ?? null)) return false;
+    if (claim.embedded !== true) return true;
+    const seen = (await deps.frameSeen?.(from.tabId, from.frameId).catch(() => null)) ?? null;
+    if (seen !== true) log('signin.refused', { seen: false });
+    return seen === true;
+  }
+  /** 2026-12-10 (FIX-1, the privacy review's finding 4): whether the account a page names is the saved one (the email
+   *  kept in the clear, compared without case; nothing decrypted). */
+  async function sameAccount(account: string | undefined): Promise<boolean> {
+    if (account === undefined) return false;
+    const held = await deps.vault.status();
+    return held.set && held.email !== null && held.email.trim().toLowerCase() === account.trim().toLowerCase();
+  }
+  /** 2026-12-10 (FIX-1): whether the run pressed this tab's identifier step on `host` lately (its email-gate press mark,
+   *  within SIGN_IN_ONCE_MS). */
+  async function gatePressed(tabId: number, host: string): Promise<boolean> {
+    const at = await deps.session.get(`${SIGN_IN_TRIED_PREFIX}${tabId}|email-gate|${sha256Hex(host).slice(0, 16)}`);
+    return typeof at === 'number' && deps.now() - at >= 0 && deps.now() - at < SIGN_IN_ONCE_MS;
   }
   /** The answer when no saved password can be used (module header): Sign-in Auto set back to Manual if it is on, and
    *  under Auto the page says to set one (the v4 review, M5); on Manual the sign-in is the person's. */
@@ -187,6 +222,15 @@ export function createSignIn(deps: SignInDeps) {
         if (press) await deps.session.set({ [key]: deps.now() });
         log('signin.credential', { found: true, press, again, gate: true, profile: saved === null });
         return ok({ host: AUTOFILL_ANY_HOST, email, press });
+      }
+      // 2026-12-10 (FIX-1, the privacy review's finding 4): on an identity page (login.icims.com) the saved password is
+      // given only for the account it was saved for (the page's own `account` equal to the saved email), or where this
+      // tab's identifier step there was pressed by the run (its email-gate press mark within SIGN_IN_ONCE_MS): never for
+      // another account the person typed on a sign-in they opened themselves. Nothing is decrypted before.
+      if (message.wall === 'sign-in' && identityPage(from.url)
+        && !(await sameAccount(message.account)) && !(await gatePressed(from.tabId, host))) {
+        log('signin.refused', { account: false });
+        return refuse('unavailable');
       }
       // jr6 ifix SEC-1: the page's own rules are checked before anything is decrypted or marked (module header).
       const saved = await deps.vault.reveal(message.rules);

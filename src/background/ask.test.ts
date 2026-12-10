@@ -8,7 +8,9 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { AUTOFILL_CUSTOM_QUESTION_LENGTHS, AUTOFILL_AI_LIMITS, AUTOFILL_AI_POLL_MS } from '../contract/tailorit';
+import {
+  AUTOFILL_CUSTOM_QUESTION_LENGTHS, AUTOFILL_AI_LIMITS, AUTOFILL_AI_POLL_MS, AutofillDraftRequestSchema,
+} from '../contract/tailorit';
 import { DEFAULT_SETTINGS } from '../core/types/settings';
 import { MAX_CUSTOM_QUESTION } from '../messaging/page-schemas';
 import { ASK_LIMIT, screenQuestion } from './ask';
@@ -59,15 +61,20 @@ describe('the custom question (v2)', () => {
       text: 'I have built ordering platforms for four years, and I would like to bring that here.',
       resumeLabel: 'Senior Software Engineer', policy: false } });
     const body = draftBody(worker);
+    // 2026-12-09 (the owner's D3: the panel's Short, Medium and Long are unchanged): the chosen length goes as the
+    // question's own `length`, so TailorIT never drafts it as an ordinary form question.
     expect(body).toEqual({
-      questions: [{ key: 'custom-question', question: QUESTION, maxLength: AUTOFILL_CUSTOM_QUESTION_LENGTHS.medium }],
+      questions: [{ key: 'custom-question', question: QUESTION, maxLength: AUTOFILL_CUSTOM_QUESTION_LENGTHS.medium,
+        length: 'medium' }],
       jobText: POSTING, company: 'Northwind', jobTitle: 'Senior Backend Engineer',
       resumeId: goldens.lookup.suggestedResume.id, canaries: ['I am LLM'],
     });
     for (const length of ['short', 'long'] as const) {
       await ask(worker, QUESTION, length);
-      expect(questionsOf(worker.tailorit.requests.at(-1)!)[0]!.maxLength).toBe(AUTOFILL_CUSTOM_QUESTION_LENGTHS[length]);
+      expect(questionsOf(worker.tailorit.requests.at(-1)!)[0]).toMatchObject({
+        maxLength: AUTOFILL_CUSTOM_QUESTION_LENGTHS[length], length });
     }
+    expect(AutofillDraftRequestSchema.safeParse(draftBody(worker)).success).toBe(true);
   });
 
   it('sends no posting text when the frame has none (an embedded form), and never the stored copy', async () => {

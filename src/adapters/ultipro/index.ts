@@ -211,7 +211,9 @@ export const ULTIPRO_CONFIG: AtsConfig = {
   // sign-in round trip (its account step's returnUrl), later than the content script starts: its root is looked for
   // again as the page changes, for up to 30 s (late-form.ts LATE_FORM_CAP_MS). Jobright waits up to 15 s for an
   // editable control under #OpportunityApply (UltiPro entry-preflow, createUltiproEntryAdapter).
-  quirks: { formLateMs: 30_000 },
+  // 2026-12-10 (wave 2, workday FX7): the engine's UltiPro filler moves the page through this adapter's states itself
+  // (it uploads the résumé, which draws the review, and saves it back): the state it leaves is the step it filled.
+  quirks: { formLateMs: 30_000, engineMovesSteps: true },
   // ── end jr6 ULTIPRO P1 ──
   // ── jr7 ULTIPRO-7 ──
   // UP7-09 (APPLYPLAN E-UltiPro C2, waiting since jr6 for this capture): the posting's Apply now, pressed by the

@@ -228,13 +228,16 @@ export function pressStep(page: PressPage, target: StepTarget, options: { confir
 
 /** How many problems the page shows on the step now: the adapter's visible errors, `invalid` fields it marked, or
  *  Ashby's failure message (one). 0: none. v5 (PLAN decision 9): a site's CAPTCHA-required error counts while its
- *  check is not ticked, and no longer once the person solved it (withoutSolvedCaptchaErrors). */
-export function refusalNow(page: Pick<PressPage, 'doc' | 'adapter' | 'root'>, invalid = 0): number {
+ *  check is not ticked, and no longer once the person solved it (withoutSolvedCaptchaErrors). 2026-12-10 (iCIMS FX7 on
+ *  a final step): `stale`, the errors the step's validation left out as stale (iCIMS's banner from before the refill,
+ *  orchestrator.ts staleErrorsOnce), are none here either. */
+export function refusalNow(page: Pick<PressPage, 'doc' | 'adapter' | 'root'>, invalid = 0,
+  stale?: ReadonlySet<Element>): number {
   const cache = newScanCache();
   let errors = 0;
   try {
     errors = withoutSolvedCaptchaErrors(page.adapter.errors?.(page.root) ?? [], page.doc, cache)
-      .filter((error) => error.el.isConnected && isUserVisible(error.el, cache)).length;
+      .filter((error) => error.el.isConnected && isUserVisible(error.el, cache) && stale?.has(error.el) !== true).length;
   } catch {
     errors = 0;
   }

@@ -20,7 +20,8 @@
  * the owner's appears, and the employer a question names is never written here.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFakeWorker, goldenProfile, NOW, testVocab } from '../../content/content.testkit';
+import { userEvent } from 'vitest/browser';
+import { createFakeWorker, goldenProfile, NOW, testVocab, type FakeWorkerOptions } from '../../content/content.testkit';
 import { dependenciesOf } from '../../content/pass';
 import { pressEntry, pressEntryChoice } from '../../content/press';
 import { startContentRuntime, type ContentRuntime } from '../../content/runtime';
@@ -34,7 +35,7 @@ import type { PlanOutput } from '../../core/plan/types';
 import type { BaseKey } from '../../core/types/field';
 import type { FillResult, PlannedWrite } from '../../core/types/fill';
 import type { Profile } from '../../core/types/profile';
-import { DEFAULT_SETTINGS } from '../../core/types/settings';
+import { DEFAULT_SETTINGS, type Settings } from '../../core/types/settings';
 import { loadFixture, removeFixtures, type Fixture } from '../../dom/fixture.testkit';
 import { detectPause } from '../../dom/pause-detect';
 import { scan, toFieldSpec } from '../../dom/scan';
@@ -341,9 +342,10 @@ interface Planned {
   asked(name: string): { scope: string; format: string | null } | null;
 }
 
-function planOf(fixture: Fixture, name: string, result: ScanResult, profile: Profile): Planned {
+function planOf(fixture: Fixture, name: string, result: ScanResult, profile: Profile,
+  settings: Settings = DEFAULT_SETTINGS): Planned {
   const out = planFrame({ specs: result.fields.map(toFieldSpec), canaries: [], profile, sensitiveState: 'loaded',
-    savedAnswers: [], settings: DEFAULT_SETTINGS, vocab: testVocab(), dryRun: false, now: NOW });
+    savedAnswers: [], settings, vocab: testVocab(), dryRun: false, now: NOW });
   const field = (wanted: string) => {
     const found = result.fields.find((each) => each.label === wanted) ?? result.fields.find((each) => each.idAttr === wanted);
     if (found === undefined) throw new Error(`no field "${wanted}" on ${name}`);
@@ -359,7 +361,7 @@ function planOf(fixture: Fixture, name: string, result: ScanResult, profile: Pro
 }
 
 async function planned(name: string, options: { profile?: Profile; lists?: Readonly<Record<string, readonly string[]>>;
-  adapter?: Adapter } = {}): Promise<Planned> {
+  adapter?: Adapter; settings?: Settings } = {}): Promise<Planned> {
   const fixture = await open(name);
   const adapter = options.adapter ?? adpAdapter;
   const root = adapter.detect(fixture.doc)!.formRoot;
@@ -371,7 +373,8 @@ async function planned(name: string, options: { profile?: Profile; lists?: Reado
     readings.set(field.baseKey, { kind: 'options', multiselectable: field.kind === 'multiselect', complete: true,
       options: labels.map((label) => ({ label, disabled: false })) });
   }
-  return planOf(fixture, name, scan(root, adapter, { platform: 'adp', widgetReadings: readings }), options.profile ?? golden);
+  return planOf(fixture, name, scan(root, adapter, { platform: 'adp', widgetReadings: readings }), options.profile ?? golden,
+    options.settings);
 }
 
 /** ADP's dependsOn with its jr7 line undone (the State's alone, as jr6 left it). */
@@ -486,6 +489,10 @@ describe('jr7 ADP7-13: a question’s number and sum boxes are laid out as one n
       for (const other of ['question_2', 'question_currency_type_1']) {
         expect(adpAdapter.formatFor!(q(ran.fixture, `#${other}`)), other).toBeNull();
       }
+      // 2026-12-09 (adp-salary F4): the currency list beside the rate is titled by the rate's question, as the autofill
+      // engine titles it ("<question> - Select currency type").
+      expect(fieldOf(ran.result, q(ran.fixture, 'input#question_currency_type_1'))?.label)
+        .toBe('What is the minimum hourly rate you would consider for this position? - Select currency type');
       // A profile with no experience entries: its years are asked of the AI too, as one number.
       removeFixtures(document);
       const noYears = await planned('jr7-adp1-questions-filled', { profile: { ...golden, experience: [] } });
@@ -666,21 +673,26 @@ describe('jr7 ADP P2 RULES-7 on the Questions step (jr7-adp1-questions-filled)',
       expect(ran.asked('question_0')).toBeNull();
     });
 
-  it('ADP7-8: the minimum hourly rate is the expected pay: an hourly pay typed; a yearly one or none never converted, '
-    + 'asked of the AI as one sum (all scope), flagged', async () => {
+  it('ADP7-8: the minimum hourly rate is the expected pay: an hourly pay typed; a yearly one converted into the hour; '
+    + 'none asked of the AI as one sum (all scope)', async () => {
     const label = 'What is the minimum hourly rate you would consider for this position?';
     const hourly = await planned('jr7-adp1-questions-filled', { profile: paidEur('hour', 70) });
     expect(hourly.field('question_1').label).toBe(label);
     expect(hourly.row('question_1')).toMatchObject({ category: 'salary.expected' });
     const typed = hourly.write('question_1');
     expect(typed?.value.kind === 'text' ? typed.value.text : undefined).toBe('70');
-    for (const profile of [paidEur('year', 150_000), golden]) {
-      removeFixtures(document);
-      const left = await planned('jr7-adp1-questions-filled', { profile });
-      expect(left.row('question_1')).toMatchObject({ category: 'salary.expected', reason: 'no-profile-value' });
-      expect(left.write('question_1')).toBeUndefined();
-      expect(left.asked('question_1')).toEqual({ scope: 'all', format: 'currency' });
-    }
+    // 2026-12-09 (the owner's decision D1: "Pay may be converted between hourly, weekly, monthly and yearly (2,080
+    // hours, 52 weeks, 12 months a year)"): a yearly pay is converted into the hour the question asks (150,000 / 2,080).
+    removeFixtures(document);
+    const yearly = await planned('jr7-adp1-questions-filled', { profile: paidEur('year', 150_000) });
+    expect(yearly.row('question_1')).toMatchObject({ category: 'salary.expected' });
+    const converted = yearly.write('question_1');
+    expect(converted?.value.kind === 'text' ? converted.value.text : undefined).toBe('72.12');
+    removeFixtures(document);
+    const left = await planned('jr7-adp1-questions-filled', { profile: golden });
+    expect(left.row('question_1')).toMatchObject({ category: 'salary.expected', reason: 'no-profile-value' });
+    expect(left.write('question_1')).toBeUndefined();
+    expect(left.asked('question_1')).toEqual({ scope: 'all', format: 'currency' });
   });
 
   it('ADP7-4: "What time zone do you live in?", a required multi-select, takes the golden zone as a one-element set',
@@ -761,3 +773,152 @@ describe('jr7 ADP P2 (ENGINE-7 E2’s jr6 leftover L2): the self-ID decline box 
       expect(plain.state.fields.get(box.baseKey)?.status).toBe('resolved');
     });
   });
+
+// 2026-12-09 (the owner: "And if I select this selectbox, full name input field is appeared. it should be applied
+// automatically too"; this replaces the decision of 2026-11-06 that the box was always the person's): TailorIT's own
+// pipeline on the last step, where no engine filler owns the frame (an e2e build without e2e:engine). The box the form
+// requires is ticked by the consent rules, and the name box it draws is typed with the person's full legal name, under
+// both Consent modes (the form requires both).
+describe('jr7 D5: the self-attestation (jr7-adp1-self-attest-blank, jr7-adp1-self-attest-ticked)', () => {
+  const requiredOnly: Settings = { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, consents: 'required' },
+    preapprovedConsent: DEFAULT_SETTINGS.preapprovedConsent.filter((kind) => kind !== 'signature') };
+  const BOX = 'Yes, I agree to sign electronically.';
+
+  it.each([['All agreements', DEFAULT_SETTINGS], ['Required only', requiredOnly]] as const)(
+    '%s: ticks the e-signature box the form requires', async (_mode, settings) => {
+      const ran = await planned('jr7-adp1-self-attest-blank', { settings });
+      expect(ran.field(BOX).required).toBe(true);
+      expect(ran.row(BOX)).toMatchObject({ category: 'consent.other' });
+      expect(ran.write(BOX)).toMatchObject({ value: { kind: 'check' }, origin: { provenance: 'rule' } });
+      expect(ran.result.fields.some((field) => field.idAttr === 'electronicSignature')).toBe(false);
+    });
+
+  it.each([['All agreements', DEFAULT_SETTINGS], ['Required only', requiredOnly]] as const)(
+    '%s: types the full legal name into the box the tick drew', async (_mode, settings) => {
+      const ran = await planned('jr7-adp1-self-attest-ticked', { settings });
+      expect(ran.row('electronicSignature')).toMatchObject({ category: 'consent.signature' });
+      expect(ran.write('electronicSignature')).toMatchObject({ value: { kind: 'text', text: golden.identity.fullName },
+        origin: { provenance: 'rule', path: 'identity.fullName' } });
+    });
+});
+
+// 2026-12-10 (wave 2 F3; the owner's D5: "If the person ticks such a box themselves after a run, the revealed required name
+// box is typed once"; the adp-esign study's FX5): an e-sign box the run leaves (here made optional, so neither Consents
+// mode ticks it), ticked by the person while the run rests: the name box ADP draws then is planned with the frame's whole
+// scan and typed with the full legal name, once.
+describe('wave 2 F3, D5: the name box the person’s own tick draws, typed once while the run rests', () => {
+  /** jr7-adp1-self-attest-blank with its box optional, and ADP's own drawing of the name box on its tick (the markup
+   *  of jr7-adp1-self-attest-ticked): `div.self-review-signature-label` after the box, gone when it is unticked. */
+  async function restingAtSignature(settings: Settings = DEFAULT_SETTINGS, more: FakeWorkerOptions = {}) {
+    testVocab();
+    // A frame the person's clicks reach whole (userEvent at its coordinates).
+    const fixture = await loadFixture(document, page('jr7-adp1-self-attest-blank'), { width: 900, height: 1400 });
+    const box = q<HTMLInputElement>(fixture, 'input[name="self_att_agree_chk"]');
+    box.removeAttribute('aria-required');
+    box.addEventListener('change', () => {
+      const shown = fixture.doc.querySelector('.self-review-signature-label');
+      if (!box.checked) {
+        shown?.remove();
+        return;
+      }
+      if (shown !== null) return;
+      const holder = fixture.doc.createElement('div');
+      holder.className = 'self-review-signature-label';
+      const label = fixture.doc.createElement('label');
+      label.className = 'required';
+      label.textContent = 'Please type your full name.';
+      const input = fixture.doc.createElement('input');
+      Object.assign(input, { id: 'electronicSignature', type: 'text', maxLength: 255 });
+      input.className = 'self-review-signature-label-time vdl-textbox';
+      input.setAttribute('aria-label', 'Please type your full name.');
+      input.setAttribute('aria-required', 'true');
+      holder.append(label, input);
+      q(fixture, '#self_att_agree_chk').after(holder);
+    });
+    const worker = createFakeWorker({ settings, ...more });
+    const source = sourceOf('jr7-adp1-self-attest-blank').href;
+    const runtime = await startContentRuntime(worker.platform, fixture.doc, { href: () => source, isTop: true,
+      settle: { quietMs: 100 } });
+    runtimes.push(runtime);
+    expect(await runtime.fill()).toBe('review');
+    expect(box.checked).toBe(false);
+    // ADP draws the box itself off-screen: the person ticks it through its label.
+    const tick = q(fixture, `label[for="${box.id}"]`);
+    return { fixture, worker, runtime, box, tick };
+  }
+
+  /** The person's own (trusted) click on an element inside the fixture's frame. */
+  async function personClick(fixture: Fixture, el: Element): Promise<void> {
+    el.scrollIntoView({ block: 'center' });
+    const rect = el.getBoundingClientRect();
+    await userEvent.click(fixture.frame, { position: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } });
+  }
+
+  const nameBox = (fixture: Fixture) => fixture.doc.getElementById('electronicSignature') as HTMLInputElement | null;
+
+  it('types the full legal name into the box their tick drew, and the report rows it', async () => {
+    const { fixture, worker, box, tick } = await restingAtSignature();
+    await personClick(fixture, tick);
+    expect(box.checked).toBe(true);
+    await vi.waitFor(() => expect(nameBox(fixture)?.value).toBe(golden.identity.fullName), { timeout: 10_000 });
+    await vi.waitFor(() => expect(worker.reports.at(-1)?.fields.some((row) => row.category === 'consent.signature'
+      && row.wrote)).toBe(true));
+  });
+
+  it('types it once: never again after the person empties it, nor after they tick the box again', async () => {
+    const { fixture, box, tick } = await restingAtSignature();
+    await personClick(fixture, tick);
+    expect(box.checked).toBe(true);
+    await vi.waitFor(() => expect(nameBox(fixture)?.value).toBe(golden.identity.fullName), { timeout: 10_000 });
+    // The person clears it and types their own.
+    await personClick(fixture, nameBox(fixture)!);
+    await userEvent.keyboard('{Control>}a{/Control}{Backspace}J. Doe');
+    await deadline(800);
+    expect(nameBox(fixture)?.value).toBe('J. Doe');
+    // Unticked (the box goes) and ticked again (ADP draws it afresh, empty): the person's to type now.
+    await personClick(fixture, tick);
+    expect(nameBox(fixture)).toBeNull();
+    await personClick(fixture, tick);
+    await deadline(1000);
+    expect(nameBox(fixture)?.value).toBe('');
+  });
+
+  // 2026-12-10 (FIX-1, the run-flow review's finding 5): the drawn box is read again after the name's plan, right
+  // before the write: what the person typed into it meanwhile stays theirs.
+  it('writes nothing over what the person typed into the drawn box while the name was planned', async () => {
+    let meanwhile: (() => void) | null = null;
+    const { fixture, box, worker, tick } = await restingAtSignature(DEFAULT_SETTINGS, { onMessage: (message) => {
+      if (message.type === 'plan/request') meanwhile?.();
+    } });
+    meanwhile = () => {
+      const name = nameBox(fixture);
+      if (name !== null) name.value = 'J. Doe';
+    };
+    const asked = worker.of('plan/request').length;
+    await personClick(fixture, tick);
+    expect(box.checked).toBe(true);
+    await vi.waitFor(() => expect(worker.of('plan/request').length).toBeGreaterThan(asked), { timeout: 10_000 });
+    await deadline(800);
+    expect(nameBox(fixture)?.value).toBe('J. Doe');
+  });
+
+  it('writes nothing a tick reveals that is no typed signature', async () => {
+    const { fixture, box, worker, tick } = await restingAtSignature();
+    // The page draws another required box on this tick instead: a plain question, no signature.
+    box.addEventListener('change', () => {
+      fixture.doc.querySelector('.self-review-signature-label')?.remove();
+      if (!box.checked || fixture.doc.getElementById('badge') !== null) return;
+      const label = fixture.doc.createElement('label');
+      label.htmlFor = 'badge';
+      label.textContent = 'Badge number';
+      const input = fixture.doc.createElement('input');
+      Object.assign(input, { id: 'badge', type: 'text', required: true });
+      q(fixture, '#self_att_agree_chk').after(label, input);
+    });
+    const asked = worker.of('plan/request').length;
+    await personClick(fixture, tick);
+    await vi.waitFor(() => expect(worker.of('plan/request').length).toBeGreaterThan(asked), { timeout: 10_000 });
+    await deadline(500);
+    expect((fixture.doc.getElementById('badge') as HTMLInputElement).value).toBe('');
+  });
+});

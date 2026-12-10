@@ -427,9 +427,10 @@ describe('ICIMS-04: Basic Information’s create-login as rows (accountRows)', (
       const form = signInFormOf(icimsAdapter, fixture.doc, 'create-account')!;
       expect(form.personPresses).toBe(true);
       expect(form.button).toBe(fixture.doc.querySelector('input#cp_form_submit_i'));
-      // A row holding another box is no account row.
+      // A row holding another box is no account row: 2026-12-10 (iCIMS FX8), the three boxes are the account part then.
       rows[0]!.append(fixture.doc.createElement('input'));
-      expect(icimsAdapter.accountRows!(root)).toBeNull();
+      expect(icimsAdapter.accountRows!(root)).toEqual(['PersonProfileFields.Login', 'PersonProfileFields.Password',
+        'PersonProfileFields.Password_Confirm'].map((id) => byId(fixture.doc, id)));
     });
 
   it('keeps the single "Create a login" group where one holds the three boxes alone (githubinc, uscareers-nyu, careers-ars)', async () => {
@@ -439,22 +440,54 @@ describe('ICIMS-04: Basic Information’s create-login as rows (accountRows)', (
       const group = icimsAdapter.accountSection!(root);
       expect(group, name).not.toBeNull();
       expect(icimsAdapter.accountRows!(root), name).toBeNull();
-      // jr6 P2: that group holding anything else is no section, nor rows (no Basic Information pane): the page pauses as
-      // an account's creation, as before (icims-core.browser.test.ts, jr6-password's, holds the pause).
+      // jr6 P2: that group holding anything else is no section, nor rows (no Basic Information pane). 2026-12-10 (iCIMS
+      // FX8): its three boxes are the account part then, so the page never pauses as an account's creation.
       group!.append(fixture.doc.createElement('input'));
       expect(icimsAdapter.accountSection!(root), name).toBeNull();
-      expect(icimsAdapter.accountRows!(root), name).toBeNull();
+      expect(icimsAdapter.accountRows!(root), name).toEqual(['PersonProfileFields.Login', 'PersonProfileFields.Password',
+        'PersonProfileFields.Password_Confirm'].map((id) => byId(fixture.doc, id)));
       removeFixtures(document);
     }
   });
 
-  it('reads the rows only inside Basic Information’s pane', async () => {
+  it('reads the rows only inside Basic Information’s pane; 2026-12-10 (iCIMS FX8): the boxes alone elsewhere', async () => {
     const fixture = await load('jr6-sentinel-basic-info.frame-1');
     const root = rootOf(fixture.doc);
-    expect(icimsAdapter.accountRows!(root)).toHaveLength(3);
-    fixture.doc.querySelector('.iCIMS_BasicProfilePane')!.classList.remove('iCIMS_BasicProfilePane');
-    expect(icimsAdapter.accountRows!(root)).toBeNull();
+    const boxes = ['PersonProfileFields.Login', 'PersonProfileFields.Password', 'PersonProfileFields.Password_Confirm']
+      .map((id) => byId(fixture.doc, id)!);
+    expect(icimsAdapter.accountRows!(root)).toEqual(boxes.map((box) => box.closest('.iCIMS_TableRow')));
+    // A pane drawn without its role, its title naming it: its rows still.
+    const pane = fixture.doc.querySelector('.iCIMS_BasicProfilePane')!;
+    pane.removeAttribute('role');
+    expect(icimsAdapter.accountRows!(root)).toEqual(boxes.map((box) => box.closest('.iCIMS_TableRow')));
+    pane.classList.remove('iCIMS_BasicProfilePane');
+    expect(icimsAdapter.accountRows!(root)).toEqual(boxes);
   });
+
+  // 2026-12-10 (iCIMS FX8): a portal that draws a "Show password" box in the Password row.
+  it('takes a row that holds a "Show password" box or a button beside its box; another question is no such control',
+    async () => {
+      const fixture = await load('jr6-sentinel-basic-info.frame-1');
+      const root = rootOf(fixture.doc);
+      const password = byId(fixture.doc, 'PersonProfileFields.Password')!;
+      const row = password.closest('.iCIMS_TableRow')!;
+      const toggle = fixture.doc.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.id = 'show-password';
+      const label = fixture.doc.createElement('label');
+      label.htmlFor = 'show-password';
+      label.textContent = 'Show password';
+      const button = fixture.doc.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Generate';
+      row.append(toggle, label, button);
+      expect(icimsAdapter.accountRows!(root)).toContain(row);
+      expect(detectPause(fixture.doc, root, icimsAdapter)).toBeNull();
+      label.textContent = 'I agree to the terms';
+      expect(icimsAdapter.accountRows!(root)).toEqual(['PersonProfileFields.Login', 'PersonProfileFields.Password',
+        'PersonProfileFields.Password_Confirm'].map((id) => byId(fixture.doc, id)));
+      expect(detectPause(fixture.doc, root, icimsAdapter)).toBeNull();
+    });
 
   it('waits for the résumé’s parse on Basic Information too (its résumé part is no table row)', async () => {
     const fixture = await load('jr6-sentinel-basic-info.frame-1');
@@ -1467,9 +1500,11 @@ describe('P2: what the rules decide on the snapshots (RULES R1-R4 on the iCIMS a
     expect([asked.row('Q54').label, asked.row('Q54').category, asked.rule('Q54')])
       .toEqual(['Are you a current Full-Time GitHub employee?', 'screening.previouslyEmployed', 'label.previously-employed']);
     expect(optionOf(asked.write('Q54'))).toBe('No');
-    // Its neighbour sets GitHub aside and names Microsoft with its subsidiaries: no rule's answer.
-    expect(asked.row('Q2957').category).toBe('screening.previouslyEmployed');
-    expect(asked.write('Q2957')).toBeUndefined();
+    // Its neighbour sets GitHub aside and names Microsoft with its subsidiaries (i.e., Activision, Blizzard, …).
+    // 2026-12-09 (the owner's D12): answered from the work history, which names none of them: No, flagged.
+    expect(asked.row('Q2957')).toMatchObject({ category: 'screening.previouslyEmployed', status: 'flagged',
+      reason: 'filled-low-confidence' });
+    expect(optionOf(asked.write('Q2957'))).toBe('No');
     removeFixtures(document);
     // Item 48 (ICIMS-26, JV-16): "Do you have N+ years experience …": years in, which the titles do not settle: the AI's.
     const questions = await load('githubinc-job-questions-error.frame-1');

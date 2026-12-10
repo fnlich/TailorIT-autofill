@@ -160,3 +160,19 @@ export const DEPENDENT_WAIT_CAP_MS = 8_000;
 export const TRANSITION_CAP_MS = 20_000;
 /** The URL poll, where the Navigation API is missing. */
 export const URL_POLL_MS = 500;
+
+// ── 2026-12-09 (D2; the owner: "every element filled and the application completed end to end with no human, in every
+// case, including background tabs and unfocused windows"): a hidden document's caps ──
+/** While a document is hidden (a background tab, a window minimized or covered) the page's own timers wake once a
+ *  second (a search's debounce, a list's load), so a widget's, a list's or a dependent's wait there is this many times
+ *  its cap (capFor)... */
+export const HIDDEN_CAP_FACTOR = 3;
+/** ...and at least this much more. */
+export const HIDDEN_CAP_MIN_EXTRA_MS = 3_000;
+
+/** The cap of a wait in `doc`: `ms` while it is shown; while it is hidden, the longer of HIDDEN_CAP_FACTOR times `ms`
+ *  and `ms` + HIDDEN_CAP_MIN_EXTRA_MS. Read as the wait starts. */
+export function capFor(ms: number, doc: Document | null | undefined): number {
+  return doc?.visibilityState === 'hidden' ? Math.max(ms * HIDDEN_CAP_FACTOR, ms + HIDDEN_CAP_MIN_EXTRA_MS) : ms;
+}
+// ── end 2026-12-09 ──

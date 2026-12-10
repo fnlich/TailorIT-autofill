@@ -13,13 +13,19 @@
  *   a question it could not tell, one it cannot write in the page's shape), whose page answer stands;
  * - nor by what a field shows where the run wrote nothing because the page did not keep its choice as planned (a row's
  *   verify-mismatch, unexpected-selection or value-rejected-by-site, unwritten: a Workday prompt's own choice the worker
- *   did not take) until the person touched it;
+ *   did not take) until the person touched it; 2026-12-10 (the investigation's pinpoint FX11: "don't hold Next for a
+ *   page-committed value the run cannot match exactly"; L4's no silent rest): but a value the page committed there
+ *   itself (any answer but a native control's own markup default) is an answer for Next, its row still saying in the
+ *   review that the page chose it, unless the question is legal, self-identification, sensitive, a consent or an
+ *   attention check (MISMATCH_HELD_CLASSES): those wait for the person, as before;
  * - each of the run's required rows left for the person whose field no scan reads answered (an upload the fill
  *   attached nothing to, a widget the scan cannot read), and each required upload the scan recognises no control of.
  * Pure over a scan and the rows; nothing here reads or keeps a value beyond whether one shows.
  */
 import { baseKeyOf } from '../core/loop/bookkeeping';
+import { policyClassOf } from '../core/resolver/categories';
 import type { FillResult, ReasonCode } from '../core/types/fill';
+import type { PolicyClass } from '../core/types/intent';
 import type { FieldTarget, ScanResult, ScannedField } from '../dom/types';
 import { tagsShowChip } from '../dom/widgets/tag-chips';
 import { notFilled, unfilledByRun } from '../shared/report';
@@ -29,11 +35,16 @@ import { notFilled, unfilledByRun } from '../shared/report';
 export const HELD_BY_PAGE_REASONS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['unknown-field', 'format-unsupported']);
 
 /** The reasons of a row the run left unwritten because the page did not keep its choice as planned (a Workday prompt's
- *  own choice on the query that the worker did not take, typeahead.ts): what it shows is no answer of the run's, so the
- *  field waits for the person (their own touch makes it theirs). A row the run wrote is filled (shared/report.ts
- *  isReady), as before. */
+ *  own choice on the query that the worker did not take, typeahead.ts): what it shows is no answer of the run's, so a
+ *  question of MISMATCH_HELD_CLASSES waits for the person (their own touch makes it theirs; 2026-12-10, pinpoint FX11:
+ *  any other takes the page's committed value). A row the run wrote is filled (shared/report.ts isReady), as before. */
 const MISMATCH_REASONS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['verify-mismatch', 'unexpected-selection',
   'value-rejected-by-site']);
+/** 2026-12-10 (pinpoint FX11): the questions whose page-committed value (a MISMATCH_REASONS row's field showing an
+ *  answer the run did not plan) still waits for the person's touch: a near miss there (a nearby option the page chose)
+ *  is never moved past by itself. Any other question's committed value is an answer for Next. */
+const MISMATCH_HELD_CLASSES: ReadonlySet<PolicyClass> = new Set<PolicyClass>(['legal', 'eeo', 'sensitive', 'consent',
+  'attention']);
 
 /** The visibilities a person answers a field in (content/press.ts requiredLeftOf's). */
 export const ANSWERABLE: ReadonlySet<ScannedField['visibility']> = new Set(['visible', 'hidden-file-with-visible-control',
@@ -83,7 +94,12 @@ export function filledAsShown(scanned: ScanResult, field: ScannedField, row: Fil
   if (tags !== undefined && tagsShowChip(tags)) return true;
   if (emptyNow(field.current)) return false;
   const theirs = target !== null && [target.control, ...target.members].some(touched);
-  if (row !== undefined && unfilledByRun(row) && MISMATCH_REASONS.has(row.reason)) return theirs;
+  if (row !== undefined && unfilledByRun(row) && MISMATCH_REASONS.has(row.reason)) {
+    // 2026-12-10 (pinpoint FX11): the page's own committed value stands for Next, outside MISMATCH_HELD_CLASSES; a
+    // native control back at its markup default is no value the page committed.
+    const held = MISMATCH_HELD_CLASSES.has(policyClassOf(row.category) as PolicyClass | undefined ?? 'unknown');
+    return theirs || (!held && (target === null || !nativeDefault(target)));
+  }
   if (target === null || !nativeDefault(target) || row?.wrote === true) return true;
   if (theirs) return true;
   return row !== undefined && unfilledByRun(row) && HELD_BY_PAGE_REASONS.has(row.reason);

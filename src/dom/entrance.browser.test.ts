@@ -4,7 +4,7 @@
  * on anything that holds no control, and the page's animations are left as they are.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { awaitEntrance, entranceAnimations } from './entrance';
+import { awaitEntrance, entranceAnimations, entranceEndsIn } from './entrance';
 import { loadFixture, removeFixtures } from './fixture.testkit';
 import { isUserVisible } from './visibility';
 import { monotonicNow } from './time';
@@ -57,3 +57,65 @@ describe('the entrance animations', () => {
     expect(await awaitEntrance(fixture.doc, { signal: aborted.signal })).toBe(false);
   });
 });
+
+// ── 2026-12-09 (D2; the owner: "... including background tabs and unfocused windows"; Pinpoint FX8 item 6) ──
+describe('the entrance animations of a hidden document', () => {
+  /** The fixture's document hidden, as a background tab's is; and, as there (it draws no frame), its animations'
+   *  `finished` never comes, though their timing runs on (this test page's own frames run on). */
+  function hiddenWithoutFrames(doc: Document): void {
+    Object.defineProperty(doc, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    const own = doc.getAnimations.bind(doc);
+    doc.getAnimations = () => own().map((animation) => Object.defineProperty(animation, 'finished',
+      { configurable: true, get: () => new Promise<Animation>(() => undefined) }));
+  }
+
+  it('reads a fade-in at its end state: the wait ends when it is due to end, not at its cap, the form then shown',
+    async () => {
+      const fixture = await loadFixture(document, fading(400));
+      hiddenWithoutFrames(fixture.doc);
+      const [animation] = entranceAnimations(fixture.doc);
+      const left = entranceEndsIn([animation!]);
+      expect(left).toBeGreaterThan(0);
+      expect(left).toBeLessThanOrEqual(400);
+      const started = monotonicNow();
+      expect(await awaitEntrance(fixture.doc, { capMs: 10_000 })).toBe(true);
+      const took = monotonicNow() - started;
+      expect(took).toBeGreaterThanOrEqual(left - 20);
+      expect(took).toBeLessThan(3_000);
+      expect(isUserVisible(fixture.doc.getElementById('name')!)).toBe(true);
+    });
+
+  it('still waits no longer than its cap, for an animation due to end later', async () => {
+    const fixture = await loadFixture(document, fading(60_000));
+    hiddenWithoutFrames(fixture.doc);
+    const started = monotonicNow();
+    expect(await awaitEntrance(fixture.doc, { capMs: 150 })).toBe(true);
+    const took = monotonicNow() - started;
+    expect(took).toBeGreaterThanOrEqual(140);
+    expect(took).toBeLessThan(3_000);
+  });
+
+  it('the control: a shown document waits for `finished`, so without it the wait runs to its cap', async () => {
+    const fixture = await loadFixture(document, fading(200));
+    const own = fixture.doc.getAnimations.bind(fixture.doc);
+    fixture.doc.getAnimations = () => own().map((animation) => Object.defineProperty(animation, 'finished',
+      { configurable: true, get: () => new Promise<Animation>(() => undefined) }));
+    const started = monotonicNow();
+    expect(await awaitEntrance(fixture.doc, { capMs: 900 })).toBe(true);
+    expect(monotonicNow() - started).toBeGreaterThanOrEqual(880);
+  });
+
+  it('reads an end it cannot know as the cap: an endless or unreadable timing, a paused one', () => {
+    const timed = (endTime: unknown, localTime: unknown, playbackRate = 1) => ({ playbackRate,
+      effect: { getComputedTiming: () => ({ endTime, localTime }) } }) as unknown as Animation;
+    expect(entranceEndsIn([timed(1_000, 250)])).toBe(750);
+    expect(entranceEndsIn([timed(1_000, 250, 2)])).toBe(375);
+    expect(entranceEndsIn([timed(1_000, 250, -1)])).toBe(250);
+    expect(entranceEndsIn([timed(1_000, null), timed(500, 100)])).toBe(1_000);
+    for (const animation of [timed(Infinity, 0), timed(1_000, 0, 0), { effect: null } as unknown as Animation,
+      { playbackRate: 1, effect: { getComputedTiming: () => { throw new Error('gone'); } } } as unknown as Animation]) {
+      expect(entranceEndsIn([timed(100, 0), animation])).toBe(Infinity);
+    }
+  });
+});
+// ── end 2026-12-09 ──

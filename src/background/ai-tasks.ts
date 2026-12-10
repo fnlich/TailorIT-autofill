@@ -35,7 +35,8 @@
  * AbortSignal.timeout(25 s).
  *
  * Drafts (Phase 6, settings.llm.drafts on; core/plan/drafts.ts): a pass's free-text questions go as TailorIT's draft
- * requests, at most DRAFT_MAX_QUESTIONS a task, each with the posting's visible text as the frame read it (jobText,
+ * requests (2026-12-09, the owner's D3: each with the length the core named, `length`), at most DRAFT_MAX_QUESTIONS a
+ * task, each with the posting's visible text as the frame read it (jobText,
  * '' for a form embedded in another page, and never TailorIT's stored copy), the lookup's company and job title, the
  * run's canaries and the resume the run attaches. A question naming a sensitive topic is never sent
  * (llm-disabled-for-category). What comes back is the core's DraftVerdict: drafted and trimmed are a text; every other
@@ -58,7 +59,10 @@
  * option set, and becomes that option with its label's hash as sent; an answered text must be a text; each keeps its
  * basis (`guess` is marked "AI guess" by the core). no_answer is llm-no-answer, canary canary-in-value, sensitive
  * llm-disabled-for-category, and every other reason, a value of the wrong shape, or an item answered twice or not at
- * all, llm-invalid-output.
+ * all, llm-invalid-output. 2026-12-09 (the owner's D1 and D1b): an expected salary's item the core lets TailorIT's AI
+ * decide carries its pay context (AnswerItem.pay: the person's target range among it), sent with the `all` scope
+ * alone; a batch holding one is named by the profile's revision instead of it (batchIdentity), and a prefetched
+ * answer stands only for an item of the same context (signatureOf).
  *
  * A run's questions (createRunAi): AI_RUN_TASKS (two since v5) tasks in flight per run, batches in the order they
  * were asked (classify, pick, draft, answer), the answers kept for the run only (memory). Nothing here logs an item,
@@ -104,7 +108,7 @@
 import {
   answerInFormat, ATS_KINDS, AUTOFILL_AI_LIMITS, AUTOFILL_AI_POLL_MS, AUTOFILL_PICK_CATEGORIES, cutAtWord, type AtsKind,
   type AutofillAnswerItem, type AutofillAnswerReason, type AutofillAnswerRequest, type AutofillAnswerResult,
-  type AutofillClassifyItem,
+  type AutofillClassifyItem, type AutofillPayContext,
   type AutofillClassifyRequest, type AutofillClassifyResult, type AutofillDraftReason, type AutofillDraftRequest,
   type AutofillDraftResult, type AutofillPickItem, type AutofillPickRequest, type AutofillPickResult,
   type AutofillTaskView,
@@ -208,6 +212,9 @@ export interface AnswerBatch {
   kind: 'answer';
   body: AutofillAnswerRequest;
   items: AnswerItem[];
+  /** 2026-12-09 (D1): the profile's revision an item's pay context was taken from: the batch's name holds it instead
+   *  of the person's pay (batchIdentity). */
+  revision?: number;
 }
 export type AiBatch = PickBatch | ClassifyBatch | DraftBatch | AnswerBatch;
 
@@ -354,7 +361,9 @@ export function draftBatches(items: readonly DraftItem[], context: DraftContext,
         maxLength: item.maxLength,
         ...(item.current === undefined ? {} : { currentAnswer: cutAtWord(item.current, limits.currentAnswer) }),
         ...(rewrite !== undefined && rewrite.key === item.key
-          ? { instruction: cutAtWord(rewrite.instruction, limits.instruction) } : {}) })),
+          ? { instruction: cutAtWord(rewrite.instruction, limits.instruction) } : {}),
+        // 2026-12-09 (the owner's D3): how long the draft is, as the core named it (drafts.ts draftLengthOf).
+        ...(item.length === undefined ? {} : { length: item.length }) })),
       jobText: cutAtWord(context.jobText, limits.jobText),
       company: cutAtWord(context.company, limits.company),
       jobTitle: cutAtWord(context.jobTitle, limits.jobTitle),
@@ -434,7 +443,10 @@ export function answerItemOfCore(item: AnswerItem, vocab?: Vocab): AutofillAnswe
     // API 4: the layout a text's answer must have (a number box, a date box); never sent for a choice.
     ...(item.shape === 'text' && item.format !== null ? { format: item.format } : {}),
     // v5 p2-stream (one round): its category is asked too.
-    ...(item.classify === true ? { classify: true as const } : {}) };
+    ...(item.classify === true ? { classify: true as const } : {}),
+    // 2026-12-09 (the owner's D1 and D1b): an expected salary's pay context, which the core puts only on an item the
+    // person let TailorIT's AI decide, and which goes with the `all` scope alone (the contract refuses it elsewhere).
+    ...(item.pay !== undefined && item.scope === 'all' ? { pay: item.pay } : {}) };
 }
 
 /** The text an answer item holds, as TailorIT counts it. */
@@ -443,9 +455,10 @@ const answerTextOf = (item: AutofillAnswerItem) => [item.key, item.shape, item.k
 
 /** A pass's answer items as answer batches (at most ANSWER_MAX_ITEMS each, under the text cap, each with the job
  *  context and the canaries, the items of each scope in batches of their own: the `all` scope only for the questions
- *  the standard one would not ask), and the verdicts of those never sent. */
+ *  the standard one would not ask), and the verdicts of those never sent. 2026-12-09 (D1): `revision`, the profile's
+ *  revision the plan read, names a batch that holds a pay context (batchIdentity). */
 export function answerBatches(items: readonly AnswerItem[], context: DraftContext, canaries: readonly string[],
-  vocab?: Vocab): { batches: AnswerBatch[]; withheld: AnswerVerdict[]; classified: ClassifyVerdict[];
+  vocab?: Vocab, revision = 0): { batches: AnswerBatch[]; withheld: AnswerVerdict[]; classified: ClassifyVerdict[];
     classifyFirst: FieldKey[] } {
   const limits = AUTOFILL_AI_LIMITS.answer;
   const withheld: AnswerVerdict[] = [];
@@ -499,7 +512,9 @@ export function answerBatches(items: readonly AnswerItem[], context: DraftContex
       const flush = () => {
         if (chunk.length === 0) return;
         batches.push({ kind: 'answer', body: { items: chunk.map(({ sent }) => sent), scope, ...shared,
-          ...(platform === null ? {} : { platform }) }, items: chunk.map(({ item }) => item) });
+          ...(platform === null ? {} : { platform }) }, items: chunk.map(({ item }) => item),
+        // 2026-12-09 (D1): a batch holding the person's pay is named by the profile's revision instead.
+        ...(chunk.some(({ sent }) => sent.pay !== undefined) ? { revision } : {}) });
         chunk = [];
         size = sharedText;
       };
@@ -604,14 +619,28 @@ export function answerVerdicts(items: readonly AnswerItem[], result: AutofillAns
  * What a batch's name is the hash of: a classify body whole (page text only); a pick body without its profile text
  * (each item's key, category, option-set hash and options), with the profile's revision instead, so a stored name
  * (RunState.aiTasks keeps it for a day) never stands for a value that can be guessed back from it (the review, R7),
- * and a profile edited since asks again.
+ * and a profile edited since asks again. 2026-12-09 (D1): an answer body whose items carry a pay context, the same way:
+ * each context as payIdentityOf gives it, with the profile's revision.
  */
 export function batchIdentity(batch: AiBatch): string {
+  // 2026-12-09 (D1): an answer body that holds an expected salary's pay context holds the person's pay too: its name
+  // holds the profile's revision instead, with the job's posted pay and required years and the person's setting.
+  if (batch.kind === 'answer' && batch.body.items.some((item) => item.pay !== undefined)) {
+    return JSON.stringify({ ...batch.body, revision: batch.revision ?? 0, items: batch.body.items.map((item) =>
+      (item.pay === undefined ? item : { ...item, pay: payIdentityOf(item.pay) })) });
+  }
   // A draft or an answer body holds page text, TailorIT's own company and title, a resume id and the page's canaries:
   // no profile.
   if (batch.kind === 'classify' || batch.kind === 'draft' || batch.kind === 'answer') return JSON.stringify(batch.body);
   return JSON.stringify({ revision: batch.revision, items: batch.body.items.map((item) => ({ key: item.key,
     category: item.category, optionSetHash: item.optionSetHash, options: item.options })) });
+}
+
+/** 2026-12-09 (D1): what a pay context gives a batch's name: the job's posted pay and required years and the person's
+ *  "Keep within the job's posted salary range", never the person's target, experience or the period and currency taken
+ *  from them (the profile's revision stands for those: the review's R7, as a pick batch's name). */
+function payIdentityOf(pay: AutofillPayContext): Record<string, unknown> {
+  return { posted: pay.posted ?? null, requiredYears: pay.requiredYears ?? null, keepWithinPosted: pay.keepWithinPosted };
 }
 
 /** A batch's name: its kind and the hash of its identity, as RunState.aiTasks keys it (at most 64 characters). */
@@ -1027,14 +1056,16 @@ export interface RunAi {
   takeReviews(): FieldKey[];
   /** v1.3 B: the run-start batch (module header): answer items of the job's known questions, asked at once under their
    *  own keys; a later plan's item with the same signature takes their answers. Answers how many were sent. */
-  prefetch?(items: readonly AnswerItem[], context: AskContext, llm: Settings['llm']): number;
+  prefetch?(items: readonly AnswerItem[], context: AskContext, llm: Settings['llm'], revision?: number): number;
 }
 
 /** v1.3 B: what makes two answer items one question (module header): never the key, the hint or the section's words,
  *  nor a text's cap (claimedVerdict and capFits check it). */
 export function signatureOf(item: AnswerItem): string {
+  // 2026-12-09 (D1): and an expected salary's pay context, so a figure placed by one context never stands for another
+  // (the signature stays in the run's memory).
   return JSON.stringify([normalizeLabel(item.question), item.kind, item.shape, item.scope, item.optionSetHash,
-    item.options.map((option) => option.labelHash).sort(), item.format, item.classify === true]);
+    item.options.map((option) => option.labelHash).sort(), item.format, item.classify === true, item.pay ?? null]);
 }
 
 /** v1.3 B: whether a text the prefetched item was asked under any cap of fits the field's: its cap is no larger. */
@@ -1346,7 +1377,7 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
         return false;
       });
       const answered = llm.answers && context.draft !== undefined
-        ? answerBatches(questions, context.draft, context.canaries, vocab)
+        ? answerBatches(questions, context.draft, context.canaries, vocab, revision)
         : { batches: [], withheld: questions.map((item): AnswerVerdict => ({ key: item.key, kind: 'none',
           why: 'llm-disabled-for-category' })), classified: [] as ClassifyVerdict[], classifyFirst: [] as FieldKey[] };
       for (const verdict of answered.withheld) {
@@ -1410,10 +1441,10 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
       return taken;
     },
     // v1.3 B: the run-start batch (module header).
-    prefetch(items, context, llm) {
+    prefetch(items, context, llm, revision = 0) {
       if (stopped || !llm.answers || context.draft === undefined || items.length === 0) return 0;
       const fresh = items.filter((item) => !prefetched.has(signatureOf(item)));
-      const answered = answerBatches(fresh, context.draft, context.canaries, vocab);
+      const answered = answerBatches(fresh, context.draft, context.canaries, vocab, revision);
       let sent = 0;
       for (const batch of answered.batches) {
         const hash = enqueue(batch);

@@ -211,12 +211,14 @@ describe('item 1: the step’s own Submit as Next, where the bar shows a later s
     const settings = { ...CAUTIOUS_SETTINGS, modes: { ...CAUTIOUS_SETTINGS.modes, next: 'auto' as const,
       submit: 'manual' as const } };
     const worker = createFakeWorker({ settings });
+    // 2026-12-10 (wave 2 F3, pinpoint FX9: "an unknown last step"): the step it cannot tell is read again for a short
+    // while (here 600 ms) before its review; nothing is pressed meanwhile either.
     const runtime = await startContentRuntime(worker.platform, fixture.doc, { href: () => fixture.address, isTop: true,
-      adapters: () => [icimsAdapter], settle: { quietMs: 40 } });
+      adapters: () => [icimsAdapter], settle: { quietMs: 40 }, recheck: { windowMs: 600, waitsMs: [100, 200] } });
     runtimes.push(runtime);
     await runtime.fill();
+    await vi.waitFor(() => expect(worker.reports.at(-1)?.status).toBe('review'), { timeout: 10_000 });
     expect(clicked).not.toHaveBeenCalled();
-    expect(worker.reports.at(-1)?.status).toBe('review');
   });
 });
 
@@ -258,7 +260,8 @@ describe('item 2: the profile’s "Create a login" is a section of the profile',
     expect((empty as { count: number }).count - (typed as { count: number }).count).toBe(3);
   });
 
-  it('pauses as before where the group holds anything else (no section declared)', async () => {
+  // 2026-12-10 (iCIMS FX8: the owner's screenshot 2): before, the page paused as an account's creation (jr6 P2).
+  it('never pauses where the group holds anything else: no section, its three boxes the account part', async () => {
     const fixture = await load('githubinc-profile.frame-1');
     const root = rootOf(fixture.doc);
     const section = icimsAdapter.accountSection!(root)!;
@@ -266,7 +269,9 @@ describe('item 2: the profile’s "Create a login" is a section of the profile',
     extra.type = 'text';
     section.append(extra);
     expect(icimsAdapter.accountSection!(root)).toBeNull();
-    expect(detectPause(fixture.doc, root, icimsAdapter)).toEqual({ kind: 'create-account', evidence: 'password' });
+    expect(icimsAdapter.accountRows!(root)).toEqual(['PersonProfileFields.Login', 'PersonProfileFields.Password',
+      'PersonProfileFields.Password_Confirm'].map((id) => fixture.doc.getElementById(id)));
+    expect(detectPause(fixture.doc, root, icimsAdapter)).toBeNull();
   });
 
   it('Sign-in Auto types the saved sign-in into it and presses nothing; a page with no section gets nothing', async () => {
@@ -380,7 +385,8 @@ describe('item 2: the profile’s "Create a login" is a section of the profile',
   });
 
   // The jr6 review (sec-3): on Manual, a tab nobody looks at (the sequential auto-apply's background tab) is filled
-  // without the section: nothing is asked or typed, and the fill goes on; a run once the tab is shown types it.
+  // without the section: nothing is asked or typed, and the fill goes on; once the tab is shown it is typed (2026-12-10:
+  // by the run resting there, iCIMS FX5).
   it('a run on Manual in a hidden tab fills the rest and leaves the section, asking nothing; once shown, a run types it (jr6)', async () => {
     testVocab();
     const fixture = await load('githubinc-profile.frame-1');
@@ -401,9 +407,12 @@ describe('item 2: the profile’s "Create a login" is a section of the profile',
     expect(box('PersonProfileFields.Login').value).toBe('');
     expect(box('PersonProfileFields.Password').value).toBe('');
     expect(worker.reports.at(-1)!.fields.some((row) => row.wrote)).toBe(true);
-    // The person turns to the tab and runs Autofill.
+    // The person turns to the tab: 2026-12-10 (iCIMS FX5, password FX2), the run resting on the step types it then.
     shown = 'visible';
     fixture.doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(box('PersonProfileFields.Password').value).toBe(credential.password));
+    expect(worker.of('signin/credential')).toHaveLength(1);
+    // A run the person starts then asks nothing more: the section holds what was typed.
     expect(await runtime.fill()).not.toBe('paused');
     expect(worker.of('signin/credential')).toHaveLength(1);
     expect(box('PersonProfileFields.Password').value).toBe(credential.password);

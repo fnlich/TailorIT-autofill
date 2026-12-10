@@ -1,4 +1,7 @@
 /*
+ * Settings version 13 (2026-12-09, the owner's D1: "Keep within the job's posted salary range", off by default; every
+ * version 12 value takes it off). The older eras' fixtures hold no `salary`, and what they expect is read as version 13,
+ * with it off (`asV10` adds it).
  * Settings version 12 (2026-12-06: the anonymous counters removed, their opt-in with them; every version 11 value keeps
  * every other choice). The older eras' fixtures hold the opt-in they had, and what they expect is read as version 12,
  * without it (`asV10` drops it).
@@ -19,43 +22,75 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_MODES, DEFAULT_QUEUE, DEFAULT_SETTINGS, DEFAULT_UI, migrateSettings, migrateSettingsV10, migrateSettingsV11,
-  migrateSettingsV2,
+  DEFAULT_MODES, DEFAULT_QUEUE, DEFAULT_SALARY, DEFAULT_SETTINGS, DEFAULT_UI, migrateSettings, migrateSettingsV10,
+  migrateSettingsV11, migrateSettingsV12, migrateSettingsV2,
   migrateSettingsV3, migrateSettingsV4, migrateSettingsV5, migrateSettingsV6, migrateSettingsV7, migrateSettingsV8,
   migrateSettingsV9, MODE_CHOICES, NO_MATCH_MODES, NOTIFICATION_TIMES, PANEL_PLACES, QUEUE_AUTOFILL_CHOICES, QUEUE_LIMITS,
   queueWaitMs, SETTINGS_VERSION, type ModesV6, type ModesV8, type SettingsV1, type SettingsV10, type SettingsV11,
-  type SettingsV2,
+  type SettingsV12, type SettingsV2,
   type SettingsV3, type SettingsV4, type SettingsV5, type SettingsV6, type SettingsV7, type SettingsV8, type SettingsV9,
 } from './settings';
 
 // v1.5 X: the older versions' fixtures hold no `ui` (they are pinned to their own era); v1.5 QX: nor `queue`; and they
-// hold the anonymous counters' opt-in, which version 12 dropped.
-const { ui: _ui, queue: _queue, ...DEFAULT_V9 } = { ...DEFAULT_SETTINGS, version: 9 as const,
+// hold the anonymous counters' opt-in, which version 12 dropped; 2026-12-09: nor `salary` (version 13).
+const { ui: _ui, queue: _queue, salary: _salaryV9, ...DEFAULT_V9 } = { ...DEFAULT_SETTINGS, version: 9 as const,
   telemetry: { optIn: false } };
+/** 2026-12-09: the settings as version 12 kept them, before the salary choice. */
+const { salary: _salaryV12, ...DEFAULT_V12_FIELDS } = DEFAULT_SETTINGS;
 /** A version's settings without the anonymous counters' opt-in, as version 12 keeps them. */
 const withoutOptIn = (era: object) => {
   const { telemetry: _telemetry, ...kept } = era as { telemetry?: unknown };
   return kept;
 };
-/** v1.5 X: what a version 9 era expected, as version 12 reads it: the UI choices and (v1.5 QX) the queue settings at
- *  their defaults, and (version 12) no opt-in. */
-const asV10 = (era: object) => ({ ...withoutOptIn(era), version: 12, ui: { skipUploadEditConfirm: false },
-  queue: { durationSec: 8, accelerationSec: 0.5, autofillOnOpen: 'auto', maxOpenTabs: 5 } });
+/** v1.5 X: what a version 9 era expected, as version 13 reads it: the UI choices and (v1.5 QX) the queue settings at
+ *  their defaults, (version 12) no opt-in, and (version 13) the salary choice off. */
+const asV10 = (era: object) => ({ ...withoutOptIn(era), version: 13, ui: { skipUploadEditConfirm: false },
+  queue: { durationSec: 8, accelerationSec: 0.5, autofillOnOpen: 'auto', maxOpenTabs: 5 },
+  salary: { withinPostedRange: false } });
+
+// 2026-12-09 (the owner's D1: "The setting 'Keep within the job's posted salary range' lives in the extension's
+// Settings, off by default").
+describe('settings version 13 (2026-12-09: the salary choice)', () => {
+  it('keeps an expected-salary answer within the job\'s posted range only when the person turns it on', () => {
+    expect(SETTINGS_VERSION).toBe(13);
+    expect(DEFAULT_SETTINGS.version).toBe(13);
+    expect(DEFAULT_SETTINGS.salary).toEqual({ withinPostedRange: false });
+    expect(DEFAULT_SALARY).toEqual({ withinPostedRange: false });
+    // A copy: changing one never changes the other.
+    expect(DEFAULT_SETTINGS.salary).not.toBe(DEFAULT_SALARY);
+  });
+
+  it('migrates version 12: every choice kept, the salary choice off', () => {
+    const v12: SettingsV12 = { ...DEFAULT_V12_FIELDS, version: 12, panel: 'side', view: 'minimized',
+      modes: { ...DEFAULT_MODES, submit: 'auto', signIn: 'auto', ai: 'profile',
+        agentSkip: { requiredEmpty: false, noAi: true, legalGuess: true } },
+      llm: { ...DEFAULT_SETTINGS.llm, answers: false, whenForbidden: 'use-ai' }, preapprovedConsent: ['privacy'],
+      ui: { skipUploadEditConfirm: true }, queue: { durationSec: 3, accelerationSec: 0, autofillOnOpen: 'manual',
+        maxOpenTabs: 2 } };
+    const migrated = migrateSettingsV12(v12);
+    expect(migrated).toEqual({ ...v12, version: 13, salary: { withinPostedRange: false } });
+    // Nothing of the old object is shared, nor the default.
+    expect(migrated.modes).not.toBe(v12.modes);
+    expect(migrated.modes.agentSkip).not.toBe(v12.modes.agentSkip);
+    expect(migrated.llm).not.toBe(v12.llm);
+    expect(migrated.ui).not.toBe(v12.ui);
+    expect(migrated.queue).not.toBe(v12.queue);
+    expect(migrated.salary).not.toBe(DEFAULT_SALARY);
+  });
+});
 
 describe('settings version 12 (2026-12-06: the anonymous counters removed)', () => {
   it('holds no opt-in', () => {
-    expect(SETTINGS_VERSION).toBe(12);
-    expect(DEFAULT_SETTINGS.version).toBe(12);
     expect('telemetry' in DEFAULT_SETTINGS).toBe(false);
   });
 
   it('migrates version 11: every choice kept but the opt-in, on or off', () => {
-    const v11: SettingsV11 = { ...DEFAULT_SETTINGS, version: 11, panel: 'side', view: 'minimized',
+    const v11: SettingsV11 = { ...DEFAULT_V12_FIELDS, version: 11, panel: 'side', view: 'minimized',
       modes: { ...DEFAULT_MODES, submit: 'auto', agentSkip: { requiredEmpty: false, noAi: true, legalGuess: true } },
       llm: { ...DEFAULT_SETTINGS.llm, drafts: false }, telemetry: { optIn: true }, ui: { skipUploadEditConfirm: true },
       queue: { durationSec: 3, accelerationSec: 0, autofillOnOpen: 'manual', maxOpenTabs: 2 } };
     const migrated = migrateSettingsV11(v11);
-    expect(migrated).toEqual({ ...withoutOptIn(v11), version: 12 });
+    expect(migrated).toEqual({ ...withoutOptIn(v11), version: 13, salary: DEFAULT_SALARY });
     expect('telemetry' in migrated).toBe(false);
     expect(migrateSettingsV11({ ...v11, telemetry: { optIn: false } })).toEqual(migrated);
     // Nothing of the old object is shared.
@@ -86,20 +121,20 @@ describe('settings version 11 (v1.5 QX)', () => {
   });
 
   it('migrates version 10: every choice kept, the queue at its defaults (and, version 12, no opt-in)', () => {
-    const { queue: _q, ...rest } = DEFAULT_SETTINGS;
+    const { queue: _q, ...rest } = DEFAULT_V12_FIELDS;
     const v10: SettingsV10 = { ...rest, version: 10, panel: 'side', view: 'minimized',
       modes: { ...DEFAULT_MODES, submit: 'auto', agentSkip: { requiredEmpty: false, noAi: true, legalGuess: true } },
       llm: { ...rest.llm, drafts: false }, telemetry: { optIn: true }, ui: { skipUploadEditConfirm: true } };
     const migrated = migrateSettingsV10(v10);
-    expect(migrated).toEqual({ ...withoutOptIn(v10), version: 12, queue: DEFAULT_QUEUE });
+    expect(migrated).toEqual({ ...withoutOptIn(v10), version: 13, queue: DEFAULT_QUEUE, salary: DEFAULT_SALARY });
     // Nothing of the old object is shared, nor the defaults.
     expect(migrated.modes).not.toBe(v10.modes);
     expect(migrated.ui).not.toBe(v10.ui);
     expect(migrated.queue).not.toBe(DEFAULT_QUEUE);
     // Version 9 goes through it.
     const { ui: _u, ...v9 } = v10;
-    expect(migrateSettingsV9({ ...v9, version: 9 })).toEqual({ ...withoutOptIn(v10), version: 12, ui: DEFAULT_UI,
-      queue: DEFAULT_QUEUE });
+    expect(migrateSettingsV9({ ...v9, version: 9 })).toEqual({ ...withoutOptIn(v10), version: 13, ui: DEFAULT_UI,
+      queue: DEFAULT_QUEUE, salary: DEFAULT_SALARY });
   });
 });
 // end v1.5 QX

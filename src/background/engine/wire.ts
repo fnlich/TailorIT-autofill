@@ -35,7 +35,9 @@ export type EngineSnapshot = EngineProgress;
 export const EngineEnterSchema = z.object({ pressed: z.boolean(), open: z.boolean() });
 export type EngineEnter = z.infer<typeof EngineEnterSchema>;
 
-export const ENGINE_OUTCOMES = ['done', 'cancelled', 'failed', 'not-supported', 'busy'] as const;
+/** 2026-12-10 (wave 2): 'moved', the filler ended its own fill, nobody asking (its own check of the page: Workday's
+ *  step check once the page shows another step; engine/src/driver/fill-end.ts), apart from 'cancelled' (a stop asked). */
+export const ENGINE_OUTCOMES = ['done', 'cancelled', 'moved', 'failed', 'not-supported', 'busy'] as const;
 export type EngineOutcome = (typeof ENGINE_OUTCOMES)[number];
 
 export const EngineDoneSchema = z.object({

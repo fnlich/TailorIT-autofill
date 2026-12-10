@@ -3,13 +3,24 @@
  * exactly one option's range ("$100k–$120k", "3-5 years", "10+", "Less than 2 years"). A value on a boundary two
  * options share is ambiguous, so nothing is chosen. An option written in another currency, or in another unit of
  * time ("1-2 months" for a value in weeks), is never chosen.
+ * 2026-12-09 (the owner's D1: "Pay may be converted between hourly, weekly, monthly and yearly (2,080 hours, 52 weeks,
+ * 12 months a year); currency is never converted"), for pay alone: a band in another of those periods is read with the
+ * pay converted into it ("$25 - $30 per hour" for a yearly 57,000); a pay on the boundary two bands share takes the
+ * upper one (its own low end: "$100k - $120k" | "$120k - $140k" for 120,000); and where no band holds it, the nearest
+ * band is chosen, at MATCH_RANGE_NEAREST (written, flagged), so a required band list is never left for want of an exact
+ * band. Years and weeks keep the rule as it was.
  */
 import { MATCH_RANGE } from '../confidence';
+import { convertPay, isPayPeriod } from '../resolver/pay';
 import { fold } from '../text/fold';
 import type { IntendedValue } from '../types/intent';
 import { substantive } from './prepare';
 import { stageHit, type StageHit } from './rank';
 import type { PreparedOptions } from './types';
+
+/** 2026-12-09 (D1): a pay band chosen as the nearest where none holds the pay: below the fill line, so the write is
+ *  flagged (0.92 × 0.8 is 0.736, in the flag band). */
+export const MATCH_RANGE_NEAREST = 0.8;
 
 /** A parsed range: [lo, hi], each end open or closed. */
 export interface NumericRange {
@@ -89,25 +100,60 @@ function unitOf(unit: Extract<IntendedValue, { kind: 'number' }>['unit']): Numer
       return 'year';
     case 'currency-month':
       return 'month';
-    case 'currency-hour':
-      return 'hour';
+    case 'currency-week':
     case 'weeks':
       return 'week';
+    case 'currency-hour':
+      return 'hour';
   }
 }
 
-/** The numeric-range rule's hit: the one option whose range holds the value. */
+/** The value in a band's own unit: as it is in its own unit or in none; a pay converted into another period (D1);
+ *  null for any other unit. */
+function valueIn(intended: Extract<IntendedValue, { kind: 'number' }>, wanted: NumericRange['unit'], pay: boolean,
+  range: NumericRange): number | null {
+  if (range.unit === null || range.unit === wanted) return intended.value;
+  if (!pay || wanted === null || !isPayPeriod(wanted) || !isPayPeriod(range.unit)) return null;
+  return convertPay(intended.value, wanted, range.unit);
+}
+
+/** How far a value lies outside a range (0 inside it). */
+const distanceOf = (value: number, range: NumericRange) => (value < range.lo ? range.lo - value
+  : value > range.hi ? value - range.hi : 0);
+
+/** The numeric-range rule's hit: the one option whose range holds the value. 2026-12-09 (D1), for pay: a band in
+ *  another period read with the pay converted, the upper of two bands whose shared boundary it sits on, else the one
+ *  nearest band (module header). */
 export function rangeHits(intended: Extract<IntendedValue, { kind: 'number' }>, options: PreparedOptions): StageHit[] {
   const wantedUnit = unitOf(intended.unit);
-  const holding = options.list.filter((option) => {
-    if (!substantive(option)) return false;
+  const pay = intended.unit.startsWith('currency-');
+  const bands = options.list.flatMap((option) => {
+    if (!substantive(option)) return [];
     const range = parseRange(option.clean);
-    if (!range) return false;
-    if (range.unit !== null && range.unit !== wantedUnit) return false;
+    if (!range) return [];
     const currencyKnown = range.currency !== null && intended.currency !== undefined;
-    if (currencyKnown && range.currency !== intended.currency) return false;
-    return inRange(intended.value, range);
+    if (currencyKnown && range.currency !== intended.currency) return [];
+    const value = valueIn(intended, wantedUnit, pay, range);
+    return value === null ? [] : [{ option, range, value }];
   });
-  if (holding.length !== 1) return [];
-  return [stageHit(holding[0]!, 'alias', 'numeric-range', MATCH_RANGE, `key:${holding[0]!.fullKey}`)];
+  const holding = bands.filter((band) => inRange(band.value, band.range));
+  const hit = (band: (typeof bands)[number], confidence: number) => [stageHit(band.option, 'alias', 'numeric-range',
+    confidence, `key:${band.option.fullKey}`)];
+  if (holding.length === 1) return hit(holding[0]!, MATCH_RANGE);
+  if (!pay) return [];
+  // Two bands that share the boundary the pay sits on: the upper one, whose own low end it is.
+  if (holding.length === 2) {
+    const upper = holding.filter((band) => band.range.lo === band.value && !band.range.loOpen);
+    const lower = holding.filter((band) => band.range.hi === band.value && !band.range.hiOpen);
+    return upper.length === 1 && lower.length === 1 && upper[0] !== lower[0] ? hit(upper[0]!, MATCH_RANGE) : [];
+  }
+  if (holding.length > 0 || bands.length < 2) return [];
+  // No band holds it: the nearest, in the pay's own period, when exactly one is.
+  const distance = (band: (typeof bands)[number]) => {
+    const scale = band.value === 0 ? 1 : intended.value / band.value;
+    return distanceOf(band.value, band.range) * scale;
+  };
+  const nearest = Math.min(...bands.map(distance));
+  const closest = bands.filter((band) => distance(band) === nearest);
+  return closest.length === 1 ? hit(closest[0]!, MATCH_RANGE_NEAREST) : [];
 }

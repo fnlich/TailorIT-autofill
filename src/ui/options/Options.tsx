@@ -22,21 +22,36 @@
  * v4 ui (the owner, 2026-11-07: "all explanation will be tooltip"): each card's explanation is a "?" (HelpTip) beside
  * its title; the first-run disclosure stays as text (v3.2 EXT, E5: its summary, the full notice one click away).
  * 2026-12-07 (docs/SPEC-AMENDMENTS.md §32): after the note, a link to the practice page (shared/tutorial.ts).
+ * 2026-12-09 (the owner's D8: "Every hold of Auto becomes visible (why Submit or Sign-in act as Manual, and how to fix
+ * it); the on-page sidebar still cannot raise autonomy but says so and opens the Options page"):
+ * - The notice, when it changed since the person connected, comes first on the page, above the connection
+ *   (`#settings-notice`): its heading, what waits for it in view, its summary and full notice, and I understand
+ *   (auth/acknowledgeDisclosure). The connection's card no longer draws it.
+ * - "Submit and Sign-in" (`#settings-modes`), after Sign-up Information: Submit, Sign-in and the rules that leave a job
+ *   for the person (ui/page/modes.tsx AutoFields), each change saved at once (./settings.ts useSettings: settings/save
+ *   with the settings this page read as its base, the audit's M4), each row's line saying why its Auto acts as Manual or
+ *   cannot be chosen, its link this page's own card. The sidebar on a job page, which cannot make these choices, links
+ *   here.
+ * - Opened at a card the page draws only once it has read the connection or the settings, the card is brought into view
+ *   once it is drawn.
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { formatConnectCode, normalizeConnectCode } from '../../contract/tailorit/connect';
 import type { ErrorCode } from '../../messaging/envelope';
+import type { AuthStatus } from '../../messaging/schemas';
 import type { PagePlatform } from '../../platform/types';
 import { COPY } from '../../shared/copy';
 import { TUTORIAL_PAGE } from '../../shared/tutorial'; // 2026-12-07 (§32)
 import { LogoMark, Wordmark } from '../brand/Logo';
 import { DisclosureChanged, DisclosureText } from '../page/disclosure';
 import { HelpTip } from '../page/HelpTip';
+import { AutoFields, signInAvailability } from '../page/modes'; // 2026-12-09 (D8)
 import { request } from '../page/request';
 import { SignUpFields } from '../page/signup';
 import { SIGNUP_COPY } from '../page/signup-copy';
 import { useAuthStatus, type AuthState } from '../page/use-auth';
 import { animationFrames, clockText, useSecondsLeft, type FrameScheduler } from './countdown';
+import { useSettings } from './settings'; // 2026-12-09 (D8): the options page's settings, for Submit and Sign-in
 
 const TEXT = COPY.options;
 
@@ -51,13 +66,35 @@ export interface OptionsProps {
 export function Options({ platform, now = Date.now, frames = animationFrames }: OptionsProps) {
   const root = useRef<HTMLElement>(null);
   const auth = useAuthStatus(platform, root);
+  const { status } = auth;
+  const connected = status?.connection === 'connected';
   // jr6: opened at a card (the sidebar's link and the no-sign-in toast: #settings-signup), that card is brought into
-  // view once drawn (the page draws after the browser looked for the fragment).
+  // view once drawn (the page draws after the browser looked for the fragment). 2026-12-09 (D8): the notice and Submit
+  // and Sign-in are drawn once the connection is read, so each render looks until the card is there, once.
+  const brought = useRef(false);
   useEffect(() => {
+    if (brought.current) return;
     const doc = root.current?.ownerDocument;
     const hash = doc?.defaultView?.location.hash.slice(1) ?? '';
-    if (/^settings-[a-z-]{1,40}$/.test(hash)) doc?.getElementById(hash)?.scrollIntoView?.({ block: 'start' });
-  }, []);
+    if (!/^settings-[a-z-]{1,40}$/.test(hash)) {
+      brought.current = true;
+      return;
+    }
+    const card = doc?.getElementById(hash);
+    if (card === null || card === undefined) return;
+    brought.current = true;
+    card.scrollIntoView?.({ block: 'start' });
+  });
+  /** The review: I understand, on the disclosure that changed since the person connected (2026-12-09: first on the
+   *  page). */
+  const [acknowledging, setAcknowledging] = useState(false);
+  const acknowledge = async () => {
+    setAcknowledging(true);
+    const answer = await request(platform, { v: 1, type: 'auth/acknowledgeDisclosure' });
+    setAcknowledging(false);
+    if (answer.ok) auth.accept(answer.data);
+    else auth.refresh();
+  };
   return (
     <main className="tia-page tia-options" ref={root}>
       <header className="tia-options__head">
@@ -69,11 +106,24 @@ export function Options({ platform, now = Date.now, frames = animationFrames }: 
           <span className="tia-brand__product">{COPY.brand.settings}</span>
         </h1>
       </header>
+      {/* 2026-12-09 (the owner's D8: "make the 'I understand' for an updated notice unmissable on the Options page"):
+          first, above everything else. */}
+      {connected && status.disclosure === 'changed' && (
+        <DisclosureChanged prominent status={status} onUnderstand={() => {
+          if (!acknowledging) void acknowledge();
+        }} />
+      )}
       <Connection platform={platform} auth={auth} now={now} frames={frames} />
       {/* jr6: Sign-up Information, after the connection. */}
       <Card title={SIGNUP_COPY.heading} name="signup" help={SIGNUP_COPY.help}>
         <SignUpFields platform={platform} onChanged={auth.refresh} accountEmail={auth.status?.account?.email ?? null} />
       </Card>
+      {/* 2026-12-09 (D8): what lets Autofill act on its own, which the sidebar on a job page cannot turn on. */}
+      {connected && (
+        <Card title={TEXT.auto.heading} name="modes" help={TEXT.auto.help}>
+          <AutoCard platform={platform} status={status} />
+        </Card>
+      )}
       <p className="tia-note" data-options-moved="">{TEXT.moved}</p>
       {/* 2026-12-07 (§32): the practice page (ui/tutorial), in a new tab. */}
       <p className="tia-note">
@@ -96,6 +146,26 @@ function Card({ title, children, name, help }: { title: string; children: ReactN
       </div>
       {children}
     </section>
+  );
+}
+
+/** 2026-12-09 (the owner's D8; module header): Submit, Sign-in and the skip rules, through the options page's own
+ *  settings (./settings.ts useSettings: read, read again when the worker says they changed or the page is seen again,
+ *  each change saved at once with the settings last read as its base, a refused save shown as it was). */
+function AutoCard({ platform, status }: { platform: PagePlatform; status: AuthStatus | null }) {
+  const { shown, saving, note, failed, save } = useSettings(platform);
+  if (shown === null) {
+    return <p className={failed ? 'tia-error' : 'tia-note'} role="status">{failed ? TEXT.unreadable : TEXT.loading}</p>;
+  }
+  const refused = note === TEXT.notSaved;
+  return (
+    <>
+      <AutoFields settings={shown} disabled={saving} signIn={signInAvailability(status)}
+        holds={status?.connection === 'connected' ? status.holds : undefined} optionsUrl="" onChange={save} />
+      {note !== null && (
+        <p className={refused ? 'tia-error' : 'tia-note'} role={refused ? 'alert' : 'status'} data-auto-note="">{note}</p>
+      )}
+    </>
   );
 }
 
@@ -149,15 +219,6 @@ function Connection({ platform, auth, now, frames }: {
     }
   };
 
-  /** The review: I understand, on the disclosure that changed since the person connected. */
-  const acknowledge = async () => {
-    setWorking(true);
-    const answer = await request(platform, { v: 1, type: 'auth/acknowledgeDisclosure' });
-    setWorking(false);
-    if (answer.ok) auth.accept(answer.data);
-    else auth.refresh();
-  };
-
   const disconnect = async () => {
     setWorking(true);
     setMessage(null);
@@ -189,7 +250,7 @@ function Connection({ platform, auth, now, frames }: {
               <p className="tia-note">
                 {status.scopes.includes('profile:sensitive') ? TEXT.connection.sensitiveShared : TEXT.connection.sensitiveNotShared}
               </p>
-              {status.disclosure === 'changed' && <DisclosureChanged onUnderstand={() => void acknowledge()} />}
+              {/* 2026-12-09 (D8): a changed notice shows first on the page (Options), not here. */}
               {status.expiresAt !== null && (
                 <p className="tia-note">
                   {TEXT.connection.lastsUntil(new Date(status.expiresAt).toLocaleDateString(undefined, { dateStyle: 'long' }))}

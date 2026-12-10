@@ -3,8 +3,18 @@ import type { PlanInput } from '../core/plan/types';
 import type { FieldSpec } from '../core/types/field';
 import type { PlannedWrite } from '../core/types/fill';
 import type { ProfilePath } from '../core/types/intent';
-import { DEFAULT_SETTINGS } from '../core/types/settings';
+import { DEFAULT_SETTINGS, type Settings } from '../core/types/settings';
 import type { CoreFunctions } from './core';
+import { AutofillAnswerRequestSchema, type AutofillLookupResponse } from '../contract/tailorit';
+import { planFrame } from '../core/plan/frame';
+import { goldenProfile, specOf, vocab } from '../core/plan/plan.testkit';
+import type { Profile } from '../core/types/profile';
+import type { RunRecord } from '../shared/stored';
+import type { AiBatch, AiTasks } from './ai-tasks';
+import { createPlanner, keepWithinPostedOf, postingOf, type PlannerDeps } from './planner';
+import type { ProfileCache, ProfileResult } from './profile-cache';
+import type { RunMemo, RunRegistry } from './runs';
+import type { SettingsStore } from './settings';
 import { PROFILE_IDLE_MS } from './profile-cache';
 import {
   askingCore,
@@ -13,10 +23,13 @@ import {
   fakeProfile,
   fieldSpec,
   goldens,
+  LEVER_KEY,
+  LEVER_URL,
   pageSender,
   planOutput,
   restartTestWorker,
   skippedRow,
+  START_MS,
   startTestWorker,
   tokenRecord,
   type TestWorker,
@@ -419,5 +432,149 @@ describe('plan/poll', () => {
     const worker = await startTestWorker({ token: tokenRecord() });
     expect(await worker.deliver({ v: 1, type: 'plan/poll', runId: 'B'.repeat(22), keys: [] }, contentSender()))
       .toEqual({ ok: false, error: 'expired' });
+  });
+});
+
+// 2026-12-09 (the owner's D1 and D6): the posted pay the lookup writes, and "Keep within the job's posted salary
+// range".
+describe('the posted pay and the salary choice (D1, D6)', () => {
+  const LOOKUP = 'POST /api/autofill/lookup';
+
+  it('reads "Keep within the job’s posted salary range" from the settings, off by default', () => {
+    expect(keepWithinPostedOf(DEFAULT_SETTINGS)).toBe(false);
+    expect(keepWithinPostedOf({ ...DEFAULT_SETTINGS, salary: { withinPostedRange: true } })).toBe(true);
+    expect(keepWithinPostedOf({ ...DEFAULT_SETTINGS, salary: undefined } as unknown as Settings)).toBe(false);
+  });
+
+  it('hands the plan the lookup’s pay as numbers, none for a job that posts none, and the setting only when on',
+    async () => {
+      const worker = await startTestWorker({ token: tokenRecord(), core: { planFrame: writingPlanner } });
+      await planRequest(worker, await beginRun(worker));
+      const golden = worker.core.calls.planFrame.at(-1)!;
+      expect(golden.posting?.pay).toEqual({ min: 150_000, max: 185_000, currency: 'USD', period: 'year' });
+      expect(golden.keepWithinPosted).toBeUndefined();
+      const none = await startTestWorker({ token: tokenRecord(), core: { planFrame: writingPlanner } });
+      none.tailorit.reply(LOOKUP, { json: { ...goldens.lookup, job: { ...goldens.lookup.job, salary: null } } });
+      await planRequest(none, await beginRun(none));
+      const input = none.core.calls.planFrame.at(-1)!;
+      expect(input.posting).toEqual({ company: goldens.lookup.job.companyName, location: goldens.lookup.job.location });
+    });
+});
+
+// 2026-12-09 (wave 2: the owner's D1, D1b and D6): the posting as the plan reads it, the gate, and the pay context the
+// answer request carries, through the real planFrame and the run's AI (a task client that records each batch).
+describe('the posting’s pay, years and country, and the pay gate (D1, D1b)', () => {
+  type LookupJob = NonNullable<AutofillLookupResponse['job']>;
+  const job = goldens.lookup.job as unknown as LookupJob;
+  const SALARY = specOf('What is your desired salary?', 'text', { required: true });
+  const FROM = { tabId: 7, frameId: 0, documentId: 'doc-1', url: LEVER_URL };
+  const POSTED = { min: 200_000, max: 250_000, period: 'year' as const, currency: 'USD' };
+  const paid = (): Profile => {
+    const golden = goldenProfile();
+    return { ...golden, preferences: { ...golden.preferences, expectedSalary: { kind: 'value',
+      value: { min: 120_000, max: 150_000, currency: 'USD', period: 'year' } } } };
+  };
+
+  /** A planner over the real planFrame for one run whose lookup found `found`; what it plans and asks is recorded. */
+  async function payRun(options: { payToAiAllowed?: () => Promise<boolean>; found?: Partial<LookupJob>;
+    profile?: Profile; settings?: Settings; payWithheld?: true }) {
+    const inputs: PlanInput[] = [];
+    const sent: AiBatch[] = [];
+    const memo = { lookup: { ...goldens.lookup, job: { ...job, ...options.found } },
+      ...(options.payWithheld === undefined ? {} : { payWithheld: true }) } as unknown as RunMemo;
+    const run = { runId: 'run-pay', tabId: 7, frameId: 0, documentId: 'doc-1', applicationKey: LEVER_KEY,
+      dryRun: false, sensitive: 'loaded' } as unknown as RunRecord;
+    const planner = createPlanner({
+      runs: { find: async () => run, memo: () => memo, setSensitive: async () => undefined,
+        noteLetterWritten: async () => undefined } as unknown as RunRegistry,
+      profiles: { get: async (): Promise<ProfileResult> => ({ ok: true, value: { profile: options.profile ?? paid(),
+        sensitiveState: 'loaded', revision: 4, resumeId: null, savedAnswers: [] } }),
+      loadSensitive: async () => 'loaded' as const } as unknown as ProfileCache,
+      settings: { get: async () => options.settings ?? DEFAULT_SETTINGS } as unknown as SettingsStore,
+      core: { planFrame: (input) => {
+        inputs.push(input);
+        return planFrame(input);
+      }, vocab: () => vocab, attachResume: (profile) => profile },
+      chooseResume: async () => null,
+      ai: { run: async (batch: AiBatch) => {
+        sent.push(batch);
+        return { ok: false, why: 'llm-unavailable' };
+      } } as unknown as AiTasks,
+      aiTaskIds: { aiTasks: () => ({ get: async () => null, set: async () => undefined, any: async () => false }) } as
+        unknown as PlannerDeps['aiTaskIds'],
+      now: () => START_MS,
+      ...(options.payToAiAllowed === undefined ? {} : { payToAiAllowed: options.payToAiAllowed }),
+    });
+    const answer = await planner.request({ v: 1, type: 'plan/request', runId: 'run-pay', pass: 1,
+      specs: [SALARY], planKeys: [SALARY.key], canaries: [], notices: [] } as unknown as Parameters<
+      typeof planner.request>[0], FROM);
+    await (memo as { ai?: { idle(): Promise<void> } }).ai?.idle();
+    const items = sent.flatMap((batch) => (batch.kind === 'answer' ? batch.body.items : []));
+    return { answer, inputs, sent, items };
+  }
+
+  it('reads the lookup’s structured pay first, its display text only without one, its years and its country', () => {
+    expect(postingOf({ ...job, salary: '$120k - $150k/yr', pay: POSTED, requiredYears: 5, countryCode: 'US' }))
+      .toEqual({ company: job.companyName, location: job.location, pay: POSTED, minYears: 5, countryCode: 'US' });
+    expect(postingOf({ ...job, salary: '$120k - $150k/yr', pay: null, requiredYears: null, countryCode: null }))
+      .toEqual({ company: job.companyName, location: job.location,
+        pay: { min: 120_000, max: 150_000, currency: 'USD', period: 'year' } });
+    expect(postingOf({ ...job, salary: null, pay: { min: null, max: null, period: null, currency: null } }))
+      .toEqual({ company: job.companyName, location: job.location });
+  });
+
+  it('sends no pay context without the notice (no dep, false, or a failed read): the profile’s figure is written', async () => {
+    for (const payToAiAllowed of [undefined, async () => false, async () => { throw new Error('storage'); }]) {
+      const { answer, inputs, items } = await payRun({ found: { pay: POSTED, requiredYears: 5, countryCode: 'US' },
+        ...(payToAiAllowed === undefined ? {} : { payToAiAllowed }) });
+      expect(inputs[0]!.payToAi).toBeUndefined();
+      expect(items).toEqual([]);
+      expect(answer).toMatchObject({ ok: true, data: { writes: [{ key: SALARY.key,
+        value: { kind: 'text', text: '120000' } }], awaiting: [] } });
+    }
+  });
+
+  it('asks the AI with the pay context once the notice is accepted: profile, lookup and settings', async () => {
+    const settings = { ...DEFAULT_SETTINGS, salary: { withinPostedRange: true } };
+    const { answer, inputs, sent, items } = await payRun({ payToAiAllowed: async () => true, settings,
+      found: { pay: POSTED, requiredYears: 5, countryCode: 'US' } });
+    expect(inputs[0]).toMatchObject({ payToAi: true, keepWithinPosted: true,
+      posting: { pay: POSTED, minYears: 5, countryCode: 'US' } });
+    expect(answer).toMatchObject({ ok: true, data: { writes: [], awaiting: [SALARY.key] } });
+    expect(items).toHaveLength(1);
+    expect(items[0]!.pay).toMatchObject({ target: { min: 120_000, max: 150_000, period: 'year', currency: 'USD' },
+      posted: POSTED, requiredYears: 5, keepWithinPosted: true, fieldPeriod: 'year', fieldCurrency: 'USD' });
+    expect(typeof items[0]!.pay?.experienceYears).toBe('number');
+    const batch = sent.find((each) => each.kind === 'answer')!;
+    expect(batch.kind === 'answer' ? batch.body.scope : null).toBe('all');
+    expect(AutofillAnswerRequestSchema.safeParse(batch.body).success).toBe(true);
+    // The batch's stored name holds the profile's revision, never the person's pay.
+    expect(batch.kind === 'answer' ? batch.revision : null).toBe(4);
+  });
+
+  // 2026-12-10 (FIX-1, the privacy review's finding 6): an engine-own run with no read of its posting's AI policy that
+  // lets the AI answer (RunMemo.payWithheld, engine/service.ts startFrame): no pay context, the profile's figure.
+  it('sends no pay context in a run whose pay is withheld (an engine-own run), even with the notice accepted', async () => {
+    const { answer, inputs, items } = await payRun({ payToAiAllowed: async () => true, payWithheld: true,
+      found: { pay: POSTED, requiredYears: 5, countryCode: 'US' } });
+    expect(inputs[0]!.payToAi).toBeUndefined();
+    expect(items).toEqual([]);
+    expect(answer).toMatchObject({ ok: true, data: { writes: [{ key: SALARY.key,
+      value: { kind: 'text', text: '120000' } }], awaiting: [] } });
+  });
+
+  it('takes the posting country’s currency where the profile and the pay name none (D6)', async () => {
+    const { items } = await payRun({ payToAiAllowed: async () => true, profile: goldenProfile(),
+      found: { pay: { ...POSTED, currency: null }, countryCode: 'GB' } });
+    expect(items[0]!.pay).toMatchObject({ target: null, fieldCurrency: 'GBP' });
+  });
+
+  it('sends no pay context under Profile only or with AI answers off, even with the notice accepted', async () => {
+    for (const settings of [{ ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, ai: 'profile' as const } },
+      { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, answers: false } }]) {
+      const { items, answer } = await payRun({ payToAiAllowed: async () => true, settings, found: { pay: POSTED } });
+      expect(items).toEqual([]);
+      expect(answer).toMatchObject({ ok: true, data: { writes: [{ key: SALARY.key }] } });
+    }
   });
 });

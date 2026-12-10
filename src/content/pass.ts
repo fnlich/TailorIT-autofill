@@ -77,7 +77,7 @@ import { domGuardBeforeWrite, type PlannedField } from '../dom/guard';
 import { hashOfOptions } from '../dom/option-hash';
 import { toFieldSpec } from '../dom/scan';
 import {
-  DEPENDENT_QUIET_MS, DEPENDENT_WAIT_CAP_MS, SEARCH_FIELD_BUDGET_MS, TEXT_CAP_LABEL,
+  capFor, DEPENDENT_QUIET_MS, DEPENDENT_WAIT_CAP_MS, SEARCH_FIELD_BUDGET_MS, TEXT_CAP_LABEL,
 } from '../dom/thresholds';
 import { monotonicNow } from '../dom/time';
 import type {
@@ -450,8 +450,11 @@ async function awaitDependents(env: PassEnv, last: ScanResult, parent: BaseKey):
       return target !== null && dependentBusy(target);
     });
   };
-  const wait = quietWait<boolean>({ view: windowOf(env.root), quietMs: DEPENDENT_QUIET_MS, capMs: DEPENDENT_WAIT_CAP_MS,
-    signal: env.signal, aborted: false, atQuiet: () => (busy() ? null : true), atCap: () => false });
+  // 2026-12-09 (D2; the owner: "... including background tabs and unfocused windows"): a hidden document's dependents
+  // load on the page's slowed timers, so the cap is longer there (capFor).
+  const wait = quietWait<boolean>({ view: windowOf(env.root), quietMs: DEPENDENT_QUIET_MS,
+    capMs: capFor(DEPENDENT_WAIT_CAP_MS, env.root.ownerDocument), signal: env.signal, aborted: false,
+    atQuiet: () => (busy() ? null : true), atCap: () => false });
   wait.observe(env.root);
   await wait.done;
 }

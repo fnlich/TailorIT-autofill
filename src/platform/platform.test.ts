@@ -79,6 +79,26 @@ describe('the worker platform over the browser', () => {
     expect(() => accepted[0]!.post({})).toThrow(/disconnected/);
   });
 
+  // 2026-12-09 (D2; the owner: "... including background tabs and unfocused windows"): a job's tab, the Queue's or the
+  // agent's, kept from the browser's discarding while it fills, and let go; and read as frozen where the browser froze it.
+  it("keeps a job's tab from being discarded and lets it go, and reads whether the browser froze it", async () => {
+    const platform = createWorkerPlatform();
+    const tab = await fakeBrowser.tabs.create({ url: 'https://jobs.lever.co/a', active: false });
+    for (const keeping of [platform.queueTabs, platform.windows]) {
+      await keeping.keep!(tab.id!, true);
+      expect((await fakeBrowser.tabs.get(tab.id!))?.autoDiscardable).toBe(false);
+      await keeping.keep!(tab.id!, false);
+      expect((await fakeBrowser.tabs.get(tab.id!))?.autoDiscardable).toBe(true);
+      expect(await keeping.frozen!(tab.id!)).toBe(false);
+    }
+    await fakeBrowser.tabs.update(tab.id!, { frozen: true } as never);
+    expect(await platform.queueTabs.frozen!(tab.id!)).toBe(true);
+    expect(await platform.windows.frozen!(tab.id!)).toBe(true);
+    // A tab gone is no error, and frozen no more.
+    await expect(platform.queueTabs.keep!(9_999, true)).resolves.toBeUndefined();
+    expect(await platform.queueTabs.frozen!(9_999)).toBe(false);
+  });
+
   it('follows the active tab for an extension page', async () => {
     const page = createPagePlatform();
     const window = (await fakeBrowser.windows.create({ focused: true }))!;

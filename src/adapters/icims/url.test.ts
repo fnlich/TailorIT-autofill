@@ -88,6 +88,17 @@ describe('parseIcimsUrl', () => {
     }
   });
 
+  // 2026-12-10 (iCIMS FX10: "read every iCIMS step word"): the step words the reference's own iCIMS code routes, ahead
+  // of TailorIT's parseAtsUrl (its ICIMS_PAGES), each the posting's application.
+  it('reads the reference’s other step words (profile, question, apply, resume) as the application', () => {
+    for (const word of ['profile', 'question', 'apply', 'resume']) {
+      for (const address of [`${PORTAL}/jobs/13634/credit-reviewer-ii/${word}?in_iframe=1`, `${PORTAL}/jobs/13634/${word}`]) {
+        expect(parseIcimsUrl(at(address)), address).toMatchObject({ ...posting, page: 'application' });
+        expect(canonicalApplicationUrl(at(address)), address).toBe(CANONICAL);
+      }
+    }
+  });
+
   it('reads no other page: "Log back in", the referral, a search, the portal', () => {
     for (const address of [`${PORTAL}/jobs/13634/credit-reviewer-ii/login?loginOnly=1&redirect=job&in_iframe=1&hashed=1`,
       `${PORTAL}/jobs/13634/credit-reviewer-ii/referral?in_iframe=1`, `${PORTAL}/jobs/search?ss=1`,

@@ -2,10 +2,12 @@
  * The options page (it opens in a tab). 2026-12-06 (the owner: "all settings page is useless. all settings will be on
  * settings"): it keeps the connection (the first-run disclosure and its consent line before Connect and the typed code)
  * and Sign-up Information, and says where the rest went; every setting is tested in the panel's Settings
- * (ui/panel/settings-rows.browser.test.tsx).
+ * (ui/panel/settings-rows.browser.test.tsx). 2026-12-09 (the owner's D8): a changed notice first on the page, and
+ * Submit and Sign-in (the choices the sidebar on a job page cannot make), each saying why it acts as Manual.
  */
 import { act } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS } from '../../core/types/settings';
 import { COPY } from '../../shared/copy';
 import { authStatus, button, click, createFakeWorker, mount, settle, typeInto, unmountAll, type FakeWorker } from '../ui.testkit';
 import type { FrameScheduler } from './countdown';
@@ -47,16 +49,131 @@ async function open(worker: FakeWorker, time = handFrames()): Promise<HTMLElemen
 describe('the options page', () => {
   afterEach(() => unmountAll());
 
-  it('holds only the connection and Sign-up Information, and says the rest is in the panel (2026-12-06)', async () => {
+  it('holds the connection, Sign-up Information and (2026-12-09) Submit and Sign-in, and says the rest is in the panel (2026-12-06)', async () => {
     const worker = createFakeWorker();
     const root = await open(worker);
     expect([...root.querySelectorAll<HTMLElement>('[data-card]')].map((card) => card.dataset.card))
-      .toEqual(['connection', 'signup']);
+      .toEqual(['connection', 'signup', 'modes']);
     expect(root.querySelector('[data-options-moved]')?.textContent).toBe(TEXT.moved);
-    // No setting is drawn here, and nothing is read or saved for one.
-    expect(root.querySelector('[data-setting], [data-telemetry], [data-card="agent"], [data-card="reports"]')).toBeNull();
-    expect(worker.sentOfType('settings/get')).toEqual([]);
+    // 2026-12-09 (the owner's D8): the one card of settings is the choices the sidebar on a job page cannot make; no
+    // other setting is drawn here, and nothing is saved until the person changes one.
+    const modes = root.querySelector<HTMLElement>('#settings-modes')!;
+    expect(modes.querySelector('h2')?.textContent).toBe(TEXT.auto.heading);
+    expect([...root.querySelectorAll<HTMLInputElement>('[data-setting]')].map((input) => input.dataset.setting))
+      .toEqual(['modes.submit', 'modes.signIn', 'modes.agentSkip.requiredEmpty', 'modes.agentSkip.noAi',
+        'modes.agentSkip.legalGuess']);
+    expect([...root.querySelectorAll('[data-setting]')].every((input) => modes.contains(input))).toBe(true);
+    expect(root.querySelector('[data-telemetry], [data-card="agent"], [data-card="reports"]')).toBeNull();
+    expect(worker.sentOfType('settings/get')).toHaveLength(1);
     expect(worker.sentOfType('settings/save')).toEqual([]);
+    // Not connected: no such card (connecting comes first).
+    const off = createFakeWorker();
+    off.script.auth = authStatus({ connection: 'not-connected', account: null, scopes: [], expiresAt: null });
+    expect([...(await open(off)).querySelectorAll<HTMLElement>('[data-card]')].map((card) => card.dataset.card))
+      .toEqual(['connection', 'signup']);
+  });
+
+  // 2026-12-09 (the owner's D8: "the on-page sidebar still cannot raise autonomy but says so and opens the Options page").
+  // Undo proof: drop the card, or its save, and the person has no page where Submit's Auto can be chosen from a link.
+  it('saves Submit, Sign-in and the skip rules at once, with the settings it read as the base, and shows a refusal as it was', async () => {
+    const worker = createFakeWorker();
+    worker.script.auth = authStatus({ signUp: 'set', disclosure: 'current', holds: { submit: [], signIn: [] },
+      payToAi: true });
+    const root = await open(worker);
+    const setting = (name: string) => root.querySelector<HTMLInputElement>(`input[data-setting="${name}"]`)!;
+    await click(setting('modes.submit'));
+    expect(worker.sentOfType('settings/save')).toEqual([{ v: 1, type: 'settings/save', base: DEFAULT_SETTINGS,
+      settings: { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, submit: 'auto' } } }]);
+    expect(worker.script.settings.modes.submit).toBe('auto');
+    expect(setting('modes.submit').checked).toBe(true);
+    expect(root.querySelector('[data-auto-note]')?.textContent).toBe(TEXT.saved);
+    await click(setting('modes.signIn'));
+    expect(worker.script.settings.modes.signIn).toBe('auto');
+    await click(setting('modes.agentSkip.requiredEmpty'));
+    expect(worker.script.settings.modes.agentSkip.requiredEmpty).toBe(false);
+    // A save the worker refuses: shown as it was, and said.
+    worker.on('settings/save', () => ({ ok: false, error: 'unavailable' }));
+    await click(setting('modes.submit'));
+    expect(setting('modes.submit').checked).toBe(true);
+    expect(root.querySelector('[data-auto-note]')?.textContent).toBe(TEXT.notSaved);
+  });
+
+  it('says why Sign-in’s Auto cannot be chosen and why a chosen Auto acts as Manual, linking to this page’s own card', async () => {
+    const worker = createFakeWorker();
+    // No job-site password saved: Sign-in's Auto cannot be chosen, and its line points at Sign-up Information.
+    const root = await open(worker);
+    const blocked = root.querySelector<HTMLElement>('[data-setting-group="modes.signIn"] [data-blocked="password"]')!;
+    expect(blocked.textContent).toBe(`${TEXT.modes.signIn.needsPassword} ${TEXT.modes.held.blockedFix.password}`);
+    const fix = blocked.querySelector<HTMLAnchorElement>('a')!;
+    expect([fix.getAttribute('href'), fix.target]).toEqual(['#settings-signup', '']);
+    expect(root.querySelector('#settings-signup')).not.toBeNull();
+    unmountAll();
+    // Submit and Sign-in on Auto, the notice not acknowledged: each says it acts as Manual, and where to fix it.
+    const held = createFakeWorker();
+    held.script.settings = { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, submit: 'auto', signIn: 'auto' } };
+    held.script.auth = authStatus({ signUp: 'set', disclosure: 'changed', payToAi: false,
+      holds: { submit: ['disclosure'], signIn: ['disclosure'] } });
+    const page = await open(held);
+    for (const mode of ['submit', 'signIn'] as const) {
+      const line = page.querySelector<HTMLElement>(`[data-setting-group="modes.${mode}"] [data-held="${mode}"]`)!;
+      expect(line.textContent, mode).toBe(`${TEXT.modes.held.line(mode, ['disclosure'])} ${TEXT.modes.held.fix.disclosure}`);
+      expect(line.querySelector('a')?.getAttribute('href')).toBe('#settings-notice');
+    }
+    expect(page.querySelector('#settings-notice')).not.toBeNull();
+  });
+
+  // 2026-12-09 (the owner's D8: "Make the 'I understand' for an updated notice unmissable on the Options page"; D1b: a
+  // notice changed about pay alone holds nothing else). Undo proof: draw it inside the connection's card again and it is
+  // no longer first.
+  it('shows a changed notice first on the page, what waits for it in view, and I understand', async () => {
+    for (const [holds, waits] of [[{ submit: ['disclosure'], signIn: ['disclosure', 'password'] }, 'all'],
+      [{ submit: [], signIn: ['password'] }, 'pay']] as const) {
+      const worker = createFakeWorker();
+      worker.script.auth = authStatus({ disclosure: 'changed', holds: { submit: [...holds.submit],
+        signIn: [...holds.signIn] }, payToAi: false });
+      worker.on('auth/acknowledgeDisclosure', () => {
+        worker.script.auth = authStatus({ disclosure: 'current', holds: { submit: [], signIn: ['password'] }, payToAi: true });
+        return { ok: true, data: worker.script.auth };
+      });
+      const root = await open(worker);
+      const banner = root.querySelector<HTMLElement>('[data-notice-banner]')!;
+      expect(banner.id).toBe('settings-notice');
+      // First on the page, before every card.
+      expect(root.querySelector('main')!.querySelector('header')!.nextElementSibling).toBe(banner);
+      expect(banner.dataset.disclosureWaits).toBe(waits);
+      const said = banner.querySelector<HTMLElement>('[data-disclosure-held]')!;
+      expect(said.textContent).toBe(waits === 'pay' ? COPY.panel.disclosureChanged.heldPay
+        : COPY.panel.disclosureChanged.held);
+      expect(said.checkVisibility()).toBe(true);
+      // The connection's card no longer draws a second one.
+      expect(root.querySelectorAll('[data-disclosure-changed]')).toHaveLength(1);
+      await click(banner.querySelector('button[data-action="acknowledge-disclosure"]'));
+      expect(worker.sentOfType('auth/acknowledgeDisclosure')).toEqual([{ v: 1, type: 'auth/acknowledgeDisclosure' }]);
+      expect(root.querySelector('[data-notice-banner]')).toBeNull();
+      unmountAll();
+    }
+  });
+
+  it('brings the card its address names into view once that card is drawn (the sidebar’s links)', async () => {
+    const scrolled: string[] = [];
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.id);
+    });
+    const before = window.location.href;
+    try {
+      for (const section of ['settings-modes', 'settings-notice']) {
+        window.history.replaceState(null, '', `#${section}`);
+        const worker = createFakeWorker();
+        worker.script.auth = authStatus({ disclosure: 'changed', holds: { submit: ['disclosure'], signIn: ['disclosure'] } });
+        await open(worker);
+        await settle();
+        unmountAll();
+      }
+      expect(scrolled).toEqual(['settings-modes', 'settings-notice']);
+    } finally {
+      window.history.replaceState(null, '', before);
+      spy.mockRestore();
+    }
   });
 
   // v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX1; the ext review's HIGH-1, MEDIUM-2): as before v3.9.2, the summary in

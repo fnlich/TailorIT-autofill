@@ -19,8 +19,16 @@ export const APPLICATION_FORM_INPUT_SELECTOR = ".login-form-container input:not(
 export const PREFERRED_NAME_CHECKBOX_SELECTORS = ["#usePreferredName input[type='checkbox']", 'input[name="usePreferredName"][type="checkbox"]'];
 export const SMS_CONSENT_CHECKBOX_SELECTORS = ["#consentCheckBox input[type='checkbox']", 'input[name="consentCheckBox"][type="checkbox"]'];
 export const SMS_CONSENT_FALLBACK_SELECTOR = ".personal-info-consent input[type='checkbox']";
+// sites/adp-workforcenow/job-country (in isAdpSalaryCurrencyRule)
+/** 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"): a salary block's currency list's label, "<title> -
+ *  Select currency type" (salary.ts getAdpSalaryControls), "[<id>]" after it where two blocks share a title. */
+export const SALARY_CURRENCY_LABEL_REGEX = /(?:^|\s-\s)select currency type(?:\s*\[[^\]]*\])?$/i;
 // sites/adp-workforcenow/native-address
 export const ADDRESS_OWNER_SELECTOR = ".personal-step-container";
+// sites/adp-workforcenow/native-address (in selectAdpNativeAddress)
+/** 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"): an address's lookup waits at most this long in all, on
+ *  the clock, for its page to have focus; then the address is typed plainly. */
+export const ADDRESS_FOCUS_WAIT_MS = 5000;
 // sites/adp-workforcenow/number-answer
 export const DECIMAL_NUMBER_SOURCE = "[+-]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)";
 export const PLAIN_NUMBER_REGEX = RegExp(`^${DECIMAL_NUMBER_SOURCE}$`);
@@ -30,3 +38,7 @@ export const YEARS_NUMBER_REGEX = RegExp(`^(${DECIMAL_NUMBER_SOURCE})\\s*(?:year
 export const SITE_KEY = "adp-workforcenow";
 // sites/adp-workforcenow/rules
 export const VSID_CONTAINER_SELECTOR = ".personal-step-container.vsid-padding-container, .vsid-padding-container";
+// sites/adp-workforcenow/salary
+/** 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"): the words a salary block's pay basis offers each period
+ *  with (jr6-questions2-blank: <sdf-radio-button label="Annually"> and <sdf-radio-button label="Hourly">). */
+export const PAY_BASIS_OPTION = /^(?:annual(?:ly)?|yearly|per\s+(?:year|annum|month|week|day|hour)|(?:semi-?)?monthly|(?:bi-?)?weekly|daily|hourly)$/i;

@@ -25,7 +25,7 @@ import { cutInjected } from '../guard/injected';
 import { DEGREE_LEVEL_RANK } from '../profile/degreeParse';
 import { placeText } from '../profile/canonicalize';
 import { normalize, normalizeLabel } from '../text/normalize';
-import type { FieldSpec, Option } from '../types/field';
+import type { FieldSpec } from '../types/field';
 import { COVER_LETTER_TEXT_PATH, type FieldCategory, type NoValuePlaceholder, type ProfilePath, type RuleId,
   type ValueOrigin } from '../types/intent';
 import type { EducationEntry, ExperienceEntry, PhoneDeviceType, Profile, YearMonth, Ymd } from '../types/profile';
@@ -36,6 +36,10 @@ import { none, value, type Choice, type ValueResult } from './candidate';
 import { phoneText } from './format';
 import { EMPLOYED_NOW, entryOf, EXPERIENCE_WITH, IN_TIME_ZONE, NOT_COMPLETED, X_LINK, YEARS_IN } from './labelRules';
 import { nameIdText } from './nameId';
+import {
+  currencyOfCountry, currencyOption, expectedPay, isPayPeriod, payAmountOf, payAskOf, payBasisOf, payFrameOf, payText,
+  PERIOD_WORDS, postedRangeIn, roundPay, type PayContext, type PlacedPay,
+} from './pay';
 import { US_TIME_ZONES, ZONE_SPELLINGS, zonesOfState, type UsTimeZone } from './usTimeZones';
 
 /** The profile entry each block of a repeatable section is filled from, by block index (null: no entry), for the
@@ -55,6 +59,10 @@ export interface ValueContext {
   /** jr7 RULES-7 (ICIMS7-05): the field's block (or section) shows an "I currently work here" box, which then decides a
    *  current job's end date (steps' planCurrentJob). Absent: none shown. */
   currentBox?: boolean;
+  /** 2026-12-09 (D1, D6): what a pay answer reads besides the profile (pay.ts): the job's posted pay, the person's
+   *  "Keep within the job's posted salary range", the period the section's pay basis takes, the posting's country.
+   *  Absent: none known. */
+  pay?: PayContext;
 }
 
 const path = (text: string) => text as ProfilePath;
@@ -221,74 +229,6 @@ function degreeValue(entry: EducationEntry, at: string, vocab: Vocab, transform?
 
 /** The work arrangements as a form names them. */
 const ARRANGEMENT_TEXT: Readonly<Record<string, string>> = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' };
-
-/** The period a pay question names, if any. */
-function payPeriodNamed(text: string): 'year' | 'month' | 'hour' | null {
-  if (/\b(?:hour|hourly|per\s+hour|an\s+hour|hr)\b/i.test(text)) return 'hour';
-  if (/\b(?:month|monthly|per\s+month|a\s+month)\b/i.test(text)) return 'month';
-  if (/\b(?:annual|annually|annum|yearly|year|per\s+year|a\s+year)\b/i.test(text)) return 'year';
-  return null;
-}
-
-/** The currencies a dollar sign or the word "dollars" may mean. */
-const DOLLAR_CURRENCIES = ['USD', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'TWD', 'MXN', 'ARS', 'CLP', 'COP', 'UYU', 'JMD',
-  'TTD', 'BSD', 'BBD', 'BZD', 'BMD', 'KYD', 'XCD', 'FJD', 'NAD', 'LRD', 'GYD', 'SRD', 'BND'] as const;
-/** How pay questions name a currency, the most specific first, each with the ISO codes it may mean: a marker found is
- *  taken out of the text, so "US$" is not read again as a bare "$". A sign's letters ("C$", "A$") and the ISO codes
- *  count only in capitals and joined to the sign ("as a $ amount" names no Australian dollars; "CAD" is never the word
- *  "cad"); a currency's name counts in any case. */
-const CURRENCY_MARKERS: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
-  [/\bUS ?\$/g, ['USD']],
-  [/\bCA?N?\$/g, ['CAD']],
-  [/\bAU?\$/g, ['AUD']],
-  [/\bNZ\$/g, ['NZD']],
-  [/\bSG?\$/g, ['SGD']],
-  [/\bHK\$/g, ['HKD']],
-  [/\bR\$/g, ['BRL']],
-  [/\bMX\$/g, ['MXN']],
-  [/\bU\.?\s?S\.?\s+dollars?\b|\bamerican\s+dollars?\b/gi, ['USD']],
-  [/\bcanadian\s+dollars?\b/gi, ['CAD']],
-  [/\baustralian\s+dollars?\b/gi, ['AUD']],
-  [/\bnew\s+zealand\s+dollars?\b/gi, ['NZD']],
-  [/\bsingapore\s+dollars?\b/gi, ['SGD']],
-  [/\bhong\s+kong\s+dollars?\b/gi, ['HKD']],
-  [/\bbrazilian\s+reais\b/gi, ['BRL']],
-  [/\bmexican\s+pesos?\b/gi, ['MXN']],
-  [/\$|\bdollars?\b/gi, DOLLAR_CURRENCIES],
-  [/\u{00A3}|\bpounds?\s+sterling\b|\bsterling\b|\bpounds?\b/giu, ['GBP']],
-  [/\u{20AC}|\beuros?\b/giu, ['EUR']],
-  [/\u{20B9}|\brupees?\b|\blakhs?\b|\blacs?\b|\blpa\b|\bcrores?\b/giu, ['INR', 'PKR', 'LKR', 'NPR', 'BDT']],
-  [/\u{00A5}|\byen\b/giu, ['JPY', 'CNY']],
-  [/\byuan\b|\brenminbi\b|\bRMB\b/gi, ['CNY']],
-  [/\u{20A9}/gu, ['KRW']],
-  [/\u{20AA}|\bshekels?\b/giu, ['ILS']],
-  [/\u{20B1}/gu, ['PHP']],
-  [/\u{20BA}|\blira\b/giu, ['TRY']],
-  [/\u{20BD}|\broubles?\b|\brubles?\b/giu, ['RUB']],
-  [/\bz\u{0142}|\bzloty\b/giu, ['PLN']],
-  [/\bswiss\s+francs?\b/gi, ['CHF']],
-  [/\bkronor\b|\bkrona\b/gi, ['SEK', 'ISK']],
-  [/\bkroner\b|\bkrone\b/gi, ['NOK', 'DKK']],
-  [/\bpesos?\b/gi, ['MXN', 'ARS', 'CLP', 'COP', 'PHP', 'UYU', 'DOP']],
-  [/\b(?:USD|EUR|GBP|CAD|AUD|NZD|CHF|JPY|CNY|HKD|SGD|INR|SEK|NOK|DKK|ISK|PLN|CZK|HUF|RON|BGN|ILS|AED|SAR|QAR|KWD|BRL|MXN|ARS|CLP|COP|PEN|ZAR|NGN|KES|EGP|KRW|TWD|THB|MYR|IDR|PHP|VND|TRY|RUB|UAH|PKR|BDT|LKR|NPR)\b/g, []],
-];
-
-/** The currencies a pay question names, as ISO codes; empty when it names none. */
-function currenciesNamed(text: string): Set<string> {
-  const named = new Set<string>();
-  let rest = text;
-  for (const [marker, codes] of CURRENCY_MARKERS) {
-    rest = rest.replace(marker, (found) => {
-      for (const code of codes.length > 0 ? codes : [found]) named.add(code);
-      return ' ';
-    });
-  }
-  return named;
-}
-
-/** A pay question that asks in a scale other than units: thousands ("in thousands", "(k)", "$K", "e.g. 120k", "000s"),
- *  millions, lakhs or crores. 401(k) is no scale. */
-const PAY_SCALE = /\bin\s+(?:thousands|millions|k)\b|\bthousands\b|\bmillions?\b|\blakhs?\b|\blacs?\b|\blpa\b|\bcrores?\b|\(\s*k\s*\)|[$\u{00A3}\u{20AC}\u{20B9}\u{00A5}]\s?k\b|\b(?!401k\b)\d+(?:[.,]\d+)?\s?k\b|(?:\b|')000'?s\b/iu;
 
 /** The profile's language entry a proficiency question is about: the one its label names, else its block's, else the
  *  only one. */
@@ -515,26 +455,8 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
     case 'skills.list':
       return manyValues(profile.skills.map((skill) => ({ intended: intendedText(skill), domain: 'generic' as const })),
         profile.skills, 'skills', spec);
-    case 'salary.expected': {
-      const salary = profile.preferences.expectedSalary;
-      if (salary === undefined) return none('no-profile-value');
-      if (salary.kind === 'decline') {
-        return value({ origin: fromProfile('preferences.expectedSalary'), confidence: VALUE_EXPLICIT,
-          choice: { intended: { kind: 'decline', domain: 'generic' }, domain: 'generic' } });
-      }
-      // The question's period, currency and scale must be the person's: pay is never converted (the review, CORE-8).
-      const question = `${spec.label} ${spec.description}`;
-      const asked = payPeriodNamed(question);
-      // jr7 RULES-7 R2 (ADP7-8, ADP's "minimum hourly rate" beside a yearly profile figure): never converted; the
-      // question stays open (no-profile-value), which only the `all` scope's AI answers, flagged as its guess.
-      if (asked !== null && asked !== salary.value.period) return none('no-profile-value');
-      const currencies = currenciesNamed(question);
-      if (currencies.size > 0 && !currencies.has(salary.value.currency)) return none('format-unsupported');
-      if (PAY_SCALE.test(question)) return none('format-unsupported');
-      const { min, currency, period } = salary.value;
-      return value({ origin: fromProfile('preferences.expectedSalary'), confidence: VALUE_EXPLICIT, text: String(min),
-        choice: { intended: { kind: 'number', value: min, unit: `currency-${period}`, currency }, domain: 'number' } });
-    }
+    case 'salary.expected':
+      return salaryValue(ctx);
     case 'availability.startDate': {
       const start = profile.preferences.startDate;
       if (start === undefined) return none('no-profile-value', false);
@@ -610,6 +532,88 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
     default:
       return none('no-profile-value', false);
   }
+}
+
+/**
+ * The expected pay (preferences.expectedSalary). 2026-12-09 (D1: "Without the AI …, the extension computes it: the
+ * profile minimum, clamped the same way"; "Pay may be converted between hourly, weekly, monthly and yearly …; currency
+ * is never converted"): written in the period the question names, else the one its section's pay basis takes (D6: "the
+ * amount is written in that basis"), else the profile's own; the profile's minimum, clamped into the job's posted range
+ * while the person keeps within it (pay.ts expectedPay); in the question's scale and the part its box takes (a range
+ * question "lo-hi", a maximum box the range's high end: pay.ts payText). The profile's own figure as it stands keeps
+ * its plain origin; a figure converted or clamped is derived (salary.fit, VALUE_DERIVED: written, flagged); one only
+ * laid out (a scale, a range) is a transform (VALUE_TRANSFORM). A question in another currency, or in a day's pay, is
+ * no answer of ours: it stays open (no-profile-value), which the `all` scope's AI answers (D1: the AI decides the
+ * figure). Wave 2: where the plan placed a figure for the field (PayContext.placed: the AI's band outside D1's
+ * bounds), that figure (placedPayValue); with no expected salary in the profile, the posted minimum where the plan
+ * asks for it (PayContext.postedMinimum, the lead's L1: postedMinimumValue). TailorIT's AI deciding the figure, when
+ * the person allows it, is the plan's (plan/frame.ts): this value is then its fallback.
+ */
+function salaryValue(ctx: ValueContext): ValueResult {
+  const { spec, profile } = ctx;
+  const salary = profile.preferences.expectedSalary;
+  // 2026-12-09 (D1, wave 2): a figure the plan decided for the field (the AI's band moved into D1's bounds).
+  const placed = ctx.pay?.placed;
+  if (placed !== undefined) return placedPayValue(spec, placed, salary?.kind === 'value');
+  if (salary === undefined) return ctx.pay?.postedMinimum === true ? postedMinimumValue(ctx) : none('no-profile-value');
+  if (salary.kind === 'decline') {
+    return value({ origin: fromProfile('preferences.expectedSalary'), confidence: VALUE_EXPLICIT,
+      choice: { intended: { kind: 'decline', domain: 'generic' }, domain: 'generic' } });
+  }
+  const target = salary.value;
+  const ask = payAskOf(spec);
+  if (ask.currencies.size > 0 && !ask.currencies.has(target.currency)) return none('no-profile-value');
+  const period = ask.period ?? ctx.pay?.basis ?? target.period;
+  const pay = expectedPay(target, period, ctx.pay ?? {});
+  if (!isPayPeriod(period) || pay === null) return none('no-profile-value');
+  const amount = payAmountOf(pay, ask);
+  const text = payText(pay, ask, spec.constraints.format === 'integer');
+  const own = !pay.converted && !pay.clamped && ask.scale === 1 && ask.part !== 'range'
+    && (amount === target.min || amount === target.max);
+  const derived = pay.converted || pay.clamped;
+  return value({ origin: fromProfile('preferences.expectedSalary', own ? undefined : 'salary.fit'),
+    confidence: own ? VALUE_EXPLICIT : derived ? VALUE_DERIVED : VALUE_TRANSFORM, text,
+    choice: { intended: { kind: 'number', value: amount, unit: `currency-${period}`, currency: target.currency },
+      domain: 'number' } });
+}
+
+/** 2026-12-09 (D1, wave 2): a pay figure as a box and a band list take it: one figure in the question's scale (pay.ts
+ *  payText), and the number a band list's range matcher reads, in its period and currency. Derived (VALUE_DERIVED:
+ *  written, flagged): the profile's expected salary, fitted (salary.fit), where the profile holds one, else the rule's. */
+function payFigureValue(spec: FieldSpec, figure: PlacedPay, profiled: boolean): ValueResult {
+  const ask = payAskOf(spec);
+  const text = payText({ figure: figure.amount, lo: figure.amount, hi: figure.amount }, { ...ask, part: 'single' },
+    spec.constraints.format === 'integer');
+  return value({ origin: profiled ? fromProfile('preferences.expectedSalary', 'salary.fit')
+    : { provenance: 'rule', ruleId: 'salary.fit' }, confidence: VALUE_DERIVED, text,
+  choice: { intended: { kind: 'number', value: figure.amount, unit: `currency-${figure.period}`,
+    ...(figure.currency === null ? {} : { currency: figure.currency }) }, domain: 'number' } });
+}
+
+/** 2026-12-09 (D1: "The extension then clamps the AI's figure"): the figure the plan placed for the field
+ *  (PayContext.placed: the AI's band lay wholly outside D1's bounds, so the bound it passed), written so. */
+function placedPayValue(spec: FieldSpec, placed: PlacedPay, profiled: boolean): ValueResult {
+  return payFigureValue(spec, placed, profiled);
+}
+
+/**
+ * 2026-12-09 (the lead's L1: "No expected salary in the profile, the AI not allowed or not answering, 'Keep within the
+ * job's posted salary range' on, and a posted range in the field's currency known: write the posted minimum (in the
+ * field's period), flagged low confidence. Without the setting, nothing changes."): the posted range's minimum, in the
+ * period and currency the field asks (pay.ts payFrameOf: the posting's currency, else the posting country's, else the
+ * address country's), rounded as written (roundPay), by the rule salary.fit. Nothing without the setting, a posted
+ * minimum, or a posted range in the field's currency and a period it converts into.
+ */
+function postedMinimumValue(ctx: ValueContext): ValueResult {
+  const { spec, profile } = ctx;
+  const pay = ctx.pay;
+  if (pay?.keepWithinPosted !== true || pay.posted === undefined) return none('no-profile-value');
+  const frame = payFrameOf(spec, undefined, pay, profile.address?.country);
+  if (!isPayPeriod(frame.period)) return none('no-profile-value');
+  const range = postedRangeIn(pay.posted, frame.period, frame.currency ?? '');
+  if (range === null || range.lo === null || !(range.lo > 0)) return none('no-profile-value');
+  return payFigureValue(spec, { amount: roundPay(range.lo, frame.period), period: frame.period,
+    currency: frame.currency }, false);
 }
 
 // ── s2 core-gh ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -930,6 +934,60 @@ const SET_ASIDE = /\b(?:outside\s+of|other\s+than|excluding|except(?:\s+for)?|be
 /** jr6 RULES (WD-17): companies a name does not settle: its subsidiaries, affiliates, parent or partners. */
 const RELATED_COMPANIES = /\b(?:subsidiar(?:y|ies)|affiliat\w*|parent\s+compan\w*|sister\s+compan\w*|partners?|divisions?|brands?)\b/i;
 
+/** 2026-12-09 (D12, Infor's Pinpoint questions "(ex. Koch, Georgia-Pacific, INVISTA, Flint Hills Resources, Molex,
+ *  Guardian Industries, SRG Global, etc.)"): an example list in a question's own parentheses, its names as written. */
+const EXAMPLE_LIST = /\(\s*(?:ex|e\.?\s?g|eg|i\.?\s?e|ie|for\s+example|such\s+as|including|incl)\b\.?\s*[:,]?\s*([^()]*)\)/gi;
+/** D12: the company whose group a question asks about ("an Infor affiliated company", "a Koch affiliate", "a Microsoft
+ *  subsidiary"), by its own capitals. */
+const GROUP_OF = /\b(?:an?|any|the)\s+(\p{Lu}[\p{L}\p{N}&.'\u2019-]*(?:\s+\p{Lu}[\p{L}\p{N}&.'\u2019-]*)*)\s+(?:affiliat\w*|subsidiar(?:y|ies)|sister\s+compan\w*|group\s+compan\w*)\b/gu;
+/** D12: the words an example list's names are separated by, and its "etc.". */
+const LIST_SEPARATOR = /\s*(?:[,;/]|\bor\b|\band\b|&)\s*/;
+
+/** What a question names besides the posting's company (companiesNamed). */
+export interface NamedCompanies {
+  /** The companies, as written: the employer it names, the company whose affiliates it asks about, and its example
+   *  list's. */
+  names: string[];
+  /** The question asks about a company's group by an example list: a name it does not list may still belong to it. */
+  group: boolean;
+}
+
+/**
+ * 2026-12-09 (D12: '"previously worked for X or an X affiliate (ex. A, B, C)" is answered from the work history,
+ * counting the listed affiliates'): the companies a question asks about by its own words: a company with its
+ * affiliates or subsidiaries and the example list of them its parentheses give (the employer it names, the company of
+ * the group, every listed name), else the one employer it names (namedEmployer). A company the question sets aside
+ * ("other than GitHub") is none of them. Empty when it names none of either.
+ */
+export function companiesNamed(question: string): NamedCompanies {
+  const asked = question.replace(SET_ASIDE, ' ');
+  const lists = [...asked.matchAll(EXAMPLE_LIST)];
+  if (lists.length > 0 && RELATED_COMPANIES.test(asked)) {
+    const outside = asked.replace(EXAMPLE_LIST, ' ');
+    const employer = NAMED_EMPLOYER.exec(outside)?.[1]?.replace(/['\u2019]s$/, '').replace(/\s+(?:of|and|&)$/, '')
+      .trim();
+    const groups = [...outside.matchAll(GROUP_OF)].map((found) => found[1]!);
+    const listed = lists.flatMap((found) => found[1]!.split(LIST_SEPARATOR))
+      .map((name) => name.replace(/\betc\b\.?/gi, '').replace(/^[\s.,:;-]+|[\s.,:;-]+$/g, '').trim())
+      .filter((name) => /\p{Lu}/u.test(name));
+    const names = [...(employer !== undefined && !NOT_A_NAME.test(employer.split(/\s+/)[0]!) ? [employer] : []),
+      ...groups, ...listed];
+    const unique = names.filter((name, at) => companyKey(name) !== ''
+      && names.findIndex((other) => companyKey(other) === companyKey(name)) === at);
+    if (unique.length > 0) return { names: unique, group: true };
+  }
+  const one = namedEmployer(asked);
+  return { names: one === null ? [] : [one], group: false };
+}
+
+/** Whether an employer's name (a profile entry's, a relative's company) is a named company or one of its group
+ *  ("Koch Industries" for "Koch"), by companyKey. */
+export function sameCompany(name: string, named: string): boolean {
+  const own = companyKey(name);
+  const key = companyKey(named);
+  return own !== '' && key !== '' && (own === key || own.startsWith(`${key} `));
+}
+
 /** jr6 RULES (WD-17): the one employer a question names, or null (none, a determiner, several: "Google, Meta or
  *  Amazon", or a name with its subsidiaries or affiliates, which the profile's entries do not settle). */
 function namedEmployer(question: string): string | null {
@@ -962,6 +1020,20 @@ export function previouslyEmployedValue(profile: Profile, postingCompany: string
   // GitHub?", fixtures/icims/githubinc-candidate-questions.frame-1): a company the question sets aside is not the one it
   // asks about.
   const asked = question.replace(SET_ASIDE, ' ');
+  // 2026-12-09 (D12, Infor's Pinpoint "Have you previously worked for Infor or an Infor affiliated company (ex. Koch,
+  // Georgia-Pacific, …)?"): a company with its affiliates and their example list is answered from the work history,
+  // with or without the posting's company: Yes for an entry of any company it names or lists (or of its group: "Koch
+  // Industries" for "Koch"), else No, flagged for a look (a group may hold a company its examples leave out).
+  const named = companiesNamed(question);
+  if (named.group) {
+    const posting = company !== '' && namesPostingCompany(asked, company);
+    const there = profile.experience.some((entry) => (!now || entry.current)
+      && ((posting && companyKey(entry.company) === company)
+        || named.names.some((name) => sameCompany(entry.company, name))));
+    return value({ origin: { provenance: 'rule', ruleId: 'screening.previously-employed' }, confidence: VALUE_TRANSFORM,
+      choice: { intended: { kind: 'boolean', value: there }, domain: 'polarity' }, check: there,
+      ...(there ? {} : { flag: 'filled-low-confidence' as const }) });
+  }
   if (company === '' || !namesPostingCompany(asked, company)) {
     // jr6 RULES (WD-17: "Have you previously worked for KPMG?" on Genworth's form): another employer the question
     // names is answered from the profile's entries too, Yes only for an entry of that employer, flagged for review.
@@ -1437,7 +1509,7 @@ function jr6Value(category: FieldCategory, ctx: ValueContext): ValueResult | und
       return none('no-profile-value', false);
     // jr6 RULES R3 (ADP-7): the pay's currency, by its ISO code in the list's own words.
     case 'salary.currency':
-      return currencyValue(ctx.spec, ctx.profile);
+      return currencyValue(ctx.spec, ctx.profile, ctx.pay);
     // jr6 RULES R4 (WD-25, ADP-14, JV-19): a prefix, an address's third line, a mailing address only where it differs:
     // the profile holds none of them, so they are left as the page has them, never asked of an AI.
     case 'identity.prefix':
@@ -1448,7 +1520,7 @@ function jr6Value(category: FieldCategory, ctx: ValueContext): ValueResult | und
     case 'education.graduated':
       return graduatedValue(ctx);
     case 'salary.period':
-      return payPeriodValue(ctx.spec, ctx.profile, ctx.vocab);
+      return payPeriodValue(ctx.spec, ctx.profile, ctx.vocab, ctx.pay);
     case 'application.resumeMethod':
       return resumeMethodValue(ctx.spec, ctx.profile);
     case 'education.highSchool':
@@ -1607,21 +1679,43 @@ function withStreet(result: ValueResult, address: Profile['address']): ValueResu
 
 /**
  * jr6 RULES R3 (ADP-7: ADP's required "Select currency type", 158 options written "United States Dollar ( USD )",
- * fixtures/adp/questions): the pay's currency (preferences.expectedSalary), typed as its ISO code, or chosen as the one
- * option that is the code or writes it in capitals ("( USD )"), else matched by the code. None without an expected
- * salary, or for a declined one (a default from the posting's country waits on the owner, question 8).
+ * fixtures/adp/questions): the pay's currency, typed as its ISO code, or chosen as the one option that is it in the
+ * list's own words (pay.ts currencyOption: the code in capitals, "( USD )", "USD $", else its name, "US Dollar", else
+ * its sign alone, "$"), else matched by the code. 2026-12-09 (D6, reversing owner question 407's default: "Currency:
+ * the profile's expected-salary currency, else the posting's currency, else the posting country's, else the profile
+ * address country's (US gives USD)"): the profile's (preferences.expectedSalary); else the job's posted pay's
+ * (salary.currency-from-posting); else the currency of the posting's country, else of the address's
+ * (salary.currency-from-country, the address's path named): each derived (VALUE_DERIVED: written, flagged). A declined
+ * expected salary names no currency, so the order goes on past it. None where nothing names one.
  */
-function currencyValue(spec: FieldSpec, profile: Profile): ValueResult {
+function currencyValue(spec: FieldSpec, profile: Profile, pay: PayContext | undefined): ValueResult {
   const salary = profile.preferences.expectedSalary;
-  if (salary === undefined || salary.kind === 'decline') return none('no-profile-value');
-  const code = salary.value.currency.trim();
-  if (!/^[A-Z]{3}$/.test(code) || spec.options === 'lazy') return textValue(code, 'preferences.expectedSalary');
-  const writes = new RegExp(String.raw`(?<![\p{L}\p{N}])${code}(?![\p{L}\p{N}])`, 'u');
-  const named = spec.options.map((option) => cutInjected(option.label).clean.trim())
-    .filter((clean, at) => clean !== '' && !(spec.options as Option[])[at]!.disabled && writes.test(clean));
-  const text = named.length === 1 ? named[0]! : code;
-  return value({ origin: fromProfile('preferences.expectedSalary'), confidence: VALUE_EXPLICIT, text: code,
-    choice: { intended: intendedText(text), domain: 'generic' } });
+  const own = salary?.kind === 'value' ? salary.value.currency.trim() : '';
+  if (own !== '') {
+    if (!/^[A-Z]{3}$/.test(own) || spec.options === 'lazy') return textValue(own, 'preferences.expectedSalary');
+    return currencyAnswer(spec, own, fromProfile('preferences.expectedSalary'), VALUE_EXPLICIT);
+  }
+  const posted = pay?.posted?.currency ?? null;
+  if (posted !== null) {
+    return currencyAnswer(spec, posted, { provenance: 'rule', ruleId: 'salary.currency-from-posting' }, VALUE_DERIVED);
+  }
+  const ofPosting = currencyOfCountry(pay?.postingCountry);
+  if (ofPosting !== null) {
+    return currencyAnswer(spec, ofPosting, { provenance: 'rule', ruleId: 'salary.currency-from-country' },
+      VALUE_DERIVED);
+  }
+  const ofHome = currencyOfCountry(profile.address?.country);
+  if (ofHome !== null) {
+    return currencyAnswer(spec, ofHome, byRule('salary.currency-from-country', 'address.country'), VALUE_DERIVED);
+  }
+  return none('no-profile-value');
+}
+
+/** A currency's code as a field takes it (currencyValue): typed as the code, chosen as its option in the list's own
+ *  words (pay.ts currencyOption), else matched by the code. */
+function currencyAnswer(spec: FieldSpec, code: string, origin: ValueOrigin, confidence: number): ValueResult {
+  const text = spec.options === 'lazy' ? code : currencyOption(spec.options, code) ?? code;
+  return value({ origin, confidence, text: code, choice: { intended: intendedText(text), domain: 'generic' } });
 }
 
 // ── jr6 RULES R4 (FIXPLAN §6.3 items 62 to 79) ─────────────────────────────────────────────────────────────────────
@@ -1660,32 +1754,27 @@ function highSchoolValue(profile: Profile): ValueResult {
     choice: { intended: { kind: 'boolean', value: true }, domain: 'polarity' }, check: true });
 }
 
-/** The words each pay period is written with on a list ("Annually | Hourly", ADP's), the first a box's. jr7 RULES-7
- *  (ICIMS7-V3, iCIMS's arc-onesolutions Time Frame "Hr., Da., Wk., Mo., Yr.", snapshot7 iCIMS1): and their
- *  abbreviations. The profile's pay is never weekly or daily, so "Wk." and "Da." are never chosen. */
-const PERIOD_WORDS: Readonly<Record<'year' | 'month' | 'hour', readonly [string, ...string[]]>> = {
-  year: ['Annually', 'Annual', 'Yearly', 'Per Year', 'Per Annum', 'Salary', 'Salaried', 'Yr', 'Year'],
-  month: ['Monthly', 'Per Month', 'Month', 'Mo'],
-  hour: ['Hourly', 'Per Hour', 'Hour', 'Hr'],
-};
-
 /**
  * ADP-16 (ADP's desired-salary Annually | Hourly radios, "<block title> pay basis" by the label contract): the expected
- * pay's period (preferences.expectedSalary); none without it, so the field is left (no default: Jobright's preselected
- * Annually is not taken).
+ * pay's period (preferences.expectedSalary). jr7 RULES-7 (ICIMS7-V3, iCIMS's arc-onesolutions Time Frame "Hr., Da.,
+ * Wk., Mo., Yr.", snapshot7 iCIMS1): the generic list matches the spelling exactly (no alias stage), so the one option
+ * the list writes the period with ("Yr.") is the spelling looked for. 2026-12-09 (D6: "Pay basis (Annually/Hourly): the
+ * profile's period, else the posting's, else Annually; the amount is written in that basis"): pay.ts payBasisOf
+ * chooses it (with the profile's pay, a list that offers none of those takes a period the amount converts into); the
+ * profile's own period keeps its plain origin, any other is salary.period-default (VALUE_DERIVED: written, flagged).
+ * The section's amount is written in the same period (plan/frame.ts gives it the basis). A read list that offers no
+ * period of the order is left (no-match).
  */
-function payPeriodValue(spec: FieldSpec, profile: Profile, vocab: Vocab): ValueResult {
+function payPeriodValue(spec: FieldSpec, profile: Profile, vocab: Vocab, pay: PayContext | undefined): ValueResult {
   const salary = profile.preferences.expectedSalary;
-  if (salary === undefined || salary.kind === 'decline') return none('no-profile-value');
-  const [first, ...rest] = PERIOD_WORDS[salary.value.period];
-  // jr7 RULES-7 (ICIMS7-V3): the generic list matches the spelling exactly (no alias stage), so the one option the list
-  // writes the period with ("Yr.") is the spelling looked for.
-  const words = new Set([first, ...rest].map((word) => normalizeLabel(word)));
-  const shown = spec.options === 'lazy' ? [] : spec.options
-    .filter((option) => !option.disabled && words.has(normalizeLabel(cutInjected(option.label).clean)));
-  const spelled = shown.length === 1 ? cutInjected(shown[0]!.label).clean.trim() : first;
-  return value({ origin: fromProfile('preferences.expectedSalary'), confidence: VALUE_EXPLICIT, text: spelled,
-    choice: { intended: intendedUnknown('generic', spelled, [first, ...rest], vocab), domain: 'generic' } });
+  const own = salary?.kind === 'value' ? salary.value.period : undefined;
+  const basis = payBasisOf(spec, own, pay?.posted?.period);
+  if (basis === null) return none('no-match');
+  const spelled = basis.label;
+  return value({ origin: basis.own ? fromProfile('preferences.expectedSalary')
+    : { provenance: 'rule', ruleId: 'salary.period-default' },
+  confidence: basis.own ? VALUE_EXPLICIT : VALUE_DERIVED, text: spelled,
+  choice: { intended: intendedUnknown('generic', spelled, PERIOD_WORDS[basis.period], vocab), domain: 'generic' } });
 }
 
 /** ADP-18: an option that uploads a file ("Upload File"), and one that types the résumé's parts in instead ("Enter

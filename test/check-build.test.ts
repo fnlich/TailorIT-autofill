@@ -321,8 +321,9 @@ const bridgeScript = (changed: Record<string, unknown>) => (changed.content_scri
 const watchScript = (changed: Record<string, unknown>) => (changed.content_scripts as Array<Record<string, unknown>>)[2]!;
 
 /** A script just past the content script's budget (scripts/check-build.mjs's CONTENT_SCRIPT_BUDGET, 1 MiB again since
- *  v5 p1-shell). */
-const OVER_BUDGET = `var big="${'a'.repeat(1024 * 1024)}";`;
+ *  v5 p1-shell; 2026-12-10, waves 1 and 2 of the fixes of 2026-12-09/10: 1 MiB and 48 KiB). */
+const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 48 * 1024;
+const OVER_BUDGET = `var big="${'a'.repeat(CONTENT_SCRIPT_BUDGET)}";`;
 
 describe("check-build's manifest and bundle assertions", () => {
   afterEach(() => {
@@ -338,7 +339,7 @@ describe("check-build's manifest and bundle assertions", () => {
       for (const dir of Object.values(BUILDS)) write(`${dir}/content-scripts/panel.js`, OVER_BUDGET);
     }));
     expect(output).toContain('.output/chrome-mv3: the content script is');
-    expect(output).toContain('over the 1048576-byte budget');
+    expect(output).toContain(`over the ${CONTENT_SCRIPT_BUDGET}-byte budget`);
     expect(status).toBe(1);
   });
 

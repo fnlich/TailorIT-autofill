@@ -28,6 +28,12 @@
  *   document the same way (injectTop), so the sidebar draws there: the person's click, never in a private tab, while the
  *   career sites act, its address checked again as the frame reads it (isCompanySiteUrl: never LinkedIn, an HR system,
  *   a CAPTCHA vendor's frame or an http page). The script fills only what it fills on such a page anyway.
+ * - 2026-12-09 (D2; the owner: "every element filled and the application completed end to end with no human, in every
+ *   case, including background tabs and unfocused windows"): a tab the worker itself opened for a job (the Queue's,
+ *   the agent's) is never shown, and the sentinel reads a page only once it is drawn (docs/PRIVACY.md "Company career
+ *   sites": never in a hidden tab), so a company page's form there would never be found: the worker injects the
+ *   content script into that tab's top document itself (injectOpened), as the toolbar icon's click does, under the same
+ *   checks. Its form, drawn later, is then found by the content script's own watch, which looks in a hidden tab too.
  * - v5 p2-detect, the P2 review (security 1): Oracle's Candidate Experience on an employer's own domain has no static
  *   page-world script. Its submit watcher is injected into one document (watch) only when the content script the worker
  *   injected there asks, once the Oracle adapter detected the app's own form in that document: never by the address
@@ -96,6 +102,12 @@ export interface Sites {
    *  there (the tab loaded before the extension was installed or updated), the content script is injected too, with no
    *  record (the router knows those hosts) and whether or not the career sites act; never in a private tab. */
   injectTop(tabId: number, url: string | undefined, incognito: boolean): Promise<boolean>;
+  /** 2026-12-09 (D2): the content script injected into the top document of a tab the worker itself opened for a job
+   *  (the module header), as injectTop does on the person's click: its address as its frame reads it now, never in a
+   *  private tab, on a company's own page while the career sites act, or (F7) an applicant-tracking page whose static
+   *  script did not run. True when the script runs there now. The Queue and the agent call it once their tab's page has
+   *  loaded with no frame of ours heard from. */
+  injectOpened(tabId: number, incognito: boolean): Promise<boolean>;
   /** The router's reading of a frame off the ATS hosts (senders.ts InjectedOf): null unless the career sites act. */
   injected: InjectedOf;
   /** Whether the career sites act now (the side panel's reload hint). */
@@ -112,6 +124,10 @@ export interface Sites {
 }
 
 const keyOf = (tabId: number, documentId: string) => `${INJECTED_PREFIX}${tabId}:${documentId}`;
+
+/** Who had the content script injected into a tab's top document: the person's click on the toolbar icon, or (since
+ *  2026-12-09) the worker for a job tab of its own (injectOpened). Logged as a flag. */
+type InjectedBy = 'icon' | 'opened';
 
 /** Whether two registrations are the same in what the extension sets. */
 function same(a: SiteRegistration, b: SiteRegistration): boolean {
@@ -197,7 +213,7 @@ export function createSites(deps: SitesDeps): Sites {
 
   /** F7: the content script in an applicant-tracking tab's top document, once the frame's own address says it still
    *  shows such a page; its static script's guard (entrypoints/content-script.ts) keeps a second one from running. */
-  async function injectAts(tabId: number): Promise<boolean> {
+  async function injectAts(tabId: number, by: InjectedBy): Promise<boolean> {
     const top = await deps.scripting.topDocument(tabId);
     if (top === null || !onAtsMatch(top.url)) return false;
     try {
@@ -206,8 +222,40 @@ export function createSites(deps: SitesDeps): Sites {
       log('sites.inject-failed');
       return false;
     }
-    log('sites.injected', { icon: true, ats: true });
+    log('sites.injected', { [by]: true, ats: true });
     return true;
+  }
+
+  /** The content script in a tab's top document (injectTop's, and since 2026-12-09 injectOpened's): `by` the person's
+   *  click on the toolbar icon, or the worker's own job tab. */
+  async function injectTopDocument(tabId: number, url: string | undefined, incognito: boolean, by: InjectedBy):
+    Promise<boolean> {
+    if (incognito || url === undefined) return false;
+    if (onAtsMatch(url)) return injectAts(tabId, by);
+    if (!companySite(url) || !(await active())) return false;
+    // The frame's own document and address now (the tab may have moved on since the click).
+    const top = await deps.scripting.topDocument(tabId);
+    if (top === null || !companySite(top.url)) return false;
+    if (kindIn(await entryOf(tabId, top.documentId), 0) !== null) return true;
+    const key = keyOf(tabId, top.documentId);
+    // As recognised() does: recorded before the script runs, one at a time with the reconcile.
+    return queue.run('reconcile', async () => {
+      if (!(await active())) return false;
+      const entry: InjectedEntry = { frameId: 0, kind: 'site', at: deps.now() };
+      memory.set(key, entry);
+      await deps.session.set({ [key]: entry });
+      await bound(tabId);
+      try {
+        await deps.scripting.inject(tabId, { frameId: 0, documentId: top.documentId }, CONTENT_SCRIPT_FILE);
+      } catch {
+        memory.delete(key);
+        await deps.session.remove([key]);
+        log('sites.inject-failed');
+        return false;
+      }
+      log('sites.injected', { [by]: true });
+      return true;
+    });
   }
 
   /** The tab's records beyond its last TAB_DOCUMENTS documents, forgotten (the oldest first). */
@@ -283,33 +331,12 @@ export function createSites(deps: SitesDeps): Sites {
       await deps.note?.({ type: 'page-recognised', reason: message.reason, tabId: from.tabId, injected: true });
       return injected;
     },
-    async injectTop(tabId, url, incognito) {
-      if (incognito || url === undefined) return false;
-      if (onAtsMatch(url)) return injectAts(tabId);
-      if (!companySite(url) || !(await active())) return false;
-      // The frame's own document and address now (the tab may have moved on since the click).
+    injectTop: (tabId, url, incognito) => injectTopDocument(tabId, url, incognito, 'icon'),
+    // 2026-12-09 (D2): the address as the tab's top frame reads it now (the worker opened the tab; it reads no tab's).
+    async injectOpened(tabId, incognito) {
+      if (incognito) return false;
       const top = await deps.scripting.topDocument(tabId);
-      if (top === null || !companySite(top.url)) return false;
-      if (kindIn(await entryOf(tabId, top.documentId), 0) !== null) return true;
-      const key = keyOf(tabId, top.documentId);
-      // As recognised() does: recorded before the script runs, one at a time with the reconcile.
-      return queue.run('reconcile', async () => {
-        if (!(await active())) return false;
-        const entry: InjectedEntry = { frameId: 0, kind: 'site', at: deps.now() };
-        memory.set(key, entry);
-        await deps.session.set({ [key]: entry });
-        await bound(tabId);
-        try {
-          await deps.scripting.inject(tabId, { frameId: 0, documentId: top.documentId }, CONTENT_SCRIPT_FILE);
-        } catch {
-          memory.delete(key);
-          await deps.session.remove([key]);
-          log('sites.inject-failed');
-          return false;
-        }
-        log('sites.injected', { icon: true });
-        return true;
-      });
+      return top !== null && injectTopDocument(tabId, top.url, false, 'opened');
     },
     // ── v5 p2-detect, the P2 review (security 1) ──
     async watch(from) {

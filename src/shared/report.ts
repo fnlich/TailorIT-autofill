@@ -82,7 +82,14 @@ export const NOTICE_CODES = ['tripwire', 'policy', 'policy-unreadable', 'attenti
   'account-left',
   // The behaviour review of 2026-11-06 (minor 7): the errors the step shows were there before anything was written (an
   // item the page marked invalid on load): the person's to fix, and the agent leaves the job for them.
-  'errors-on-load'] as const;
+  'errors-on-load',
+  // 2026-12-10 (the owner's D8: "Every hold of Auto is visible"; wave 2 F1): a sign-in, an account's creation or the
+  // form's account section (iCIMS's "Create your profile") left to the person, and why: Sign-in is on Manual; or it is
+  // on Auto and held until the updated notice is accepted, or until a job-site password is saved.
+  'sign-in-manual', 'sign-in-held-disclosure', 'sign-in-held-password',
+  // 2026-12-10 (wave 2 F3; the investigation's pinpoint FX9, L4: "then rests visibly with its reason"): a run resting
+  // under Next mode Auto, its re-reads over, left the step's Next to the person and said why on the page.
+  'next-held'] as const;
 
 /** A step's progress line as the adapter reads it from the page ("Step 2 of 4"), at most this long. */
 export const MAX_STEP_PROGRESS = 120;
@@ -112,6 +119,10 @@ export const FrameReportSchema = z.strictObject({
   /** The run rests in a status that otherwise means it works (v3 Phase 3 review): at wait-transition while it waits for
    *  the person's own Next, nothing runs, so the panels show the review at rest, not "Autofilling". */
   resting: z.literal(true).optional(),
+  /** 2026-12-10 (wave 2, workday FX3 and FX6): resting, the run still reads the step again by itself at its quiet moments
+   *  (a busy page settled, Next drawn, an error gone) and may press its Next, for a short while (content/orchestrator.ts
+   *  RECHECK_WINDOW_MS): the auto-apply agent waits on it rather than ending the job. */
+  rechecking: z.literal(true).optional(),
   /** v3 Phase 4: the step's own buttons as the adapter reads them at rest, for the panel's "Continue to the next page"
    *  and "Submit application": whether the step is the last (`final`, 'unknown' when the adapter cannot tell), whether
    *  its Next and its Submit show (visible and enabled), and a Submit the panel or Submit mode Auto pressed that waits

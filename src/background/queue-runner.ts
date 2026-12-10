@@ -173,6 +173,9 @@ const ItemSchema = z.strictObject({
   /** ICIMS7-04: why the job rests with the person, in the extension's words (a step that is theirs by design). */
   note: z.enum(AGENT_NOTES).nullable().default(null),
   // ── end jr7 AUTO-7 ──
+  /** 2026-12-10 (wave 2 F4; D2): the tab told kept from the browser's discarding (keepTabs), or null. A run saved
+   *  without it reads as null. */
+  keptTab: z.number().int().nonnegative().nullable().default(null),
 });
 type Item = z.infer<typeof ItemSchema>;
 
@@ -213,6 +216,9 @@ type Run = z.infer<typeof RunSchema>;
 
 /** The statuses of a job whose tab is open and not done: they count toward maxOpenTabs. */
 const OPEN: ReadonlySet<QueueItemStatus> = new Set<QueueItemStatus>(['opening', 'opened', 'filling', 'ready']);
+/** 2026-12-10 (wave 2 F4; D2): the statuses of a job the queue still works at in its tab (not yet Ready for you):
+ *  that tab is kept from the browser's discarding (keepTabs). */
+const KEPT: ReadonlySet<QueueItemStatus> = new Set<QueueItemStatus>(['opening', 'opened', 'filling']);
 /** A failure TailorIT may answer differently later: the result is kept and sent again. */
 const PASSING: ReadonlySet<ServerFailure> = new Set(['unreachable', 'timeout', 'server-error', 'rate-limited',
   'not-connected', 'version-mismatch']);
@@ -286,11 +292,14 @@ const waitAfter = (settings: Settings, opened: number) => queueWaitMs(settings.q
 const isOpen = (item: Item) => item.tabId !== null && OPEN.has(item.status);
 
 /** The job's status from its tab's reports: filling while a run works, ready for you once it rests; null when no run
- *  reported (the page loaded, nothing started). */
+ *  reported (the page loaded, nothing started). 2026-12-10 (FIX-1, the run-flow review's finding 2; as the agent's
+ *  verdict since workday FX6): a rest the run still reads again by itself (FrameReport.rechecking) is no rest yet: the
+ *  run may still press its Next, so the job stays filling and its tab kept from discarding (the owner's D2). */
 export function statusOfReports(reports: readonly FrameReport[]): 'filling' | 'ready' | null {
   const fills = reports.filter((report) => report.mode === 'fill');
   if (fills.length === 0) return null;
-  return fills.some((report) => WORKING.has(report.status) && report.resting !== true) ? 'filling' : 'ready';
+  return fills.some((report) => WORKING.has(report.status) && (report.resting !== true || report.rechecking === true))
+    ? 'filling' : 'ready';
 }
 
 /** What the panels show of a run, and what the run holds of each job, in short: a change of it is saved and told to
@@ -330,10 +339,42 @@ export function createQueueRunner(deps: QueueRunnerDeps) {
   }
   async function save(run: Run | null): Promise<void> {
     cached = run;
+    if (run !== null) keepTabs(run); // 2026-12-10 (wave 2 F4; D2)
     if (run === null) await deps.session.remove([QUEUE_RUN_KEY]);
     else await deps.session.set({ [QUEUE_RUN_KEY]: run });
     await keepOpen(run); // v2.0 fix wave (BEH-4)
   }
+
+  // ── 2026-12-10 (wave 2 F4; the owner's D2: "... including background tabs and unfocused windows"; background FX6) ──
+  /** The job tabs the browser was last seen to have frozen, so each stall is logged once (memory only). */
+  const frozenTabs = new Set<number>();
+
+  /** Each job's tab kept from the browser's discarding while the queue works in it (opening, opened, filling:
+   *  QueueTabs.keep, tabs.update autoDiscardable, no permission), and let go once it is the person's (Ready for you),
+   *  its job ended, or its run was carried to another tab (follow). Told once per change, at each save; the tab told is
+   *  kept on the job (keptTab), so a worker that slept meanwhile still lets it go. */
+  function keepTabs(run: Run): void {
+    const keep = deps.tabs.keep;
+    if (keep === undefined) return;
+    for (const item of run.items) {
+      const want = item.tabId !== null && KEPT.has(item.status) ? item.tabId : null;
+      if (item.keptTab === want) continue;
+      if (item.keptTab !== null) void keep(item.keptTab, false).catch(() => undefined);
+      if (want !== null) void keep(want, true).catch(() => undefined);
+      item.keptTab = want;
+    }
+  }
+
+  /** A stall logged once per freeze of a job's tab the queue works in (the browser's Energy Saver: nothing runs there
+   *  until it is shown, and no extension API thaws it without the debugger; the job's own waits decide). */
+  async function noteFrozen(item: Item, tabId: number): Promise<void> {
+    if (deps.tabs.frozen === undefined || !KEPT.has(item.status)) return;
+    const frozen = await deps.tabs.frozen(tabId).catch(() => false);
+    if (frozen && !frozenTabs.has(tabId)) log('queue.frozen', { status: QUEUE_ITEM_STATUSES.indexOf(item.status) });
+    if (frozen) frozenTabs.add(tabId);
+    else frozenTabs.delete(tabId);
+  }
+  // ── end 2026-12-10 ──
 
   // ── v2.0 fix wave (BEH-4): the open jobs across a browser restart or an update (the module header) ──
   /** This browser session's nonce, once read or made (storage.session holds it across worker restarts). */
@@ -640,6 +681,7 @@ export function createQueueRunner(deps: QueueRunnerDeps) {
         item.tabId = null;
         continue;
       }
+      await noteFrozen(item, tabId); // 2026-12-10 (wave 2 F4; D2)
       if (item.status === 'opening' && item.openedAt !== null && now - item.openedAt >= QUEUE_FORM_WAIT_MS) {
         // jr7 AUTO-7 (AUTO7-05 c; the UltiPro verifier's addition): a tab at the job's platform's own sign-in (its
         // adapter's identityHosts) is never failed page_error: Ready for you, its place kept, and its hellos taken at
@@ -843,7 +885,8 @@ export function createQueueRunner(deps: QueueRunnerDeps) {
     return { id: task.id, jobId: task.jobId, resumeId: null, title: task.title.slice(0, 300),
       company: task.company.slice(0, 200), applicationKey: null, status: 'queued', reason: null, tabId: null,
       openedAt: null, heardAt: null, startedAt: null, entryAt: null, quietAt: null, tell: null, // jr6 SHELL-B
-      pressedAt: null, note: null }; // jr7 AUTO-7
+      pressedAt: null, note: null, // jr7 AUTO-7
+      keptTab: null }; // 2026-12-10 (wave 2 F4)
   }
 
   async function start(): Promise<Answer<QueueStatus>> {
@@ -1123,6 +1166,26 @@ export function createQueueRunner(deps: QueueRunnerDeps) {
         || (item.applicationKey !== null && queueSubmitIsPersons(item.applicationKey));
     },
     // ── end jr7 AUTO-7 ──
+
+    /** 2026-12-10 (wave 2 F3; the owner's D4: "afterwards the run resumes by itself, including in the new tab the email
+     *  link opens"): the run of the job open in tab `from`, for `applicationKey`, was carried to tab `to` (the tab the
+     *  person's email link opened: runstate-store.ts adopt). The job follows it: its status is read from that tab from
+     *  now on, its Submit's sign recorded there, its job and resume named there. Never onto a tab another open job holds.
+     *  Answers whether it followed. */
+    async follow(from: number, to: number, applicationKey: string): Promise<boolean> {
+      if (from === to) return false;
+      let followed = false;
+      await onItem(from, async (run, item) => {
+        if (item.applicationKey !== applicationKey || run.items.some((each) => each !== item && isOpen(each)
+          && each.tabId === to)) return false;
+        Object.assign(item, { tabId: to, heardAt: deps.now(), quietAt: null });
+        deps.assign(to, applicationKey, { jobId: item.jobId, resumeId: item.resumeId });
+        log('queue.followed');
+        followed = true;
+        return true;
+      });
+      return followed;
+    },
 
     /** A tab closed: a queued job not done is skipped (the person closed it: needs-you cancelled), and its place in the
      *  cap freed; a done job's tab is no longer open. jr7 AUTO-7 (AUTO7-01, D-4): one whose Submit was armed in it is

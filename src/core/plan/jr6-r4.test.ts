@@ -141,11 +141,18 @@ describe('67 (ADP-14): “Address Line 3”', () => {
 
 describe('68 (ADP-16): the pay basis from the expected pay’s period', () => {
   const spec = specOf('What is your desired salary? pay basis', 'radio', { optionLabels: ['Annually', 'Hourly'] });
-  it('chooses Annually for a yearly figure, Hourly for an hourly one, and leaves it without one', () => {
+  // 2026-12-09 (D6: "Pay basis (Annually/Hourly): the profile's period, else the posting's, else Annually").
+  it('chooses Annually for a yearly figure, Hourly for an hourly one, and Annually without one (D6)', () => {
     expect(planned([spec], spec, { profile: paidBy('year') }).write).toMatchObject({ value: { cleanLabel: 'Annually' },
       origin: { provenance: 'profile', path: 'preferences.expectedSalary' } });
     expect(written(planned([spec], spec, { profile: paidBy('hour') }).write)).toBe('Hourly');
-    expect(planned([spec], spec).write).toBeUndefined();
+    expect(planned([spec], spec).write).toMatchObject({ value: { cleanLabel: 'Annually' },
+      origin: { provenance: 'rule', ruleId: 'salary.period-default' } });
+    // The posting's own period comes before Annually; a monthly figure the list cannot take is written per year.
+    expect(written(planned([spec], spec, { posting: { pay: { min: 25, max: 30, currency: 'USD', period: 'hour' } } })
+      .write)).toBe('Hourly');
+    expect(planned([spec], spec, { profile: paidBy('month') }).write).toMatchObject({ value: { cleanLabel: 'Annually' },
+      origin: { provenance: 'rule', ruleId: 'salary.period-default' } });
     expect(asked([spec]).answers).toEqual([]);
   });
 });

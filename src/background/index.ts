@@ -56,7 +56,8 @@ import { createTemplatePictures } from './template-pictures'; // 2026-12-06
 import { createSiteRequests, SITE_REQUEST_LIMIT } from './site-requests';
 import { createPageJobs, PAGE_JOB_LIMIT } from './page-jobs'; // 2026-12-06
 import {
-  confirmationAfterOf, CONFIRMATION_PAGE_MS, createSubmissions, SUBMIT_ARM_PREFIX, SUBMIT_MESSAGE_LIMIT, type Submissions,
+  confirmationAfterOf, CONFIRMATION_PAGE_MS, createSubmissions, SUBMIT_ARM_MS, SUBMIT_ARM_PREFIX, SUBMIT_MESSAGE_LIMIT,
+  type Submissions,
 } from './submissions';
 // v1.3 B
 import { categoryOfSpec } from './submitted-forms';
@@ -76,7 +77,9 @@ import { createRunRegistry, type RunRegistry } from './runs';
 import { createRunStateStore } from './runstate-store';
 import { channelOf, isConnectPage, offAtsChannelOf, offAtsSenderOf, SIDEBAR_PORTS, sidebarChannel } from './senders';
 import { createServerClient } from './server-client';
-import { contentSettingsOf, createSettingsStore, mergeSettings, pushSettings } from './settings';
+import {
+  contentHoldsOf, contentSettingsOf, createSettingsStore, holdReasonsOf, mergeSettings, pushSettings,
+} from './settings';
 import { createSidebar, createSidebarVet, iconReachesPage, scopedPort, SIDEBAR_LOAD_LIMIT } from './sidebar';
 import { createPagePatches, PAGE_PATCHES_LIMIT } from './page-patches';
 import { createSignIn } from './sign-in';
@@ -86,7 +89,9 @@ import { createSignupVault } from './signup-vault';
 import { createSites, RECOGNISED_LIMIT } from './sites';
 import { systemTimers, type Timers } from './timers';
 import { bundledVocab } from './vocab';
-import { createEngineService, type EngineService } from './engine/service';
+import { createWake } from './wake';
+import { createFrameShown, FRAME_SHOWN_LIMIT } from './frame-shown';
+import { createEngineService, engineNoAi, enginePayWithheld, type EngineService } from './engine/service';
 import { pageSearchOf, type FrameScripting } from './engine/page-search';
 import type { EngineHandlerDeps } from './engine/handlers';
 import { ENGINE_PORT } from './engine/wire';
@@ -174,8 +179,14 @@ function originOf(url: string): string {
 const signalOf = (finding: ClosedFinding) => (finding.signal === 'marker'
   ? { signal: 'marker' as const, marker: finding.marker } : { signal: 'valid_through_past' as const });
 
-/** Content messages that skip the access-level wait. */
-const UNGATED: ReadonlySet<string> = new Set(['ping', 'panel/open']);
+/** 2026-12-10 (wave 2 F4; D2): how long after a job tab's load a hello of ours is waited for before the worker injects
+ *  the content script there itself (injectIntoJobTab): the manifest's script runs at document_idle and says hello at
+ *  once. */
+export const JOB_TAB_HELLO_WAIT_MS = 1_500;
+
+/** Content messages that skip the access-level wait. 2026-12-10 (wave 2 F4; D2): time/wake too, a hidden document's
+ *  wait timed by the worker (wake.ts), which reads nothing and must never be held behind the start-up. */
+const UNGATED: ReadonlySet<string> = new Set(['ping', 'panel/open', 'time/wake']);
 
 /** v3 Phase 8: a port whose sender is checked asynchronously (a frame the worker injected, after a restart): what it
  *  receives meanwhile is held, and handed in order to the first listener that takes it. */
@@ -385,7 +396,10 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     // v5 p2-stream: a run's frame is told when its AI answers come in (plan/ready).
     tabs: platform.tabs,
     // v2.0 fix wave (REQ-1): a run's refusal by TailorIT's AI, noted once for its tab's panels.
-    aiNotices });
+    aiNotices,
+    // 2026-12-10 (the owner's D1b: "pay goes to the AI only once v20 is accepted"): whether a salary question may carry
+    // its pay context to TailorIT's AI (the notice's version 20, read at each plan).
+    payToAiAllowed: () => auth.payToAiAllowed() });
   const resume = createResumeTransfer({ runs, server, profiles: profileCache, timers, sha256: (bytes) => platform.sha256(bytes),
     choose: chooseResume, letters });
   /** v4: the tabs' Sign up & Autofill grants, and the forms to start after a wall (sign-up.ts). The v4 review (M1): one
@@ -598,14 +612,16 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     }
     return checkLetter(letters, { jobId: tab.jobId, company: tab.company, jobTitle: tab.jobTitle, resumeId }, active);
   }
-  /** Whether Sign-in mode may act (v3 Phase 5): jr6, a job-site password is saved in this browser (signup-vault.ts;
-   *  the connection's credentials:read before jr6), and the person acknowledged the disclosure as it reads now. */
-  const signInAllowed = async () => (await signupVault.has()) && (await auth.disclosed());
   /** What holds a mode at Manual now: Submit until the disclosure was acknowledged (the v3 Phase 4 review); Sign-in
-   *  unless it is allowed (v3 Phase 5); jr6: where it is allowed, a saved password is typed on Manual too. */
+   *  unless it may act (v3 Phase 5: jr6, a job-site password is saved in this browser, signup-vault.ts, the connection's
+   *  credentials:read before jr6, and the disclosure was acknowledged); jr6: where it may, a saved password is typed on
+   *  Manual too. 2026-12-09 (the owner's D8): by settings.ts holdReasonsOf, the rule auth/status gives the extension's
+   *  pages (AuthStatus.holds), so what they show held is what frames are told; the notice read is version 19 (auth.ts
+   *  disclosed, D1b). */
   const holds = async () => {
-    const allowed = await signInAllowed();
-    return { holdSubmit: !(await auth.disclosed()), holdSignIn: !allowed, typeSignIn: allowed };
+    const reasons = holdReasonsOf({ disclosed: await auth.disclosed(), password: await signupVault.has() });
+    // 2026-12-10 (D8): and why Sign-in is held, for a frame whose person chose Auto (ContentSettings.signInHeld).
+    return { ...contentHoldsOf(reasons), signInHeldBy: reasons.signIn };
   };
   /** The content settings as they act now for a frame of `tabId` on `origin` showing `applicationKey` in document
    *  `documentId`: in the auto-apply agent's window, for its task's application and while it may run, the agent's (v3
@@ -729,6 +745,13 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   /** v5 p2-fill (PLAN decision 14): the page patches, run in a frame's page world as a run begins there. */
   const pagePatches = createPagePatches({ scripting: platform.scripting, session,
     limit: createRateLimit(PAGE_PATCHES_LIMIT.count, PAGE_PATCHES_LIMIT.windowMs, now) });
+  /** 2026-12-10 (wave 2 F4; D2): a hidden document's waits, timed by the worker's own timers (wake.ts). */
+  const wake = createWake(timers);
+  /** 2026-12-10 (wave 2 F4; D2, background FX2): a hidden frame's frame check, judged in the pages around it. */
+  const frameShown = createFrameShown({ session,
+    ...(platform.scripting.everyFrame === undefined ? {} : {
+      everyFrame: (tabId, func, args) => platform.scripting.everyFrame!(tabId, func, args) }),
+    limit: createRateLimit(FRAME_SHOWN_LIMIT.count, FRAME_SHOWN_LIMIT.windowMs, now) });
   /** v5 p1-shell: Chrome opens the side panel on the toolbar icon's click only while the panel's place is the side
    *  panel; on the page, the click comes to the action's listener below. */
   const placeIcon = async () => {
@@ -767,6 +790,9 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     },
     // core-x, item 3: a subframe that claims the tab's application signs in as a top frame does (frames.ts).
     claimFrame: async (tabId) => claimFrameOf(await framesOfTab(session, tabId)),
+    // 2026-12-10 (FIX-1, the privacy review's finding 1): an embedded claim frame only while the pages around it show
+    // it (frame-shown.ts, the frame elements read in every frame of the tab).
+    frameSeen: (tabId, frameId) => frameShown.inTab(tabId, frameId),
     // jr6: no password to use (none saved, or one that can no longer be read, which was removed): Sign-in Auto, which
     // needs one, goes back to Manual (the jr6 review, sec-9: `none` too), and the card says so (R12).
     missing: async (why) => {
@@ -822,7 +848,14 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
       const begun = await beginRun({ ...beginDeps, settings: { ...settings,
         content: () => contentSettingsFor(from.tabId, applicationKey, from.documentId, originOf(from.url)) } },
         { v: 1, type: 'run/begin', applicationKey, trigger: 'panel', dryRun: false }, from);
-      return begun.ok ? { ok: true, data: { runId: begun.data.runId } } : begun;
+      if (!begun.ok) return begun;
+      // 2026-12-10 (FIX-1, the privacy review's finding 6): the pay context only where the posting's AI policy is read
+      // and lets the AI answer (engine/service.ts enginePayWithheld).
+      const withheld = enginePayWithheld(begun.data.policy, begun.data.settings.llm.whenForbidden);
+      // 2026-12-10 (the lead): a posting that forbids AI, filled from the profile only: no AI at all (engineNoAi).
+      const noAi = engineNoAi(begun.data.policy, begun.data.settings.llm.whenForbidden);
+      return { ok: true, data: { runId: begun.data.runId, ...(withheld ? { payWithheld: true as const } : {}),
+        ...(noAi ? { noAi: true as const } : {}) } };
     },
     runs,
     profiles: profileCache,
@@ -837,6 +870,13 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     search: { fetch: (input, init) => fetch(input, init), timers },
     // 2026-12-07: Rippling's Google Places and a site's same-origin search, made in the frame that asked.
     pageSearch: (from) => pageSearchOf(frameScripting, from),
+    // 2026-12-10 (password FX1, iCIMS FX4; L3): the Sign-up Information email, kept in the clear (signup-vault.ts), read
+    // with nothing decrypted: the fillers' registration email (structured.ts jobSiteEmail: else the profile's). The
+    // password never goes to the engine: TailorIT's own sign-in (sign-in.ts) is the only thing that types it.
+    registrationEmail: async () => {
+      const held = await signupVault.status();
+      return held.set && held.email !== null ? held.email : '';
+    },
   });
   const ownId = platform.runtime.id;
   const ownPagesPrefix = platform.runtime.getURL('/');
@@ -891,6 +931,14 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
       { at?: unknown; documentId?: unknown } | undefined;
     return typeof arm?.at === 'number' && now() - arm.at <= KEEP_KEY_AFTER_PRESS_MS
       && (arm.documentId ?? null) === documentId;
+  }
+
+  /** 2026-12-10 (the owner's D11: "not after a Submit"): whether a Submit of `applicationKey` was pressed in the tab, in
+   *  any of its documents, within SUBMIT_ARM_MS (its arm, submissions.ts): a run resting at review goes on by itself at
+   *  the next document showing another step only where none was (runstate/get's `submitted`). */
+  async function submitArmedLately(tabId: number, applicationKey: string): Promise<boolean> {
+    const arm = (await session.get(`${SUBMIT_ARM_PREFIX}${tabId}|${applicationKey}`)) as { at?: unknown } | undefined;
+    return typeof arm?.at === 'number' && now() - arm.at >= 0 && now() - arm.at <= SUBMIT_ARM_MS;
   }
 
   /** Whether a frame may speak for this application (its key's platform is the frame host's). */
@@ -1009,6 +1057,38 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     }
   }
 
+  /** 2026-12-10 (FIX-1, the privacy review's findings 2 and 3): whether a document's start-up read may take a run
+   *  carried from another tab (D4's adopt): never in the auto-apply agent's tab (Run auto-apply's job is never the
+   *  person's, and its window's settings never reach a run of theirs: PRIVACY.md), and only in the tab's top frame or
+   *  in a claim frame below a wrapper of its own origin (iCIMS's iframe#icims_content_iframe), as the registry holds
+   *  this document: never an application framed on another site's page (`embedded`), nor a chained IForm leaf. */
+  async function adoptsHere(from: ContentChannel): Promise<boolean> {
+    if (await agent.ownsTab(from.tabId).catch(() => true)) return false;
+    if (from.frameId === 0) return true;
+    const entry = await frameEntry(session, from.tabId, from.frameId);
+    if (entry === null || entry.documentId !== (from.documentId ?? null) || entry.claimed !== true
+      || entry.embedded === true || entry.chained === true) return false;
+    const top = await frameEntry(session, from.tabId, 0);
+    return top !== null && top.origin === entry.origin;
+  }
+
+  /** 2026-12-10 (wave 2 F4; the owner's D4, F3's open issue): the application's run was carried away from `tabId` to
+   *  the tab the email's link opened (runstate-store.ts adopt): every frame of ours there hears it (run/carried), and
+   *  the one whose run it is ends that run quietly (FIX-1: whatever that run is doing). */
+  async function tellCarried(tabId: number, applicationKey: string): Promise<void> {
+    const frames = await framesOfTab(session, tabId);
+    let reached = 0;
+    await Promise.all(frames.map(async (frame) => {
+      try {
+        await platform.tabs.sendToFrame(tabId, { v: 1, type: 'run/carried', applicationKey }, frameTarget(frame));
+        reached += 1;
+      } catch {
+        log('frame.unreachable');
+      }
+    }));
+    log('runstate.carried-told', { frames: reached });
+  }
+
   /** The launcher's prefs changed for the tab's top frame's site: every frame of the tab hears them. `shown`: the
    *  person asked for it back, which undoes "Hide until next visit" too. */
   async function tellLauncherPrefs(tabId: number, shown = false): Promise<void> {
@@ -1063,6 +1143,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
               hasForm: message.hasForm, nav: message.nav, ...(message.letter === true ? { letter: true } : {}),
               ...(keep === undefined ? {} : { keepKey: keep }),
               ...(message.wraps === true ? { wraps: true } : {}), ...(message.claimed === true ? { claimed: true } : {}),
+              ...(message.embedded === true ? { embedded: true } : {}), // 2026-12-10 (password FX4)
               ...(chain === undefined ? {} : { chain }),
               ...(same && held.wall !== undefined ? { wall: held.wall } : {}),
               ...(same && held.choice === true ? { choice: true } : {}),
@@ -1145,9 +1226,11 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
             void autoAdd.tabAddress(from.tabId, entry.tailoritUrl, from.incognito === true).catch(() => undefined);
           }
           // v3 Phase 5: the agent's window: a form's document gets the agent's run, a posting's its entry. jr7 AUTO-7
-          // (ICIMS7-04): with the step its adapter reads as the person's by design.
+          // (ICIMS7-04): with the step its adapter reads as the person's by design. 2026-12-10 (L2): never a platform's
+          // own sign-in (an identity page): its wall signs in under Sign-in Auto, and the job's tab goes back to its
+          // portal after it (its wait, AGENT_FORM_WAIT_MS, then the identity host's own rule, AUTO7-05, as before).
           const handOver = message.handOver;
-          void agent.hello(from.tabId, entry, { handOver }).catch(() => undefined);
+          if (message.identity !== true) void agent.hello(from.tabId, entry, { handOver }).catch(() => undefined);
           // jr7 AUTO-7 (ICIMS7-04 (3)): a Submit armed before that step waits SUBMIT_ARM_MS for its confirmation.
           if (handOver !== undefined && entry.applicationKey !== undefined) {
             void submitted.handedOver(from, entry.applicationKey).catch(() => undefined);
@@ -1246,7 +1329,9 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
           if (record === null) return refuse('expired');
           return ok({ state: await engineService.fillStep({ tabId: from.tabId, frameId: from.frameId,
             documentId: from.documentId, url: from.url }, message.runId, { noAi: message.noAi === true,
-            applicationKey: record.applicationKey }) });
+            applicationKey: record.applicationKey,
+            // 2026-12-10 (wave 2, workday FX8): the run's step, so an older step's fill is never read as this one's.
+            ...(message.step === undefined ? {} : { step: message.step }) }) });
         },
         'engine/attach': async (message, from) => {
           if (engineService === null || from.documentId === undefined || !(await engineAllowed())) {
@@ -1267,7 +1352,30 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
         'draft/rewrite': (message, from) => planner.rewrite(message, from),
         'runstate/get': async (message, from) => {
           if (!fits(message.applicationKey, from)) return refuse('bad_message');
-          return ok({ runState: await runStates.get(message.applicationKey, from.tabId) });
+          // 2026-12-10 (D11): with whether a Submit of it was pressed in the tab lately (a flag, for its resume).
+          const submittedHere = await submitArmedLately(from.tabId, message.applicationKey);
+          let runState = await runStates.get(message.applicationKey, from.tabId);
+          // 2026-12-10 (wave 2 F3; the owner's D4: "afterwards the run resumes by itself, including in the new tab the
+          // email link opens"; pinpoint FX10): a document's start-up read (`adopt`) with none in this tab takes the run
+          // resting at the person's email step in another (runstate-store.ts adopt: same application, within
+          // RESUME_AUTO_MS, never a private tab's), and the queue's job follows it here. 2026-12-10 (FIX-1, the privacy
+          // review's findings 2 and 3; PRIVACY.md: "never Run auto-apply's job, whose window's settings never reach a
+          // tab of the person's"): never into or out of the agent's tab, and only into a top frame or a claim frame
+          // below a wrapper of its own origin (adoptsHere); the run-flow review's finding 6: only into a tab opened
+          // after the run paused, from the one tab that still holds it (runstate-store.ts adopt).
+          if (runState === null && message.adopt === true && from.incognito !== true && await adoptsHere(from)) {
+            const carried = await runStates.adopt(message.applicationKey, from.tabId,
+              { holderRefused: (tabId) => agent.ownsTab(tabId) });
+            if (carried !== null) {
+              runState = carried.state;
+              // Before the answer: the resumed run's run/begin then names the queued job's resume here.
+              await queueRunner.follow(carried.from, from.tabId, message.applicationKey).catch(() => false);
+              // 2026-12-10 (wave 2 F4; F3's open issue): the tab it left is told, so its run of it ends there quietly
+              // (content/runtime.ts run/carried; FIX-1: whatever it is doing), never carrying on to take the run back.
+              void tellCarried(carried.from, message.applicationKey).catch(() => undefined);
+            }
+          }
+          return ok({ runState, ...(submittedHere ? { submitted: true as const } : {}) });
         },
         'runstate/put': async (message, from) => {
           // The schema's strings are the core's branded keys (messaging/schemas.check.ts proves the shapes equal).
@@ -1396,6 +1504,13 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
         'sidebar/load': (_message, from) => sidebar.load(from),
         // v5 p2-fill: the page patches in the asking frame's page world (page-patches.ts).
         'page/patches': (_message, from) => pagePatches.load(from),
+        // 2026-12-10 (wave 2 F4; D2): a content deadline started in a hidden document, answered `ms` later by the worker's
+        // own timers (wake.ts; dom/time.ts setWakeSource, set by content/runtime.ts). Ungated; no rate limit is needed
+        // (dom/time.ts keeps about one wake asked for per due time).
+        'time/wake': (message) => wake.answer(message),
+        // 2026-12-10 (wave 2 F4; D2): whether a frame of ours, its document hidden, is shown in the pages around it
+        // (frame-shown.ts; content/runtime.ts frameShown asks it only while hidden).
+        'frame/shown': (_message, from) => frameShown.answer(from),
         'sidebar/options': async (message, from) => {
           // jr6: the no-sign-in toast's Open in the frame that claims the tab's application (an iCIMS portal's) too, for
           // Sign-up Information alone.
@@ -1861,9 +1976,33 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
 
   // Round 2 of the v3 Phase 6/7b review (K3): the agent's tab at a page that says no hello is answered at its load
   // (round 3, X8: the agent's tab alone, its address read only then).
-  platform.tabs.onLoaded?.((tabId, shown) => {
+  platform.tabs.onLoaded?.((tabId, shown, incognito) => {
     void agent.loaded(tabId, shown).catch(() => undefined);
+    if (incognito !== true) void injectIntoJobTab(tabId).catch(() => undefined); // 2026-12-10 (wave 2 F4)
   });
+
+  /**
+   * 2026-12-10 (wave 2 F4; the owner's D2: "... including background tabs and unfocused windows"; background FX3): a
+   * queued or the agent's job tab that finished loading a page where, JOB_TAB_HELLO_WAIT_MS later, no frame of ours has
+   * said hello from a document still in the tab (a company's own page, which the sentinel never reads in a hidden tab,
+   * so its form or embedded board is never found there) gets the content script injected by the worker
+   * (sites.ts injectOpened: a company page while the career sites act, once per document, recorded first; an ATS page
+   * whose own script did not run; never a private tab). The injected runtime's late-form watch then finds a form drawn
+   * later while the tab stays hidden. No other tab is read.
+   */
+  async function injectIntoJobTab(tabId: number): Promise<void> {
+    const owned = async () => (await queueRunner.ownsTab(tabId)) || (await agent.ownsTab(tabId));
+    if (!(await owned())) return;
+    await new Promise<void>((resolve) => timers.after(JOB_TAB_HELLO_WAIT_MS, resolve));
+    if (!(await owned())) return;
+    const frames = platform.scripting.frames === undefined ? null : await platform.scripting.frames(tabId);
+    const top = frames === null ? await platform.scripting.topDocument(tabId) : null;
+    const documents = new Set((frames ?? (top === null ? [] : [top])).map((frame) => frame.documentId));
+    if (documents.size === 0) return;
+    const said = (await framesOfTab(session, tabId)).some((frame) => frame.documentId !== null
+      && documents.has(frame.documentId));
+    if (!said) await sites.injectOpened(tabId, false);
+  }
 
   // v3.9.1 (TailorIT's v391 AUTO): every tab's address as it changes, tested at once against TailorIT's posting
   // patterns (auto-add.ts); one that names no posting is let go there.
@@ -1872,6 +2011,13 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
       void autoAdd.tabAddress(tabId, url, incognito).catch(() => undefined);
     });
   }
+
+  // 2026-12-10 (FIX-1, the run-flow review's finding 6): when each tab opened, so a run resting at the person's email
+  // step is carried only into a tab opened after it paused (runstate-store.ts adopt). The tab's id and the worker's
+  // clock alone: nothing of its page is read.
+  platform.tabs.onCreated?.((tabId) => {
+    void runStates.tabOpened(tabId).catch(() => undefined);
+  });
 
   platform.tabs.onRemoved((tabId) => {
     void engineService?.forgetTab(tabId).catch(() => undefined);

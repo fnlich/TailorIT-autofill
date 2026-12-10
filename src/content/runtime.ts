@@ -25,7 +25,9 @@
  *    goes to review with step-retry-limit and writes nothing. 'continue' (paused, at review, or older): a run reports
  *    what the RunState shows and the launcher offers Continue. 'none': nothing. On the platform's confirmation page
  *    the RunState of the application is marked done (SUBMITTED), once the worker took it as the sign of a Submit this
- *    tab armed (v3 Phase 4, below).
+ *    tab armed (v3 Phase 4, below). 2026-12-10 (wave 2 F3; the owner's D4): that start-up read asks the worker to carry
+ *    here a run of the application resting at the person's email step in another tab (runstate/get `adopt`: the tab an
+ *    emailed link opened), which then goes on past its pause by itself.
  * A run rests at review, at a pause or while it waits for the person's Next (orchestrator.ts); a run that rests and
  * watches the step is replaced by the next Fill. Fill always starts a fresh RunState; Continue starts the next run from
  * the last one's (CONTINUE after a pause, RESUMED by the person after an offer), with what it carries (RunCarry: the
@@ -162,7 +164,7 @@
  * never on a confirmation address (P-3); and the card's job/refresh is relayed for the document's address that told
  * `entry`, through the panes drawn there (P-1).
  */
-import { adaptersFor, applicationOf, type ApplicationRef } from '../adapters';
+import { adaptersFor, applicationOf, identityAdapterOf, type ApplicationRef } from '../adapters';
 import { bridgeInstallsAt, framedByEmployerPage, readableAncestors } from '../adapters/address';
 import { chainPageOf, hrefHash } from '../adapters/chain';
 import { companyOfUrl, scopeOf } from '../adapters/company';
@@ -170,6 +172,7 @@ import { BOARD_FRAMES, BOARD_LOADERS } from '../adapters/site/embedded-board'; /
 import type { Adapter, HandOverKind } from '../adapters/types';
 import type { Platform } from '../core/enums';
 import { reduceRun, resumeMode, type RunEvent } from '../core/steps/machine';
+import { stepSignature } from '../core/steps/signature';
 import type { BaseKey, FieldKey } from '../core/types/field';
 import type { FillResult } from '../core/types/fill';
 import type { ValueMac } from '../core/types/loop';
@@ -181,7 +184,7 @@ import { oracleShellShown } from '../dom/page-signals';
 import { detectPause } from '../dom/pause-detect';
 import { newScanCache } from '../dom/scan-cache';
 import { scan, toFieldSpec } from '../dom/scan';
-import { deadline, monotonicNow, nextFrame, startDeadline, type Cancel } from '../dom/time';
+import { deadline, frameOrTimer, hiddenNow, monotonicNow, setWakeSource, startDeadline, type Cancel } from '../dom/time';
 import { visibleText } from '../dom/visible-text';
 import { isUserVisible } from '../dom/visibility';
 import type { ScanResult } from '../dom/types';
@@ -195,7 +198,7 @@ import {
 import { probeStorageLocalFromContent } from '../platform/chrome';
 import type { ContentPlatform, Sender } from '../platform/types';
 import { PAGE_COPY } from '../shared/copy';
-import { isCompanySiteUrl } from '../shared/hosts';
+import { isCompanySiteUrl, platformOfUrl } from '../shared/hosts';
 import { log } from '../shared/log';
 import { createChannel, Invalidated } from './channel';
 import { watchWxtEvents } from './forged';
@@ -219,9 +222,10 @@ import { loadPagePatches } from './page-patches';
 import { accountConsentsOf, dropKeptSignIns, signIn, signInDetailOf, type AccountConsents, type SignInDetail } from
   './sign-in';
 import { signInFormOf } from '../dom/sign-in-form'; // jr6 SHELL-A
-import { claimsApplication, wrapperOf, wrapsApplication } from './chain-frame';
+import { belowForeignTop, claimsApplication, claimsEmbeddedApplication, wrapperOf, wrapsApplication } from './chain-frame';
 import { chainFactsOf, claimFrameFacts, holdChainFacts, saysChainFacts, watchChainFacts } from './chain-frame'; // jr6 SHELL-B
 import { declaredChildOrigins, leafAdapter, parentOriginOf, watchLeafPress } from './chain-frame'; // jr7 CHAIN-7
+import { loadedByPortal } from './chain-frame'; // 2026-12-10 (wave 2 F4: iCIMS FX11)
 import { withEngineNav } from './engine-nav';
 import { claimFrameSeen, formsFrameShown, withFormsShown } from './claim-seen'; // jr8 ICIMS (r2: the forms frame)
 import { createReportLimiter } from './report';
@@ -289,6 +293,12 @@ export interface RuntimeOptions extends RunOptions {
   /** v5 p1-shell: where the sidebar's bundle leaves its entry (the isolated world's global by default; tests stand one
    *  in). */
   sidebarWorld?: object;
+  /** 2026-12-10 (password FX4): whether this subframe sits directly below a top frame of another origin, which it cannot
+   *  read (chain-frame.ts belowForeignTop over its window by default; tests stand in for a company's own page). */
+  foreignTop?: () => boolean;
+  /** 2026-12-10 (wave 2 F4): how long an IForm leaf's frame check waits for its first step facts (LEAF_FACTS_WAIT_MS
+   *  by default; tests pass less). */
+  leafFactsWaitMs?: number;
 }
 
 /** The running content script, as tests drive it. */
@@ -393,6 +403,10 @@ export function loadedHref(view: Window | null): string | null {
   }
 }
 
+/** 2026-12-10 (wave 2 F4; iCIMS FX11 (a)): how long a frame check of an IForm leaf holding no step facts yet waits for
+ *  its claim frame's (chain/leafFacts, which carry whether the portal shows it) before it reads otherwise. */
+export const LEAF_FACTS_WAIT_MS = 5_000;
+
 /** A runtime that does nothing at all (S-9's silent frame): no listener, no hello, no UI, no run. */
 function silentRuntime(): ContentRuntime {
   return { ui: null, run: null, page: null, frameId: null, fill: () => null, stopped: true, stop: () => undefined,
@@ -477,8 +491,15 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   let sideOpen = false;
   let lastRows = new Map<FieldKey, FillResult>();
   // ── snapshot build 2026-11-06 (core-x, items 3, 7 and 14) ──
-  /** This subframe claims the tab's application for its wrapper (chain-frame.ts claimsApplication), read with the page. */
+  /** This subframe claims the tab's application for its wrapper (chain-frame.ts claimsApplication), read with the page.
+   *  2026-12-10 (password FX4): or draws it embedded on another origin's page (`embedded`: claimsEmbeddedApplication). */
   let claimed = false;
+  let embedded = false;
+  /** 2026-12-10 (password FX6, L2): the identity page this top frame shows, a platform's own sign-in that names no
+   *  application (iCIMS's login.icims.com: adapters/index.ts identityAdapterOf), read with the page; null elsewhere. */
+  let identity: Adapter | null = null;
+  /** L2: the identity page's wall was signed in to by itself once already in this document (identitySignIn). */
+  let identityTried = false;
   /** The application key the worker's chain gave this document (background/chain.ts), and the family it holds for. */
   let chained: { applicationKey: string; family: string } | null = null;
   /** What this document's hello names of its chain: a top chain page's referrer hash, or that a subframe is a chain
@@ -486,6 +507,13 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   let chainHello: { from: string } | { frame: true } | null = null;
 
   const channel = createChannel(platform, () => teardown('invalidated'));
+  // 2026-12-10 (wave 2 F4; D2, the owner: "every element filled and the application completed end to end with no human,
+  // in every case, including background tabs and unfocused windows"): every content deadline started while this
+  // document is hidden also ends on the worker's own timer (the time/wake message: dom/time.ts, background/wake.ts), so
+  // the run's caps, settles, polls and re-reads in a queued or agent's tab that is never shown end on time. A refused or
+  // failed wake (the extension gone: Invalidated) turns the race off; the page's timers alone remain. Taken back at
+  // teardown. Never the sentinel's (it keeps to a shown tab: docs/PRIVACY.md).
+  const unsetWake = setWakeSource(async (ms) => (await channel.request({ v: 1, type: 'time/wake', ms })).ok);
   const limiter = createReportLimiter();
   /** The person's trusted input on this document, for its whole life (touches.ts); the current run hears it as it
    *  comes, so a resting run marks what the person edited (Phase 6). */
@@ -504,6 +532,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     if (reason === 'invalidated') log('content.context-invalidated');
     current?.abort();
     lifetime.abort();
+    unsetWake(); // 2026-12-10 (F4): no wake asked for a document going away, or past the extension's end
     ui?.destroy();
     ui = null;
     formCapture.clear();
@@ -589,6 +618,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
           void atWall(msg.signIn === true, msg.dryRun).catch(() => undefined);
           return ok({});
         }
+        // 2026-12-10 (iCIMS FX3): a run this document's load resumed by itself, still on its way, is waited for first
+        // (resumeTook): the queue's, the panel's or a grant's start is never lost beside it.
+        if (await resumeTook(msg.signIn === true, msg.dryRun)) return ok({});
         // The v4 review (behaviour H1): a fill (not a dry run) that reaches a run resting where the launcher offers
         // Continue (a page turned under "Autofill after page turn: Manually", a pause) continues that run, its RunState,
         // canaries, step attempts and what it carries kept, as the launcher's Continue does; never a fresh run.
@@ -741,11 +773,31 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       }
       // jr6 SHELL-B (ICIMS-17; chain-frame.ts): the worker's alone: the step facts of the portal frame around this IForm
       // leaf, held for its step machine where that portal loaded this document.
-      case 'chain/leafFacts': // jr6 SHELL-B
+      case 'chain/leafFacts': { // jr6 SHELL-B
         if (!fromWorker(sender)) return refuse('bad_sender'); // jr6 SHELL-B
-        return !stopped && holdChainFacts(doc, msg.facts, { isTop, href: readHref(), // jr6 SHELL-B
+        const held = !stopped && holdChainFacts(doc, msg.facts, { isTop, href: readHref(), // jr6 SHELL-B
           referrer: options.referrer?.() ?? doc.referrer, // jr6 SHELL-B
-          parent: parentOriginOf(view) }) ? ok({}) : refuse('expired'); // jr7 CHAIN-7 (ICIMS7-01): its parent's origin
+          parent: parentOriginOf(view) }); // jr7 CHAIN-7 (ICIMS7-01): its parent's origin
+        // 2026-12-10 (wave 2 F4; iCIMS FX11): a frame check waiting for the leaf's first facts reads them now.
+        if (held && msg.facts !== null) for (const heard of [...leafFactsHeard]) heard();
+        return held ? ok({}) : refuse('expired');
+      }
+      // 2026-12-10 (wave 2 F4; the owner's D4, F3's open issue): the worker's alone: this document's run of the
+      // application, paused at the person's email step, was carried to the tab the email's link opened. It ends here
+      // quietly (FillRun.handOver: nothing stored, nothing offered), and nothing here carries it on: no pause watch, no
+      // Continue, no form awaited.
+      // 2026-12-10 (FIX-1, the run-flow review's finding 6): whatever the run is doing: one that went on by itself past
+      // its pause as the other tab took it (working, watching or resting) stops as at the person's Stop, storing
+      // nothing (FillRun.carriedAway), so the application never has two runs.
+      case 'run/carried': {
+        if (!fromWorker(sender)) return refuse('bad_sender');
+        const run = current;
+        if (run === null || (run.runState?.applicationKey ?? app?.applicationKey) !== msg.applicationKey) return ok({});
+        if (continueWhenForm === run) continueWhenForm = null;
+        if (run.ended === 'paused') current = null;
+        run.carriedAway();
+        return ok({});
+      }
     }
   });
 
@@ -756,7 +808,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     // platform's candidate host (applicationOf: a posting, its application or the page after submitting), the same
     // reading the page-world bridge installs by; one whose address never did stays silent (an employer's own pages on
     // an ATS domain, a board). One that said hello before says it again, so the worker hears its form go.
-    if (app === null && told === null && chainHello === null && !afterSeen) return null; // jr7 AUTO-7: afterSeen
+    // 2026-12-10 (L2): an identity page says hello too (`identity`): its wall's sign-in needs the settings.
+    if (app === null && told === null && chainHello === null && !afterSeen && identity === null) return null; // jr7 AUTO-7: afterSeen
     const at = urlOf(readHref());
     // jr7 AUTO-7 (ICIMS7-11): the address TailorIT is asked with; v3.9 X2: a company page that claims a form of its own
     // is named by its own address, whatever frame it also holds (namedHere).
@@ -781,6 +834,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       // core-x, items 3, 7 and 14 (chain-frame.ts, background/chain.ts).
       ...(isTop && page === null && wrapsApplication(doc, at, adapters) ? { wraps: true as const } : {}),
       ...(claimed ? { claimed: true as const } : {}),
+      ...(embedded ? { embedded: true as const } : {}), // 2026-12-10 (password FX4)
+      ...(identity !== null ? { identity: true as const } : {}), // 2026-12-10 (L2)
       ...(chainHello !== null && chained === null ? { chain: chainHello } : {}) });
     if (!answer.ok) return answer.error === 'bad_sender' ? 'refused' : null;
     told = hasForm;
@@ -1140,7 +1195,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       return;
     }
     if (event.type === 'submit') {
-      if (path.includes(on.root) && monotonicNow() - enterAt <= ENTER_SUBMIT_MS) {
+      if (path.includes(on.root) && monotonicNow() - enterAt <= ENTER_SUBMIT_MS && enterSubmits(on, event)) {
         arm('page', ownRun(on.app), undefined, false);
       }
       return;
@@ -1161,6 +1216,26 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       submit = null;
     }
     if (submit !== null && path.includes(submit)) arm('page', ownRun(on.app));
+  }
+
+  /** 2026-12-10 (FIX-1, the run-flow review's finding 7): whether the person's Enter that submitted the form is the
+   *  application's Submit: a form whose adapter reads no steps (no Next: its submit is the application's), the form's
+   *  submitter the adapter's own Submit control, or the step its last (isFinalStep 'final', or its Submit shown and no
+   *  Next). A step's Next taken by Enter arms nothing: it would keep the next step's document from going on by itself
+   *  (D11: never after a Submit) for SUBMIT_ARM_MS. */
+  function enterSubmits(on: RunPage, event: Event): boolean {
+    const { adapter, root } = on;
+    if (adapter.nextButton === undefined) return true;
+    const facts = chainFactsOf(doc);
+    try {
+      const submit = adapter.submitButton?.(root, facts) ?? null;
+      const by = (event as SubmitEvent).submitter ?? null;
+      if (submit !== null && by !== null && (submit === by || submit.contains(by))) return true;
+      if (adapter.isFinalStep?.(doc, facts) === 'final') return true;
+      return submit !== null && adapter.nextButton(root, facts) === null;
+    } catch {
+      return false;
+    }
   }
 
   /** The run that filled this application's form, when one did (its id): the person's own Submit carries it, so the
@@ -1317,6 +1392,49 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     return { frameId, isTop, ...(claimed ? { claimed: true } : {}) };
   }
 
+  // ── 2026-12-10 (wave 2 F4; the owner's D2; background FX2, iCIMS FX11): the frame check in a hidden tab ──
+  /** The frame checks waiting for this IForm leaf's first step facts (chain/leafFacts). */
+  const leafFactsHeard = new Set<() => void>();
+  /** A frame check waited for them once already in this document (they came, or the wait ended). */
+  let leafFactsWaited = false;
+
+  /** Whether this document is an IForm leaf its portal loaded (chain-frame.ts loadedByPortal): the frames that are
+   *  handed step facts at all. */
+  function leafOfPortal(): boolean {
+    return loadedByPortal({ isTop, href: readHref(), referrer: options.referrer?.() ?? doc.referrer,
+      parent: parentOriginOf(view) });
+  }
+
+  /** Resolves once the leaf holds step facts, after LEAF_FACTS_WAIT_MS at most, or once `signal` aborts (only an
+   *  aborted wait is waited again by a later check). */
+  async function leafFactsOrCap(signal: AbortSignal): Promise<void> {
+    let heard: (() => void) | null = null;
+    const facts = new Promise<void>((resolve) => {
+      heard = resolve;
+      leafFactsHeard.add(resolve);
+    });
+    try {
+      const ended = await Promise.race([facts.then(() => 'facts' as const),
+        deadline(options.leafFactsWaitMs ?? LEAF_FACTS_WAIT_MS, AbortSignal.any([signal, lifetime.signal]))]);
+      if (ended !== 'aborted') leafFactsWaited = true;
+    } finally {
+      if (heard !== null) leafFactsHeard.delete(heard);
+    }
+  }
+
+  /** The worker's reading of whether this frame is shown in the pages around it (frame/shown): true only where it says
+   *  so; not seen where it says not, cannot say, or is not reached. */
+  async function workerSeesFrame(): Promise<boolean> {
+    try {
+      const answer = await channel.request({ v: 1, type: 'frame/shown' });
+      return answer.ok && answer.data.shown === true;
+    } catch (failure) {
+      if (failure instanceof Invalidated) throw failure;
+      return false;
+    }
+  }
+  // ── end 2026-12-10 ──
+
   /** How many runs began in this document (the behaviour review of 2026-11-06, minor 7: RunEnv.firstInDocument). */
   let runsBegun = 0;
 
@@ -1343,14 +1461,23 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       firstInDocument: runsBegun === 0,
       // Without its launcher (the UI failed, or the page removed it for good) a frame cannot show it is seen: it fills
       // nothing inside another page.
-      frameShown: (signal, fresh) => {
+      frameShown: async (signal, fresh) => {
         // jr8 ICIMS: a claim frame is seen when its wrapper's page shows its frame element (claim-seen.ts).
         const seen = claimed ? claimFrameSeen(options.wrapper !== undefined ? options.wrapper() : wrapperOf(view)) : null;
-        if (seen !== null) return Promise.resolve(seen); // jr8 ICIMS
+        if (seen !== null) return seen; // jr8 ICIMS
+        // 2026-12-10 (wave 2 F4; iCIMS FX11 (a)): an IForm leaf its portal loaded, holding no facts yet, waits for them
+        // a moment (LEAF_FACTS_WAIT_MS, once in the document) rather than read its launcher, which the portal's own
+        // scroll or sidebar hides, or, in a hidden tab, ask the worker first.
+        if (!isTop && !leafFactsWaited && chainFactsOf(doc) === null && leafOfPortal()) await leafFactsOrCap(signal);
         // jr8 ICIMS r2: an IForm leaf is seen as its claim frame says (the facts it holds: ChainStepFacts.shown).
         const said = isTop ? undefined : chainFactsOf(doc)?.shown; // jr8 ICIMS r2
-        if (typeof said === 'boolean') return Promise.resolve(said); // jr8 ICIMS r2
-        return ui === null ? Promise.resolve(false) : ui.launcherShown(signal, fresh);
+        if (typeof said === 'boolean') return said; // jr8 ICIMS r2
+        if (ui === null) return false;
+        // 2026-12-10 (wave 2 F4; D2, background FX2, iCIMS FX11 (b)): while this document is hidden the launcher's
+        // IntersectionObserver never reports (it fails closed): the worker judges the frame elements in the pages
+        // around it instead (frame/shown, background/frame-shown.ts), and a frame it cannot judge is not seen.
+        if (hiddenNow(doc)) return workerSeesFrame();
+        return ui.launcherShown(signal, fresh);
       },
       page: on,
       now: () => platform.now(),
@@ -1467,6 +1594,26 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       : { trigger, dryRun, from: { state, event: continueEventOf(state) }, carry, ...signIn }) !== null;
   }
 
+  /**
+   * 2026-12-10 (iCIMS FX3: "a page-load resume swallows the queue's, panel's or grant's run/start"): a run/start (not a
+   * dry run's) that finds the run this document's load resumed by itself still on its way (its run/begin with TailorIT's
+   * lookup, the engine's attach) waits for it to come to rest, AGENT_RESUMED_WAIT_MS at most, as the agent's start does
+   * (startAgentRun). Answers whether that run answers the start: it fills still, it filled and rests (at review, or
+   * waiting for the person's Next: never filled twice), or it rests at a pause it carries on from by itself (its sign-in,
+   * its pause watch), which Sign up & Autofill (`signUp`) takes over only from a run that was none. A run that only
+   * offers Continue is continued by the caller (a start means "fill now"), and one that ended any other way (stopped,
+   * failed) gives way to a fresh run.
+   */
+  async function resumeTook(signUp: boolean, dryRun: boolean): Promise<boolean> {
+    const resumed = current;
+    if (dryRun || resumed === null || resumed.ended !== null || resumed.trigger !== 'resume') return false;
+    log('content.start-waited', { resume: true });
+    await Promise.race([resumed.start(), deadline(AGENT_RESUMED_WAIT_MS, lifetime.signal)]);
+    if (stopped || current !== resumed) return true;
+    if (resumed.ended === null || resumed.ended === 'review' || resumed.ended === 'waiting') return true;
+    return resumed.ended === 'paused' && !resumed.offersContinue && (!signUp || resumed.request.signIn === true);
+  }
+
   /** v3 Phase 5: the auto-apply agent's run (run/start {agent}): from the tab's stored RunState when it holds one for
    *  this application (Continue's way), so its steps' attempts, the runaway-wizard count and what it carries go on
    *  across documents; a fresh run otherwise. `retry`: the agent's one retry after the page refused its Submit, which
@@ -1581,22 +1728,45 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
 
   /** This tab's RunState for the application, or null (none, expired, another tab's, or the worker refused). */
   async function storedRunState(applicationKey: string): Promise<RunState | null> {
-    const answer = await channel.request({ v: 1, type: 'runstate/get', applicationKey });
+    return (await storedRun(applicationKey)).state;
+  }
+
+  /** This tab's RunState for the application (storedRunState), and (2026-12-10, D11) whether a Submit of it was pressed
+   *  in this tab lately (the worker's arm). 2026-12-10 (wave 2 F3; the owner's D4): `adopt`, the document's start-up
+   *  read (resumeStored): with none in this tab, the run resting at the person's email step in another tab (the tab the
+   *  email's link opened is this one) is carried here by the worker, and resumes past its pause (machine.ts pastPause). */
+  async function storedRun(applicationKey: string, adopt = false): Promise<{ state: RunState | null; submitted: boolean }> {
+    const answer = await channel.request({ v: 1, type: 'runstate/get', applicationKey, ...(adopt ? { adopt: true } : {}) });
     // The schema's strings are the core's branded keys (messaging/schemas.check.ts proves the shapes equal).
-    return answer.ok ? answer.data.runState as unknown as RunState | null : null;
+    return answer.ok ? { state: answer.data.runState as unknown as RunState | null, submitted: answer.data.submitted === true }
+      : { state: null, submitted: false };
+  }
+
+  /** 2026-12-10 (the owner's D11): the step the page shows now, as its adapter's parts hash it (orchestrator.ts
+   *  signatureNow: one signature for every step without the hook). */
+  function signatureOf(on: RunPage): string {
+    try {
+      return stepSignature(on.adapter.stepSignature?.(doc) ?? { anchors: [] });
+    } catch {
+      return stepSignature({ anchors: [] });
+    }
   }
 
   /** At start-up: a run resumes by itself, or reports and offers Continue, as resumeMode says (module header, 4). */
   async function resumeStored(): Promise<void> {
     if (page === null || app === null) return;
-    const state = await storedRunState(app.applicationKey);
-    if (state === null || stopped || current !== null) return;
+    const { state, submitted } = await storedRun(app.applicationKey, true);
+    if (state === null || stopped || current !== null || page === null) return;
     // jr7 AUTO-7 (ENGINE-7 E2's edit 3): the application this document shows, so the log says auto for a run past its
-    // email code or sign-in wall (machine.ts pastPause; the orchestrator goes on by itself already).
-    const mode = resumeMode(state, { now: platform.now(), sameTab: true, formOf: app.applicationKey });
+    // email code or sign-in wall (machine.ts pastPause; the orchestrator goes on by itself already). 2026-12-10 (the
+    // owner's D11): and the step it shows, so a run resting at review goes on at another step by itself, never past a
+    // Submit pressed in this tab (the orchestrator reads the step again once its run has begun).
+    const mode = resumeMode(state, { now: platform.now(), sameTab: true, formOf: app.applicationKey,
+      signature: signatureOf(page), submitted });
     log('content.run-resumed', { auto: mode === 'auto', offered: mode === 'continue' });
     if (mode === 'none') return;
-    startRun({ trigger: 'resume', dryRun: false, from: { state, event: { type: 'RESUMED', by: 'load', sameTab: true } } });
+    startRun({ trigger: 'resume', dryRun: false, from: { state, event: { type: 'RESUMED', by: 'load', sameTab: true,
+      ...(submitted ? { submitted: true } : {}) } } });
   }
 
   /** The application's stored RunState is done (v3 Phase 4: once the worker took the platform's sign after a Submit
@@ -1630,9 +1800,15 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     resolvedHref = href;
     const url = urlOf(href);
     app = applicationAt(url);
-    // core-x, item 3: a subframe that draws its wrapper's application.
+    // core-x, item 3: a subframe that draws its wrapper's application. 2026-12-10 (password FX4): or that draws it
+    // embedded on a company's own page of another origin (the worker decides whether it is the tab's claim frame).
     claimed = !isTop && claimsApplication(app, options.wrapper !== undefined ? options.wrapper() : wrapperOf(view),
       adapters);
+    embedded = !isTop && !claimed && claimsEmbeddedApplication(app, href,
+      options.foreignTop !== undefined ? options.foreignTop() : belowForeignTop(view), adapters);
+    if (embedded) claimed = true;
+    // 2026-12-10 (L2): a top frame at a platform's own sign-in that names no application.
+    identity = isTop && app === null && url !== null ? identityAdapterOf(url) : null;
     // While the page's own adapter waits for a form it draws late, only the adapters that say so may claim the page.
     // jr6 apply F2 item 2: where asked, the address's own adapters alone; item 5 (D5; B4, C6): where an adapter of the
     // address draws its form in place (quirks.formInPlace), its own adapters alone for the document's life.
@@ -1876,9 +2052,10 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
    *  its adapter answers with a declared entry. Only the tab's top frame, or the frame that claims its application. */
   function wallNow(): { wall: SignInWall | null; choice: boolean; challenge: boolean; entry: boolean } {
     const none = { wall: null, choice: false, challenge: false, entry: false };
-    if (stopped || (!isTop && !claimed) || app === null) return none;
+    if (stopped || (!isTop && !claimed) || (app === null && identity === null)) return none;
     const at = urlOf(readHref());
-    const adapter = page?.adapter ?? (at === null ? null : adapters(at)[0] ?? null);
+    // 2026-12-10 (L2): an identity page's walls are its own adapter's.
+    const adapter = page?.adapter ?? identity ?? (at === null ? null : adapters(at)[0] ?? null);
     let shown: ReturnType<typeof detectPause>;
     try {
       shown = detectPause(doc, page?.root ?? null, adapter, newScanCache());
@@ -1939,7 +2116,41 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       }
     }
     sendWall(now);
+    identitySignIn(); // 2026-12-10 (L2)
   }
+
+  // ── 2026-12-10 (wave 2 F1: password FX6, the lead's L2) ──
+  /**
+   * iCIMS's own sign-in (an identity page: its identifier, then its password, each a document of its own), with
+   * Sign-in acting as Auto: its wall is signed in to by itself, once a document, through the wall's own step
+   * (ownWallStep: content/sign-in.ts, every guard held, the worker pressing a tab's wall once per host), as a run signs
+   * in at its wall: a returning account goes on unattended, and iCIMS sends the tab back to the portal's application,
+   * whose run goes on there (its stored pause). Only where the tab came there from the platform's own pages (its
+   * referrer: a portal of the platform's, or this sign-in's own earlier page), never a sign-in the person opened
+   * themselves. Manual leaves it to the person (the wall's toast); a code or a link iCIMS sends then is theirs (D4).
+   */
+  function identitySignIn(): void {
+    if (identity === null || identityTried || stopped || page !== null || signInMode !== 'auto' || entering !== null) {
+      return;
+    }
+    const at = urlOf(readHref());
+    if (at === null || !referredByPlatform(at)) return;
+    const shown = wallNow().wall;
+    if (shown !== 'email-gate' && shown !== 'sign-in') return;
+    identityTried = true;
+    log('content.identity-sign-in', { gate: shown === 'email-gate' });
+    void ownWallStep(shown, false, at).catch(() => undefined);
+  }
+
+  /** Whether this identity page was reached from its platform's own pages: the browser's referrer is on a host of the
+   *  platform's portals (shared/hosts.ts platformOfUrl: iCIMS's careers-<co>.icims.com; a cross-origin referrer is its
+   *  origin alone) or on this page's own host (its identifier, before its password page). */
+  function referredByPlatform(at: URL): boolean {
+    const referrer = urlOf(options.referrer?.() ?? doc.referrer);
+    if (referrer === null || referrer.protocol !== 'https:' || identity === null) return false;
+    return referrer.host === at.host || platformOfUrl(referrer.href) === identity.id;
+  }
+  // ── end 2026-12-10 ──
 
   /** frame/wall, when the wall, its choice or (s2 profile, P1) what the page waits for changed since the worker was
    *  last told. */
@@ -2054,7 +2265,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       return;
     }
     if (page !== null || dryRun) return;
-    const own = adapters(at);
+    const own = identity !== null ? [identity] : adapters(at); // 2026-12-10 (L2)
     if (own.length === 0) return;
     const shown = detectPause(doc, null, own[0]!);
     if (shown === null || shown.kind === 'entry-choice') {
@@ -2112,7 +2323,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   async function wallStep(kind: SignInWall, signUp: boolean, signal: AbortSignal = lifetime.signal, retried = false):
     Promise<void> {
     const at = urlOf(readHref());
-    const own = at === null ? [] : adapters(at);
+    const own = identity !== null ? [identity] : at === null ? [] : adapters(at); // 2026-12-10 (L2)
     if (stopped || signal.aborted || own.length === 0) return;
     // jr6: on Manual, a saved password is typed into a sign-in or an account's creation, the press the person's.
     const typeOnly = !signUp && signInMode !== 'auto';
@@ -2129,6 +2340,13 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       showWallToast('sign-in', { gate });
       return;
     }
+    // 2026-12-10 (FIX-1, the privacy review's finding 1): a subframe's wall is signed in to only while the frame is seen
+    // on the pages around it (S1, as a run's frame check): nothing is typed or pressed in a frame the page hides.
+    if (!(await wallFrameSeen(signal))) {
+      log('content.form-hidden');
+      return;
+    }
+    if (stopped || signal.aborted) return;
     const outcome = await signIn({ doc, adapter: own[0]!, channel, href: readHref, isTop, claimed,
       ...(typeOnly ? { typeOnly: true as const } : {}), ...consentsArg(), signal, page: lifetime.signal }); // jr7 AUTO-7
     // The line P review (revA-2): a step its entry's end stopped took nothing, and says nothing more.
@@ -2167,6 +2385,19 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       return;
     }
     await wallStep(kind, signUp, signal, true);
+  }
+
+  /** 2026-12-10 (FIX-1, the privacy review's finding 1): whether this frame may sign in to its wall: a top frame always;
+   *  a claim frame below a wrapper of its own origin as that wrapper shows its frame element (claim-seen.ts, as a run's
+   *  frame check reads it); an application framed on another site's page (embedded), which has no wrapper to read and
+   *  no launcher at a wall with no form, as the worker reads the frame elements around it (frame/shown, shown or hidden
+   *  tab alike). What cannot be read is not seen. */
+  async function wallFrameSeen(signal: AbortSignal): Promise<boolean> {
+    if (isTop) return true;
+    if (!claimed || signal.aborted) return false;
+    const seen = claimFrameSeen(options.wrapper !== undefined ? options.wrapper() : wrapperOf(view));
+    if (seen !== null) return seen;
+    return workerSeesFrame();
   }
 
   /** jr6 SHELL-A (FIXPLAN §6.12 item 5; WD-04): whether a job-site password is saved within PASSWORD_WAIT_MS (a
@@ -2814,7 +3045,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
    *  (the loader's frame, a script added on the page's Apply): once the posting it names TailorIT changes (none to one,
    *  the page's ?gh_jid= to its frame's token, or gone), it says hello again with it. A Greenhouse or Ashby frame or
    *  script added or removed, and a frame's src changed to or from one, alone (drawsEmbed: an ad's frame or an
-   *  analytics script is no look); one look per animation frame, EMBED_LOOKS_MAX in the document's life.
+   *  analytics script is no look); one look per animation frame (2026-12-10, D2: or per FRAME_HIDDEN_MS while the tab
+   *  is hidden: frameOrTimer), EMBED_LOOKS_MAX in the document's life.
    *  v3.9 FIX-EXT (the v3.9 ext review's L2): one look as the watch starts, for a board drawn or moved between the first
    *  hello's reading and the watch (the start-up awaits the worker meanwhile). L3: once the looks are spent the watch
    *  stays for one more board change, which it cannot follow: the page then names TailorIT no embedded posting (one
@@ -2839,7 +3071,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
         return;
       }
       pending = true;
-      nextFrame(view, () => {
+      // 2026-12-10 (wave 2 F4; D2, background FX3): the next frame, or FRAME_HIDDEN_MS later in a hidden tab, which draws
+      // no frame (a queued company page that is never shown still follows its board).
+      frameOrTimer(view, () => {
         pending = false;
         look();
       }, lifetime.signal);
@@ -2944,6 +3178,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       watchEmbed(); // v3.9 X2
       // v4: the page's account wall, told to the worker as it changes (module header).
       watchWall();
+      identitySignIn(); // 2026-12-10 (L2): iCIMS's own sign-in, under Sign-in Auto.
       // jr6 SHELL-B (ICIMS-17; chain-frame.ts): the claim frame's step facts, for the IForm leaf it frames.
       watchChainFacts({ view, doc, signal: lifetime.signal, // jr6 SHELL-B
         active: () => !stopped && (isTop || claimed) && saysChainFacts(urlOf(readHref()), adapters), // jr6 SHELL-B

@@ -4,9 +4,10 @@ import type { FieldKind } from '../enums';
 import { normalize, normalizeLabel } from '../text/normalize';
 import { FIELD_CATEGORIES, type FieldCategory } from '../types/intent';
 import {
-  attestsNoAiUse, CONSENT_STRICTNESS, LABEL_RULES, matchLabelRules, NEEDS_USER_CAUSES, PRE_RULES, RULE_STRENGTHS, sectionKindOf,
+  asksToAgree, attestsNoAiUse, CONSENT_STRICTNESS, LABEL_RULES, matchLabelRules, NEEDS_USER_CAUSES, PRE_RULES, RULE_STRENGTHS, sectionKindOf,
   SPONSORSHIP_TIMES, sponsorshipKind, sponsorshipTime, UNLABELLED_TEXTAREA_RULE, unlabelledTextarea,
-  UNRECOGNISED_FIELD_RULES, unrecognisedField, withDescriptionConsent, type SectionKind, type SponsorshipTime,
+  UNRECOGNISED_FIELD_RULES, unrecognisedField, withDescriptionConsent, restrictiveAgreementFact, type SectionKind,
+  type SponsorshipTime,
 } from './labelRules';
 
 /** The lines of §8.3's LABEL_RULES block, between its opening line and its closing `];`. */
@@ -445,7 +446,8 @@ describe('the patterns over normalized labels', () => {
    *  2026-11-06). jr6 RULES R3 (SR-9): a help text's run of file types, read before normalization (classifyRules
    *  withoutFileTypes). jr7 RULES-7 (UKGR-14): a social security number's mask, read in the raw label or placeholder
    *  pattern, and a national id's name or id attribute text. */
-  const RAW_TEXT = /WHY_NAME =|OTHER_PERSON_ID =|SENTENCE_BREAK =|\(\[a-z0-9\]\)\(\[A-Z\]\)|WORD_RUN =|run\.split\(','\)|SSN_MASK =|NATIONAL_ID_NAME =/;
+  // 2026-12-09 (D12): GUARDIAN_COMPANY reads the page's own capitals ("Guardian Industries").
+  const RAW_TEXT = /WHY_NAME =|OTHER_PERSON_ID =|SENTENCE_BREAK =|\(\[a-z0-9\]\)\(\[A-Z\]\)|WORD_RUN =|run\.split\(','\)|SSN_MASK =|NATIONAL_ID_NAME =|GUARDIAN_COMPANY =/;
 
   it('need no character normalizeLabel always removes, but the one the design’s AI line still writes', () => {
     const dead = ['./labelRules.ts', './classifyRules.ts'].flatMap((file) => patternsIn(file))
@@ -898,8 +900,11 @@ describe('pay', () => {
     ['Current salary', 'text'],
     ['What is your current base compensation?', 'text'],
     ['Previous compensation', 'select'],
-    ['Given your current salary, what are your salary expectations?', 'text'],
     ['Salary history', 'text'],
+    // 2026-12-09 (D13): one that asks for both stays the person's.
+    ['What is your current salary and your expected salary?', 'text'],
+    ['Current and expected salary', 'text'],
+    ['Given your current salary, how much do you make?', 'text'],
   ])('%j (%s) asks for pay the profile does not hold: the person’s', (label, kind) => {
     expect(labelHit(label, kind)).toMatchObject({ rule: 'label.salary', needsUser: 'current-pay' });
   });
@@ -911,6 +916,11 @@ describe('pay', () => {
     ['Expected salary', 'text'],
     // "Current" that is not the pay's own word.
     ['What salary do you expect in your current location?', 'text'],
+    // 2026-12-09 (D13: "Current-salary questions stay unanswered unless they actually ask for the expectation"):
+    // current pay as the premise of the expectation asked.
+    ['Given your current salary, what are your salary expectations?', 'text'],
+    ['Based on your current compensation, what is your desired salary?', 'text'],
+    ['How much above your current salary do you expect?', 'text'],
   ])('%j (%s) is the expected salary', (label, kind) => {
     expect(labelHit(label, kind)).toMatchObject({ rule: 'label.salary', category: 'salary.expected' });
     expect(labelHit(label, kind)?.needsUser).toBeUndefined();
@@ -1140,5 +1150,72 @@ describe('s2 core-gh review (C5)', () => {
     ['Have you worked with federal government clients?'],
   ])('%j is no government service', (label) => {
     expect(labelHit(label, 'radio')?.category).not.toBe('screening.governmentService');
+  });
+});
+
+// ── 2026-12-09: the owner's D12 (Infor's Pinpoint questions) and D5 (ADP's e-signature) ──
+describe('D12: Infor’s three Pinpoint questions', () => {
+  const RELATIVES = 'Do you have relatives who are currently employed by Infor or a Koch affiliated company (ex. '
+    + 'Georgia-Pacific, INVISTA, Flint Hills Resources, Molex, Guardian Industries, SRG Global, etc.) or who have '
+    + 'pending offers?';
+  const NON_COMPETE = 'Have you at any time signed a non-compete, non-solicitation, confidential information or similar '
+    + 'agreement with any previous employer?';
+  const WORKED = 'Have you previously worked for Infor or an Infor affiliated company (ex. Koch, Georgia-Pacific, '
+    + 'INVISTA, Flint Hills Resources, Molex, Guardian Industries, SRG Global, etc.)?';
+
+  it('reads a non-compete signed at any time, previously or in the past as the fact it is, never a waiver', () => {
+    for (const label of [NON_COMPETE, 'Have you previously signed a non-compete agreement?',
+      'Have you in the past signed a non-solicitation agreement with an employer?',
+      'Have you ever previously entered into a non-compete agreement?']) {
+      expect(labelHit(label, 'radio'), label).toMatchObject({ category: 'screening.restrictiveAgreement',
+        rule: 'label.restrictive-agreement' });
+      expect(labelHit(label, 'radio')?.needsUser, label).toBeUndefined();
+      expect(restrictiveAgreementFact(normalizeLabel(label)), label).toBe(true);
+    }
+    // An ask to sign one stays the binding waiver it is.
+    expect(labelHit('Do you agree to sign a non-compete agreement?', 'radio')).toMatchObject({
+      category: 'consent.other', needsUser: 'binding-waiver' });
+    expect(asksToAgree(normalizeLabel('Do you agree to sign a non-compete agreement?'))).toBe(true);
+    expect(asksToAgree(normalizeLabel(NON_COMPETE))).toBe(false);
+  });
+
+  it('reads relatives who are currently employed, working or employed now as the relatives question', () => {
+    for (const label of [RELATIVES, 'Do you have relatives who currently work at Acme?',
+      'Do you have any relatives who are employed by us?', 'Do you have family members who work for Acme?',
+      'Do you have relatives who are presently working at Acme?']) {
+      expect(labelHit(label, 'radio'), label).toMatchObject({ category: 'screening.relatives', rule: 'label.relatives' });
+    }
+    // A close friend or a vendor stays unclassified (owner Q14).
+    expect(labelHit('Do you have relatives or close friends who are currently employed by Acme?', 'radio')?.category)
+      .not.toBe('screening.relatives');
+  });
+
+  it('reads the previous-employment question with its affiliates as before', () => {
+    expect(labelHit(WORKED, 'radio')).toMatchObject({ category: 'screening.previouslyEmployed',
+      rule: 'label.previously-employed' });
+  });
+});
+
+describe('D5: e-signature wording, on any platform', () => {
+  it('reads an agreement to sign electronically as the agreement it is, a signature among its kinds', () => {
+    expect(labelHit('Yes, I agree to sign electronically.', 'checkbox')).toMatchObject({ category: 'consent.other',
+      consentKinds: ['consent.other', 'consent.signature'] });
+    expect(labelHit('I agree to use an electronic signature', 'checkbox')?.consentKinds).toContain('consent.signature');
+    // A privacy consent that names no e-signature is unchanged.
+    expect(labelHit('I agree to the privacy policy', 'checkbox')).toMatchObject({ category: 'consent.privacy',
+      consentKinds: ['consent.privacy'] });
+  });
+
+  it('reads e-sign wording in a box of text as the signature typed', () => {
+    for (const label of ['Sign electronically', 'E-Sign here', 'eSignature', 'Electronic Signature',
+      'Type your full name to sign electronically']) {
+      expect(labelHit(label, 'text'), label).toMatchObject({ category: 'consent.signature' });
+      expect(labelHit(label, 'text')?.needsUser, label).toBeUndefined();
+    }
+  });
+
+  it('leaves a bare "Please type your full name." and a plain name box as they were', () => {
+    expect(labelHit('Please type your full name.', 'text')).toBeNull();
+    expect(labelHit('Full Name', 'text')).toMatchObject({ category: 'identity.fullName' });
   });
 });

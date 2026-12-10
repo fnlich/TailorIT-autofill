@@ -161,14 +161,18 @@ describe('what the sidebar leaves to the extension\'s own pages (the review of 2
       expect(container.querySelector('iframe, [data-resume-preview]')).toBeNull();
     });
 
-  it('leaves I understand on a changed disclosure to Chrome\'s side panel, with a link to it (S7)', async () => {
+  // 2026-12-09 (the owner's D8): the link opens the settings page at the notice, which it shows first with I
+  // understand (Chrome's side panel before). Undo proof: link to sidepanel.html again and the fragment is gone.
+  it('leaves I understand on a changed disclosure to the settings page, saying so, with a link to its notice (S7)', async () => {
     const worker = createFakeWorker();
     worker.script.auth = { ...worker.script.auth, disclosure: 'changed' };
     const { container } = await sidebar(worker);
     expect(container.querySelector('[data-disclosure-changed]')).not.toBeNull();
     expect(container.querySelector('[data-action="acknowledge-disclosure"]')).toBeNull();
-    const link = container.querySelector<HTMLAnchorElement>('[data-disclosure-changed] a[data-open-side-panel]')!;
-    expect(new URL(link.href).pathname).toBe('/sidepanel.html');
+    const elsewhere = container.querySelector<HTMLElement>('[data-disclosure-changed] [data-on-page-elsewhere]')!;
+    expect(elsewhere.textContent).toBe(`${COPY.onPage.disclosure} ${COPY.onPage.openSettings}`);
+    const link = elsewhere.querySelector<HTMLAnchorElement>('a[data-settings-card]')!;
+    expect([new URL(link.href).pathname, new URL(link.href).hash]).toEqual(['/options.html', '#settings-notice']);
     expect(worker.sentOfType('auth/acknowledgeDisclosure')).toEqual([]);
   });
 
@@ -199,6 +203,18 @@ describe('what the sidebar leaves to the extension\'s own pages (the review of 2
     }
     const kept = container.querySelector<HTMLInputElement>('input[data-setting="modes.agentSkip.requiredEmpty"]')!;
     expect([kept.checked, kept.disabled]).toEqual([true, true]);
+    // 2026-12-09 (the owner's D8: "the on-page sidebar still cannot raise autonomy but says so and opens the Options
+    // page"): Submit's row and the rules say where they are chosen, each with the link to the settings page's card;
+    // Sign-in's (no password saved here) says what it needs first, with the link to Sign-up Information.
+    const said = (selector: string) => container.querySelector<HTMLElement>(selector)!;
+    expect(said('[data-held-elsewhere="submit"]').textContent).toBe(`${COPY.onPage.raise} ${COPY.onPage.openSettings}`);
+    expect(said('[data-held-elsewhere="agentSkip"]').textContent)
+      .toBe(`${COPY.onPage.rulesOff} ${COPY.onPage.openSettings}`);
+    expect(said('[data-setting-group="modes.signIn"] [data-blocked="password"]').textContent)
+      .toBe(`${COPY.options.modes.signIn.needsPassword} ${COPY.options.modes.held.blockedFix.password}`);
+    const hrefs = [...container.querySelectorAll<HTMLAnchorElement>('a[data-settings-card]')]
+      .map((link) => `${new URL(link.href).pathname}${new URL(link.href).hash}`);
+    expect(hrefs).toEqual(expect.arrayContaining(['/options.html#settings-modes', '/options.html#settings-signup']));
     // Chrome's side panel chosen and saved: the sidebar folds away at once.
     await click(container.querySelector<HTMLInputElement>('input[data-setting="panel"]')!);
     await click(container.querySelector<HTMLButtonElement>('button[data-action="save-settings"]')!);

@@ -344,6 +344,11 @@ export type ExternalMessage = z.infer<typeof ExternalMessageSchema>;
 /** settings/get and settings/save: the settings as stored. */
 export const SettingsAnswerSchema = z.strictObject({ settings: SettingsSchema });
 
+/** 2026-12-09 (the owner's D8): why Submit or Sign-in acts as Manual whatever is chosen: the notice the holds read not
+ *  acknowledged ('disclosure'), or no job-site password saved in this browser's Sign-up Information ('password'). */
+export const HOLD_REASONS = ['disclosure', 'password'] as const;
+export type HoldReason = (typeof HOLD_REASONS)[number];
+
 /** auth/status, and the answer to auth/redeemCode and auth/disconnect: the connection as the options page shows it.
  *  The token itself is never in it, nor in any other answer. */
 export const AuthStatusSchema = z.strictObject({
@@ -368,6 +373,16 @@ export const AuthStatusSchema = z.strictObject({
   /** jr6: whether a job-site password is saved in this browser's Sign-up Information (Sign-in Auto needs one). A word,
    *  never the email or the password: the sidebar on the page reads it too. */
   signUp: z.enum(['set', 'not-set']).optional(),
+  /** 2026-12-09 (the owner's D8: "Every hold of Auto becomes visible"): while connected, why Submit and Sign-in act as
+   *  Manual now whatever is chosen (background/settings.ts holdReasonsOf, the rule frames are told by); empty: as
+   *  chosen. The notice changed about pay alone (D1b) holds neither. Absent from an older worker. */
+  holds: z.strictObject({
+    submit: z.array(z.enum(HOLD_REASONS)).max(HOLD_REASONS.length),
+    signIn: z.array(z.enum(HOLD_REASONS)).max(HOLD_REASONS.length),
+  }).optional(),
+  /** 2026-12-09 (the owner's D1b): while connected, whether pay questions may go to TailorIT's AI: the notice as it
+   *  reads now (version 20) acknowledged. */
+  payToAi: z.boolean().optional(),
 });
 export type AuthStatus = z.infer<typeof AuthStatusSchema>;
 

@@ -61,3 +61,38 @@ describe('claimFrameOf and agentFramesOf (core-x, item 3)', () => {
     expect(agentFramesOf([wrapper, forms])).toEqual([]);
   });
 });
+
+// 2026-12-10 (password FX4, iCIMS RC9): careers-<co>.icims.com framed by the company's own site (another origin).
+describe('claimFrameOf: an application embedded on a company’s own page (password FX4)', () => {
+  const embedded = (frameId: number, overrides: Partial<FrameEntry> = {}) => entry(frameId, { claimed: true,
+    embedded: true, hasForm: true, ...overrides });
+  const company = entry(0, { origin: 'https://www.edgewater.example', platform: 'site', applicationKey: 'site:00000000000000c3' });
+
+  it('is the one embedded frame showing a form or a wall, where the top frame holds no ATS application', () => {
+    const frame = embedded(3);
+    // No frame of ours at the top (the company's page is no ATS's), or a company page of ours with no form.
+    expect(claimFrameOf([frame])).toBe(frame);
+    expect(claimFrameOf([company, frame])).toBe(frame);
+    expect(claimFrameOf([entry(0, { origin: 'https://www.edgewater.example', platform: null,
+      applicationKey: undefined }), frame])).toBe(frame);
+    expect(agentFramesOf([company, frame])).toEqual([frame]);
+    // A wall and no form counts too.
+    const walled = embedded(3, { hasForm: false, wall: 'email-gate' });
+    expect(claimFrameOf([company, walled])).toBe(walled);
+  });
+
+  it('is none where unsure, or where the top frame draws an application of its own', () => {
+    expect(claimFrameOf([embedded(3), embedded(4)])).toBeNull();
+    expect(claimFrameOf([embedded(3, { hasForm: false })])).toBeNull();
+    expect(claimFrameOf([embedded(3, { chained: true })])).toBeNull();
+    expect(claimFrameOf([embedded(3, { platform: 'site' })])).toBeNull();
+    expect(claimFrameOf([embedded(3, { applicationKey: undefined })])).toBeNull();
+    // A subframe that claims nothing embedded (no `embedded`): as before, none.
+    expect(claimFrameOf([entry(3, { claimed: true, hasForm: true })])).toBeNull();
+    // A company page that shows a form of its own: its own application.
+    expect(claimFrameOf([{ ...company, hasForm: true }, embedded(3)])).toEqual({ ...company, hasForm: true });
+    // An ATS top frame that draws its application itself: the top.
+    const top = entry(0, { hasForm: true });
+    expect(claimFrameOf([top, embedded(3)])).toBe(top);
+  });
+});

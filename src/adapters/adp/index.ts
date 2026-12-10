@@ -40,7 +40,10 @@
  * - The e-signature (adp-4): its typed name is labelled with the words "electronic signature" after the page's
  *   "Please type your full name." (labelSuffix), from its own markup (span.self-review-signature, the box beside it
  *   "Yes, I agree to sign electronically."), so it is classified as the signature consent (resolver/labelRules.ts), a
- *   person's pre-approval or their own typing, never a profile name typed unasked; the box is consent the person ticks.
+ *   person's pre-approval or their own typing, never a profile name typed unasked. 2026-12-09 (the owner: "And if I
+ *   select this selectbox, full name input field is appeared. it should be applied automatically too"; this replaces
+ *   the decision of 2026-11-06 that the box was always the person's): the box is a consent the form requires, ticked
+ *   by the consent rules, and the name box it draws is typed with the person's full legal name in the same fill.
  * - Checkboxes (.vdl-checkbox > input, adp-1, adp-3, adp-4) are drawn hidden; each stands behind its label[for], an
  *   empty one (the preferred-name box) by the same label (proxies).
  * - Never pressed (neverPress): Verify, Resend Code, Sign In, the social sign-ins, Join Our Talent Community,
@@ -70,7 +73,10 @@
  *   aria-invalid ADP sets on some questions when the page loads is no error until a message shows.
  * - The page after Submit (ADP-6, jr6-confirmation, jr6-confirmation-2): Jobright's ats-submission-rules entry
  *   adp-workforcenow, read while the BrightJump promo's focus trap hides the page (SuccessRule.underModal).
- * - The start-date picker's layout (ADP-8) and the desired salary's pay basis group's label (ADP-16).
+ * - The start-date picker's layout (ADP-8) and the desired salary's pay basis group's label (ADP-16); 2026-12-09, its
+ *   amount and currency titled by the block too ("<title>", "<title> - Select currency type"), the amount one amount of
+ *   money (formatFor), as the autofill engine labels and asks them; and a question's currency list beside its amount
+ *   (ADP-7) by its question ("<question> - Select currency type").
  * jr7 (FIX7PLAN §6.9; the owner's snapshot7 adp1 of 2026-11-11, one application from its posting to its confirmation,
  * converted as fixtures/adp/jr7-adp1-*.html, ADP_JR7_SNAPSHOTS) adds:
  * - ADP7-2 (adapter half): Address Line 1, read-only while ADP's address lookup starts, is decided again after the
@@ -127,6 +133,14 @@ const SELECT_INPUT = 'input.MDFSelectBox__input[role="combobox" i]';
 const REFERRAL_OPTIONS = '#refferalOptions';
 /** The e-signature's text box (adp-4). */
 const SIGNATURE = 'input#electronicSignature';
+/** jr6 ADP-16 (jr6-questions2-blank): the desired salary's block, with its amount box and its currency list. */
+const SALARY_BLOCK = '#desiredEmplSalaryBlock';
+const SALARY_AMOUNT = `${SALARY_BLOCK} input#desiredSalaryId`;
+const SALARY_CURRENCY = `${SALARY_BLOCK} sdf-select-simple`;
+/** ADP-7 (adp-2 questions, jr6-questions-filled, jr7-adp1-questions-filled): a question's currency list beside its
+ *  amount box, <div class="qMainDiv"> ... <input id="question_8" class="currency vdl-textbox"> ... <input
+ *  class="MDFSelectBox__input" id="question_currency_type_8" aria-label="Select currency type" role="combobox">. */
+const QUESTION_CURRENCY = 'div.qMainDiv input.MDFSelectBox__input[id^="question_currency_type_"]';
 
 /** The rules the configured layer builds hooks from, each naming its snapshot. */
 export const ADP_CONFIG: AtsConfig = {
@@ -386,6 +400,26 @@ function labelFor(control: Element): Element | null {
   }
   // adp-6: the guest page's labels, none with a for=.
   if (control.closest('div.login-form-container') !== null) return labelBefore(control);
+  // 2026-12-09 (adp-salary F4, F7; the owner: "currency type is not applied automatically on adp ... fix it too"): the
+  // desired salary's amount (<input id="desiredSalaryId" aria-label="What is your desired salary?" ...>) and currency
+  // (<sdf-select-simple id="add_info_select_box" aria-label="Select currency type" ...>), titled by the block's own
+  // span.qLabel, as its pay basis group is (groupTitle), and as the autofill engine labels them (engine/src/sites/
+  // adp-workforcenow/salary.ts getAdpSalaryControls): a visible label the AI may read, and the engine's rows of the
+  // block linked to these fields by their words.
+  if (control.matches(`${SALARY_AMOUNT}, ${SALARY_CURRENCY}`)) {
+    const block = control.closest(SALARY_BLOCK);
+    return block === null ? null : Array.from(block.querySelectorAll('span.qLabel')).find((span) => !span.contains(control))
+      ?? null;
+  }
+  // 2026-12-09 (adp-salary F4; the same): a question's currency list (QUESTION_CURRENCY), titled by its question, the
+  // label.qLabel[for=question_N] of its amount box, as the autofill engine titles it (getAdpSalaryControls): "<question>
+  // - Select currency type" with its labelSuffix, so the engine's row is linked to this field.
+  if (control.matches(QUESTION_CURRENCY)) {
+    const question = control.closest('div.qMainDiv');
+    const amountId = control.id.replace(/^question_currency_type_/, 'question_');
+    return question === null ? null
+      : Array.from(question.querySelectorAll('label.qLabel')).find((label) => label.getAttribute('for') === amountId) ?? null;
+  }
   // jr6 ADP-3 (jr6-questions2-blank): <div class="qMainDiv"><div class="question-label-container"><label class="qLabel"
   // for="question_7"><wfn-text ...>How did you learn about this position?<span class="mdf-required-indicator">*</span>
   // </wfn-text></label></div> ... <sdf-select-simple id="question_7" ...>: a custom element no label[for] reaches.
@@ -428,6 +462,9 @@ function labelSuffix(control: Element): string | null {
   if (control.matches('div[role="radiogroup" i]') && control.closest('#desiredEmplSalaryBlock #salaryOptions') !== null) {
     return 'pay basis';
   }
+  // 2026-12-09 (adp-salary F4): its currency list, "<block title> - Select currency type" (labelFor), the engine's label;
+  // a question's currency list the same, "<question> - Select currency type".
+  if (control.matches(`${SALARY_CURRENCY}, ${QUESTION_CURRENCY}`)) return '- Select currency type';
   return null;
 }
 
@@ -536,6 +573,9 @@ function formatFor(control: Element): { format: FieldFormat; pattern?: string } 
   if (control.matches('div.qMainDiv input.question__number')) return { format: 'number' };
   if (control.matches('div.qMainDiv input.currency.vdl-textbox')) return { format: 'currency' };
   // ── end jr7 ADP7-13 ──
+  // 2026-12-09 (adp-salary F7): the desired salary's amount (jr6-questions2-blank, <input id="desiredSalaryId"
+  // class="additional-info-salary-textBox vdl-textbox" type="text">) is one amount of money, as the engine asks it.
+  if (control.matches(SALARY_AMOUNT)) return { format: 'currency' };
   return null;
 }
 

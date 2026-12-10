@@ -51,13 +51,19 @@
  *   another person, an identifier, a postal address, a consent topic and an "I did not use AI" attestation (or a
  *   question whether AI wrote the application) are never sent in any scope. Only the question's text and options
  *   travel: the profile's values never do, and a question the profile answers is never asked.
+ * - 2026-12-09 (the owner's decisions D1 and D1b, "TailorIT's AI decides the expected-salary figure"; "pay goes to the
+ *   AI only once v20 is accepted"): the one exception. An expected salary whose figure the plan lets TailorIT's AI
+ *   decide (plan/frame.ts: the notice that says so accepted, AI answers on with the `all` scope, the AI allowed for the
+ *   frame) is asked under the `all` scope whatever the profile holds, by that scope's every other screen, with its pay
+ *   context (AnswerItem.pay: the profile's target range among it). Current or past pay never is (D13: no expected
+ *   salary).
  * Pure: no text is logged or kept here; the worker holds the answers for the run only.
  */
 import {
   ANSWER_HINT_MAX, ANSWER_MAX_OPTIONS, ANSWER_MIN_OPTIONS, ANSWER_QUESTION_MAX, ANSWER_SECTION_MAX, ANSWER_TEXT_MAX,
   DRAFT_MIN_LENGTH, TIEBREAK_LABEL_MAX,
 } from '../confidence';
-import type { AutofillAnswerFormat } from '../../contract/tailorit';
+import type { AutofillAnswerFormat, AutofillPayContext } from '../../contract/tailorit';
 import type { FieldFormat, FieldKind, Platform } from '../enums';
 import { attentionHits, namesBotCheck, PERSON_ONLY_ATTENTION } from '../guard/attention';
 import { detectionViews } from '../guard/fold';
@@ -68,7 +74,7 @@ import {
   AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, policyClassOf, USER_ONLY_CATEGORIES,
 } from '../resolver/categories';
 import { classifiable, openAnswerTopics, sectionWordsOfKey, type ScreenTopic } from '../resolver/classify';
-import { namesAnotherPerson } from '../resolver/classifyRules';
+import { GUARDIAN_COMPANY, namesAnotherPerson } from '../resolver/classifyRules';
 import {
   asksHowApplicationMade, attestsNoAiUse, namesBindingWaiver, namesConsentTopic, restrictiveAgreementFact,
   type NeedsUserCause,
@@ -128,6 +134,14 @@ export interface AnswerItem {
    *  platform (frame.ts): its answer is used only as the category then allows (planFrame). */
   classify?: true;
   platform?: Platform;
+  /**
+   * 2026-12-09 (the owner's D1 and D1b, "TailorIT's AI decides the expected-salary figure"): an expected salary's pay
+   * context (the contract's AutofillPayContext: the person's target range, their years of experience, the job's posted
+   * range and required years, "Keep within the job's posted salary range", and the field's period and currency), the
+   * one place the person's own pay travels: only on an item of the `all` scope whose question the plan let TailorIT's
+   * AI decide (PlanInput.payToAi: the notice that says so accepted). Absent: never sent.
+   */
+  pay?: AutofillPayContext;
 }
 
 /** Why an answer is not written (the worker maps TailorIT's reasons to these; the frame adds the checks of its own). */
@@ -261,7 +275,8 @@ export function namesUnanswerableTopic(text: string, allow: AnswerAllowance = {}
   // waiver an answer would give.
   if (namesConsentTopic(normalized) || attestsNoAiUse(normalized) || asksHowApplicationMade(normalized)
     || (namesBindingWaiver(normalized) && !restrictiveAgreementFact(normalized))) return true;
-  return detectionViews(text.replace(PROPER_NAME_ID, ' ')).some((view) => {
+  // 2026-12-09 (D12): a company named Guardian ("Guardian Industries") is no guardian (classifyRules GUARDIAN_COMPANY).
+  return detectionViews(text.replace(PROPER_NAME_ID, ' ').replace(GUARDIAN_COMPANY, ' ')).some((view) => {
     const lower = view.toLowerCase();
     return UNANSWERABLE.some((pattern) => pattern.test(lower)) || (allow.number !== true && BARE_NUMBER.test(lower))
       || (allow.clearance !== true && CLEARANCE.some((pattern) => pattern.test(lower)));
@@ -376,9 +391,11 @@ const BIRTH_DATE = /\b(?:date\s+of\s+birth|birth\s*(?:date|day|year|place)|years
  *  its own, an opened category, a question the classify screen kept from the LLM, or a gap the standard scope only
  *  left for its context, whose own text names only open topics (at least one, but for an attention check, an opened
  *  category and a box closed by its context alone, such as "Please provide details" after a felony question), in a
- *  context of no self-identification, consent or pronoun question. Answers its topics. */
+ *  context of no self-identification, consent or pronoun question. Answers its topics. 2026-12-09 (D1): with `anyGap`
+ *  (an expected salary whose figure TailorIT's AI decides), whatever the profile holds for it: every other screen
+ *  stands. */
 function openAnswerable(spec: FieldSpec, classification: FieldClassification, resolution: Resolution,
-  row: FillResult, context: DraftContext): { topics: ReadonlySet<ScreenTopic>; attention: boolean } | null {
+  row: FillResult, context: DraftContext, anyGap = false): { topics: ReadonlySet<ScreenTopic>; attention: boolean } | null {
   const attention = classification.by === 'attention';
   if (attention && (classification.consent !== null || classification.botCheck === true)) return null;
   // A check of what the applicant did (the posting's phrase or code word) is the person's alone (the Phase 7a review),
@@ -392,7 +409,7 @@ function openAnswerable(spec: FieldSpec, classification: FieldClassification, re
   const opened = attention || AI_OPENED_CATEGORIES.has(resolution.category);
   // A question the classify screen kept from the LLM is unknown; any other closed only by its context keeps its gap.
   const screened = resolution.category === 'unknown' && row.reason === 'llm-disabled-for-category';
-  if (!(opened ? openGap(row.reason, context) : screened || answerableGap(spec, resolution, row))) return null;
+  if (!anyGap && !(opened ? openGap(row.reason, context) : screened || answerableGap(spec, resolution, row))) return null;
   const named = openAnswerTopics(spec, context.vocab, attention);
   if (named === null) return null;
   const texts = screenedTexts(spec);
@@ -408,15 +425,21 @@ function openAnswerable(spec: FieldSpec, classification: FieldClassification, re
 
 /** The scope a field's question is answered under, its options aside (module header), or null for none: writable,
  *  labelled for the LLM, no tripwire, no saved answer, never about another person; then the standard scope's
- *  question, or with `answerAll` the `all` scope's. */
+ *  question, or with `answerAll` the `all` scope's. 2026-12-09 (D1): with `pay`, an expected salary whose figure
+ *  TailorIT's AI decides: the `all` scope's question whatever the profile holds, by every screen of that scope but its
+ *  gap's; never a question a rule hands to the person (current pay is no expected salary: D13). */
 function answerScope(spec: FieldSpec, classification: FieldClassification, resolution: Resolution, row: FillResult,
-  writable: boolean, context: DraftContext, answerAll: boolean): AnswerScope | null {
+  writable: boolean, context: DraftContext, answerAll: boolean, pay = false): AnswerScope | null {
   if (!writable || !classifiable(spec) || !llmMaySeeLabel(spec.labelSource)) return null;
   if (classification.by === 'tripwire') return null;
   // v1.3 B: nor one an earlier submitted answer settles (its option gone included); v1.5 X: nor a prepared one.
   if (resolution.classifiedBy === 'saved' || resolution.classifiedBy === 'submitted'
     || resolution.classifiedBy === 'prebuilt' || row.status === 'blocked' || row.wrote) return null;
   if (namesAnotherPerson(spec)) return null;
+  if (pay) {
+    return answerAll && resolution.category === 'salary.expected' && resolution.action !== 'needs-user'
+      && openAnswerable(spec, classification, resolution, row, context, true) !== null ? 'all' : null;
+  }
   if (standardAnswerable(spec, classification, resolution, row, context)) return 'standard';
   return answerAll && openAnswerable(spec, classification, resolution, row, context) !== null ? 'all' : null;
 }
@@ -435,11 +458,20 @@ export function answerWaitsForOptions(spec: FieldSpec, classification: FieldClas
 /**
  * The answer item of a field, or null when it gets none (module header). `row` is the row planField gave it (the gap
  * it leaves), `writable` the planner's own check (no honeypot, not disabled or read-only), `answerAll` the person's
- * setting (settings.modes.ai 'all': the `all` scope).
+ * setting (settings.modes.ai 'all': the `all` scope). 2026-12-09 (D1): `pay`, an expected salary's pay context, for a
+ * question whose figure TailorIT's AI decides (plan/frame.ts, only once the person allowed it): asked under the `all`
+ * scope whatever the profile holds (answerScope), the item carrying the context.
  */
 export function answerItemOf(spec: FieldSpec, classification: FieldClassification, resolution: Resolution,
-  row: FillResult, writable: boolean, context: DraftContext, answerAll = false): AnswerItem | null {
-  const scope = answerScope(spec, classification, resolution, row, writable, context, answerAll);
+  row: FillResult, writable: boolean, context: DraftContext, answerAll = false, pay?: AutofillPayContext):
+  AnswerItem | null {
+  const item = answerItemFor(spec, classification, resolution, row, writable, context, answerAll, pay !== undefined);
+  return item === null || pay === undefined ? item : { ...item, pay };
+}
+
+function answerItemFor(spec: FieldSpec, classification: FieldClassification, resolution: Resolution,
+  row: FillResult, writable: boolean, context: DraftContext, answerAll: boolean, pay: boolean): AnswerItem | null {
+  const scope = answerScope(spec, classification, resolution, row, writable, context, answerAll, pay);
   if (scope === null) return null;
   const question = quote(spec.label, ANSWER_QUESTION_MAX);
   if (question === '') return null;

@@ -54,6 +54,11 @@ export interface RunMemo {
   /** 2026-12-07: the roles of the resume the run attaches, as TailorIT read them (resume-roles.ts), for its roles'
    *  summaries; asked once per resume. */
   roles?: { resumeId: string; roles: Promise<readonly ResumeRole[]> };
+  /** 2026-12-10 (FIX-1, the privacy review's finding 6): the run is the autofill engine's own (the panel's Autofill on a
+   *  frame no content form claims, engine/service.ts startFrame) and no read of its posting's AI policy says the AI may
+   *  answer there (none known, or one that forbids AI under "Fill from my profile only"): its plans send no pay context
+   *  to TailorIT's AI (planner.ts payToAi). */
+  payWithheld?: true;
 }
 
 /** The runs the worker knows, by id. */

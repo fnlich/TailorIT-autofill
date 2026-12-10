@@ -1,4 +1,6 @@
-import { getCurrentCancelSignal, getCurrentSkipSignal, CancelledError, SkippedError, checkpoint } from "./cancellation";
+import { getCurrentCancelSignal, getCurrentSkipSignal, CancelledError, SkippedError, checkpoint, hiddenWorkerTimer } from "./cancellation";
+import { HIDDEN_POLL_MIN_MS } from "../../constants/fill/methods";
+const isDocumentHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
 export const waitForCondition = (condition, options = {}) => {
   const {
     timeout = 2000,
@@ -86,5 +88,52 @@ export const waitForCondition = (condition, options = {}) => {
       const intervalId = setInterval(() => check("poll"), interval);
       cleanups.push(() => clearInterval(intervalId));
     }
+    // 2026-12-09 (the owner: "every element filled and the application completed end to end with no human, in every
+    // case, including background tabs and unfocused windows"): while the document is hidden, the page's timers above wake
+    // once a second (a chain of them once a minute after five minutes hidden), so the condition is also read at each
+    // change of the whole document (where no observeTarget is watched already), at each poll the worker times
+    // (hiddenWorkerTimer), and the timeout is the clock's, read at each such poll. Shown again, the page's timers alone.
+    const startedAt = performance.now();
+    let hiddenObserver = null;
+    let stopHiddenPoll = null;
+    const hiddenPollMs = () => Math.max(1, Math.min(Math.max(interval, HIDDEN_POLL_MIN_MS), timeout - (performance.now() - startedAt)));
+    const pollWhileHidden = () => {
+      stopHiddenPoll = null;
+      if (isSettled || !isDocumentHidden()) return;
+      if (pollFallback) check("poll");
+      if (isSettled) return;
+      if (performance.now() - startedAt >= timeout) {
+        settle(false, "timeout");
+        return;
+      }
+      stopHiddenPoll = hiddenWorkerTimer(hiddenPollMs(), pollWhileHidden);
+    };
+    const followVisibility = () => {
+      if (isSettled) return;
+      if (!isDocumentHidden()) {
+        hiddenObserver?.disconnect();
+        hiddenObserver = null;
+        stopHiddenPoll?.();
+        stopHiddenPoll = null;
+        return;
+      }
+      if (!observeTarget && hiddenObserver === null && typeof MutationObserver === "function" && document.documentElement) try {
+        hiddenObserver = new MutationObserver(() => check("mutation"));
+        hiddenObserver.observe(document.documentElement, observerInit);
+      } catch {
+        // The polls alone, then.
+        hiddenObserver?.disconnect();
+      }
+      if (stopHiddenPoll === null) stopHiddenPoll = hiddenWorkerTimer(hiddenPollMs(), pollWhileHidden);
+    };
+    cleanups.push(() => {
+      hiddenObserver?.disconnect();
+      stopHiddenPoll?.();
+    });
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", followVisibility);
+      cleanups.push(() => document.removeEventListener("visibilitychange", followVisibility));
+    }
+    followVisibility();
   });
 };

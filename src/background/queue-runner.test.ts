@@ -105,6 +105,9 @@ interface Harness {
     /** v2.0 P9: "Close the application tab when it's submitted" (on by default). */
     closeTab: boolean };
   changes: { count: number };
+  /** 2026-12-10 (wave 2 F4): each keep the runner told (the tab, kept or let go), and the tabs the browser froze. */
+  keeps: Array<[number, boolean]>;
+  frozen: Set<number>;
   /** Moves the clock and the timers by `ms`, in steps, letting each tick finish. */
   advance(ms: number, step?: number): Promise<void>;
   /** A fresh runner over the same storage, as after a worker restart. */
@@ -135,6 +138,8 @@ function harness(queue: Partial<QueueSettings> = {}, kept?: Harness): Harness {
   const reports = kept?.reports ?? new Map<number, FrameReport[]>();
   const agent = kept?.agent ?? { on: false, stopped: 0 };
   const changes = kept?.changes ?? { count: 0 };
+  const keeps = kept?.keeps ?? []; // 2026-12-10 (wave 2 F4)
+  const frozen = kept?.frozen ?? new Set<number>();
   const state = kept?.state ?? { scopes: ['profile:read', 'agent:run'], disclosed: true, online: true,
     settings: { ...DEFAULT_SETTINGS, queue: { ...DEFAULT_SETTINGS.queue, ...queue } }, refuseTab: false,
     refuseOpened: null, refuseResult: null, closeTab: true };
@@ -165,6 +170,13 @@ function harness(queue: Partial<QueueSettings> = {}, kept?: Harness): Harness {
     async close(tabId) {
       open.delete(tabId);
       closed.push(tabId);
+    },
+    // 2026-12-10 (wave 2 F4; D2)
+    async keep(tabId, kept) {
+      keeps.push([tabId, kept]);
+    },
+    async frozen(tabId) {
+      return frozen.has(tabId);
     },
   };
   const alarms: AgentAlarms = {
@@ -239,7 +251,7 @@ function harness(queue: Partial<QueueSettings> = {}, kept?: Harness): Harness {
   const runner = createQueueRunner(deps);
   const self: Harness = {
     deps, runner, clock, timers, session, local, rows, results, openedRoute, tabs, open, focused, closed, alarm, sent,
-    filled, assigned, reports, agent, state, changes,
+    filled, assigned, reports, agent, state, changes, keeps, frozen,
     async advance(ms, step = 100) {
       for (let passed = 0; passed < ms; passed += step) {
         const by = Math.min(step, ms - passed);
@@ -466,6 +478,128 @@ describe('the sequential auto-apply (v1.5 QX)', () => {
     // Its tab closes a few seconds later, while the person looks elsewhere.
     await h.advance(QUEUE_CLOSE_SUBMITTED_MS);
     expect(h.closed).toEqual([tab]);
+  });
+
+  // 2026-12-10 (wave 2 F3; the owner's D4: "afterwards the run resumes by itself, including in the new tab the email link
+  // opens"): the job follows its run into the tab the person's email link opened (index.ts runstate/get `adopt`).
+  it('follows its run into the tab the email link opened: its status, its job and its Submit’s sign there', async () => {
+    seed(h, 2);
+    await h.runner.start();
+    const tab = h.tabs[0]!.tabId;
+    const key = await KEY_OF(h, 1);
+    await h.runner.hello(tab, { frameId: 0, documentId: 'doc-1', hasForm: true, applicationKey: key }, true);
+    h.reports.set(tab, [report({ status: 'handoff', pauseReason: 'email-code' })]);
+    await h.runner.reported(tab);
+    expect((await h.runner.status()).counts.ready).toBe(1);
+    // The person's mail opens the link in a tab of their own (99); its document takes the run.
+    const link = 99;
+    h.open.add(link);
+    expect(await h.runner.follow(tab, link, 'lever:0000000000000000')).toBe(false);
+    expect(await h.runner.follow(tab, link, key)).toBe(true);
+    expect(h.assigned.at(-1)).toEqual({ tabId: link, jobId: h.rows[0]!.task.jobId, resumeId: h.rows[0]!.task.resumeId });
+    expect(await h.runner.ownsTab(link)).toBe(true);
+    expect(await h.runner.ownsTab(tab)).toBe(false);
+    h.reports.set(link, [report({ status: 'fill-step' })]);
+    await h.runner.reported(link);
+    expect((await h.runner.status()).counts.filling).toBe(1);
+    // The old tab closed: the job is no longer its.
+    await h.runner.tabRemoved(tab);
+    expect((await h.runner.status()).counts.filling).toBe(1);
+    expect(await h.runner.submitted(link, key)).toBe('recorded');
+    expect(h.results).toEqual([{ id: ID(1), body: expect.objectContaining({ state: 'submitted' }) }]);
+    // Never onto a tab another open job holds.
+    await h.advance(60_000);
+    const second = h.tabs[1]?.tabId;
+    if (second !== undefined) expect(await h.runner.follow(link, second, key)).toBe(false);
+  });
+
+  // 2026-12-10 (wave 2 F4; the owner's D2: "... including background tabs and unfocused windows"; background FX6): a
+  // job's tab is kept from the browser's discarding while the queue works in it (tabs.update autoDiscardable).
+  it('keeps a job’s tab from discarding while the queue works in it, and lets it go once Ready for you or ended', async () => {
+    seed(h, 3);
+    await h.runner.start();
+    const tab = h.tabs[0]!.tabId;
+    const key = await KEY_OF(h, 1);
+    expect(h.keeps).toEqual([[tab, true]]);
+    await h.runner.hello(tab, { frameId: 0, documentId: 'doc-1', hasForm: true, applicationKey: key }, true);
+    h.reports.set(tab, [report({ status: 'fill-step' })]);
+    await h.runner.reported(tab);
+    expect(h.keeps).toEqual([[tab, true]]);
+    // 2026-12-10 (FIX-1, the run-flow review's finding 2): a rest still read again by itself keeps the tab, and the job
+    // filling; once the re-reads end there, Ready for you lets it go.
+    h.reports.set(tab, [report({ status: 'wait-transition', resting: true, rechecking: true })]);
+    await h.runner.reported(tab);
+    expect(h.keeps).toEqual([[tab, true]]);
+    const listed = await h.runner.list(0);
+    expect(listed.ok && listed.data.items[0]!.status).toBe('filling');
+    h.reports.set(tab, [report({ status: 'wait-transition', resting: true })]);
+    await h.runner.reported(tab);
+    expect(h.keeps).toEqual([[tab, true], [tab, false]]);
+    h.reports.set(tab, [report({ status: 'fill-step' })]);
+    await h.runner.reported(tab);
+    expect(h.keeps).toEqual([[tab, true], [tab, false], [tab, true]]);
+    h.keeps.length = 0;
+    h.keeps.push([tab, true]);
+    // At rest for the person (a code): let go.
+    h.reports.set(tab, [report({ status: 'handoff', pauseReason: 'email-code' })]);
+    await h.runner.reported(tab);
+    expect(h.keeps).toEqual([[tab, true], [tab, false]]);
+    // The run goes on by itself (the code typed): kept again; then submitted: let go.
+    h.reports.set(tab, [report({ status: 'fill-step' })]);
+    await h.runner.reported(tab);
+    expect(await h.runner.submitted(tab, key)).toBe('recorded');
+    expect(h.keeps).toEqual([[tab, true], [tab, false], [tab, true], [tab, false]]);
+    // The next job's tab: kept, and let go when the person closes it (skipped).
+    await h.advance(8_000);
+    const second = h.tabs[1]!.tabId;
+    expect(h.keeps.at(-1)).toEqual([second, true]);
+    h.open.delete(second);
+    await h.runner.tabRemoved(second);
+    expect(h.keeps.at(-1)).toEqual([second, false]);
+    // One whose page never came (failed): let go too.
+    await h.advance(8_500);
+    const third = h.tabs[2]!.tabId;
+    expect(h.keeps.at(-1)).toEqual([third, true]);
+    await h.advance(QUEUE_FORM_WAIT_MS + 1_000, 1_000);
+    expect((await h.runner.status()).counts.failed).toBe(1);
+    expect(h.keeps.at(-1)).toEqual([third, false]);
+    expect(h.keeps.filter(([, kept]) => kept)).toHaveLength(h.keeps.filter(([, kept]) => !kept).length);
+  });
+
+  it('moves the keep to the tab its run was carried to, and lets go after a worker restart too', async () => {
+    seed(h, 1);
+    await h.runner.start();
+    const tab = h.tabs[0]!.tabId;
+    const key = await KEY_OF(h, 1);
+    await h.runner.hello(tab, { frameId: 0, documentId: 'doc-1', hasForm: true, applicationKey: key }, true);
+    const link = 99;
+    h.open.add(link);
+    expect(await h.runner.follow(tab, link, key)).toBe(true);
+    expect(h.keeps).toEqual([[tab, true], [tab, false], [link, true]]);
+    // The worker sleeps; its next life still knows the tab it kept.
+    const again = h.restart();
+    await again.runner.boot();
+    again.reports.set(link, [report({ status: 'review' })]);
+    await again.runner.reported(link);
+    expect(again.keeps.at(-1)).toEqual([link, false]);
+  });
+
+  it('logs a stall once while the browser has a job’s tab frozen', async () => {
+    const logs = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    seed(h, 1);
+    await h.runner.start();
+    const tab = h.tabs[0]!.tabId;
+    await heardAll(h);
+    const stalls = () => logs.mock.calls.filter(([line]) => String(line).endsWith('queue.frozen')).length;
+    h.frozen.add(tab);
+    await h.advance(3_000, 1_000);
+    expect(stalls()).toBe(1);
+    h.frozen.delete(tab);
+    await h.advance(1_000);
+    h.frozen.add(tab);
+    await h.advance(1_000);
+    expect(stalls()).toBe(2);
+    logs.mockRestore();
   });
 
   // v2.0 P9 (A20): the person looking at it no longer keeps it; "Close the application tab when it's submitted" off does
@@ -1211,6 +1345,8 @@ describe('the sequential auto-apply (v1.5 QX)', () => {
       expect(statusOfReports([report({ status })])).toBe('filling');
     }
     expect(statusOfReports([report({ status: 'wait-transition', resting: true })])).toBe('ready');
+    // 2026-12-10 (FIX-1, the run-flow review's finding 2): a rest the run still reads again by itself is no rest yet.
+    expect(statusOfReports([report({ status: 'wait-transition', resting: true, rechecking: true })])).toBe('filling');
     for (const status of ['review', 'handoff', 'auth-needed', 'policy-notice', 'stopped', 'done'] as const) {
       expect(statusOfReports([report({ status })])).toBe('ready');
     }

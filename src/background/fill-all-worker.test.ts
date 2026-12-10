@@ -136,12 +136,13 @@ describe('AI answers in the worker', () => {
         basis: 'guess' }, match: expect.anything() }]));
   });
 
-  it('hands every plan the lookup’s company and location', async () => {
+  // 2026-12-09 (D1, D6): and its posted pay, read from the lookup's "$150k - $185k/yr" (planner.ts).
+  it('hands every plan the lookup’s company, location and posted pay', async () => {
     const worker = await startTestWorker({ token: tokenRecord(), core: answeringCore() });
     const runId = await beginRun(worker);
     await request(worker, runId, [fieldSpec(5)]);
     expect(worker.core.calls.planFrame.at(-1)!.posting).toEqual({ company: goldens.lookup.job.companyName,
-      location: goldens.lookup.job.location });
+      location: goldens.lookup.job.location, pay: { min: 150_000, max: 185_000, currency: 'USD', period: 'year' } });
   });
 
   it('asks the LLM nothing for a request whose run fills from the profile only', async () => {

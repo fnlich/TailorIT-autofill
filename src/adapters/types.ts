@@ -477,6 +477,12 @@ export interface Adapter {
    *  (Workday's div[role=group][data-automation-id=dateInputWrapper]); null for any other. */
   dateFor?(control: Element): DatePartsDecl | null;
   isBusy?(doc: Document): boolean;
+  /** 2026-12-10 (wave 2, workday FX2: the reference's own wait for Workday's page, isMyWorkdayAutofillPageReady): whether
+   *  the step a person sees is drawn for filling (its page, its progress bar's step and its questions; no busy sign).
+   *  The run waits for it, across a settle with its signature read twice, before a step's engine fill and at the first
+   *  scan after a Continue or a reload (content/orchestrator.ts awaitStepReady), at most STEP_READY_CAP_MS; absent:
+   *  drawn as soon as the page is quiet, as before. */
+  stepReady?(doc: Document): boolean;
   stepSignature?(doc: Document): { heading?: string; progress?: string; urlPart?: string; anchors: string[] };
   /** jr6 FIXPLAN §3.1 item 16 (ICIMS-17), here and on isFinalStep and stepSubmitNext.laterStep: `facts`, the step
    *  facts its portal frame's bar gives an IForm leaf frame (ChainStepFacts), which SHELL passes (FIXPLAN §6.12
@@ -569,6 +575,11 @@ export interface Adapter {
    *  page, or null. Without this hook the standard rule reads it (autocomplete username/email and
    *  current-password/new-password, in one form with one submit button: dom/sign-in-form.ts). */
   signInForm?(doc: Document, wall: SignInWall): SignInForm | null;
+  /** 2026-12-10 (FIX-1, the privacy review's finding 4): the account a sign-in page's form signs in to, as the page
+   *  names it where it shows no box for it (login.icims.com's password page: the email the identifier page took, in its
+   *  hidden input), or null. Sent with the ask (signin/credential `account`): the worker types the saved password on an
+   *  identity page only for the account it was saved for, or after its own press of the tab's identifier step. */
+  signInAccount?(form: SignInForm, doc: Document): string | null;
   /** v3 Phase 7b, Sign-in mode Auto: on a wall whose form the page shows only after a first choice (Workday's landing:
    *  Apple, Google, or "Sign in with email"), the one control that shows it, or null once it shows (or none is
    *  declared). Pressed only by the sign-in prelude door of dom/fillers/not-submit.ts, for Sign-in Auto alone, and only
@@ -723,5 +734,21 @@ export interface Adapter {
      *  platform's own adapter may claim it. */
     formInPlace?: true;
     // ── end jr6 APPLYPLAN A0 item 3 ──
+    /** 2026-12-10 (iCIMS FX7): the page's errors after a step it refused stay drawn until the step is posted again
+     *  (iCIMS's server-drawn banner, div[role=alert].iCIMS_ErrorMessage, and its .iCIMS_HasError rows, in the document
+     *  it serves the step again in): errors this document showed before the run wrote anything, every field they mark
+     *  answered once the run filled the step again, are stale, and the step is judged without them once
+     *  (content/orchestrator.ts). */
+    errorsUntilPosted?: true;
+    /** 2026-12-10 (wave 2, workday FX7): the autofill engine's filler for this platform moves the page through the
+     *  adapter's own steps itself (UltiPro's uploads the résumé, which draws its review, and saves it back into the
+     *  application): the step its fill leaves is the step filled (FILLED's signature), never a step to fill again.
+     *  Without it, an adapter that reads its own steps (stepSignature) has a step its engine fill left for another
+     *  filled as that step (content/orchestrator.ts engineJudged: TRANSITIONED). */
+    engineMovesSteps?: true;
+    /** 2026-12-10 (the owner's D10: "Workday (and any engine-filled step): if a step is unchanged about 45 s after the
+     *  extension pressed Next and shows no error, press Next once more"): this platform's step may get Next once more
+     *  (core/steps/machine.ts RunContext.pressAgain), whoever filled it; every step the engine filled may anyway. */
+    pressNextAgain?: true;
   };
 }

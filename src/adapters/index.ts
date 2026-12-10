@@ -34,6 +34,7 @@ import { ashbyAdapter } from './ashby';
 import { genericAdapter } from './generic';
 import { greenhouseAdapter } from './greenhouse';
 import { icimsAdapter } from './icims';
+import { icimsIdentityAdapter } from './icims/identity'; // 2026-12-10 (wave 2 F1, L2)
 // ── New ATSs, builder C (DESIGN-NEW-ATS §5) ──
 import { jazzhrAdapter } from './jazzhr';
 import { bambooHrAdapter } from './bamboohr';
@@ -123,6 +124,14 @@ export function adaptersFor(url: URL, doc?: Document): Adapter[] {
   const candidates = ownHere ? [own, genericAdapter] : [genericAdapter];
   return __E2E__ ? [...e2eAdaptersFor(url), ...candidates] : candidates;
 }
+
+// ── 2026-12-10 (wave 2 F1: password FX6, the lead's L2): an identity page, a platform's own sign-in that names no
+// application (iCIMS's login.icims.com alone: UKG's and Dayforce's sign-in hosts stay the person's, UP7-02, Q7-9) ──
+/** The adapter of the identity page an address shows (adapters/icims/identity.ts), or null. */
+export function identityAdapterOf(url: URL): Adapter | null {
+  return icimsIdentityAdapter.matchesUrl(url) ? icimsIdentityAdapter : null;
+}
+// ── end 2026-12-10 ──
 
 // ── jr7 AUTO-7 (FIX7PLAN §6.4 items 6 and 7): a platform's own adapter, for the worker's reading of the hooks it
 // declares about addresses alone (identityHosts, confirmationAfter): no page is read through it. ──

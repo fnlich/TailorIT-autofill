@@ -135,6 +135,27 @@ function frameSendFailure(error: unknown): FrameSendFailure {
   return NO_RECEIVER.test(message) ? 'gone' : 'unanswered';
 }
 
+// ── 2026-12-09 (D2; the owner: "... including background tabs and unfocused windows") ──
+/** A job's tab kept from the browser's discarding (Memory Saver, low memory) while `kept`, or let go: tabs.update
+ *  autoDiscardable, no permission (types.ts TabKeeping). */
+async function keepTab(tabId: number, kept: boolean): Promise<void> {
+  try {
+    await browser.tabs.update(tabId, { autoDiscardable: !kept });
+  } catch {
+    // Gone already.
+  }
+}
+
+/** Whether the browser froze a tab (Energy Saver; Tab.frozen, Chrome 132 and later): false where it does not say. */
+async function tabFrozen(tabId: number): Promise<boolean> {
+  try {
+    return ((await browser.tabs.get(tabId)) as { frozen?: unknown } | undefined)?.frozen === true;
+  } catch {
+    return false;
+  }
+}
+// ── end 2026-12-09 ──
+
 /** The auto-apply agent's windows (v3 Phase 5): chrome.windows, tabs.get and tabs.update, no permission needed. An
  *  unfocused window is asked for, on an empty page (the job's address follows with navigate); a browser that cannot
  *  make one unfocused (some headless builds) gets a normal one instead. */
@@ -202,6 +223,9 @@ function agentWindows(): AgentWindows {
         return false;
       }
     },
+    // 2026-12-09 (D2)
+    keep: keepTab,
+    frozen: tabFrozen,
   };
 }
 
@@ -249,6 +273,9 @@ function queueTabs(): QueueTabs {
         // Gone already.
       }
     },
+    // 2026-12-09 (D2)
+    keep: keepTab,
+    frozen: tabFrozen,
   };
 }
 // end v1.5 QX
@@ -283,8 +310,8 @@ function sitesScripting(): SitesScripting {
     registerContentScripts(scripts: unknown[]): Promise<void>;
     unregisterContentScripts(filter: { ids: string[] }): Promise<void>;
     executeScript(injection: { target: { tabId: number; frameIds?: number[]; documentIds?: string[]; allFrames?: boolean }; files?: string[];
-      func?: () => unknown; injectImmediately?: boolean; world?: 'MAIN' }): Promise<Array<{ documentId?: string; frameId?: number;
-      result?: unknown }>>;
+      func?: (...args: never[]) => unknown; args?: unknown[]; injectImmediately?: boolean; world?: 'MAIN' }):
+      Promise<Array<{ documentId?: string; frameId?: number; result?: unknown }>>;
   };
   const scripting = () => (browser as unknown as { scripting: Scripting }).scripting;
   return {
@@ -320,6 +347,16 @@ function sitesScripting(): SitesScripting {
         return results.flatMap((result) => typeof result?.documentId === 'string' && typeof result.result === 'string'
           && typeof result.frameId === 'number' ? [{ frameId: result.frameId, documentId: result.documentId,
             url: result.result }] : []);
+      } catch {
+        return [];
+      }
+    },
+    // 2026-12-10 (wave 2 F4; D2): a function with its arguments in every frame (background/frame-shown.ts).
+    async everyFrame(tabId, func, args) {
+      try {
+        const results = await scripting().executeScript({ target: { tabId, allFrames: true }, func, args });
+        return results.flatMap((result) => (typeof result?.frameId === 'number'
+          ? [{ frameId: result.frameId, result: result.result }] : []));
       } catch {
         return [];
       }
@@ -396,8 +433,12 @@ export function createWorkerPlatform(): WorkerPlatform {
         return tab.id ?? null;
       },
       onRemoved: (cb) => browser.tabs.onRemoved.addListener((tabId) => cb(tabId)),
+      // 2026-12-10 (FIX-1): a tab's id as it opens, nothing else of it.
+      onCreated: (cb) => browser.tabs.onCreated.addListener((tab) => {
+        if (tab.id !== undefined) cb(tab.id);
+      }),
       onLoaded: (cb) => browser.tabs.onUpdated.addListener((tabId, change, tab) => {
-        if (change.status === 'complete') cb(tabId, () => atsPageAt(change.url ?? tab.url));
+        if (change.status === 'complete') cb(tabId, () => atsPageAt(change.url ?? tab.url), tab.incognito === true);
       }),
       // v3.9.1 (TailorIT's v391 AUTO): every tab's address as it changes, and once it loaded (background/auto-add.ts).
       onAddress: (cb) => browser.tabs.onUpdated.addListener((tabId, change, tab) => {

@@ -64,9 +64,10 @@ import { screenForClassify, type LlmClassification } from './classify';
 import { classifyByRules, consentChoice, consentChoiceOption, type RuleClassification } from './classifyRules';
 import { dateIso, dateText, type DateParts } from './format';
 import { asksToAgree, EEO_DECLINE_BOX_RULE, statementPolarity, type NeedsUserCause } from './labelRules';
+import type { PayContext } from './pay';
 import {
-  consentValue, eeoDeclineBoxValue, eeoDeclineDefault, eeoValue, inCountryValue, inListedRegionValue, legalValue,
-  policyResidenceValue,
+  consentValue, countriesNamed, eeoDeclineBoxValue, eeoDeclineDefault, eeoValue, inCountryValue, inListedRegionValue,
+  legalValue, policyResidenceValue,
   residesInValue, sensitiveGate, signatureDateValue,
 } from './policy';
 import { findSavedAnswer, type CompanyScope } from './saved';
@@ -108,6 +109,28 @@ export interface ResolveContext {
   /** v1.3 B: the person's answers in applications they submitted before (TailorIT's known questions, the worker's
    *  memory for the run): they fill a gap the profile leaves (submitted.ts). Absent: none known. */
   submitted?: readonly SubmittedAnswer[];
+  /** 2026-12-09 (D1, D6): what a pay answer reads besides the profile (pay.ts): the job's posted pay, the person's
+   *  "Keep within the job's posted salary range", and the period the field's section's pay basis takes. Absent: none
+   *  known (the expected pay is then the profile's minimum, in the question's period). Wave 2: the posting's country the
+   *  lookup names (its countryCode), before the one its location names; a figure the plan placed, or L1's posted
+   *  minimum (pay.ts PayContext). */
+  pay?: PayContext;
+}
+
+/** 2026-12-09 (D1, D6): the categories a pay answer is made for, which read the pay context. */
+const PAY_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['salary.expected', 'salary.currency',
+  'salary.period']);
+
+/** The pay context a pay field's value reads (values.ts): the plan's, with the posting's country (the lookup's
+ *  countryCode, 2026-12-09 wave 2; else its location's; else the one country the field's own help text names: an engine
+ *  rule's "Target job country: United States (US)") for its currency (D6). Undefined for any other field. */
+function payContextOf(category: FieldCategory, spec: FieldSpec, ctx: ResolveContext): PayContext | undefined {
+  if (!PAY_CATEGORIES.has(category)) return undefined;
+  const known = ctx.pay?.postingCountry ?? ctx.postingCountry;
+  const described = known === undefined && category === 'salary.currency'
+    ? countriesNamed(spec.description, ctx.vocab) : [];
+  const country = known ?? (described.length === 1 ? described[0] : undefined);
+  return { ...ctx.pay, ...(country !== undefined ? { postingCountry: country } : {}) };
 }
 
 /** What decided a field's category, before any value: a tripwire in its label, an attention check, the rules, the
@@ -546,7 +569,9 @@ function valueOf(category: FieldCategory, rules: RuleClassification, spec: Field
       }
       return profileValue(category, { spec, profile, vocab, now, separatePhoneCountry: ctx.separatePhoneCountry ?? false,
         ...(ctx.blockEntries ? { blockEntries: ctx.blockEntries } : {}),
-        ...(ctx.currentBox === true ? { currentBox: true } : {}) });
+        ...(ctx.currentBox === true ? { currentBox: true } : {}),
+        // 2026-12-09 (D1, D6): a pay field's context.
+        ...(PAY_CATEGORIES.has(category) ? { pay: payContextOf(category, spec, ctx)! } : {}) });
   }
 }
 

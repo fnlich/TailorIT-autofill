@@ -194,6 +194,27 @@ describe('the steps: the step bar, the step’s Submit, the signature', () => {
     block.after(copy);
     expect(hashSignature(icimsAdapter.stepSignature!(profile.doc))).toBe(before);
   });
+
+  // 2026-12-10 (iCIMS FX2; the owner's D11): the gate's scans in a new document are its own step's, and the step after
+  // it is another, so a run resting at the gate goes on at the next step by itself.
+  it('reads the email gate as a step of its own: never the one signature of a page with no step, nor a step’s',
+    async () => {
+      const gates = new Set<string>();
+      for (const name of ['eastwestbank-email-gate.frame-1', 'gdms-email-gate.frame-1']) {
+        const fixture = await load(name);
+        expect(icimsAdapter.stepSignature!(fixture.doc).anchors).toEqual(['enterEmailForm']);
+        gates.add(hashSignature(icimsAdapter.stepSignature!(fixture.doc)));
+        removeFixtures(document);
+      }
+      expect(gates.size).toBe(1);
+      const gate = [...gates][0]!;
+      expect(gate).not.toBe(hashSignature({ anchors: [] }));
+      const verify = await load('nyu-email-verify.frame-1');
+      expect(hashSignature(icimsAdapter.stepSignature!(verify.doc))).toBe(hashSignature({ anchors: [] }));
+      removeFixtures(document);
+      const profile = await load('githubinc-profile.frame-1');
+      expect(hashSignature(icimsAdapter.stepSignature!(profile.doc))).not.toBe(gate);
+    });
 });
 
 describe('the page’s errors (careers-githubinc’s Job Specific Questions after its Submit)', () => {

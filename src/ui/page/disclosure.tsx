@@ -19,12 +19,18 @@
  * and only the set-up view's GO draws it; the options page draws DisclosureText and its consent line again, as before
  * v3.9.2. The notice is version 19 (one clause on the automatic adds' line: the posting a careers page shows from its
  * Greenhouse or Ashby job board), shown again here, with I understand, to every browser that acknowledged 18.
+ * 2026-12-09 (the owner's D1b and D8): version 20 says what a pay question gives TailorIT's AI. A browser that
+ * acknowledged 19 sees it again, and only pay to the AI waits for it (stored.ts DISCLOSURE_FEATURES): the "?" says what
+ * waits (noticeWaits). In the sidebar on the page its line links to the settings page, which shows the notice first,
+ * prominent (`prominent`: its id `settings-notice`, what waits said in view), with I understand.
  */
 import { useId } from 'react';
+import type { AuthStatus } from '../../messaging/page-schemas';
 import { COPY } from '../../shared/copy';
 import { DISCLOSURE_PARAGRAPHS } from '../options/copy-api9'; // v3.0 X1-EXT: with the reports' line
-import { InSidePanel, useOnPage } from '../panel/on-page';
+import { useOnPage } from '../panel/on-page';
 import { HelpTip } from './HelpTip';
+import { SETTINGS_SECTIONS, SettingsLink } from './holds'; // 2026-12-09 (D8)
 
 /** v3.2 EXT: the disclosure's summary, then the full notice behind "Read the full notice". `scroll`: the full notice in
  *  a scrolling, focusable region of its own (the narrow panel's views). */
@@ -64,20 +70,45 @@ export function ConsentFold({ button, scroll = false }: { button: string; scroll
   );
 }
 
+/** 2026-12-09 (the owner's D1b): what waits for I understand on the notice as it reads now: everything it governs
+ *  ('all': the version Submit, Sign-in and the rest read is not acknowledged), or pay to the AI alone ('pay'). An older
+ *  worker's status, holding no holds, reads 'all'. */
+export function noticeWaits(status: AuthStatus | null | undefined): 'all' | 'pay' {
+  return status?.holds !== undefined && !status.holds.submit.includes('disclosure') ? 'pay' : 'all';
+}
+
 /** The review: the disclosure changed since the person connected: it is shown again, with I understand. Until then,
- *  Submit stays Manual, nothing is recorded as Applied and no page is looked up as it loads (the worker holds them). */
-export function DisclosureChanged({ onUnderstand }: { onUnderstand(): void }) {
+ *  Submit stays Manual, nothing is recorded as Applied and no page is looked up as it loads (the worker holds them);
+ *  2026-12-09 (D1b): or, a change about pay alone, pay questions are answered without the AI (`status`: noticeWaits).
+ *  `prominent` (2026-12-09, D8: "make the 'I understand' for an updated notice unmissable on the Options page"): first
+ *  on the settings page, its id the sidebar's links open (`settings-notice`), what waits said in view. */
+export function DisclosureChanged({ onUnderstand, status, prominent = false }: { onUnderstand(): void;
+  status?: AuthStatus | null; prominent?: boolean }) {
   const headingId = useId();
   const onPage = useOnPage();
+  const waits = noticeWaits(status);
+  const held = waits === 'pay' ? COPY.panel.disclosureChanged.heldPay : COPY.panel.disclosureChanged.held;
   return (
-    <section className="tia-disclosure-changed" data-disclosure-changed="" aria-labelledby={headingId}>
+    <section className={prominent ? 'tia-disclosure-changed tia-disclosure-changed--banner' : 'tia-disclosure-changed'}
+      data-disclosure-changed="" data-disclosure-waits={waits} aria-labelledby={headingId}
+      {...(prominent ? { id: SETTINGS_SECTIONS.notice, 'data-notice-banner': '' } : {})}>
       <div className="tia-disclosure-changed__head">
         <h2 className="tia-disclosure-changed__heading" id={headingId}>{COPY.panel.disclosureChanged.heading}</h2>
         {/* v4 ui: what waits for I understand is the "?" beside the heading (v3.2 EXT: one sentence). */}
-        <HelpTip text={COPY.panel.disclosureChanged.held} topic={COPY.panel.disclosureChanged.heading} />
+        {!prominent && <HelpTip text={held} topic={COPY.panel.disclosureChanged.heading} />}
       </div>
-      <DisclosureText scroll />
-      {onPage !== null ? <InSidePanel text={COPY.onPage.disclosure} onPage={onPage} /> : (
+      {prominent && <p className="tia-disclosure-changed__waits" data-disclosure-held="">{held}</p>}
+      <DisclosureText scroll={!prominent} />
+      {onPage !== null ? (
+        // 2026-12-09 (D8): the settings page, which shows the notice first with I understand (Chrome's side panel
+        // before); the sidebar's click gate has the worker open it.
+        <p className="tia-help tia-onpage" data-on-page-elsewhere="">
+          {COPY.onPage.disclosure}{' '}
+          <SettingsLink optionsUrl={onPage.settingsUrl} section={SETTINGS_SECTIONS.notice}>
+            {COPY.onPage.openSettings}
+          </SettingsLink>
+        </p>
+      ) : (
         <button type="button" className="tia-button tia-button--primary" data-action="acknowledge-disclosure"
           onClick={onUnderstand}>{COPY.panel.disclosureChanged.understand}</button>
       )}

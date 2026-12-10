@@ -5,8 +5,8 @@ import { normalizeLabel } from '../text/normalize';
 import type { FieldKey } from '../types/field';
 import type { SavedAnswer } from '../types/saved';
 import { DEFAULT_SETTINGS } from '../types/settings';
-import { draftCap, draftRefusal, type DraftVerdict } from './drafts';
-import { fieldOf, planOf, settingsWith, specOf } from './plan.testkit';
+import { draftCap, draftLengthOf, draftRefusal, draftText, type DraftVerdict } from './drafts';
+import { fieldOf, inOrder, planOf, settingsWith, specOf } from './plan.testkit';
 import type { PlanAi } from './types';
 
 // Drafts in planFrame (Phase 6; docs/ARCHITECTURE.md "Free text"): a free-text question no saved answer fills waits for
@@ -36,7 +36,7 @@ describe('planFrame and drafts', () => {
 
   it("asks for a draft by default, and writes it accepted as written (the owner's amendments)", () => {
     expect(planOf([WHY]).ask?.drafts).toEqual([{ key: WHY.key, question: 'Why do you want to work here?',
-      maxLength: null }]);
+      maxLength: null, length: 'ordinary' }]);
     const out = planOf([WHY], { ai: withDraft(drafted(WHY.key)) });
     const { write, row } = fieldOf(out, WHY);
     expect(write).toMatchObject({ value: { kind: 'text', text: TEXT },
@@ -49,7 +49,8 @@ describe('planFrame and drafts', () => {
   it('asks for a draft with the setting on: the visible label, and no maxLength when the field names none', () => {
     const out = planOf([WHY], { settings: DRAFTS_ON });
     expect(out.awaiting).toEqual([WHY.key]);
-    expect(out.ask?.drafts).toEqual([{ key: WHY.key, question: 'Why do you want to work here?', maxLength: null }]);
+    expect(out.ask?.drafts).toEqual([{ key: WHY.key, question: 'Why do you want to work here?', maxLength: null,
+      length: 'ordinary' }]);
     expect(out.writes).toEqual([]);
     expect(fieldOf(out, WHY).row).toMatchObject({ status: 'flagged', reason: 'free-text-requires-user' });
   });
@@ -144,10 +145,85 @@ describe('a free-text question only the AI classified (the owner’s amendments:
     const classifications = new Map([[box.key as string, { key: box.key, category: 'free_text_question' as const,
       why: 'ok' as const }]]);
     const asked = planOf([box], { ai: { verdicts: new Map(), classifications } });
-    expect(asked.ask?.drafts).toEqual([{ key: box.key, question: box.label, maxLength: null }]);
+    // 2026-12-09 (D3): a one-line box's draft is one line.
+    expect(asked.ask?.drafts).toEqual([{ key: box.key, question: box.label, maxLength: null, length: 'line' }]);
     const out = planOf([box], { ai: { verdicts: new Map(), classifications, drafts: new Map([[box.key as string,
       drafted(box.key)]]) } });
     expect(fieldOf(out, box)).toMatchObject({ write: { origin: { provenance: 'llm-draft' } },
       row: { category: 'freeText.other', status: 'verified', reason: 'llm-draft-written' } });
+  });
+});
+
+// 2026-12-09 (the owner's decision D3: "currently ai answer is too long. It is job application question. so I should
+// answer in concisely."): each draft names its length, from the category and the box the planner already knows.
+describe('how long a draft is (D3)', () => {
+  const lengthOf = (spec: ReturnType<typeof specOf>, extra: Parameters<typeof planOf>[1] = {}) =>
+    planOf([spec], { settings: DRAFTS_ON, ...extra }).ask?.drafts?.find((item) => item.key === spec.key)?.length;
+
+  it("asks ADP's \"Anything else?\" briefly, with its box's maxlength or none (as the engine sends it)", () => {
+    const label = '7. Do you want to tell us anything else about yourself?';
+    for (const extra of [{ constraints: { maxLength: 3500 } }, {}]) {
+      const box = specOf(label, 'textarea', extra);
+      expect(fieldOf(planOf([box], { settings: DRAFTS_ON }), box).row.category).toBe('freeText.additionalInfo');
+      expect(lengthOf(box)).toBe('brief');
+    }
+    expect(lengthOf(specOf('Additional information', 'textarea'))).toBe('brief');
+  });
+
+  it('asks every other open question at its ordinary length, why us and why this role included', () => {
+    expect(lengthOf(WHY)).toBe('ordinary');
+    expect(lengthOf(specOf('Why are you interested in this role?', 'textarea'))).toBe('ordinary');
+    expect(lengthOf(specOf('Describe a project you are proud of.', 'textarea'))).toBe('ordinary');
+  });
+
+  it('asks a one-line box for one line, whatever it asks', () => {
+    expect(lengthOf(specOf('Why do you want to work here?', 'text', { constraints: { maxLength: 200 } }))).toBe('line');
+    expect(lengthOf(specOf('Anything else you would like us to know?', 'text'))).toBe('line');
+  });
+
+  it('asks a follow-up briefly ("If yes, please explain", "Please provide details")', () => {
+    const asked = specOf('Why do you want to work here?', 'textarea', { ordinal: 0 });
+    const details = specOf('Please provide details', 'textarea', { ordinal: 1 });
+    const both = planOf(inOrder([asked, details]), { settings: DRAFTS_ON }).ask?.drafts ?? [];
+    expect(both.map((item) => [item.key, item.length])).toEqual([[asked.key, 'ordinary'], [details.key, 'brief']]);
+    for (const label of ['If yes, please explain', 'If so, please describe.', 'Please explain', 'Details']) {
+      expect(draftLengthOf(specOf(label, 'textarea'), 'freeText.other'), label).toBe('brief');
+    }
+    // A whole question that asks how or why at length is no follow-up.
+    expect(draftLengthOf(specOf('Please explain how your experience and background would make you a good candidate',
+      'textarea'), 'freeText.other')).toBe('ordinary');
+  });
+
+  it("gives Edit with AI the box's own length, a cover letter's as long as the letter", () => {
+    const rewriting = (spec: ReturnType<typeof specOf>) => planOf([spec], { planKeys: [spec.key], rewrite: spec.key })
+      .ask?.drafts?.[0]?.length;
+    const text = { kind: 'text' as const, text: 'Dear hiring team,\n\nI am writing to apply.' };
+    expect(rewriting(specOf('Cover Letter', 'textarea', { current: text }))).toBe('letter');
+    expect(rewriting(specOf('Why do you want to work here?', 'textarea', { current: text }))).toBe('ordinary');
+    expect(rewriting(specOf('Anything else?', 'textarea', { current: text }))).toBe('brief');
+    expect(rewriting(specOf('Why do you want to work here?', 'text', { current: { kind: 'text', text: 'Mine.' } })))
+      .toBe('line');
+    expect(draftLengthOf(specOf('Cover letter', 'text'), 'freeText.coverLetter')).toBe('letter');
+  });
+
+  it('still answers an optional question, concisely', () => {
+    const optional = specOf('Is there anything else you would like to share?', 'textarea', { required: false });
+    expect(lengthOf(optional)).toBe('brief');
+  });
+
+  it("writes a one-line box's draft on one line, keeps a text area's paragraphs, and never cuts one past its cap", () => {
+    const line = specOf('Why do you want to work here?', 'text', { constraints: { maxLength: 200 } });
+    const two = 'One.\n\nTwo.';
+    expect(fieldOf(planOf([line], { settings: DRAFTS_ON, ai: withDraft(drafted(line.key, two)) }), line).write)
+      .toMatchObject({ value: { kind: 'text', text: 'One. Two.' }, origin: { provenance: 'llm-draft' } });
+    expect(fieldOf(planOf([WHY], { settings: DRAFTS_ON, ai: withDraft(drafted(WHY.key, two)) }), WHY).write)
+      .toMatchObject({ value: { kind: 'text', text: two } });
+    expect(draftText(line, ' One.\r\n Two. \n')).toBe('One. Two.');
+    expect(draftText(WHY, two)).toBe(two);
+    const capped = specOf('Why do you want to work here?', 'text', { constraints: { maxLength: 60 } });
+    const long = `${'A sentence of eleven words that says something about the work. '.repeat(2)}`;
+    const out = planOf([capped], { settings: DRAFTS_ON, ai: withDraft(drafted(capped.key, long)) });
+    expect(out.writes).toEqual([]);
+    expect(fieldOf(out, capped).row).toMatchObject({ status: 'flagged', reason: 'draft-too-long' });
   });
 });

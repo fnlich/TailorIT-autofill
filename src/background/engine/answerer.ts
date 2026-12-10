@@ -16,8 +16,9 @@
  * Fields neither the profile nor the AI settle are left out of fill_data_list: the filler leaves them for the person,
  * as it did when the reference's backend answered nothing.
  */
-import type { FieldKind, Platform } from '../../core/enums';
+import type { FieldFormat, FieldKind, Platform } from '../../core/enums';
 import { policyClassOf } from '../../core/resolver/categories';
+import { periodOfOption } from '../../core/resolver/pay';
 import { assignOrdinals, baseKey, fieldKey, labelSlug, OPTION_SET_NONE, optionSetHash } from '../../core/text/keys';
 import type { FieldKey, FieldSpec } from '../../core/types/field';
 import type { FieldCategory, WriteValue } from '../../core/types/intent';
@@ -28,7 +29,7 @@ import { log } from '../../shared/log';
 import type { FrameRef } from '../runs';
 import type { Timers } from '../timers';
 import { entryCategoryOf } from '../../shared/engine-rows';
-import { formatAnswer, presetAnswer } from './format';
+import { formatAnswer, NUMBER_LAYOUT, presetAnswer } from './format';
 import { bestOption } from './match';
 import { baseProfileData, educationRecord, employmentRecord, putKey, type CountryName } from './structured';
 
@@ -48,9 +49,10 @@ export interface EngineRule {
   options?: unknown;
   required?: unknown;
   description?: unknown;
+  /** The box's own maxlength (2026-12-09: TailorIT's fix to the reference's serializeRuleForRequest). */
   maxLength?: unknown;
-  /** "radio": a checkbox rule whose boxes are all radio buttons (TailorIT's fix to the reference's
-   *  serializeRuleForRequest, engine/src/fill/methods/answer.ts). */
+  /** "radio": a checkbox rule whose boxes are all radio buttons; "textarea" (2026-12-09): a rule whose box is a text
+   *  area (TailorIT's fixes to the reference's serializeRuleForRequest, engine/src/fill/methods/answer.ts). */
   inputType?: unknown;
 }
 
@@ -161,15 +163,55 @@ export function kindOf(rule: EngineRule): FieldKind | null {
   }
   if (type === 'date' || type === 'sdf-date-picker') return 'date';
   if (type === 'cover-letter' || type === 'textarea') return 'textarea';
+  // 2026-12-09 (the owner's decision on AI answers, D3: "a one-line box at most 20 words"): a text rule whose box is a
+  // text area, as the engine's request now says (engine/README.md "Changes since v4.0"), is planned as one, never as a
+  // one-line box.
+  if (text(rule.inputType) === 'textarea' && options.length <= 1) return 'textarea';
   return options.length > 1 ? 'select' : 'text';
 }
+
+/** The reference's instructions to its backend: format.ts reads those, the planner never does. */
+const INSTRUCTION = /^(return|select the country calling code|answer|provide|output)\b/i;
 
 /** A rule's description when it is the page's own words, never one of the reference's instructions to its backend
  *  (format.ts reads those). */
 function pageDescription(rule: EngineRule): string {
   const description = text(rule.description).trim();
-  return /^(return|select the country calling code|answer|provide|output)\b/i.test(description) ? ''
-    : description.slice(0, 2000);
+  return INSTRUCTION.test(description) ? '' : description.slice(0, 2000);
+}
+
+/**
+ * 2026-12-09 (salary FX5; the owner's decision on pay, D1: "Pay may be converted between hourly, weekly, monthly and
+ * yearly"): what an instruction of the reference's says of its box's pay that the planner reads, as the page's facts
+ * ("Pay period: Monthly", "Currency: US Dollar"): careers-page's salary box says "Currency is US Dollar and period is
+ * Monthly". The instruction itself stays the reference's (format.ts), so a monthly box gets a monthly figure.
+ */
+function unitFacts(rule: EngineRule): string[] {
+  const description = text(rule.description).trim();
+  if (!INSTRUCTION.test(description)) return [];
+  const facts: string[] = [];
+  const period = /\bperiod is (hourly|daily|weekly|bi-?weekly|monthly|annual(?:ly)?|yearly)\b/i.exec(description)?.[1];
+  if (period !== undefined) facts.push(`Pay period: ${period}`);
+  const currency = /\bcurrency is ([a-z][a-z .]*?[a-z])(?=\s+and\b|\s*[.;,]|\s*$)/i.exec(description)?.[1]
+    ?? /\bas a number in ([A-Z]{3})\b/.exec(description)?.[1];
+  if (currency !== undefined) facts.push(`Currency: ${currency}`);
+  return facts;
+}
+
+/** Words that make a number box a pay box. */
+const PAY_WORDS = /\b(?:salary|salaries|compensation|pay|wages?|remuneration|earnings|ctc|hourly\s+rate)\b/i;
+
+/**
+ * 2026-12-09 (salary FX5): the layout a rule's answer takes as the planner's format: a number box's (the reference's
+ * "number" type, or an instruction asking for a number alone: format.ts NUMBER_LAYOUT) is an integer where the
+ * instruction says so, an amount of money where the box asks pay ("currency"), else a number; none for any other box. So
+ * TailorIT's AI is asked for one number, and its "120k" is written 120000 (core/plan/answers.ts numberAnswer).
+ */
+function numberFormatOf(rule: EngineRule, label: string): FieldFormat | undefined {
+  const description = text(rule.description);
+  if (text(rule.type).toLowerCase() !== 'number' && !NUMBER_LAYOUT.test(description)) return undefined;
+  if (/\b(?:whole number|integer)\b/i.test(description)) return 'integer';
+  return PAY_WORDS.test(`${label} ${description}`) ? 'currency' : 'number';
 }
 
 /** The legend of the US disability self-identification form (OFCCP's CC-305), the question its boxes answer: Workday's
@@ -178,6 +220,11 @@ const CC305_LEGEND = 'please check one of the boxes below';
 /** The form's own title, which the planner reads as the disability question (as the Workday adapter names the boxes:
  *  adapters/workday/application.ts disabilityTitleOf). */
 const DISABILITY_TITLE = 'Voluntary Self-Identification of Disability';
+/** ADP's e-signature box's words, and its name box's label (fixtures/adp/jr7-adp1-self-attest-ticked.html), and the
+ *  words TailorIT's ADP adapter adds to that label (src/adapters/adp labelSuffix). */
+const ADP_ESIGN_AGREEMENT = /\bagree\s+to\s+sign\s+electronically\b/i;
+const ADP_ESIGN_NAME = /^please\s+type\s+your\s+full\s+name\.?\s*\*?$/i;
+const ADP_ESIGN_SUFFIX = 'electronic signature';
 
 /**
  * The label a rule is planned under. 2026-12-08 (the owner, on a Workday tenant's Self Identify step, the boxes "Yes, I
@@ -188,11 +235,27 @@ const DISABILITY_TITLE = 'Voluntary Self-Identification of Disability';
  * under the form's title, the planner answers with the box for the profile's answer, and the answer still goes back
  * under the rule's own label. Only where at least two boxes speak of a disability: iCIMS asks its veteran question under
  * the same legend.
+ *
+ * 2026-12-09 (the owner, on ADP Workforce Now's "Self Attestation is required." step: "And if I select this selectbox,
+ * full name input field is appeared. it should be applied automatically too"): ADP's two e-signature fields, which the
+ * engine now sends (engine/README.md "Changes since v4.0"), are planned under readings the planner's rules know, as
+ * TailorIT's own ADP adapter reads them:
+ * - the box, labelled by the step's heading ("Self Attestation is required."), under its own words, "Yes, I agree to
+ *   sign electronically." (an agreement: ticked by the consent rules, the form requiring it);
+ * - the name box the tick draws, "Please type your full name.", as an electronic signature (the adapter's labelSuffix):
+ *   the person's full legal name, typed by the signature rule.
  */
-function plannedLabel(label: string, options: readonly string[]): string {
+function plannedLabel(rule: EngineRule, label: string, options: readonly string[], platform: Platform): string {
   const comparable = label.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
-  if (comparable !== CC305_LEGEND) return label;
-  return options.filter((option) => /\bdisabilit(?:y|ies)\b/i.test(option)).length >= 2 ? DISABILITY_TITLE : label;
+  if (comparable === CC305_LEGEND) {
+    return options.filter((option) => /\bdisabilit(?:y|ies)\b/i.test(option)).length >= 2 ? DISABILITY_TITLE : label;
+  }
+  if (platform === 'adp') {
+    const type = text(rule.type).toLowerCase();
+    if (type === 'checkbox' && options.length === 1 && ADP_ESIGN_AGREEMENT.test(options[0]!)) return options[0]!.trim();
+    if (type === 'text' && ADP_ESIGN_NAME.test(label)) return `${label} ${ADP_ESIGN_SUFFIX}`;
+  }
+  return label;
 }
 
 interface Planned {
@@ -216,7 +279,8 @@ function specsOf(rules: readonly EngineRule[], profile: Profile, platform: Platf
     const label = text(rule.label).trim();
     if (kind === null || label === '') continue;
     const options = optionsOf(rule);
-    drafts.push({ rule, block: null, kind, section: { id: 'main' }, label: plannedLabel(label, options), options });
+    drafts.push({ rule, block: null, kind, section: { id: 'main' }, label: plannedLabel(rule, label, options, platform),
+      options });
   }
   for (const group of ['education', 'experience'] as const) {
     const children = templates[group];
@@ -243,8 +307,10 @@ function specsOf(rules: readonly EngineRule[], profile: Profile, platform: Platf
     const hash = lazy ? ('lazy' as FieldSpec['optionSetHash']) : options.length > 0
       ? optionSetHash(options.map((option) => option.label)) : OPTION_SET_NONE;
     const parts = { platform, section: draft.section, labelSlug: slugs[at]!, ordinal: ordinals[at]! };
+    // The box's own maxlength (2026-12-09: the engine's request carries it, engine/README.md "Changes since v4.0").
     const maxLength = typeof draft.rule.maxLength === 'number' && Number.isInteger(draft.rule.maxLength)
       && draft.rule.maxLength > 0 ? draft.rule.maxLength : undefined;
+    const format = numberFormatOf(draft.rule, draft.label);
     const candidate = {
       key: fieldKey({ ...parts, optionSetHash: hash }),
       baseKey: baseKey(parts),
@@ -254,13 +320,14 @@ function specsOf(rules: readonly EngineRule[], profile: Profile, platform: Platf
       label: draft.label.slice(0, 300),
       labelSource: 'adapter' as const,
       labelVisible: true,
-      description: pageDescription(draft.rule),
+      description: [pageDescription(draft.rule), ...unitFacts(draft.rule)].filter((part) => part !== '').join('\n')
+        .slice(0, 2000),
       required: draft.rule.required === true,
       options: lazy ? ('lazy' as const) : options,
       optionSetHash: hash,
       constraints: {
         ...(maxLength === undefined ? {} : { maxLength }),
-        ...(text(draft.rule.type).toLowerCase() === 'number' ? { format: 'number' as const } : {}),
+        ...(format === undefined ? {} : { format }),
       },
       autocomplete: [],
       nameAttr: '',
@@ -351,6 +418,85 @@ function entryPartOf(kind: 'education' | 'experience', rule: EngineRule, profile
   return options.length === 0 ? value : bestOption(value, options) ?? undefined;
 }
 
+/** "<title> pay basis": a salary block's pay basis as the engine labels it (engine/src/sites/adp-workforcenow/salary.ts
+ *  getAdpSalaryControls), and as TailorIT's ADP adapter names the same group (labelSuffix). */
+const PAY_BASIS_LABEL = /^(.+?)\s+pay\s+basis$/i;
+/** The kinds an amount box is planned as. */
+const AMOUNT_KINDS: ReadonlySet<FieldKind> = new Set<FieldKind>(['text', 'textarea']);
+
+/** A salary block: its pay basis, its amount (the rule labelled with the block's title), and its other choices (the
+ *  currency, "<title> - Select currency type"). */
+interface PayBlock {
+  basis: Planned;
+  amount: Planned;
+  parts: Planned[];
+}
+
+/** The salary blocks among the planned fields (PayBlock). */
+function payBlocksOf(planned: readonly Planned[]): PayBlock[] {
+  const labelOf = (entry: Planned) => text(entry.rule.label).replace(/\s+/g, ' ').trim().toLowerCase();
+  const blocks: PayBlock[] = [];
+  for (const basis of planned) {
+    if (basis.block !== null || basis.spec.kind !== 'radio') continue;
+    const title = PAY_BASIS_LABEL.exec(labelOf(basis))?.[1]?.trim();
+    if (title === undefined || title === '') continue;
+    const others = planned.filter((entry) => entry !== basis && entry.block === null);
+    const amounts = others.filter((entry) => AMOUNT_KINDS.has(entry.spec.kind) && labelOf(entry) === title);
+    if (amounts.length !== 1) continue;
+    const parts = others.filter((entry) => labelOf(entry).startsWith(`${title} - `) && /\bcurrency\b/.test(labelOf(entry)));
+    blocks.push({ basis, amount: amounts[0]!, parts });
+  }
+  return blocks;
+}
+
+/** The option a pay basis takes: the planner's choice, else D6's last resort, the yearly option ("Annually"); null where
+ *  it offers none. */
+function basisChoiceOf(basis: Planned, write: unknown): { label: string; write: WriteValue } | null {
+  const options = optionsOf(basis.rule);
+  const planned = write as WriteValue | undefined;
+  if (planned?.kind === 'option') {
+    const label = options[planned.index] ?? planned.cleanLabel;
+    if (label.trim() !== '') return { label, write: planned };
+  }
+  const yearly = options.findIndex((option) => periodOfOption(option) === 'year');
+  if (yearly < 0) return null;
+  const label = options[yearly]!;
+  return { label, write: { kind: 'option', index: yearly, cleanLabel: label } };
+}
+
+/** A one-line box's answer on one line (a text area keeps its lines): its line breaks, which the box would drop, are
+ *  spaces. */
+function oneLine(value: unknown, kind: FieldKind): unknown {
+  return kind === 'text' && typeof value === 'string' && /[\r\n]/.test(value)
+    ? value.replace(/\s*[\r\n]+\s*/g, ' ').trim() : value;
+}
+
+/** One plan/request over `entries` (the frame's whole scan of them, each planned): their writes and rows noted in
+ *  `values` and `categories`; answers the keys it awaits. */
+async function planEntries(deps: AnswererDeps, run: AnswerRun, entries: readonly Planned[],
+  values: Map<FieldKey, unknown>, categories: Map<string, string>): Promise<string[]> {
+  const specs = entries.map((entry) => entry.spec);
+  const keys = specs.map((spec) => spec.key);
+  const repeatables = (['education', 'experience'] as const).flatMap((kind) => {
+    const blocks = [...new Set(entries.filter((entry) => entry.block?.kind === kind).map((entry) => entry.block!.index))];
+    return blocks.length === 0 ? [] : [{ kind, entries: blocks.sort((a, b) => a - b) }];
+  });
+  run.passes += 1;
+  const message = { v: 1 as const, type: 'plan/request' as const, runId: run.runId, pass: run.passes,
+    specs: specs as unknown as PlanRequest['specs'], planKeys: keys as unknown as PlanRequest['planKeys'],
+    canaries: [], notices: [], ...(repeatables.length > 0 ? { repeatables } : {}),
+    ...(run.noAi === true ? { noAi: true as const } : {}) };
+  const first = await deps.planner.request(message, run.from);
+  if (!first.ok) {
+    log('engine.plan-refused');
+    throw new Error(`plan_${first.error}`);
+  }
+  for (const write of first.data.writes) values.set(write.key as FieldKey, write.value);
+  for (const row of first.data.results ?? []) if (row.key !== undefined) categories.set(row.key, row.category);
+  noteGuesses(run, first.data.results);
+  return first.data.awaiting;
+}
+
 /** The answer to one getGptResults: `{ fill_data_list, profile_data }`, the reference backend's `result`. */
 export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: readonly EngineRule[]):
   Promise<{ fill_data_list: Array<{ name: string; value: unknown }>; profile_data: Record<string, unknown> }> {
@@ -365,26 +511,26 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
   }
   const planned = specsOf(rules.filter((rule) => !presets.has(rule)), profile, run.platform);
   if (planned.length > 0) {
-    const specs = planned.map((entry) => entry.spec);
-    const keys = specs.map((spec) => spec.key);
-    const repeatables = (['education', 'experience'] as const).flatMap((kind) => {
-      const blocks = [...new Set(planned.filter((entry) => entry.block?.kind === kind).map((entry) => entry.block!.index))];
-      return blocks.length === 0 ? [] : [{ kind, entries: blocks.sort((a, b) => a - b) }];
-    });
-    run.passes += 1;
-    const message = { v: 1 as const, type: 'plan/request' as const, runId: run.runId, pass: run.passes,
-      specs: specs as unknown as PlanRequest['specs'], planKeys: keys as unknown as PlanRequest['planKeys'],
-      canaries: [], notices: [], ...(repeatables.length > 0 ? { repeatables } : {}),
-      ...(run.noAi === true ? { noAi: true as const } : {}) };
-    const first = await deps.planner.request(message, run.from);
-    if (!first.ok) {
-      log('engine.plan-refused');
-      throw new Error(`plan_${first.error}`);
+    let awaiting: string[] = [];
+    // 2026-12-09 (the owner's decision D6: "Pay basis (Annually/Hourly): the profile's period, else the posting's, else
+    // Annually; the amount is written in that basis"): a salary block's pay basis is planned first, with the block's
+    // currency (whose plan reads the person's pay, so the basis reads it too), and its amount then in the basis chosen:
+    // "Pay basis: Hourly" among its facts, which the planner reads as the period the amount is asked in.
+    const blocks = payBlocksOf(planned);
+    const first = new Set(blocks.flatMap((block) => [block.basis, ...block.parts]));
+    if (first.size > 0) {
+      awaiting = await planEntries(deps, run, [...first], values, categories);
+      for (const block of blocks) {
+        const choice = basisChoiceOf(block.basis, values.get(block.basis.spec.key));
+        if (choice === null) continue;
+        values.set(block.basis.spec.key, choice.write);
+        awaiting = awaiting.filter((key) => key !== block.basis.spec.key);
+        const description = [`Pay basis: ${choice.label}`, block.amount.spec.description].filter((part) => part !== '');
+        block.amount.spec = { ...block.amount.spec, description: description.join('\n').slice(0, 2000) };
+      }
     }
-    for (const write of first.data.writes) values.set(write.key as FieldKey, write.value);
-    for (const row of first.data.results ?? []) if (row.key !== undefined) categories.set(row.key, row.category);
-    noteGuesses(run, first.data.results);
-    let awaiting = first.data.awaiting;
+    const rest = planned.filter((entry) => !first.has(entry));
+    if (rest.length > 0) awaiting = [...awaiting, ...await planEntries(deps, run, rest, values, categories)];
     const started = deps.now();
     while (awaiting.length > 0 && deps.now() - started < ANSWER_WAIT_MS) {
       await sleep(deps.timers, ANSWER_POLL_MS);
@@ -418,7 +564,8 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
       continue;
     }
     const raw = yearFirst(valueOfWrite(write as WriteValue, entry.rule), isDateCategory(categories.get(entry.spec.key)));
-    const value = formatAnswer(entry.rule, raw, profile, deps.countryName);
+    // 2026-12-09 (the owner's decision on AI answers, D3): a one-line box's answer on one line.
+    const value = oneLine(formatAnswer(entry.rule, raw, profile, deps.countryName), entry.spec.kind);
     if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) continue;
     if (entry.block === null) {
       fillDataList.push({ name: text(entry.rule.label), value });

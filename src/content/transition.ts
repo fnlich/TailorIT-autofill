@@ -15,6 +15,12 @@
  *   it waits as long as the page shows the step, until the run ends ('aborted').
  * A signature that already differs when the wait starts is a transition at once, once the page is quiet. The only
  * timers are dom/time.ts's (the cap, settle's windows). Nothing here reads or logs a value: the signature is a hash.
+ * 2026-12-10 (wave 2, workday FX3): a rest may also ask, at each quiet look that finds the step as it was, whether its
+ * own Next may be pressed now (`recheck`: content/orchestrator.ts recheckNow); yes ends the wait ('recheck').
+ * 2026-12-10 (wave 2 F3; the owner's D10, the investigation's pinpoint FX9): the caller may ask for a look itself
+ * (`lookNow`: its re-reads with a growing wait, the person's answer at rest), and once the person's own trusted click on
+ * the step's Next was heard in the wait, `recheck` is never asked again: the wait is theirs ('unchanged' or 'changed'),
+ * so the run never presses Next a second time behind a press of theirs a slow page has not answered yet.
  */
 import type { Adapter } from '../adapters/types';
 import { isOwnRecord, settle, type SettleOptions } from '../dom/settle';
@@ -26,7 +32,9 @@ export type TransitionOutcome =
   | { kind: 'changed'; signature: string }
   | { kind: 'unchanged' }
   | { kind: 'timed-out'; signature: string }
-  | { kind: 'aborted' };
+  | { kind: 'aborted' }
+  /** 2026-12-10 (wave 2, workday FX3): a quiet look found the step as it was, and `recheck` said yes. */
+  | { kind: 'recheck' };
 
 /** What the wait needs. */
 export interface TransitionWatch {
@@ -45,6 +53,13 @@ export interface TransitionWatch {
   /** Watch the person's trusted click on the step's Next: a look after it that finds the step unchanged ends the wait. */
   watchNext: boolean;
   settle?: Pick<SettleOptions, 'quietMs' | 'capMs' | 'optionsCapMs'>;
+  /** 2026-12-10 (wave 2, workday FX3): asked at each quiet look that finds the step as it was (and no click of the
+   *  person's to answer): true ends the wait ('recheck'). Read synchronously; never awaited. 2026-12-10 (wave 2 F3):
+   *  never once the person's own Next was heard in the wait. */
+  recheck?(): boolean;
+  /** 2026-12-10 (wave 2 F3): handed, as the wait starts, a function that asks for a look now (a look already under way
+   *  looks once more after it); it does nothing once the wait ended. */
+  lookNow?(look: () => void): void;
 }
 
 /** Waits for the step to change (module header). */
@@ -60,6 +75,8 @@ export function awaitTransition(watch: TransitionWatch): Promise<TransitionOutco
     let again = false;
     /** A trusted click on Next since the last look began. */
     let nextClicked = false;
+    /** 2026-12-10 (wave 2 F3): the person's own Next was heard in this wait: `recheck` is never asked from then on. */
+    let personPressed = false;
 
     const finish = (outcome: TransitionOutcome) => {
       if (finished) return;
@@ -90,6 +107,7 @@ export function awaitTransition(watch: TransitionWatch): Promise<TransitionOutco
         const now = watch.signature();
         if (now !== watch.from) finish({ kind: 'changed', signature: now });
         else if (clicked) finish({ kind: 'unchanged' });
+        else if (!personPressed && watch.recheck?.() === true) finish({ kind: 'recheck' });
       } finally {
         looking = false;
         if (again && !finished) {
@@ -124,12 +142,14 @@ export function awaitTransition(watch: TransitionWatch): Promise<TransitionOutco
         const target = event.composedPath()[0];
         if (next === null || !(target instanceof view.Node) || !next.contains(target)) return;
         nextClicked = true;
+        personPressed = true;
         void look();
       }, { capture: true, signal: stop });
     }
     const cancelCap = watch.capMs === null ? () => undefined
       : startDeadline(watch.capMs, () => finish({ kind: 'timed-out', signature: watch.signature() }), stop);
     signal.addEventListener('abort', () => finish({ kind: 'aborted' }), { once: true, signal: own.signal });
+    watch.lookNow?.(() => void look());
     void look();
   });
 }

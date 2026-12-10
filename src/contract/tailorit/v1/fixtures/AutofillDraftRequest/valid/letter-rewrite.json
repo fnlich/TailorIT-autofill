@@ -1,0 +1,16 @@
+{
+  "questions": [
+    {
+      "key": "lever|main|cover-letter|none|0",
+      "question": "Cover letter",
+      "maxLength": null,
+      "currentAnswer": "I am applying for the Senior Software Engineer role at Northwind Traders.\n\nAt my last company I scaled the ordering service to three times its traffic, and I would bring that work to your platform.\n\nI would welcome the chance to talk.",
+      "length": "letter"
+    }
+  ],
+  "jobText": "Northwind Traders is hiring a Senior Software Engineer to build the services behind our ordering platform.",
+  "company": "Northwind Traders",
+  "jobTitle": "Senior Software Engineer",
+  "resumeId": null,
+  "canaries": []
+}

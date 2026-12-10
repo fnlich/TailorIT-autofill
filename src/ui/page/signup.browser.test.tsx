@@ -158,9 +158,10 @@ describe('Sign-up Information’s fields (jr6)', () => {
     worker.script.auth = authStatus({ signUp: 'not-set' });
     const root = await mount(<Options platform={worker.platform} />);
     await settle();
-    // 2026-12-06: the page holds the connection and this card alone.
+    // 2026-12-06: the page holds the connection and this card alone; 2026-12-09 (the owner's D8): and, connected, Submit
+    // and Sign-in after it, whose Sign-in Auto needs the password saved here.
     const cards = [...root.querySelectorAll<HTMLElement>('[data-card]')].map((card) => card.dataset.card);
-    expect(cards).toEqual(['connection', 'signup']);
+    expect(cards).toEqual(['connection', 'signup', 'modes']);
     const card = root.querySelector<HTMLElement>('[data-card="signup"]')!;
     expect(card.id).toBe('settings-signup');
     expect(card.querySelector('.tia-card__title')?.textContent).toBe(WORDS.heading);

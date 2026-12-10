@@ -143,6 +143,11 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   'education.high-school': (category) => category === 'education.highSchool',
   'resume.upload-method': (category) => category === 'application.resumeMethod',
   // jr6 RULES end
+  // 2026-12-09 (D1, D6: resolver/pay.ts): each fills its own pay part.
+  'salary.fit': (category) => category === 'salary.expected',
+  'salary.currency-from-posting': (category) => category === 'salary.currency',
+  'salary.currency-from-country': (category) => category === 'salary.currency',
+  'salary.period-default': (category) => category === 'salary.period',
 };
 
 /** s2 core-gh: the yes/no legal questions a text box may ask (legal.yes-no-text), and the texts composed from the
@@ -303,7 +308,11 @@ export function checkProvenance(write: PlannedWrite, spec: FieldSpec, category: 
 /** The rules each class's values may come from, besides `profile` and `saved` where the class allows those. */
 const CLASS_RULES: Readonly<Record<PolicyClass, readonly RuleId[] | 'any'>> = {
   profile: 'any',
-  sensitive: ['guard.revert'],
+  // 2026-12-09 (D6): a pay currency from the job's posted pay or a country, and a pay basis from the posting's period,
+  // else Annually (each its own category's only: RULE_SCOPES). Wave 2 (D1, the lead's L1): an expected pay fitted to
+  // the posting with no expected salary in the profile (the posted minimum, or the bound an AI's band passed).
+  sensitive: ['guard.revert', 'salary.currency-from-posting', 'salary.currency-from-country', 'salary.period-default',
+    'salary.fit'],
   legal: ['legal.decline', 'guard.revert'],
   eeo: ['eeo.decline', 'eeo.decline-default', 'eeo.not-offered', 'guard.revert'],
   consent: ['consent.preapproved', 'consent.signature-preapproved', 'consent.required', 'consent.no-ai-attestation',

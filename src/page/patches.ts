@@ -6,12 +6,21 @@
  * (dom/patch-protocol.ts) and patch nothing until a write asks:
  * - dialogs.hold / dialogs.release: the page's alert and confirm held through one write (page/dialogs.ts);
  *   dialogs.hold-alerts: its alert alone, through a wait (v5 p2-fill review, security 4);
- * - picker.arm / picker.disarm: the page's own file picker armed for one press of a résumé control (page/picker.ts).
+ * - picker.arm / picker.disarm: the page's own file picker armed for one press of a résumé control (page/picker.ts);
+ * - 2026-12-09 (D2; the owner: "every element filled and the application completed end to end with no human, in every
+ *   case, including background tabs and unfocused windows"), focus.emulate / focus.release: the page's focus emulated
+ *   for the page's own focus() and blur() calls (react-select's input, focused on our mousedown) while a run writes in a
+ *   page that has no focus (a background tab, an unfocused window: dom/patch-protocol.ts focusEmulation), each
+ *   focus.emulate keeping it FOCUS_EMULATE_MS at most, so one the isolated world never ends (its document gone, the
+ *   extension updated) ends by itself.
  * A second run of the bundle in the same document finds the first listener answering and adds none (a command the
  * page itself answered is no install of ours: the patches are then simply not there, and every write goes on without
  * them). It holds no data and adds no global: the page's world is the page's.
  */
-import { encodePatchAnswer, parsePatchCommand, PATCH_COMMAND, PATCH_RESULT, type PatchAnswer } from '../dom/patch-protocol';
+import {
+  encodePatchAnswer, FOCUS_EMULATE_MS, focusEmulation, parsePatchCommand, PATCH_COMMAND, PATCH_RESULT, type FocusEmulation,
+  type PatchAnswer,
+} from '../dom/patch-protocol';
 import { dialogHold, type DialogHold } from './dialogs';
 import { pickerArm, type PickerArm } from './picker';
 
@@ -31,6 +40,14 @@ export function installPatches(doc: Document): () => void {
 
   let dialogs: DialogHold | null = null;
   let picker: PickerArm | null = null;
+  // 2026-12-09 (D2): the page's focus emulation, and when it ends by itself.
+  let focus: FocusEmulation | null = null;
+  let focusEnds: number | null = null;
+  const endFocus = (): void => {
+    if (focusEnds !== null) view.clearTimeout(focusEnds);
+    focusEnds = null;
+    if (focus?.armed === true) focus.release();
+  };
   const listener = (event: Event): void => {
     // The element itself, inside an open shadow root too.
     const target = event.composedPath()[0] as Element | undefined;
@@ -55,6 +72,18 @@ export function installPatches(doc: Document): () => void {
           picker ??= pickerArm(doc, view);
           outcome = picker.arm(target) ? { ok: true, reason: 'ok' } : { ok: false, reason: 'failed' };
           break;
+        // 2026-12-09 (D2): armed (or kept armed) FOCUS_EMULATE_MS more; ended at once.
+        case 'focus.emulate':
+          focus ??= focusEmulation(view);
+          if (!focus.armed) focus.arm();
+          if (focusEnds !== null) view.clearTimeout(focusEnds);
+          focusEnds = view.setTimeout(endFocus, FOCUS_EMULATE_MS);
+          outcome = { ok: true, reason: 'ok' };
+          break;
+        case 'focus.release':
+          endFocus();
+          outcome = { ok: true, reason: 'ok' };
+          break;
         default:
           picker?.disarm();
           outcome = { ok: true, reason: 'ok' };
@@ -70,5 +99,6 @@ export function installPatches(doc: Document): () => void {
     doc.removeEventListener(PATCH_COMMAND, listener, true);
     picker?.disarm();
     dialogs?.clear();
+    endFocus();
   };
 }

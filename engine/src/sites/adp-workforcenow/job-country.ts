@@ -1,6 +1,16 @@
 import { getCountryByIso2 } from "../../core/phone-country-code/index";
+import { FIELD_TYPE } from "../../constants/core-enums";
+import { SALARY_CURRENCY_LABEL_REGEX } from "../../constants/sites/adp-workforcenow";
+/** A salary block's currency list, "<title> - Select currency type" (salary.ts getAdpSalaryControls; "[<id>]" after it
+ *  where two blocks share a title). */
+function isAdpSalaryCurrencyRule(rule) {
+  return rule.type === FIELD_TYPE.SELECT && SALARY_CURRENCY_LABEL_REGEX.test(String(rule.label ?? "").trim());
+}
+// 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"; the owner: "currency type is not applied automatically on
+// adp ... fix it too"): a salary block's currency is told the requisition's posted country too, as the work
+// authorization questions are, so the worker chooses its currency where TailorIT knows none of the posting's.
 export function needsAdpJobCountry(rule) {
-  return /\b(?:work|employment)\b/i.test(rule.label) && /\b(?:authorized|authorised|eligible|permitted|authorization|authorisation)\b/i.test(rule.label) && /\b(?:this country|country where|country in which|country to which|country (?:that )?you are applying|job country)\b/i.test(rule.label);
+  return isAdpSalaryCurrencyRule(rule) || /\b(?:work|employment)\b/i.test(rule.label) && /\b(?:authorized|authorised|eligible|permitted|authorization|authorisation)\b/i.test(rule.label) && /\b(?:this country|country where|country in which|country to which|country (?:that )?you are applying|job country)\b/i.test(rule.label);
 }
 function normalizeIso2CountryCode(countryCode) {
   return typeof countryCode === "string" && /^[a-z]{2}$/i.test(countryCode.trim()) && getCountryByIso2(countryCode)?.iso2.toUpperCase() || "";

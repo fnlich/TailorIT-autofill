@@ -325,10 +325,20 @@ const OTHER_PERSON_SECTION = /\b(?:references?|referees?|referrers?|referrals?|e
  *  Phone", "Manager name"), by its own label. */
 const SUPERVISOR_FIELD = /^(?:(?:your|immediate|direct|reporting)\s+)?(?:supervisor|manager)s?(?:\s+(?:name|first\s+name|last\s+name|phone|telephone|phone\s+number|e\s?mail|title|contact|number))*$/;
 
+/** 2026-12-09 (D12: 'a company name such as "Guardian Industries" never reads as a legal guardian'; Infor's Pinpoint
+ *  questions list Koch's affiliates "(ex. Georgia-Pacific, …, Guardian Industries, …)"): "Guardian" written as a name's
+ *  first word, before a capitalised word that is no guardian's detail ("Guardian Industries", "Guardian Life"), as the
+ *  page wrote it. "Legal guardian", "Parent/Guardian", "Guardian Name", "Guardian Email" and a "Guardian" alone stay
+ *  another person. Global: what plan/answers.ts and otherPersonNamedBy take out before they read a text. */
+export const GUARDIAN_COMPANY = /\bGuardian(?=\s+(?!(?:Names?|E-?mails?|Phones?|Contacts?|Information|Details|Consent|Signatures?|Relationship|Address|First|Last|Full)\b)[A-Z][a-z])/g;
+
 /** Which source names another person: the label (or the section), else the name and id attributes; null for none. */
 function otherPersonNamedBy(spec: FieldSpec, label: string): RuleClassifier | null {
   const section = spec.section.id.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
-  if (OTHER_PERSON_LABEL.test(label) || OTHER_PERSON_SECTION.test(section)) return 'label-rule';
+  // D12: a company named Guardian is no guardian.
+  const unnamed = spec.label.replace(GUARDIAN_COMPANY, ' ');
+  const read = unnamed === spec.label ? label : ruleText(normalize(unnamed, 'label').key);
+  if (OTHER_PERSON_LABEL.test(read) || OTHER_PERSON_SECTION.test(section)) return 'label-rule';
   return OTHER_PERSON_ID.test(nameIdText(spec.nameAttr, spec.idAttr)) ? 'name-id' : null;
 }
 
@@ -485,6 +495,42 @@ function selfIdSignature(spec: FieldSpec, label: string, context: LabelContext):
   return hit?.category === 'consent.signature' ? hit : null;
 }
 
+/** 2026-12-09 (D5, the adp-esign study's FX6: ADP's "Please type your full name." drawn under its "Yes, I agree to sign
+ *  electronically." box, Hirebridge's "Type Your Full Name Here", ADP Recruiting's "Please type your full legal name as
+ *  it is listed in the document above"): a box asking for the person's name typed, and nothing else. Alone it is no
+ *  signature (it stays the name box it is). */
+const TYPE_YOUR_NAME = /^(?:please\s+)?(?:type|enter|write|print)\s+(?:in\s+)?your\s+(?:full\s+)?(?:legal\s+)?name(?:\s+here)?(?:\s+as\s+(?:it\s+)?(?:is\s+)?(?:listed|shown|written|appears)\b.*)?$/;
+/** D5: what makes such a box a signature beside it: a signature or an e-signature, signing electronically, an
+ *  attestation. */
+export const SIGNATURE_CONTEXT = /\bsignatures?\b|\besignatures?\b|\be\s?sign\w*|\bsign(?:ed|ing)?\s+(?:\w+\s+){0,3}?electronically\b|\belectronically\s+sign\w*|\battest\w*/;
+
+/** D5: the signature a "type your full name" box is, by the label rules read as one, on a kind a signature takes; null
+ *  for any other label or kind. */
+function typedNameHit(spec: FieldSpec, label: string, context: LabelContext): LabelRuleHit | null {
+  if (!TYPE_YOUR_NAME.test(label) || !kindAllowed('consent.signature', spec.kind)) return null;
+  const hit = matchLabelRules(`${label} signature`, sectionKindOf(spec.section.id), spec.kind, context);
+  return hit?.category === 'consent.signature' && hit.needsUser === undefined ? hit : null;
+}
+
+/** D5: "type your full name" next to a signature or an attestation is the signature typed, on any platform: by its
+ *  section's own words ("Self Attestation is required.", "Electronic Signature") or its help text. */
+function typedNameSignature(spec: FieldSpec, label: string, context: LabelContext): LabelRuleHit | null {
+  const section = spec.section.id.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  if (!SIGNATURE_CONTEXT.test(section) && !SIGNATURE_CONTEXT.test(normalizeLabel(spec.description))) return null;
+  return typedNameHit(spec, label, context);
+}
+
+/** D5 (plan/frame.ts nameBesideSignature): a "type your full name" box as the signature it is beside a field that
+ *  names a signature or an attestation in its section (ADP's name box drawn under its agreement box), as the rules
+ *  classify it; null for any other box. */
+export function typedNameAsSignature(spec: FieldSpec): RuleClassification | null {
+  const normalized = normalize(spec.label, 'label');
+  const context: LabelContext = { qualifiers: normalized.qualifiers.map((q) => q.tokens.join(' ')).join(' '),
+    rawLabel: spec.label };
+  const hit = typedNameHit(spec, ruleText(normalized.key), context);
+  return hit === null ? null : combine([labelVote(hit, 'label')]);
+}
+
 /**
  * What the deterministic rules say `spec` is: the autocomplete, name/id and label votes combined (§8.1), each checked
  * against the field's kind (CATEGORY_KINDS), so a mismatch is no vote. A field about another person keeps none of the
@@ -509,7 +555,8 @@ export function classifyByRules(spec: FieldSpec): RuleClassification | null {
   // other source (the "999-99-9999" placeholder reads as a phone's mask).
   const nationalId = nationalIdHit(label, spec.label, spec.constraints.pattern, nameIdText(spec.nameAttr, spec.idAttr));
   if (nationalId !== null) return combine([labelVote(nationalId, 'label')]);
-  const signed = selfIdSignature(spec, label, context); // jr7 FIX-content D-5
+  const signed = selfIdSignature(spec, label, context) // jr7 FIX-content D-5
+    ?? typedNameSignature(spec, label, context); // 2026-12-09 (D5)
   if (signed !== null) return combine([labelVote(signed, 'label')]);
   // jr7 RULES-7 (ICIMS7-06): a list read whole of a Yes and a No.
   if (offersOnlyYesNo(spec)) context.yesNoOptions = true;

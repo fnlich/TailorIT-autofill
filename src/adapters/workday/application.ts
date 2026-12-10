@@ -259,6 +259,39 @@ export function isFinalStep(doc: Document): 'final' | 'not-final' | 'unknown' {
   return footerButtonOf(step.flow, cache) !== null ? 'not-final' : 'unknown';
 }
 
+/** The bar's name for the account view's step, step 1 of an Apply Manually flow (fixtures/workday/jr6-brookfield-sign-in
+ *  .html, jr7-workday2-create-account.html: "current step 1 of 8" "Create Account/Sign In"). */
+const ACCOUNT_STEP_NAME = /\b(?:create\s+account|sign\s*in)\b/i;
+
+/**
+ * 2026-12-10 (wave 2, workday FX2; the owner: "sometimes myworkday", the next step not filled by itself after a page
+ * turn): whether the step a person sees is drawn for filling (Adapter.stepReady), as the reference waited before its
+ * filler started (engine/src/sites/myworkday/operations.ts isMyWorkdayFormReadyForAutofill, engine/src/core/pagenation.ts
+ * isMyWorkdayAutofillPageReady). Workday draws each step in place after its Save and Continue, a sign-in, an account's
+ * creation or the resume's parse: for a moment no step page shows (or two), a loading panel or a skeleton stands where
+ * the questions go (fixtures/workday/jr6-brookfield-voluntary-disclosures.html), or the bar still names the account's
+ * step over the next step's page; a fill started then was its filler's for the step before (its own check then ended it).
+ * Drawn: one step page under a bar with one active step that is not the account's, no busy sign (isBusy), and the page's
+ * questions there ([data-automation-id^=formField-]), or My Experience and Review (their sections drawn before their
+ * blocks); Self Identify once its disability boxes show (the reference's own rule). The account view, and a page with
+ * no flow, are drawn: nothing there is the step's to wait for (the run's wall and its own pauses read them). Page markup
+ * only, never a value.
+ */
+export function stepReady(doc: Document): boolean {
+  const cache = newScanCache();
+  const step = stepOf(doc, cache);
+  if (step === null) return true;
+  if (step.page === null) return step.account !== null;
+  if (step.progress === null || ACCOUNT_STEP_NAME.test(step.progress.name) || isBusy(doc)) return false;
+  const page = step.page.el;
+  if (step.page.id === 'applyFlowSelfIdentifyPage') {
+    return page.querySelector('[data-automation-id="formField-disabilityStatus"] input[type="checkbox"], '
+      + '[data-automation-id="formField-disabilityStatus"] input[type="radio"]') !== null;
+  }
+  return step.page.id === 'applyFlowMyExpPage' || step.page.id === REVIEW_PAGE
+    || page.querySelector('[data-automation-id^="formField-"]') !== null;
+}
+
 /** The placeholder each part of Workday's date input shows while empty (fixtures/workday/resolvetech-my-experience.html:
  *  <div ... data-automation-id="dateSectionMonth-display">MM</div> over <input role="spinbutton" aria-label="Month" ...
  *  aria-required="true" ... data-automation-id="dateSectionMonth-input" value="">; "YYYY", and Self Identify's "DD"),

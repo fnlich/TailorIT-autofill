@@ -14,6 +14,13 @@
  * it to stop and ends the run stopped, with nothing filled again after it.
  * The engine is the fake worker's stand-in (content.testkit.ts `engine`): engine/fill runs a function that writes the
  * page as a filler would. The reference's own page watch (Workday's, SmartRecruiters') is engine-nav.browser.test.ts's.
+ * 2026-12-10 (wave 2; the owner's "sometimes myworkday": the next step not filled by itself after a page turn):
+ * - (workday FX7) the step a filler leaves is the step filled only where the adapter says its filler moves the page
+ *   itself (quirks.engineMovesSteps: UltiPro); elsewhere (Workday) a step the page turned to meanwhile is filled;
+ * - (workday FX1) a filler that ended its own fill ('moved': Workday's own step check) is followed to the step the page
+ *   shows; a stop asked of the filler ('stopped') still ends the run at once, the person's Cancel the worker told the
+ *   filler before the frame heard it among them;
+ * - (workday FX8) a frame whose filler still ends an earlier step's fill ('busy') is asked again.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '../core/types/settings';
@@ -34,14 +41,16 @@ const PAGE = `<!doctype html><html><body><main>
   </form>
 </main></body></html>`;
 
-/** The page's step is its form's state, as UltiPro's adapter reads its application and its resume review. */
-function adapterOf(errors: () => Element[] = () => []): Adapter {
+/** The page's step is its form's state, as UltiPro's adapter reads its application and its resume review (2026-12-10:
+ *  `quirks`, UltiPro's engineMovesSteps where a test's filler moves the page itself). */
+function adapterOf(errors: () => Element[] = () => [], quirks?: Adapter['quirks']): Adapter {
   return {
     ...genericAdapter,
     stepSignature: (doc: Document) => ({ anchors: [`state:${doc.getElementById('app')?.getAttribute('data-state') ?? ''}`] }),
     nextButton: (root: Element) => root.querySelector<HTMLElement>('#next'),
     isFinalStep: () => 'not-final',
     errors: (root: Element) => [...(genericAdapter.errors?.(root) ?? []), ...errors().map((el) => ({ el }))],
+    ...(quirks === undefined ? {} : { quirks }),
   } as Adapter;
 }
 
@@ -86,7 +95,8 @@ describe('a step the engine fills is filled once', () => {
       doc.getElementById('title')!.textContent = 'Your application';
       write(doc, 'first', 'Alex');
       write(doc, 'city', 'Austin');
-    }, adapterOf());
+      // 2026-12-10 (workday FX7): an adapter whose filler moves the page itself says so (UltiPro's quirk).
+    }, adapterOf(undefined, { engineMovesSteps: true }));
     // Auto-advance off: the run rests on the step the filler left, for the person's Next.
     expect(end).toBe('waiting');
     expect(fills()).toBe(1);
@@ -211,4 +221,142 @@ describe('a step the engine fills is filled once', () => {
       expect(worker.of('run/begin')).toHaveLength(1);
       expect((fixture.doc.getElementById('first') as HTMLInputElement).value).toBe('Alex');
     });
+
+  it('stops at once at the person\'s Cancel the worker told the filler before the frame heard it (2026-12-10): nothing '
+    + 'filled after it', async () => {
+    const fixture = await loadFixture(document, PAGE);
+    let fills = 0;
+    let polls = 0;
+    const worker = createFakeWorker({ engine: {
+      fill: () => {
+        fills += 1;
+        write(fixture.doc, 'first', 'Alex');
+      },
+      // The panel's Cancel (panel.ts): the worker tells the filler first, so its end reads 'stopped' though this run
+      // asked nothing, before run/cancel reaches the frame (it never does here).
+      poll: () => ((polls += 1) > 2 ? 'stopped' : 'filling'),
+    } });
+    const runtime = await startContentRuntime(worker.platform, fixture.doc, {
+      href: () => trapUrl('engine-once'), isTop: true, settle: { quietMs: 60 }, engine: { pollMs: 20 },
+      adapters: () => [adapterOf()],
+    });
+    runtimes.push(runtime);
+    expect(await runtime.fill({ dryRun: false })).toBe('stopped');
+    expect(worker.runStates.at(-1)!.status).toBe('stopped');
+    // Nothing of TailorIT's own fill (the owner's D9) ran after it: City, which the profile answers, stays empty.
+    expect(worker.of('plan/request')).toHaveLength(0);
+    expect((fixture.doc.getElementById('city') as HTMLInputElement).value).toBe('');
+    await deadline(600);
+    expect(fills).toBe(1);
+    expect(worker.of('engine/fill')).toHaveLength(1);
+    expect(worker.of('run/begin')).toHaveLength(1);
+  });
+
+  it('fills the step the page turned to right after its fill, where the filler never moves the page itself (2026-12-10, '
+    + 'workday FX7)', async () => {
+    const { worker, end, fills } = await fillWith((doc) => {
+      // Workday: the filler fills its step, and the page shows the next one by the time the run reads it (a late Save
+      // and Continue, the person's Next).
+      write(doc, 'first', 'Alex');
+      write(doc, 'city', 'Austin');
+      doc.getElementById('app')!.setAttribute('data-state', 'application');
+    }, adapterOf());
+    expect(end).toBe('waiting');
+    // The step the page turned to is filled as the step it is, the one before remembered under its own signature.
+    expect(fills()).toBe(2);
+    const steps = worker.of('engine/fill').map((message) => message.step);
+    expect(steps).toHaveLength(2);
+    expect(steps[0]).toMatch(/^[a-f0-9]{16}$/);
+    expect(steps[1]).toMatch(/^[a-f0-9]{16}$/);
+    expect(steps[1]).not.toBe(steps[0]);
+    const stored = worker.runStates.at(-1)!;
+    expect(stored.status).toBe('wait-transition');
+    expect(stored.stepSignature).toBe(steps[1]);
+    expect(Object.values(stored.stepAttempts)).toEqual([1, 1]);
+  });
+
+  it('follows the step the page shows when the filler ended its own fill (\'moved\': Workday\'s own step check), never '
+    + 'reading it as a Stop (2026-12-10, workday FX1)', async () => {
+    const fixture = await loadFixture(document, PAGE);
+    let fills = 0;
+    let polls = 0;
+    const worker = createFakeWorker({ engine: {
+      fill: () => {
+        fills += 1;
+        write(fixture.doc, 'first', 'Alex');
+      },
+      poll: () => {
+        if (fills > 1) return 'done';
+        if ((polls += 1) < 2) return 'filling';
+        // Workday's bar shows the next step mid-fill: the filler's own check ends its fill, nobody asking.
+        fixture.doc.getElementById('app')!.setAttribute('data-state', 'application');
+        return 'moved';
+      },
+    } });
+    const runtime = await startContentRuntime(worker.platform, fixture.doc, {
+      href: () => trapUrl('engine-once'), isTop: true, settle: { quietMs: 60 }, engine: { pollMs: 20 },
+      adapters: () => [adapterOf()],
+    });
+    runtimes.push(runtime);
+    expect(await runtime.fill({ dryRun: false })).toBe('waiting');
+    expect(worker.runStates.some((state) => state.status === 'stopped')).toBe(false);
+    // The next step is filled, by the filler, under its own signature.
+    expect(fills).toBe(2);
+    const steps = worker.of('engine/fill').map((message) => message.step);
+    expect(new Set(steps).size).toBe(2);
+    expect(worker.runStates.at(-1)!.stepSignature).toBe(steps[1]);
+  });
+
+  it('judges the step as it stands when the filler ended its own fill with no other step shown, never a Stop '
+    + '(2026-12-10, workday FX1)', async () => {
+    const fixture = await loadFixture(document, PAGE);
+    let fills = 0;
+    const worker = createFakeWorker({ engine: {
+      fill: () => {
+        fills += 1;
+        write(fixture.doc, 'first', 'Alex');
+        write(fixture.doc, 'city', 'Austin');
+      },
+      poll: () => 'moved',
+    } });
+    const runtime = await startContentRuntime(worker.platform, fixture.doc, {
+      href: () => trapUrl('engine-once'), isTop: true, settle: { quietMs: 60 }, engine: { pollMs: 20 },
+      adapters: () => [adapterOf()],
+    });
+    runtimes.push(runtime);
+    expect(await runtime.fill({ dryRun: false })).toBe('waiting');
+    expect(fills).toBe(1);
+    expect(worker.runStates.at(-1)!.status).toBe('wait-transition');
+    expect(worker.reports.at(-1)!.fields.find((row) => row.label === 'First name')).toMatchObject({ status: 'filled' });
+  });
+
+  it('asks again while the frame\'s filler still ends an earlier step\'s fill (\'busy\'), never reading that fill as '
+    + 'this step\'s (2026-12-10, workday FX8)', async () => {
+    const fixture = await loadFixture(document, PAGE);
+    let asks = 0;
+    let fills = 0;
+    const worker = createFakeWorker({ engine: {
+      fill: () => {
+        asks += 1;
+        if (asks < 3) return 'busy';
+        fills += 1;
+        write(fixture.doc, 'first', 'Alex');
+        write(fixture.doc, 'city', 'Austin');
+        return undefined;
+      },
+    } });
+    const runtime = await startContentRuntime(worker.platform, fixture.doc, {
+      href: () => trapUrl('engine-once'), isTop: true, settle: { quietMs: 60 }, engine: { pollMs: 20 },
+      adapters: () => [adapterOf()],
+    });
+    runtimes.push(runtime);
+    expect(await runtime.fill({ dryRun: false })).toBe('waiting');
+    expect(fills).toBe(1);
+    const asked = worker.of('engine/fill').map((message) => message.step);
+    expect(asked).toHaveLength(3);
+    expect(new Set(asked).size).toBe(1);
+    // The filler filled the step: TailorIT's own fill had nothing left to write.
+    expect(worker.of('plan/request')).toHaveLength(0);
+    expect((fixture.doc.getElementById('city') as HTMLInputElement).value).toBe('Austin');
+  });
 });

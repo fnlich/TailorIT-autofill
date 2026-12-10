@@ -175,9 +175,31 @@ describe('ICIMS7-V3: arc-onesolutions’ Desired Salary parts', () => {
     expect(written(fieldOf(output, frame).write)).toBe('Yr.');
     expect(written(fieldOf(planOf(specs, { profile: hourly }), frame).write)).toBe('Hr.');
   });
-  it('never asks the AI for the period, and never chooses Wk. or Da.', () => {
-    expect(planned(specs, frame).write).toBeUndefined();
-    expect(asked(specs).answers).not.toContain(frame.key);
+  // 2026-12-09 (D6: "the profile's period, else the posting's, else Annually; the amount is written in that basis").
+  it('takes Yr. without the profile’s pay, the posting’s period where it names one, and never asks the AI for it',
+    () => {
+      expect(planned(specs, frame).write).toMatchObject({ value: { cleanLabel: 'Yr.' },
+        origin: { provenance: 'rule', ruleId: 'salary.period-default' } });
+      expect(asked(specs).answers).not.toContain(frame.key);
+      const weekly = { pay: { min: 900, max: 1100, currency: 'USD', period: 'week' as const } };
+      expect(written(planned(specs, frame, { posting: weekly }).write)).toBe('Wk.');
+      // With the profile's pay its own period wins, and the amount is written in it.
+      const output = planOf(specs, { profile: hourly, posting: weekly });
+      expect(written(fieldOf(output, frame).write)).toBe('Hr.');
+      expect(written(fieldOf(output, amount).write)).toBe('70');
+    });
+  it('writes a monthly figure in the period the time frame takes (D1: 12 months a year)', () => {
+    const monthly: Profile = { ...golden, preferences: { ...golden.preferences,
+      expectedSalary: { kind: 'value', value: { min: 9_000, currency: 'USD', period: 'month' } } } };
+    const output = planOf(specs, { profile: monthly });
+    expect(written(fieldOf(output, frame).write)).toBe('Mo.');
+    expect(written(fieldOf(output, amount).write)).toBe('9000');
+    // A time frame that offers no month takes Annually, and the amount is written per year.
+    const yearsOnly = specOf('Desired Salary time frame', 'select', { optionLabels: ['Hr.', 'Yr.'], required: true,
+      platform: 'icims', ordinal: 2 });
+    const yearly = planOf(inOrder([currency, amount, yearsOnly]), { profile: monthly });
+    expect(written(fieldOf(yearly, yearsOnly).write)).toBe('Yr.');
+    expect(written(fieldOf(yearly, amount).write)).toBe('108000');
   });
 });
 

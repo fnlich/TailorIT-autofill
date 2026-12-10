@@ -52,6 +52,25 @@
  *    with what this one carries (RunCarry): the value hasher, each step's loop books, and the CAPTCHA the person was
  *    handed at a CAPTCHA pause, which does not pause that step again (X-S4). Cancel at a pause stops it for good
  *    (USER_STOPPED, stored and reported: C-S6).
+ * 2026-12-10 (wave 2; the owner's D9 and D10, the investigation's workday FX1-FX8): a step the autofill engine fills
+ *    (engineFillStep) waits for the adapter's stepReady first (also at the first scan of a run that goes on), follows a
+ *    fill its filler ended itself ('moved') to the step the page shows, ends at once at a stop asked of the filler (the
+ *    person's Cancel, which the worker tells the filler first), and is finished by TailorIT's own fill of what it left
+ *    empty (engineGapFill); errors on its fields still empty are fixable (5, 6). After the run's Next such a step (or an
+ *    adapter's quirks.pressNextAgain) waits ENGINE_TRANSITION_CAP_MS (capFor while hidden) and gets Next once more where
+ *    it stayed with no error; a rest after a refusal a quiet moment may clear is read again (RECHECK: armRechecks) (8).
+ * 2026-12-10 (wave 2 F3; the owner's D5 and D10, the lead's L4, the investigations' pinpoint FX9 and FX11, adp-esign
+ *    FX5): such a rest is also looked at again after each growing wait (RECHECK_WAITS_MS), its step's counts read as its
+ *    rows stand then (a required field the page or the person answered since: lastFillNow), an unknown last step among
+ *    them (RunContext.retryUnknown, then review as before), a press the page did not move on from watched for a slow page;
+ *    once its re-reads are over the page's toast says why Next is the person's (NextHold, the 'next-held' notice). The
+ *    person's committed answer at rest (a change, a click) and the account section typed at rest read the step again,
+ *    and Next is pressed where nothing holds it (D10: answerAtRest), never while they type in a box (typingNow) nor
+ *    behind their own press of Next (transition.ts). Their own tick of a box at rest that draws a required name box gets
+ *    it typed once with the signature the plan names (D5: signatureAfterTick, signRevealed).
+ * 2026-12-10 (wave 2 F4; the owner's D2, background tabs and unfocused windows): a step's fill (fillStep: the engine's
+ *    step, TailorIT's fill of what it left, the run's own loop) holds the page's focus emulation while it writes
+ *    (dom/focus-emulation.ts holdPageFocus), given back when it ends; never in a dry run.
  * Auto-advance is the run/begin answer's, then each settings/changed the worker pushes (settingsChanged: C-S2).
  *
  * v3 Phase 4 (docs/SPEC-AMENDMENTS.md §12 Decision 6): Next and Submit pressed for the person (press.ts).
@@ -168,10 +187,11 @@ import { settleRow } from '../core/plan/settle';
 import type { RepeatableAnswer } from '../core/steps/blocks';
 import { isBlockEmpty } from '../core/steps/repeatable';
 import {
-  createRunState, MAX_IDLE_TRANSITIONS, reduceRun, repeatableCounterKey, TRANSITION_CAP_MS, type ReviewCause,
-  type RunContext, type RunEffect, type RunEvent, type StepFacts, type StepNotice, type SubmitSkipRules,
+  type AdvanceRefusal, autoAdvanceVerdict, createRunState, MAX_IDLE_TRANSITIONS, reduceRun, repeatableCounterKey,
+  TRANSITION_CAP_MS, type ReviewCause, type RunContext, type RunEffect, type RunEvent, type StepFacts, type StepNotice,
+  type SubmitSkipRules,
 } from '../core/steps/machine';
-import { stepSignature } from '../core/steps/signature';
+import { isStepSignature, stepSignature } from '../core/steps/signature';
 import { fieldKey, labelSlug, OPTION_SET_NONE, sectionKey } from '../core/text/keys';
 import type { BaseKey, CurrentValue, FieldKey, FieldSpec } from '../core/types/field';
 import type { Platform } from '../core/enums';
@@ -179,7 +199,7 @@ import type { FillResult, PlannedWrite, ReasonCode } from '../core/types/fill';
 import type { ValueMac } from '../core/types/loop';
 import { MAX_REPEATABLE_BLOCKS, MAX_RUN_STATE_DRAFTS, type RepeatableKind, type RunState, type RunStatus }
   from '../core/types/run';
-import { accountLeft } from '../dom/account-section';
+import { accountLeft, accountRowsIn } from '../dom/account-section';
 import { signInContainerOf, signInFormOf } from '../dom/sign-in-form';
 import { clickIfAllowed } from '../dom/fillers';
 import { policyClassOf } from '../core/resolver/categories';
@@ -191,12 +211,14 @@ import { rawScan, type RawPassage } from '../dom/raw-scan';
 import { isUsableOption } from '../dom/option-hash';
 import { newScanCache } from '../dom/scan-cache';
 import { scan, toFieldSpec } from '../dom/scan';
-import { settle } from '../dom/settle';
+import { busySigns, isOwnRecord, settle } from '../dom/settle';
 import { deadline, monotonicNow, startDeadline } from '../dom/time';
+import { holdPageFocus } from '../dom/focus-emulation'; // 2026-12-10 (wave 2 F4; D2)
+import { pagePatchesSettled } from './page-patches'; // 2026-12-10 (wave 2 F4; D2)
 import type { FieldTarget, ScannedField, ScanResult, WidgetReading } from '../dom/types';
 import { visibleText, visibleTextWithout } from '../dom/visible-text';
 import { openEditors } from '../dom/fillers/editor-opener';
-import { TEXT_CAP_LABEL } from '../dom/thresholds';
+import { capFor, TEXT_CAP_LABEL } from '../dom/thresholds';
 import { isEditingHost } from '../dom/kinds';
 import { editableHidesText } from '../dom/values';
 import type { HeldDialogs } from '../dom/patch-protocol';
@@ -229,7 +251,8 @@ import {
 import { postingNamesOf } from './job-relay';
 import { chainFactsOf } from './chain-frame'; // jr6 SHELL-B (ICIMS-17)
 import { pressStep, refusalAfter, refusalNow, requiredLeftOf, stepButtonsOf, type PressPage } from './press';
-import { countedAsShown, requiredUnfilledOf, type Touched } from './required-left'; // jr8 WORKDAY
+import { countedAsShown, emptyNow, requiredUnfilledOf, type Touched } from './required-left'; // jr8 WORKDAY
+import { adapterBehind } from './engine-nav';
 import { engineStepRows, engineViewRows } from './engine-step';
 import {
   accountConsentsOf, signInChallenged, signInDetailOf, signInHandedOver, signInRefusalWaits, ticksUploadConsent,
@@ -350,7 +373,20 @@ export interface RunOptions {
   signIn?: { passwordWaitMs?: number };
   /** An engine step's poll interval and cap (ENGINE_POLL_MS, ENGINE_STEP_MAX_MS). */
   engine?: { pollMs?: number; capMs?: number };
+  /** 2026-12-10 (wave 2): the wait for a step the adapter says is still drawn (STEP_READY_CAP_MS), and the re-reads of a
+   *  rest after an auto-advance refusal (RECHECK_MAX, RECHECK_WINDOW_MS). */
+  stepReady?: { capMs?: number };
+  /** 2026-12-10 (wave 2 F3): and the growing waits between its looks (RECHECK_WAITS_MS). */
+  recheck?: { max?: number; windowMs?: number; waitsMs?: readonly number[] };
 }
+
+/** 2026-12-10 (wave 2 F3; the investigation's pinpoint FX9, the lead's L4: "every automatic retry has a small fixed
+ *  limit and then rests visibly with its reason"; the owner's D8: "Every hold of Auto is visible"): why a run resting
+ *  under Next mode Auto leaves its Next to the person once its re-reads are over: the page still busy, no Next it may
+ *  press, a step it cannot tell is the last, a press the page did not move on from, a required field still empty (the
+ *  person's answer then presses it: D10), an error shown, the step's attempts used, the form's login still empty. The
+ *  page's toast says it (PAGE_COPY.toasts.nextHeld), the report's 'next-held' notice that it was said. */
+export type NextHold = keyof typeof PAGE_COPY.toasts.nextHeld;
 
 /** jr6 SHELL-A (FIXPLAN §6.12 item 5; WD-04, jr6-password's R5 remainder): how long a sign-in at a wall that found no
  *  job-site password saved, under Sign-in Auto or Sign up & Autofill, waits for one to be saved
@@ -436,6 +472,28 @@ export interface RunEnv {
   signInContainer?(signal: AbortSignal): Promise<SignInOutcome>;
 }
 
+// ── 2026-12-10 (iCIMS FX7) ──
+/** Whether a form control holds an answer: a box's text, a ticked box, a radio of its group ticked, a chosen option
+ *  that is no prompt, a file. Read, never kept. */
+function answered(el: Element): boolean {
+  if (el.localName === 'select') {
+    const select = el as HTMLSelectElement;
+    return select.selectedIndex >= 0 && select.value.trim() !== '';
+  }
+  if (el.localName === 'textarea') return (el as HTMLTextAreaElement).value.trim() !== '';
+  const input = el as HTMLInputElement;
+  if (input.type === 'checkbox') return input.checked;
+  if (input.type === 'radio') {
+    if (input.checked) return true;
+    const scope = input.form ?? input.ownerDocument;
+    return input.name !== '' && Array.from(scope.querySelectorAll<HTMLInputElement>('input[type="radio" i]'))
+      .some((radio) => radio.name === input.name && radio.checked);
+  }
+  if (input.type === 'file') return (input.files?.length ?? 0) > 0;
+  return input.value.trim() !== '';
+}
+// ── end 2026-12-10 ──
+
 // ── snapshot build 2026-11-06 (core pass Z1, item 24) ──
 /** How many of a sign-in container's own required boxes a person can see are still empty (marked required or
  *  aria-required, in its light DOM and its open shadow roots), whatever the scan read of their labels: a container's
@@ -492,7 +550,11 @@ const STEP_NOTICE_CODES: readonly NoticeCode[] = ['attention-check', 'needs-clic
   'page-busy', 'auth', 'captcha', 'step-retry-limit', 'final-unknown', 'max-steps', 'next-hidden', 'captcha-next',
   'submit-held-required', 'submit-held-no-ai', 'submit-held-guess', 'submit-held-captcha', 'submit-held-check',
   'submit-held-attention', 'submit-held-entries', 'submit-unconfirmed', 'submit-errors', 'submit-auto-unchecked',
-  'sign-in-auto', 'sign-in-unavailable', 'sign-in-failed', 'bot-check', 'account-left', 'errors-on-load'];
+  'sign-in-auto', 'sign-in-unavailable', 'sign-in-failed', 'bot-check', 'account-left', 'errors-on-load',
+  // 2026-12-10 (the owner's D8): a sign-in or the form's account section left to the person, and why.
+  'sign-in-manual', 'sign-in-held-disclosure', 'sign-in-held-password',
+  // 2026-12-10 (wave 2 F3; pinpoint FX9, L4): a rest under Next mode Auto said to the person.
+  'next-held'];
 
 /** The notices that say the posting itself forbids AI (v3 Phase 4: Submit mode Auto's skip rule), whichever way the
  *  run went on: profile only, AI anyway, or the saved copy's word; and (the v3 Phase 4 review) a statement only text a
@@ -539,6 +601,56 @@ export const PAUSE_WATCH_MS = 30 * 60 * 1000;
 export const ENGINE_POLL_MS = 1_000;
 export const ENGINE_STEP_MAX_MS = 6 * 60_000;
 const ENGINE_STOP_POLLS = 10;
+/** 2026-12-10 (wave 2; wave 1's D2 note): ENGINE_STEP_MAX_MS counts from the filler's last change in progress, so a fill
+ *  slowed by a hidden tab's timers is not stopped while it still moves; this ceiling bounds any one step whatever it
+ *  says (L4). */
+export const ENGINE_STEP_CEILING_MS = 30 * 60_000;
+/** 2026-12-10 (wave 2, workday FX8): an engine/fill answered 'busy' (an earlier step's fill of the run still ending in
+ *  the frame) is asked again ENGINE_POLL_MS later, at most this many times; then the run fills the step itself (L4). */
+export const ENGINE_BUSY_TRIES = 10;
+/** 2026-12-10 (the owner's D10: "if a step is unchanged about 45 s after the extension pressed Next and shows no error,
+ *  press Next once more"): the cap on the next step after the extension's Next on a step the autofill engine filled
+ *  (Workday's own adapter says the same: quirks.transitionCapMs). */
+export const ENGINE_TRANSITION_CAP_MS = 45_000;
+/** 2026-12-10 (wave 2, workday FX2: the reference's own wait for Workday's page, isMyWorkdayAutofillPageReady): how long
+ *  a step the adapter says is still being drawn (Adapter.stepReady) is waited for before it is filled as it stands. */
+export const STEP_READY_CAP_MS = 20_000;
+/** 2026-12-10 (wave 2, workday FX3; L4): a rest after an auto-advance refusal is validated again (RECHECK) at most this
+ *  many times a step, and only within this long of its first rest on the step. */
+export const RECHECK_MAX = 5;
+export const RECHECK_WINDOW_MS = 90_000;
+/** 2026-12-10 (wave 2 F3; the investigation's pinpoint FX9: "a bounded self-retry for silent rests ... each retried a
+ *  small fixed number of times with a growing wait"; L4): besides the page's own changes, such a rest is looked at again
+ *  after each of these waits in turn (2, 6, 14, 30 and 62 s after it began), within RECHECK_WINDOW_MS: a page that
+ *  settles, draws its Next or tells its last step without changing the DOM (an iFrame's step facts, which come by
+ *  message) is read again all the same. Then the rest is the person's, and the page's toast says why (NextHold). */
+export const RECHECK_WAITS_MS: readonly number[] = [2_000, 4_000, 8_000, 16_000, 32_000];
+/** The refusals a quiet moment may clear (the page's own facts: a busy page, Next not drawn, an error shown for a
+ *  moment, a value the page commits late, the account section typed at rest, an unknown step on a busy page): a rest
+ *  after one of them is re-read (RECHECK). The fill's own counts, the person's setting and a CAPTCHA are never. */
+const RECHECKABLE: ReadonlySet<AdvanceRefusal> = new Set<AdvanceRefusal>(['no-next', 'errors', 'account-left',
+  'required-empty', 'not-settled', 'final-unknown',
+  // 2026-12-10 (wave 2 F3; the owner's D10): a required field the fill left, which the page (a value it commits late) or
+  // the person may answer since: the re-read counts the step's rows as they read now (recheckNow, RECHECK's lastFill).
+  'flagged']);
+/** 2026-12-10 (wave 2 F3; the owner's D10): the person's answer at rest is read this long after their change or click
+ *  (LEFT_REFRESH_MS's own wait), and a box they type in holds a re-read's press until they leave it (typingNow). The
+ *  input types that take typing. */
+const TYPED_INPUTS: ReadonlySet<string> = new Set(['text', 'email', 'tel', 'url', 'search', 'password', 'number', 'date',
+  'month', 'week', 'time', 'datetime-local']);
+
+/** 2026-12-10 (iCIMS FX6; L4): a run/begin the worker refused for its rate (six a minute a tab: background/run-begin.ts
+ *  RUN_BEGIN_LIMIT, which iCIMS's document-per-step flow can spend: a gate in two documents, a Continue after its
+ *  sign-in, the profile and its résumé parse's reload) is begun again after the wait the worker names, capped at
+ *  BEGIN_RATE_WAIT_CAP_MS, at most BEGIN_RATE_RETRIES times; then the run fails as before (its report and its review
+ *  say so). */
+export const BEGIN_RATE_RETRIES = 2;
+export const BEGIN_RATE_WAIT_CAP_MS = 60_000;
+
+/** 2026-12-10 (iCIMS FX5, password FX2): how many times a run types the saved job-site sign-in into one step's account
+ *  section (iCIMS's "Create your profile" Login, Password and Re-enter) at most: before the engine's step and once more
+ *  after it, where the filler or the page drew the boxes empty again; again at rest only within the same count (L4). */
+export const ACCOUNT_SECTION_TRIES = 2;
 
 /** A passage's identity: a new one is one the run has not read. */
 const passageId = (passage: RawPassage) => `${passage.origin}\u{0}${passage.text}`;
@@ -557,6 +669,13 @@ const SAVED_LABELS_MAX = 50;
 /** The elements that are a field's own: its control, its group's members, its proxy. */
 function ownElements(target: FieldTarget): Element[] {
   return [target.control, ...target.members, ...(target.proxy === null ? [] : [target.proxy])];
+}
+
+/** 2026-12-10 (wave 2 F3; the owner's D5): whether the person's input landed on a box to tick (a native checkbox, or an
+ *  element whose role says it is one), by its event's path: their own tick may draw a required name box. */
+function ticksBox(path: readonly Element[]): boolean {
+  return path.some((el) => (el.localName === 'input' && (el as HTMLInputElement).type.toLowerCase() === 'checkbox')
+    || el.getAttribute('role') === 'checkbox');
 }
 
 /** Whether a field holds an answer at all (not empty, not only its placeholder; a box only while it is ticked). */
@@ -608,8 +727,13 @@ export class FillRun {
   private readonly stopping = new AbortController();
   private readonly notices = new NoticeBook();
   private stopRequested = false;
+  /** 2026-12-10 (FIX-1, the run-flow review's finding 6): the run was carried to another tab (carriedAway): it stores
+   *  nothing from here on, so no put of its takes the application's RunState back from the tab that holds it now. */
+  private carriedOff = false;
   private id: string | null = null;
   private expiredSeen = 0;
+  /** 2026-12-10 (iCIMS FX6): the run/begin refusals for rate this run waited out (BEGIN_RATE_RETRIES). */
+  private rateWaits = 0;
   private policy: PolicyView | null = null;
   private frameId = 0;
   private tripwireHits = 0;
@@ -620,8 +744,15 @@ export class FillRun {
   private isTop = true;
   /** core-x, item 3: a subframe whose adapter claims the tab's application (RunEnv.frame's `claimed`). */
   private claimed = false;
-  /** core-x, item 2: the steps (by signature) whose account section Sign-in Auto typed into, once each. */
-  private readonly accountTyped = new Set<string>();
+  /** core-x, item 2: the steps (by signature) whose account section Sign-in Auto typed into, and how many times
+   *  (2026-12-10, iCIMS FX5: ACCOUNT_SECTION_TRIES at most a step). */
+  private readonly accountTries = new Map<string, number>();
+  /** 2026-12-10 (the owner's D8): why Sign-in acts as Manual though the person chose Auto (ContentSettings.signInHeld:
+   *  the notice not accepted, no password saved), as run/begin's and each settings/changed's settings say. */
+  private signInHeld: readonly ('disclosure' | 'password')[] = [];
+  /** 2026-12-10 (iCIMS FX5): the account section was skipped for a document a person could not see (Sign-in Manual):
+   *  typed once it is shown, while the run rests on that step (sectionAtRest). */
+  private sectionWhenShown = false;
   /** Core pass Z1, item 24: the steps whose sign-in container this run pressed (or tried): at most once each. */
   private readonly containerPressed = new Set<string>();
   private autoAdvance = false;
@@ -757,6 +888,8 @@ export class FillRun {
    *  the step's first scan before the extension wrote anything in the document (noteLoadErrors). */
   private lastErrorEls: readonly Element[] = [];
   private loadErrors: { signature: string | null; errors: ReadonlySet<Element> } | null = null;
+  /** 2026-12-10 (iCIMS FX7): the steps (by signature) whose stale load errors this run left out once. */
+  private readonly staleDropped = new Set<string>();
   /** The policy card at the first scan said only TailorIT's stored copy carried the statement. */
   private fromStoredCopy = false;
   /** The step's progress line as the adapter read it at the last scan ("Step 2 of 4"), for the report; null: none. */
@@ -804,6 +937,53 @@ export class FillRun {
   /** 2026-12-08: the run asked for an engine step already (engineAgain: only the first step of a fresh press is filled
    *  whatever this document's filler did before). */
   private engineAsked = false;
+  /** 2026-12-10 (the owner's D9; wave 2): the rows TailorIT's own fill gave on the step the engine filled (engineGapFill),
+   *  by key: the report lists them beside the reference's list. */
+  private gapKeys: ReadonlySet<FieldKey> = new Set();
+  /** 2026-12-10 (wave 2, workday FX3): the facts the step's last validation read (VALIDATED), what the step's validation
+   *  is read again for (a re-read after the transition cap, or RECHECK), and the step's re-reads at rest so far
+   *  (RECHECK_MAX, RECHECK_WINDOW_MS); `rechecking`: the run rests re-reading (the report says so: FrameReport.rechecking,
+   *  which the agent waits on). */
+  private lastValidated: { errors: number; step: StepFacts } | null = null;
+  private revalidating: 'timed-out' | 'recheck' | null = null;
+  private rechecks: { signature: string; count: number; since: number;
+    /** 2026-12-10 (wave 2 F3): the re-reads the person's answers at rest asked for that said yes (RECHECK_MAX); and
+     *  `ended`, the step's window over (its unknown finality then a review, as before: RunContext.retryUnknown). */
+    asked: number; ended?: true } | null = null;
+  /** 2026-12-10 (wave 2 F3; pinpoint FX9, L4): the rest's looks after RECHECK_WAITS_MS (their cancels); why the rest
+   *  leaves Next to the person (NextHold, said once its re-reads are over); why the last press-next withheld its click
+   *  (read by the rest it leads to); whether the run's own press on the step timed out with the step unchanged (a rest
+   *  then waits for a slow page, never presses); and the window's end of a rest at an unknown finality, read as one
+   *  more validation that reviews it (recheckNow). */
+  private restLooks: Array<() => void> = [];
+  private nextHeld: NextHold | null = null;
+  private withheld: NextHold | null = null;
+  private pressTimedOut = false;
+  private unknownSettles = false;
+  private rechecking = false;
+  private recheckEnds: (() => void) | null = null;
+  /** 2026-12-10 (wave 2 F3; the owner's D10: "When the person fills the last missing required field while the run
+   *  waits, Next is pressed"): asks the rest's watch for a look now (transition.ts lookNow), while a rest whose Next the
+   *  run may still press watches the step; null otherwise. `answerHeard`: the person's change or click at rest, read
+   *  with the fields left for them (refreshLeft); `answeredAtRest`: such an answer (or the account section typed at
+   *  rest) since the rest's last look, which the next quiet look reads the step again for (recheckNow); `recheckFill`:
+   *  the step's counts as its rows read at the re-read that said yes (RECHECK's lastFill); `restSince`: when the rest
+   *  began (a box typed in since then holds a re-read's press: typingNow). */
+  private lookNow: (() => void) | null = null;
+  /** 2026-12-10 (wave 2 F3; the owner's D5: "If the person ticks such a box themselves after a run, the revealed required
+   *  name box is typed once"): the fields typed with a signature at rest after the person's own tick, by base key (each
+   *  once, whatever the person does with it after); and, while the look at what a tick revealed waits, the step's fields
+   *  before it (signRevealed). */
+  private readonly signedAtRest = new Set<BaseKey>();
+  private signLook: ReadonlySet<BaseKey> | null = null;
+  private answerHeard = false;
+  private answeredAtRest = false;
+  /** 2026-12-10 (FIX-1, the run-flow review's finding 4): the side panel's or the in-page panel's Next was pressed at this
+   *  rest (press): the rest is the person's from then on, as their own click of the page's Next is (transition.ts
+   *  personPressed): it is never read again for a press of the run's (recheckNow), so Next is never pressed twice. */
+  private restPressed = false;
+  private recheckFill: RunState['lastFill'] = null;
+  private restSince = 0;
   /** The planned fields the page may offer Edit with AI on, by base key: each plan answer's `aiEditable`. */
   private readonly aiEditable = new Set<BaseKey>();
   /** The field whose Edit with AI is on its way (one at a time). */
@@ -893,6 +1073,12 @@ export class FillRun {
     return this.watchingNow;
   }
 
+  /** 2026-12-10 (iCIMS FX3): whether the run rests only offering Continue (a reload found it at review, too old, or
+   *  under Autofill after page turn: Manually; a turned page): nothing of the step was filled by it. */
+  get offersContinue(): boolean {
+    return this.offered && this.ended === 'paused';
+  }
+
   /** Whether the run waits at the policy card: v4 (D6), never (kept for the runtime's run/policyDecision answer). */
   get atPolicyCard(): boolean {
     return false;
@@ -951,8 +1137,11 @@ export class FillRun {
    * no more. Every other mode stays run/begin's and settings/changed's: a hello says nothing new of them to a run.
    */
   helloAnswered(settings: Pick<ContentSettings, 'typeSignIn'>): void {
+    const typedBefore = this.signInTypes;
     this.signInTypes = settings.typeSignIn === true;
     if (this.signInTypes) this.passwordArrived?.();
+    // 2026-12-10 (iCIMS FX5): one saved while the document was away: the account section left empty at rest is typed.
+    if (this.signInTypes && !typedBefore) void this.sectionAtRest().catch(() => undefined);
   }
 
   /** settings/changed: the person saved their settings. The Next mode is read from them from now on: a validation, and
@@ -964,11 +1153,16 @@ export class FillRun {
     this.fillAfterTurn = settings.modes.afterPageTurn === 'auto';
     this.autoSubmitOn = settings.modes.submit === 'auto';
     this.skipRules = { ...settings.modes.agentSkip };
+    const actedBefore = this.signInAuto || this.signInTypes;
     this.signInAuto = settings.modes.signIn === 'auto';
     this.signInTypes = settings.typeSignIn === true;
+    this.signInHeld = [...(settings.signInHeld ?? [])];
     this.consents = accountConsentsOf(settings); // jr7 AUTO-7
     // jr6 SHELL-A (WD-04): a job-site password may be typed now (one was saved): the run that waits for one goes on.
     if (this.signInTypes) this.passwordArrived?.();
+    // 2026-12-10 (iCIMS FX5, password FX2): Sign-in may act now (Auto chosen, a password saved, the notice accepted):
+    // the form's account section the run left empty at rest is typed.
+    if (!actedBefore && (this.signInAuto || this.signInTypes)) void this.sectionAtRest().catch(() => undefined);
     this.llm = settings.llm;
     // AI-written answers turned off (or on) at rest: Edit with AI goes (or comes back) at once.
     this.drawAiEdits();
@@ -1330,7 +1524,110 @@ export class FillRun {
     });
     if (changed.length > 0) log('content.left-reread', { flipped: changed.length });
     this.replaceRows(changed);
+    // 2026-12-10 (wave 2 F3; the owner's D10): the person's answer is in: the rest reads the step again (recheckNow).
+    if (this.answerHeard) {
+      this.answerHeard = false;
+      this.answerAtRest();
+    }
   }
+
+  /** 2026-12-10 (wave 2 F3; the owner's D10): something the person did at rest (an answer), or the account section
+   *  typed at rest, may leave nothing holding the step's Next: the rest's watch looks again now, and its quiet look reads
+   *  the step (recheckNow). Nothing where no rest whose Next the run may press watches. */
+  private answerAtRest(): void {
+    if (this.lookNow === null) return;
+    this.answeredAtRest = true;
+    this.lookNow();
+  }
+
+  // ── 2026-12-10 (wave 2 F3; the owner's D5; the adp-esign study's FX5) ──
+  /** Whether the run rests on its step (review, or waiting for the person's Next) and may write there: no dry run, not
+   *  ended any other way. */
+  private atRestNow(): boolean {
+    return (this.ended === 'review' || this.ended === 'waiting') && !this.request.dryRun
+      && !this.controller.signal.aborted && !this.stopRequested;
+  }
+
+  /** The person's own tick of a box while the run rests (D5: "If the person ticks such a box themselves after a run, the
+   *  revealed required name box is typed once"): the step's fields are noted now, before the page's own handlers draw
+   *  what the tick reveals (the person's input is heard first, in the capture phase), and looked at again shortly after
+   *  (signRevealed). One look at a time. */
+  private signatureAfterTick(): void {
+    if (this.signLook !== null || !this.atRestNow()) return;
+    let before: Set<BaseKey>;
+    try {
+      before = new Set(this.scanNow().fields.map((field) => field.baseKey));
+    } catch {
+      return;
+    }
+    this.signLook = before;
+    void this.signRevealed(before).catch(() => undefined).finally(() => {
+      this.signLook = null;
+    });
+  }
+
+  /**
+   * What the person's tick revealed (signatureAfterTick), once the page settled: each new required box of text, shown,
+   * writable, empty and untouched by the person, planned with the frame's whole scan as context (so plan/frame.ts
+   * nameBesideSignature reads a "Please type your full name." beside the e-sign agreement as the signature) and written
+   * where the plan says it is the typed signature (consent.signature: the profile's full legal name, as the Consents
+   * mode allows), through both Guards, once per field ever (signedAtRest). Nothing else revealed is written here. The
+   * row joins the step's rows (the report and the review show it), and a rest waiting for the Next the run may press
+   * reads the step again (D10: answerAtRest).
+   */
+  private async signRevealed(before: ReadonlySet<BaseKey>): Promise<void> {
+    const { env } = this;
+    if ((await deadline(LEFT_REFRESH_MS, this.controller.signal)) === 'aborted') return;
+    await settle(this.rootNow(), { adapter: env.page.adapter, signal: this.controller.signal,
+      ...(env.options.settle ?? {}) });
+    if (!this.atRestNow() || this.pauseNow() !== null) return;
+    const fresh = this.scanNow();
+    const revealed = fresh.fields.filter((field) => {
+      if (before.has(field.baseKey) || this.signedAtRest.has(field.baseKey) || !field.required || field.disabled
+        || field.readOnly || (field.kind !== 'text' && field.kind !== 'textarea') || field.visibility !== 'visible'
+        || !emptyNow(field.current)) return false;
+      const target = fresh.target(field.key);
+      return target !== null && !ownElements(target).some(this.touchedEver);
+    });
+    if (revealed.length === 0) return;
+    const answer = await this.plan(fresh.fields.map(toFieldSpec), revealed.map((field) => field.key), 1);
+    let wrote = false;
+    for (const field of revealed) {
+      const planned = (answer.results as unknown as FillResult[]).find((row) => row.key === field.key);
+      const write = (answer.writes as unknown as PlannedWrite[]).find((one) => one.key === field.key);
+      if (planned?.category !== 'consent.signature' || write === undefined || write.value.kind !== 'text') continue;
+      if (!this.atRestNow()) return;
+      const now = this.scanNow();
+      const target = now.fields.find((candidate) => candidate.key === field.key);
+      // 2026-12-10 (FIX-1, the run-flow review's finding 5): read again after the plan's await, right before the write
+      // (nothing is awaited between): a box the person typed into meanwhile is theirs, for good; while they type in
+      // another box, nothing is written (a write would take the focus from them).
+      const elements = target === undefined ? null : now.target(target.key);
+      if (target !== undefined && elements !== null && emptyNow(target.current)
+        && !ownElements(elements).some(this.touchedEver) && this.typingNow()) continue;
+      // Once, whatever comes of it: a box the person empties again is theirs.
+      this.signedAtRest.add(field.baseKey);
+      if (target === undefined || elements === null || !emptyNow(target.current)
+        || ownElements(elements).some(this.touchedEver)) continue;
+      const written = await writeField(this.passEnv(), now, target, write, planned, new WeakMap());
+      log('content.signed-at-rest', { written: written.written !== undefined });
+      if (!this.atRestNow()) return;
+      this.rowAtRest(written.row);
+      wrote ||= written.written !== undefined;
+    }
+    if (wrote) this.answerAtRest();
+  }
+
+  /** A row the run wrote at rest (signRevealed): it joins the step's rows (on an engine step, beside the reference's
+   *  list: gapKeys), and the review and the report show it. */
+  private rowAtRest(next: FillResult): void {
+    this.rows = this.rows.some((row) => row.key === next.key) ? this.rows.map((row) => (row.key === next.key ? next : row))
+      : [...this.rows, next];
+    if (this.engineView !== null) this.gapKeys = new Set([...this.gapKeys, next.key]);
+    this.drawAiEdits();
+    this.rowsChanged();
+  }
+  // ── end 2026-12-10 (D5) ──
 
   /** A field of the step as a fresh scan reads it now, by its key or its base key; null when it is not there. */
   private fieldNow(key: FieldKey): ScannedField | null {
@@ -1371,11 +1668,23 @@ export class FillRun {
    * Space) first reads again what the run wrote (E9). Elements only, and a value's MAC; no value is kept.
    */
   personInput(type: HeardType, path: readonly Element[], heard: Heard): void {
-    if (this.ended === null || this.request.dryRun || this.rows.length === 0) return;
+    if (this.ended === null || this.request.dryRun) return;
+    // 2026-12-10 (wave 2 F3; the owner's D10): an answer the person committed at rest (a change, a click) while the run
+    // waits with its Next to press: the step is read again once it is in (refreshLeft), and Next pressed where nothing
+    // holds it any more. Typing alone is no answer yet: the box's change, as they leave it, is.
+    const answered = (type === 'change' || type === 'click') && this.lookNow !== null;
+    if (answered) this.answerHeard = true;
+    // 2026-12-10 (wave 2 F3; the owner's D5): the person's own tick of a box at rest may draw a required name box (ADP's
+    // "Yes, I agree to sign electronically." draws "Please type your full name."): typed once (signatureAfterTick).
+    if ((type === 'change' || type === 'click') && ticksBox(path)) this.signatureAfterTick();
+    if (this.rows.length === 0) {
+      if (answered) this.scheduleLeftRefresh();
+      return;
+    }
     if (heard.activation) this.lookBeforeLeaving();
     // Any trusted input, click or change may have answered a field the run did not fill, wherever it landed (a page's
     // own dropdown list, a button that opens a file picker): those fields are read again (v3 Phase 3 review).
-    if (this.rows.some(open)) this.scheduleLeftRefresh();
+    if (this.rows.some(open) || answered) this.scheduleLeftRefresh();
     if (type !== 'input' || !heard.edit) return;
     let key: FieldKey | undefined;
     for (const el of path) {
@@ -1699,6 +2008,44 @@ export class FillRun {
     }
   }
 
+  /** 2026-12-10 (wave 2 F4; the owner's D4, F3's open issue): the run, resting at a pause here (the person's email
+   *  step), was carried to the tab the email's link opened (run/carried: runstate-store.ts adopt). It ends here stopped,
+   *  offering nothing and never carrying on by itself, and stores nothing: that tab holds its RunState now, and a put from
+   *  here would take it back (two runs for one application). Its report says it stopped. */
+  async handOver(): Promise<void> {
+    this.carriedOff = true;
+    if (this.ended !== 'paused' || this.machine === null) return;
+    this.cancelled.abort();
+    this.pauseWatch?.abort();
+    this.ended = 'stopped';
+    log('content.run-carried');
+    this.drawToasts();
+    this.launcher({ state: 'idle', action: 'fill' });
+    const next = reduceRun(this.machine, { type: 'USER_STOPPED' }, this.ctx());
+    this.machine = next.state;
+    if (next.effects.some((effect) => effect.type === 'report')) this.reportDue = true;
+    try {
+      await this.flushReport();
+    } catch {
+      // The extension went, or the worker refused: the run is ended here all the same.
+    }
+  }
+
+  /** 2026-12-10 (FIX-1, the run-flow review's finding 6: "the old tab's run stops on run/carried whatever it is
+   *  doing"): the application's run was carried to another tab (run/carried) while this one works, watches or rests
+   *  here (it went on by itself past its pause as the other tab took it): it stops as at the person's Stop, storing
+   *  nothing (carriedOff), so the application has one run, in the tab that holds it. Paused: handOver. */
+  carriedAway(): void {
+    this.carriedOff = true;
+    if (this.ended === 'paused') {
+      void this.handOver();
+      return;
+    }
+    if (this.ended !== null && !this.watchingNow) return;
+    log('content.run-carried');
+    this.stop();
+  }
+
   private alive(): void {
     if (this.controller.signal.aborted) throw new RunAborted();
   }
@@ -1757,8 +2104,11 @@ export class FillRun {
         // The v4 review (M5): a challenge kept Sign-in Auto from asking: the check is what is left for the person.
         if (!list.some((toast) => toast.kind === 'challenge')) list.push({ kind: 'challenge', text: words.challenge });
       } else {
+        // 2026-12-10 (the owner's D8): a sign-in or an account's creation Sign-in Auto would make, held: why.
+        const held = this.signInHeld.includes('disclosure') ? 'disclosure' as const
+          : this.signInHeld.includes('password') ? 'password' as const : null;
         list.push({ kind: 'sign-in', text: gate ? words.gate : this.signInSaid === 'failed' ? words.signInFailed
-          : words.signIn });
+          : held !== null && this.signInSaid === null ? words.signInHeld(held) : words.signIn });
       }
     }
     // jr6 SHELL-A (FIXPLAN §6.12 item 1): the form's account section left empty for a password rule of the page's own.
@@ -1766,6 +2116,15 @@ export class FillRun {
     if (atRest && sectionRule !== undefined && !list.some((toast) => toast.kind === 'sign-in')) {
       list.push({ kind: 'sign-in', text: words.passwordRule(sectionRule.kind,
         sectionRule.kind === 'length' ? sectionRule.minLength : 0) });
+    }
+    // 2026-12-10 (the owner's D8, iCIMS FX5): the form's account section left empty for the person, and why (Sign-in on
+    // Manual, or on Auto and held), while it still is.
+    const sectionHold = this.notices.has('sign-in-held-disclosure') ? words.signInHeld('disclosure')
+      : this.notices.has('sign-in-held-password') ? words.signInHeld('password')
+        : this.notices.has('sign-in-manual') ? words.signInManual : null;
+    if (atRest && sectionHold !== null && !list.some((toast) => toast.kind === 'sign-in')
+      && accountLeft(this.env.page.adapter, this.env.doc, this.root) > 0) {
+      list.push({ kind: 'sign-in', text: sectionHold });
     }
     if (atRest) {
       const held = this.notices.has('submit-held-required') ? words.submitHeld.required
@@ -1776,6 +2135,13 @@ export class FillRun {
       if (held !== null) list.push({ kind: 'submit-held', text: held });
       if (this.notices.has('submit-errors')) list.push({ kind: 'submit-errors', text: words.submitErrors });
       if (this.notices.has('validation')) list.push({ kind: 'validation', text: words.validation });
+      // 2026-12-10 (wave 2 F3; pinpoint FX9, L4, D8): a rest under Next mode Auto, its re-reads over: why its Next is the
+      // person's (never beside a sign-in toast that says it for the form's login); a review at an unknown last step too.
+      const hold: NextHold | null = this.ended === 'waiting' && this.resting && !this.rechecking ? this.nextHeld
+        : this.ended === 'review' && status === 'review' && this.notices.has('final-unknown') ? 'unknown' : null;
+      if (hold !== null && !(hold === 'account' && list.some((toast) => toast.kind === 'sign-in'))) {
+        list.push({ kind: 'next-held', text: words.nextHeld[hold] });
+      }
       // The end of a run on the final step, alone (D10's optional toast): never while anything else is said.
       const progress = progressOf([{ fields: this.shownRows() }]);
       if (list.length === 0 && this.ended === 'review' && status === 'review' && this.finalStep && !this.submitPending
@@ -1838,6 +2204,7 @@ export class FillRun {
         this.skipRules = { ...answer.data.settings.modes.agentSkip };
         this.signInAuto = answer.data.settings.modes.signIn === 'auto';
         this.signInTypes = answer.data.settings.typeSignIn === true;
+        this.signInHeld = [...(answer.data.settings.signInHeld ?? [])]; // 2026-12-10 (D8)
         this.consents = accountConsentsOf(answer.data.settings); // jr7 AUTO-7
       }
       // The autofill engine (engine/README.md "Steps of a run"): attached before the run first reads its step, so the
@@ -1852,6 +2219,15 @@ export class FillRun {
       return;
     }
     if (answer.error === 'expired') return this.renew();
+    // 2026-12-10 (iCIMS FX6): refused for the worker's rate: waited out and begun again, a bounded number of times.
+    if (answer.error === 'rate_limited' && this.rateWaits < BEGIN_RATE_RETRIES && !this.stopRequested) {
+      this.rateWaits += 1;
+      const waitMs = Math.min(BEGIN_RATE_WAIT_CAP_MS, Math.max(1, answer.retryAfterSeconds ?? 1) * 1000);
+      log('content.begin-waited', { tries: this.rateWaits });
+      await deadline(waitMs, AbortSignal.any([this.controller.signal, this.stopping.signal]));
+      this.alive();
+      if (!this.stopRequested) return this.begin();
+    }
     throw new RunFailure(answer.error);
   }
 
@@ -2005,6 +2381,8 @@ export class FillRun {
       ...(this.repeatableCounts.length > 0 ? { repeatables: this.repeatableCounts } : {}),
       // Resting at wait-transition: the person's own Next is awaited, and nothing runs (v3 Phase 3 review).
       ...(this.resting ? { resting: true } : {}),
+      // 2026-12-10 (wave 2, workday FX3 and FX6): resting, still reading the step again by itself (RECHECK).
+      ...(this.resting && this.rechecking ? { rechecking: true } : {}),
       // v3 Phase 4: what the step offers the panel's Next and Submit, at rest only, never in a dry run.
       ...(this.buttonsNow() ?? {}),
       ...(this.stepped && this.machine !== null
@@ -2028,7 +2406,12 @@ export class FillRun {
   private shownRows(): readonly FillResult[] {
     const view = this.engineView;
     if (view === null) return this.rows;
-    return engineViewRows(view.progress, this.rows, { live: false, stopped: view.stopped, guesses: view.guesses }).rows;
+    const listed = engineViewRows(view.progress, this.rows, { live: false, stopped: view.stopped, guesses: view.guesses })
+      .rows;
+    if (this.gapKeys.size === 0) return listed;
+    // 2026-12-10 (the owner's D9): and the fields TailorIT's own fill wrote or left that the reference did not list.
+    const taken = new Set<string>(listed.map((row) => row.key));
+    return [...listed, ...this.rows.filter((row) => this.gapKeys.has(row.key) && !taken.has(row.key))];
   }
 
   /** The loop's progress (v3 Phase 3): kept, and sent within LIVE_REPORT_MS (liveReport). */
@@ -2085,7 +2468,7 @@ export class FillRun {
 
   /** runstate/put: the machine's state, its canaries those a plan allowed; never a value, never for a dry run. */
   private async persist(): Promise<void> {
-    if (this.request.dryRun || this.machine === null) return;
+    if (this.request.dryRun || this.machine === null || this.carriedOff) return;
     const runState = persistedRunState(this.machine, this.checked);
     const answer = await this.env.channel.request({ v: 1, type: 'runstate/put', runState });
     this.alive();
@@ -2227,11 +2610,38 @@ export class FillRun {
 
   private ctx(): RunContext {
     const quirk = this.env.page.adapter.quirks?.transitionCapMs;
-    const capMs = this.env.options.transition?.capMs
-      ?? (typeof quirk === 'number' && quirk > TRANSITION_CAP_MS ? quirk : undefined);
+    // 2026-12-10 (the owner's D10): a step the engine filled waits ENGINE_TRANSITION_CAP_MS for its next step after the
+    // extension's Next (then Next once more: pressAgain); (wave 1's D2 note) every cap is scaled while the document is
+    // hidden (thresholds.ts capFor), read as the wait starts.
+    const raised = Math.max(TRANSITION_CAP_MS, typeof quirk === 'number' ? quirk : 0,
+      this.engineFilled ? ENGINE_TRANSITION_CAP_MS : 0);
+    const capMs = capFor(this.env.options.transition?.capMs ?? raised, this.env.doc);
     return { autoAdvance: this.autoAdvance && !this.request.dryRun, now: this.env.now(),
-      fillAfterPageTurn: this.fillAfterTurn, ...(capMs === undefined ? {} : { transitionCapMs: capMs }),
-      autoSubmit: this.autoSubmitOn && !this.request.dryRun ? this.skipRules : null };
+      fillAfterPageTurn: this.fillAfterTurn, transitionCapMs: capMs,
+      autoSubmit: this.autoSubmitOn && !this.request.dryRun ? this.skipRules : null,
+      ...(this.pressesAgain() ? { pressAgain: true } : {}),
+      ...(this.retriesUnknown() ? { retryUnknown: true } : {}) };
+  }
+
+  /** 2026-12-10 (wave 2 F3; pinpoint FX9: "an unknown last step"): whether a step whose finality the adapter cannot tell
+   *  now rests and is read again (RunContext.retryUnknown) rather than going to review at once: an adapter that judges
+   *  finality at all (its isFinalStep: one with none never can), no dry run, and the step's re-reads not over (its
+   *  window, RECHECK_MAX). */
+  private retriesUnknown(): boolean {
+    if (this.request.dryRun || typeof this.env.page.adapter.isFinalStep !== 'function') return false;
+    const max = this.env.options.recheck?.max ?? RECHECK_MAX;
+    const windowMs = this.recheckWindowMs();
+    if (max <= 0 || windowMs <= 0) return false;
+    const budget = this.rechecks;
+    if (budget === null || budget.signature !== (this.machine?.stepSignature ?? null)) return true;
+    return budget.ended !== true && budget.count < max && monotonicNow() - budget.since < windowMs;
+  }
+
+  /** 2026-12-10 (the owner's D10: "Workday (and any engine-filled step)"): whether the step's Next may be pressed once
+   *  more where it stayed (RunContext.pressAgain): a step the autofill engine filled, or an adapter that says so
+   *  (Workday's quirks.pressNextAgain). */
+  private pressesAgain(): boolean {
+    return this.engineFilled || this.env.page.adapter.quirks?.pressNextAgain === true;
   }
 
   /** The machine takes one event: its state, then each of its effects in order. Answers the event an effect produced
@@ -2329,17 +2739,27 @@ export class FillRun {
     return this.watchStep(from, null, false);
   }
 
-  /** Watches for the step to change (transition.ts): the event it ends with, or null when the run ended first. */
-  private async watchStep(from: string, capMs: number | null, watchNext: boolean): Promise<RunEvent | null> {
+  /** Watches for the step to change (transition.ts): the event it ends with, or null when the run ended first.
+   *  2026-12-10 (wave 2, workday FX3): `recheck`, a rest re-read at its quiet moments (RECHECK). */
+  private async watchStep(from: string, capMs: number | null, watchNext: boolean, recheck?: () => boolean):
+    Promise<RunEvent | null> {
     this.watchingNow = capMs === null;
     try {
       const outcome = await awaitTransition({ doc: this.env.doc, adapter: this.env.page.adapter,
         root: () => this.rootNow(), signature: () => this.signatureNow(), from, capMs,
         signal: AbortSignal.any([this.controller.signal, this.stopping.signal, this.confirmed.signal,
           this.checkRefused.signal]), watchNext,
-        ...(this.env.options.settle ? { settle: this.env.options.settle } : {}) });
+        ...(this.env.options.settle ? { settle: this.env.options.settle } : {}),
+        // 2026-12-10 (wave 2 F3): a rest that may still press its Next looks again when asked (lookNow).
+        ...(recheck === undefined ? {} : { recheck, lookNow: (look: () => void) => {
+          this.lookNow = look;
+        } }) });
       this.alive();
       if (outcome.kind === 'aborted') {
+        // 2026-12-10 (FIX-1, the run-flow review's finding 1): the rest is over whichever way it ended: its re-reads
+        // end with it, so no timer of theirs reports, draws toasts or begins again for a run that ended.
+        this.endRechecks(false);
+        this.resting = false;
         if (this.stopRequested) return { type: 'USER_STOPPED' };
         if (this.controller.signal.aborted) return null;
         if (this.confirmed.signal.aborted) return { type: 'SUBMITTED' };
@@ -2356,9 +2776,22 @@ export class FillRun {
         return { type: 'TRANSITIONED', signature: outcome.signature };
       }
       if (outcome.kind === 'unchanged') return { type: 'STEP_UNCHANGED' };
+      // 2026-12-10 (wave 2, workday FX3): the validation that follows reads the step as the page shows it now. (Wave 2
+      // F3, D10: with the step's counts as its rows read at the re-read: the person's answers at rest among them.)
+      if (outcome.kind === 'recheck') {
+        this.revalidating = 'recheck';
+        const fill = this.recheckFill;
+        this.recheckFill = null;
+        return fill === null ? { type: 'RECHECK' } : { type: 'RECHECK', lastFill: fill };
+      }
+      this.revalidating = 'timed-out';
+      // 2026-12-10 (wave 2 F3; pinpoint FX9): the run's press the page did not move on from (NextHold 'not-moved').
+      if (outcome.signature === from) this.pressTimedOut = true;
       return { type: 'TIMED_OUT', signature: outcome.signature };
     } finally {
       this.watchingNow = false;
+      this.lookNow = null;
+      this.answeredAtRest = false;
     }
   }
 
@@ -2369,6 +2802,7 @@ export class FillRun {
     this.notices.forget(STEP_NOTICE_CODES);
     this.rows = [];
     this.engineView = null;
+    this.gapKeys = new Set();
     this.counters = NO_COUNTERS;
     this.addsLeft = 0;
     // Nothing of the step left behind is said of the new one: its sections and its progress line go too.
@@ -2387,6 +2821,11 @@ export class FillRun {
   private working(): void {
     this.ended = null;
     this.resting = false;
+    this.endRechecks(false);
+    // 2026-12-10 (wave 2 F3): the rest's hold is over with it.
+    this.nextHeld = null;
+    this.unknownSettles = false;
+    this.notices.forget(['next-held']);
     this.restScan = null;
     this.pauseWatch?.abort();
     this.launcher({ state: 'running', action: null });
@@ -2418,7 +2857,7 @@ export class FillRun {
       case 'scan':
         return this.scanStep();
       case 'fill-step':
-        return this.fillStep();
+        return this.fillStep(effect.fix);
       case 'validate':
         return this.validateStep();
       case 'press-next':
@@ -2453,8 +2892,11 @@ export class FillRun {
     if (this.stopRequested) return { type: 'USER_STOPPED' };
     this.launcher({ state: 'running', action: null });
     this.notices.forget(STEP_NOTICE_CODES);
+    // 2026-12-10 (wave 2 F3): a new scan's step has had no press of the run's yet.
+    this.pressTimedOut = false;
     this.rows = [];
     this.engineView = null;
+    this.gapKeys = new Set();
     this.counters = NO_COUNTERS;
     this.addsLeft = 0;
     this.repeatableCounts = [];
@@ -2471,6 +2913,14 @@ export class FillRun {
         this.notices.add('form-hidden');
         return { type: 'USER_STOPPED' };
       }
+    }
+    // 2026-12-10 (wave 2, workday FX2): the first scan of a run that goes on (Continue, the pause gone, a sign-in done,
+    // the agent's run again, a reload's resume) waits until the adapter says the step is drawn (awaitStepReady): Workday
+    // draws the step after a sign-in or an account's creation in place, its bar still on the account's step a moment.
+    if (this.scans === 0 && this.request.from !== undefined) {
+      await this.awaitStepReady();
+      this.alive();
+      if (this.stopRequested) return { type: 'USER_STOPPED' };
     }
     const first = this.scans === 0;
     this.scans += 1;
@@ -2514,7 +2964,10 @@ export class FillRun {
     const signature = this.signatureNow();
     this.noteLoadErrors(signature);
     this.stepProgress = this.progressRead;
-    return { type: 'SCANNED', signature, policyHits, tripwireHits: hits, canaries: this.sent };
+    // 2026-12-10 (iCIMS FX2): an email gate filled as a step, scanned again (a document its wrapper's reload brought),
+    // goes on with the attempt it had (machine.ts MAX_STEP_RELOADS).
+    return { type: 'SCANNED', signature, policyHits, tripwireHits: hits, canaries: this.sent,
+      ...(this.gateFilling ? { wall: true as const } : {}) };
   }
 
   /** The adapter's errors a person can see now, on the step's root; v5 (PLAN decision 9): a site's CAPTCHA-required
@@ -2534,7 +2987,11 @@ export class FillRun {
    *  .beautiful-timeline-item--invalid-block) is the person's, never the run's failure. */
   private noteLoadErrors(signature: string | null): void {
     if (this.loadErrors !== null && this.loadErrors.signature === signature) return;
-    const fresh = this.env.firstInDocument === true && this.request.from === undefined
+    // 2026-12-10 (iCIMS FX7): a run a new document's load resumed reads them too (iCIMS serves a step it refused again as
+    // a new document, its errors drawn): nothing of the run's was written in that document either.
+    const from = this.request.from;
+    const loaded = from === undefined || (from.event.type === 'RESUMED' && from.event.by === 'load');
+    const fresh = this.env.firstInDocument === true && loaded
       && this.request.carry === undefined && (signature === null || !this.carries.has(signature));
     this.loadErrors = { signature, errors: new Set(fresh ? this.errorsNow(this.rootNow()) : []) };
   }
@@ -2546,15 +3003,38 @@ export class FillRun {
       && this.lastErrorEls.every((el) => load.errors.has(el));
   }
 
-  /** fill-step: the repeatable sections, the reactive loop and the final Guard (module header, 5). */
-  private async fillStep(): Promise<RunEvent | null> {
+  /** fill-step: the repeatable sections, the reactive loop and the final Guard (module header, 5). `fix`: the
+   *  validation's fix pass (2026-12-10: on a step the engine filled, the filler never runs again; engineFillStep). */
+  private async fillStep(fix = false): Promise<RunEvent | null> {
     const { env } = this;
-    const { adapter } = env.page;
     this.launcher({ state: 'running', action: null });
     this.idleTransitions = 0;
     const paused = this.pauseNow();
     if (paused !== null) return pauseEventOf(paused);
     if (this.stopRequested) return { type: 'USER_STOPPED' };
+    // 2026-12-10 (wave 2 F4; D2, the owner: "every element filled and the application completed end to end with no
+    // human, in every case, including background tabs and unfocused windows"): the page's focus is emulated while the
+    // step writes (dom/focus-emulation.ts holdPageFocus: the focus events Chrome withholds from a page without focus, for
+    // the run's own calls, the engine's and the page's own), through the engine's step, TailorIT's own fill of what it
+    // left (D9) and the run's own loop, and given back when the step's fill ends, however it ends. The page patches are
+    // waited for first (their focus.emulate is the page's own half). Never in a dry run, which writes nothing.
+    let releaseFocus: () => void = () => undefined;
+    if (!this.request.dryRun) {
+      await pagePatchesSettled(env.doc, this.controller.signal);
+      this.alive();
+      releaseFocus = holdPageFocus(env.doc);
+    }
+    try {
+      return await this.writeStep(fix);
+    } finally {
+      releaseFocus();
+    }
+  }
+
+  /** fillStep's writes, while the page's focus is emulated (fillStep). */
+  private async writeStep(fix: boolean): Promise<RunEvent | null> {
+    const { env } = this;
+    const { adapter } = env.page;
     // core-x, item 2: the form's account section follows Sign-in mode: on Auto, the saved sign-in typed into it once per
     // step (nothing pressed), before the rest of the form fills; on Manual it is the person's (validate holds Next).
     await this.signInAccountSection();
@@ -2563,10 +3043,11 @@ export class FillRun {
     this.engineLegalGuess = false;
     this.engineFilled = false;
     this.engineView = null;
+    this.gapKeys = new Set();
     // The autofill engine (engine/README.md "Steps of a run"): the step is filled by the reference's site filler where
     // one owns this frame; by the run's own loop where none does, and for an email gate the run fills as a step.
     if (this.engineFill && !this.request.dryRun && !this.gateFilling) {
-      const filled = await this.engineFillStep();
+      const filled = await this.engineFillStep(fix);
       if (filled !== null) return filled;
     }
     this.loopCut = null;
@@ -2740,16 +3221,47 @@ export class FillRun {
    * then judged as it stands). The page then settles, a pause it shows is the person's, and the step's rows are what
    * its fresh scan shows (engine-step.ts), the AI's guesses marked; validation reads the page again as for any step.
    * Null: no reference filler owns this frame (or the worker could not start it), and the run's own loop fills it.
+   * 2026-12-10 (wave 2; the owner's "sometimes myworkday": the next step not filled by itself after a page turn):
+   * - (workday FX2) the step is filled once the adapter says it is drawn (Adapter.stepReady: awaitStepReady); a step
+   *   that turned meanwhile is scanned as the step it became;
+   * - (workday FX8) engine/fill names the step; 'busy' (the frame's filler still ends an earlier step's fill) is asked
+   *   again, ENGINE_BUSY_TRIES at most;
+   * - (D2's note) ENGINE_STEP_MAX_MS counts from the filler's last change in progress (ENGINE_STEP_CEILING_MS in all);
+   * - (workday FX1) a fill the filler ended itself, nobody asking ('moved': Workday's step check once the bar shows
+   *   another step), is no Stop: the page settles and a step it turned to is scanned and filled (TRANSITIONED). A stop
+   *   asked of the filler ('stopped') still ends the run at once: this run's (the person's Stop it heard), or one it never
+   *   asked for and so another's (the person's Cancel the worker told the filler first, the agent letting go);
+   * - a step its filler did not finish (stopped at its cap, moved) is judged but never remembered as filled, so a later
+   *   run that goes on (Continue, the agent's run) fills it again;
+   * - (D9) the validation's fix pass never runs the filler again (2026-12-07): the step is judged as it stands, and
+   *   TailorIT's own fill finishes what is left (engineGapFill).
    */
-  private async engineFillStep(): Promise<RunEvent | null> {
+  private async engineFillStep(fix = false): Promise<RunEvent | null> {
     const { env } = this;
     const again = this.engineAgain();
     this.engineAsked = true;
-    if (again !== null) return this.engineJudged(again);
-    const started = await this.call((runId) => ({ v: 1, type: 'engine/fill', runId,
-      ...(this.noAi ? { noAi: true as const } : {}) }));
+    if (again !== null) return this.engineJudged(again, { ran: false, memoize: false });
+    if (fix) return this.engineJudged({ guesses: [], legalGuess: false }, { ran: false, memoize: false });
+    const ready = await this.awaitStepReady();
+    this.alive();
+    if (this.stopRequested) return { type: 'USER_STOPPED' };
+    if (ready !== null && ready !== this.state.stepSignature && isStepSignature(ready)) {
+      log('content.engine-step', { started: false, turned: true });
+      return { type: 'TRANSITIONED', signature: ready };
+    }
+    const pollMs = env.options.engine?.pollMs ?? ENGINE_POLL_MS;
+    const step = this.state.stepSignature;
+    const ask = () => this.call((runId) => ({ v: 1, type: 'engine/fill', runId,
+      ...(this.noAi ? { noAi: true as const } : {}), ...(step === null ? {} : { step }) }));
+    let started = await ask();
+    for (let tries = 0; !('failed' in started) && started.state === 'busy' && tries < ENGINE_BUSY_TRIES; tries += 1) {
+      await deadline(pollMs, this.controller.signal);
+      this.alive();
+      if (this.stopRequested) return { type: 'USER_STOPPED' };
+      started = await ask();
+    }
     if ('failed' in started || started.state !== 'started') {
-      log('content.engine-step', { started: false });
+      log('content.engine-step', { started: false, busy: !('failed' in started) && started.state === 'busy' });
       return null;
     }
     this.engineFilled = true;
@@ -2759,14 +3271,19 @@ export class FillRun {
     this.addsLeft = 0;
     this.repeatableCounts = [];
     this.drawAiEdits();
-    const pollMs = env.options.engine?.pollMs ?? ENGINE_POLL_MS;
     const capMs = env.options.engine?.capMs ?? ENGINE_STEP_MAX_MS;
     let capped = false;
     let stopReads = 0;
     let end: AnswerData<'engine/poll'> = { state: 'gone' };
+    // 2026-12-10 (wave 1's D2 note): the cap counts from the filler's last change in progress (a hidden tab's slowed
+    // timers stretch a fill that still moves), never past the ceiling.
+    let progressSaid = '';
+    let progressAt = this.fillStartedAt;
     for (;;) {
       await deadline(pollMs, this.controller.signal);
-      if (!this.stopRequested && !capped && monotonicNow() - this.fillStartedAt >= capMs) capped = true;
+      const now = monotonicNow();
+      if (!this.stopRequested && !capped && (now - progressAt >= capMs
+        || now - this.fillStartedAt >= Math.max(capMs, ENGINE_STEP_CEILING_MS))) capped = true;
       const stop = this.stopRequested || capped;
       const read = await this.call((runId) => ({ v: 1, type: 'engine/poll', runId,
         ...(stop ? { stop: true as const } : {}) }));
@@ -2775,6 +3292,11 @@ export class FillRun {
         end = read;
         break;
       }
+      const said = JSON.stringify(read.progress ?? null);
+      if (said !== progressSaid) {
+        progressSaid = said;
+        progressAt = monotonicNow();
+      }
       // The reference's own list while it fills (its fields, the one it is on, those still to come).
       if (read.progress !== undefined) {
         const live = engineViewRows(read.progress, [], { live: true, guesses: read.guesses ?? [] });
@@ -2782,20 +3304,115 @@ export class FillRun {
       }
       if (stop && (stopReads += 1) > ENGINE_STOP_POLLS) break;
     }
-    log('content.engine-step', { started: true, done: end.state === 'done', capped });
+    log('content.engine-step', { started: true, done: end.state === 'done', capped, moved: end.state === 'moved' });
     if (end.progress !== undefined) {
       this.engineView = { progress: end.progress, guesses: end.guesses ?? [],
         stopped: this.stopRequested || end.state === 'stopped' };
     }
-    if (this.stopRequested || (end.state === 'stopped' && !capped)) {
-      // A stopped step reports what the filler had written by then, as a stopped loop keeps the rows it reached.
-      this.rows = engineStepRows(this.scanNow(), end.guesses ?? []);
-      env.onRows(this.rows);
-      return { type: 'USER_STOPPED' };
+    // A stop this run did not ask for (not at its cap) is the person's: their Cancel (the panel's, the sidebar's, the
+    // toolbar's: panel.ts tells the filler before the frame hears run/cancel) or the auto-apply agent letting go of the
+    // tab; the run ends at once, as before. 2026-12-10 (wave 2): since the filler's own end is 'moved' (driver/fill-end.ts),
+    // 'stopped' is only ever a stop someone asked for.
+    if (this.stopRequested || (end.state === 'stopped' && !capped)) return this.engineStopped(end);
+    // 2026-12-10 (wave 2, workday FX1): an end nobody asked for (the filler's own check of the page: Workday's once its
+    // bar shows another step) is no Stop: once the page settles, a step it turned to is the step to fill (the person's
+    // Stop, heard meanwhile, still ends the run).
+    if (end.state === 'moved') {
+      await settle(this.rootNow(), { adapter: env.page.adapter, signal: this.stoppable(),
+        ...(env.options.settle ?? {}) });
+      this.alive();
+      if (this.stopRequested) return this.engineStopped(end);
+      const now = this.signatureNow();
+      if (now !== this.state.stepSignature && isStepSignature(now)) {
+        log('content.engine-step', { moved: true, turned: true });
+        return { type: 'TRANSITIONED', signature: now };
+      }
     }
     const memo: EngineStepMemo = { ...(end.progress === undefined ? {} : { progress: end.progress }),
       guesses: end.guesses ?? [], legalGuess: end.legalGuess === true };
-    return this.engineJudged(memo, true);
+    // A step the filler did not finish (its cap, its own end) is judged as it stands, never remembered as filled: a
+    // later run that goes on fills it again.
+    return this.engineJudged(memo, { ran: true, memoize: !capped && end.state !== 'moved' && end.state !== 'stopped' });
+  }
+
+  /** 2026-12-10 (wave 2): the run's end (its abort) or the person's Stop (run/cancel), for a wait the Stop ends at once. */
+  private stoppable(): AbortSignal {
+    return AbortSignal.any([this.controller.signal, this.stopping.signal]);
+  }
+
+  /** The person's Stop during an engine step: the step reports what the filler had written by then, as a stopped loop
+   *  keeps the rows it reached. */
+  private engineStopped(end: AnswerData<'engine/poll'>): RunEvent {
+    this.rows = engineStepRows(this.scanNow(), end.guesses ?? []);
+    this.env.onRows(this.rows);
+    return { type: 'USER_STOPPED' };
+  }
+
+  /**
+   * 2026-12-10 (wave 2, workday FX2; the reference's own wait for Workday's page before its filler starts, its
+   * pagination observer's isPageReady, isMyWorkdayAutofillPageReady): waits until the adapter says the step a person sees
+   * is drawn (Adapter.stepReady) and two reads of the step's signature across a settle agree, or the page shows a pause,
+   * at most STEP_READY_CAP_MS (scaled while the document is hidden); then answers the signature. Workday draws a step in
+   * place after its Save and Continue, after a sign-in or an account's creation, and after the resume's parse: its bar
+   * may still show the step before while the next one loads, and the filler then took the step before for its own and
+   * ended its fill once the bar moved. Null at once where the adapter has no stepReady, in a dry run, or at the
+   * person's Stop.
+   */
+  private async awaitStepReady(): Promise<string | null> {
+    const { env } = this;
+    const { adapter } = env.page;
+    if (adapter.stepReady === undefined || this.request.dryRun) return null;
+    const capMs = capFor(env.options.stepReady?.capMs ?? STEP_READY_CAP_MS, env.doc);
+    const started = monotonicNow();
+    for (let looks = 1; ; looks += 1) {
+      const before = this.signatureNow();
+      await settle(this.rootNow(), { adapter, signal: this.stoppable(), ...(env.options.settle ?? {}) });
+      this.alive();
+      if (this.stopRequested) return null;
+      const now = this.signatureNow();
+      let ready = true;
+      try {
+        ready = adapter.stepReady?.(env.doc) !== false;
+      } catch {
+        ready = true;
+      }
+      if ((ready && now === before) || this.pauseNow() !== null) {
+        if (looks > 1) log('content.step-ready', { looks });
+        return now;
+      }
+      const left = capMs - (monotonicNow() - started);
+      if (left <= 0) {
+        log('content.step-ready', { looks, capped: true });
+        return now;
+      }
+      await this.nextChange(left);
+      this.alive();
+      if (this.stopRequested) return null;
+    }
+  }
+
+  /** 2026-12-10 (wave 2): the page's next change (a mutation that is not the extension's own UI), or `ms` later, or the
+   *  run's end (its abort or the person's Stop), whichever comes first. */
+  private nextChange(ms: number): Promise<void> {
+    const view = this.env.doc.defaultView;
+    const ended = this.stoppable();
+    if (view === null || ended.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const own = new AbortController();
+      const observer = new view.MutationObserver((records) => {
+        if (records.some((record) => !isOwnRecord(record))) finish();
+      });
+      function finish(): void {
+        if (own.signal.aborted) return;
+        own.abort();
+        observer.disconnect();
+        resolve();
+      }
+      observer.observe(this.env.doc.documentElement, { childList: true, subtree: true, attributes: true,
+        characterData: true });
+      startDeadline(ms, finish, own.signal);
+      ended.addEventListener('abort', finish, { once: true, signal: own.signal });
+    });
   }
 
   /**
@@ -2820,12 +3437,16 @@ export class FillRun {
     return steps.submitted.has(application) ? { guesses: [], legalGuess: false } : null;
   }
 
-  /** The engine's step as the page shows it once the filler is done (`filled`: it ran now, and the step it left is
-   *  remembered in the document), or as it stands when it ran before (engineAgain): the page settles, a pause it shows
-   *  is the person's, and its rows are what a fresh scan shows (FILLED, with the step the filler left). */
-  private async engineJudged(memo: EngineStepMemo, filled = false): Promise<RunEvent> {
+  /** The engine's step as the page shows it once the filler is done (`ran`: it ran now; `memoize`: it finished, and the
+   *  step it left is remembered in the document), or as it stands when it ran before (engineAgain): the page settles, a
+   *  pause it shows is the person's, TailorIT's own fill finishes what the filler left empty (engineGapFill, the owner's
+   *  D9), and its rows are what a fresh scan shows (FILLED). 2026-12-10 (wave 2, workday FX7): a step the filler left
+   *  for another is the step filled only where the adapter says its filler moves steps itself (quirks.engineMovesSteps:
+   *  UltiPro) or tells no steps apart itself; on any other (Workday, SmartRecruiters) the step left for is scanned and
+   *  filled (TRANSITIONED), the step filled remembered under its own signature. */
+  private async engineJudged(memo: EngineStepMemo, how: { ran: boolean; memoize: boolean }): Promise<RunEvent> {
     const { env } = this;
-    if (!filled) {
+    if (!how.ran) {
       log('content.engine-step', { started: false, again: true });
       this.engineFilled = true;
       this.fillStartedAt = monotonicNow();
@@ -2836,24 +3457,47 @@ export class FillRun {
       if (memo.progress !== undefined) this.engineView = { progress: memo.progress, guesses: memo.guesses, stopped: false };
       this.drawAiEdits();
     }
-    const settled = await settle(this.rootNow(), { adapter: env.page.adapter, signal: this.controller.signal,
+    const settled = await settle(this.rootNow(), { adapter: env.page.adapter, signal: this.stoppable(),
       ...(env.options.settle ?? {}) });
+    this.alive();
+    if (this.stopRequested) return { type: 'USER_STOPPED' };
+    // 2026-12-10 (iCIMS FX5, password FX2): the form's account section read again once the filler is done: boxes it (or
+    // the page, redrawing the step) left empty are typed once more (ACCOUNT_SECTION_TRIES), before the step is judged.
+    if (await this.signInAccountSection()) {
+      this.alive();
+      await settle(this.rootNow(), { adapter: env.page.adapter, signal: this.stoppable(),
+        ...(env.options.settle ?? {}) });
+    }
     this.alive();
     if (this.stopRequested) return { type: 'USER_STOPPED' };
     // The step as the filler left it (2026-12-07), remembered before a pause it shows is handed to the person: the run
     // that goes on once it went judges the step, never fills it again.
     const signature = this.signatureNow();
-    if (filled) env.engineSteps?.filled.set(engineStepKey(env.page.app.applicationKey, signature), memo);
+    const scanned = this.state.stepSignature;
+    const application = env.page.app.applicationKey;
+    // 2026-12-10 (wave 2, workday FX7): the filler left for another step, on an adapter whose filler never moves steps
+    // itself: the step filled is remembered as such, and the one shown now is filled as the step it is.
+    if (scanned !== null && signature !== scanned && isStepSignature(signature) && !this.adoptsEngineStep()) {
+      if (how.memoize) env.engineSteps?.filled.set(engineStepKey(application, scanned), memo);
+      log('content.engine-step', { turned: true });
+      return { type: 'TRANSITIONED', signature };
+    }
+    if (how.memoize) env.engineSteps?.filled.set(engineStepKey(application, signature), memo);
     const paused = this.pauseNow();
     if (paused !== null) return pauseEventOf(paused);
+    // 2026-12-10 (the owner's D9): what the filler left empty, TailorIT's own fill writes (never over what the filler,
+    // the page or the person set); what it cut the step with (a pause, a hidden frame, another step) comes first.
+    const gap = await this.engineGapFill();
+    this.alive();
+    if (gap?.cut !== undefined && gap.cut !== null) return gap.cut;
     const after = this.scanNow();
-    const rows = engineStepRows(after, memo.guesses);
+    const rows = gap === null ? engineStepRows(after, memo.guesses) : this.withGapRows(after, memo.guesses, gap.rows);
     this.engineLegalGuess = memo.legalGuess;
     this.noticesFromRows(rows);
-    this.counters = { passes: 1, hiddenControlsIgnored: after.counters.hiddenControlsIgnored,
+    this.counters = { passes: 1 + (gap?.passes ?? 0), hiddenControlsIgnored: after.counters.hiddenControlsIgnored,
       deferredFields: after.counters.deferredFields };
     this.rows = rows;
-    this.settledStep = settled.settled;
+    this.settledStep = settled.settled && gap?.busy !== true;
     env.onRows(this.rows);
     this.drawAiEdits();
     const counts = lastFillOf(countedAsShown(after, rows, this.touchedEver));
@@ -2864,6 +3508,119 @@ export class FillRun {
     return { type: 'FILLED', filledKeys: rows.filter((row) => row.wrote).map((row) => row.key), flagged: counts.flagged,
       blocked: counts.blocked, unresolved: counts.unresolved,
       ...(signature === this.state.stepSignature ? {} : { signature }) };
+  }
+
+  /** 2026-12-10 (wave 2, workday FX7): whether the step an engine fill left is the step filled, whatever its signature:
+   *  the adapter says its filler moves steps itself (quirks.engineMovesSteps: UltiPro), or it tells no steps apart
+   *  itself (its signature the reference's page watch's: engine-nav.ts). */
+  private adoptsEngineStep(): boolean {
+    const { adapter } = this.env.page;
+    return adapter.quirks?.engineMovesSteps === true || adapterBehind(adapter).stepSignature === undefined;
+  }
+
+  /**
+   * 2026-12-10 (the owner's D9: "Whatever the engine leaves empty on a step is filled by TailorIT's own fill
+   * afterwards: only fields still empty, never overwriting"; the investigations' workday FX4, Pinpoint FX4, ADP e-sign
+   * FX4; wave 2 F2): on a step the autofill engine filled (iCIMS, ADP Workforce Now, Workday, Pinpoint, every site a
+   * reference filler owns), TailorIT's own reactive loop (loop.ts) runs over the fields the page still shows empty, then
+   * the step goes on as any (validation, Next). Its part of the step (gapScope): a field the loop sees for the first time
+   * empty, that the person never touched, outside the form's account section (wave 2 F1: Sign-in mode alone types it);
+   * once a field is the loop's it stays so (its own writes are verified as the loop's), and a field it first sees holding
+   * anything (the filler's answer, the page's default, the person's) is never its own, so nothing set is overwritten.
+   * Fields the loop's writes reveal (ADP's name box its tick draws) are new, empty, and its own. The planner decides as
+   * everywhere: the profile, saved answers and TailorIT's AI as the modes say, agreements and signatures as the Consents
+   * mode allows; required fields are written first (LoopEnv.requiredFirst). Never in a dry run, after the person's Stop,
+   * or once a Submit of the application was pressed in the document (EngineSteps.submitted: nothing the page draws after
+   * it is filled by itself). Null where it has nothing to do; else its rows (by the loop's keys), its passes, whether the
+   * page was still busy at its end, and the event a cut gives (a pause, a hidden frame, another step, the Stop).
+   */
+  private async engineGapFill(): Promise<{ rows: readonly FillResult[]; passes: number; busy: boolean;
+    cut: RunEvent | null } | null> {
+    const { env } = this;
+    if (this.request.dryRun || this.stopRequested
+      || env.engineSteps?.submitted.has(env.page.app.applicationKey) === true) return null;
+    const scope = this.gapScope();
+    const first = this.scanNow();
+    const own = first.fields.filter((field) => scope(field, first));
+    if (own.length === 0) return null;
+    log('content.engine-gap', { fields: own.length, required: own.filter((field) => field.required).length });
+    const signature = this.state.stepSignature;
+    this.loopCut = null;
+    let loop: LoopResult;
+    try {
+      loop = await this.fillLoop(signature === null ? undefined : this.carries.get(signature), scope);
+    } finally {
+      this.live = null;
+      this.liveGate += 1;
+    }
+    if (signature !== null) this.carries.set(signature, loop.carry);
+    const { adapter } = env.page;
+    const last = loop.scan;
+    const looped = new Map(loop.rows.map((row) => [row.key, row] as const));
+    const confirmedDrafts = new Set([...looped.keys()].filter((key) => this.confirmedDrafts.has(baseKeyOf(key))));
+    const guarded = finalGuard({ adapter, root: this.rootNow(), canaries: this.inMemory, confirmedDrafts }, last,
+      looped, loop.written);
+    const after = guarded.reverted.size > 0 ? last.rescan() : last;
+    const rowsNow = [...guarded.rows.values()];
+    const macs = await this.draftMacs(after, rowsNow);
+    this.alive();
+    const marked = this.markedRows(rowsNow, after, loop.carry.lastWriteAt, macs);
+    // The rest's per-field reads take a scan of the whole step, never this loop's part of it.
+    this.restScan = null;
+    this.bookDrafts(marked, macs);
+    const rows = this.reviewedRows(marked).map((row) => pressedIn(after, row));
+    this.recordFindings(loop);
+    this.gapKeys = new Set(rows.map((row) => row.key));
+    log('content.engine-gap', { wrote: rows.filter((row) => row.wrote).length, passes: loop.passes });
+    const cut = this.loopCut as LoopCut | null;
+    let event: RunEvent | null = null;
+    if (cut?.kind === 'hidden') {
+      log('content.form-hidden');
+      this.notices.add('form-hidden');
+      event = { type: 'USER_STOPPED' };
+    } else if (cut?.kind === 'moved' && !this.stopRequested) event = { type: 'TRANSITIONED', signature: cut.signature };
+    else if (this.stopRequested) event = { type: 'USER_STOPPED' };
+    else if (cut?.kind === 'pause') event = pauseEventOf(cut.signal);
+    if (event !== null) {
+      // What the loop wrote stands on the step's rows, as a cut loop's rows do.
+      this.rows = this.withGapRows(this.scanNow(), [], rows);
+      env.onRows(this.rows);
+    }
+    return { rows, passes: loop.passes, busy: loop.busy !== null, cut: event };
+  }
+
+  /** 2026-12-10 (the owner's D9): the part of an engine step TailorIT's own fill may write (engineGapFill), decided for
+   *  each field the first time it is seen (by its base key) and kept: empty then, never touched by the person, and
+   *  outside the form's account section. */
+  private gapScope(): (field: ScannedField, scanned: ScanResult) => boolean {
+    const decided = new Map<BaseKey, boolean>();
+    const accounts = new WeakMap<ScanResult, readonly Element[]>();
+    return (field, scanned) => {
+      const held = decided.get(field.baseKey);
+      if (held !== undefined) return held;
+      const target = scanned.target(field.key);
+      let rows = accounts.get(scanned);
+      if (rows === undefined) {
+        rows = accountRowsIn(this.env.page.adapter, this.env.doc, this.rootNow());
+        accounts.set(scanned, rows);
+      }
+      const elements = target === null ? [] : ownElements(target);
+      const mine = target !== null && emptyNow(field.current) && !elements.some(this.touchedEver)
+        && !elements.some((el) => rows.some((row) => row.contains(el)));
+      decided.set(field.baseKey, mine);
+      return mine;
+    };
+  }
+
+  /** 2026-12-10 (the owner's D9): an engine step's rows as `after` shows the page (engine-step.ts engineStepRows), each
+   *  field TailorIT's own fill rowed taking that row (what it wrote, or why it left it), and its rows of fields the
+   *  engine's rows leave out (a field the page holds locked) beside them; rows of fields gone are left out. */
+  private withGapRows(after: ScanResult, guesses: readonly string[], gap: readonly FillResult[]): FillResult[] {
+    const byKey = new Map(gap.map((row) => [row.key, row] as const));
+    const rows = engineStepRows(after, guesses).map((row) => byKey.get(row.key) ?? row);
+    const rowed = new Set(rows.map((row) => row.key));
+    const shown = new Set<string>(after.fields.map((field) => field.key));
+    return [...rows, ...gap.filter((row) => !rowed.has(row.key) && shown.has(row.key))];
   }
 
   /** What the loop found that RunState keeps beyond the machine's own events: the reveal edges (keys only), and the
@@ -2915,7 +3672,11 @@ export class FillRun {
       log('content.captcha-refused', { next: true });
       return { type: 'PAUSE', reason: 'captcha', refused: true };
     }
-    const errors = this.errorsNow(root, cache);
+    const shown = this.errorsNow(root, cache);
+    // 2026-12-10 (iCIMS FX7): the page's own errors from before this document's run wrote anything, stale once every
+    // field they mark holds an answer (staleErrorsOnce), are left out once: the step moves on past them.
+    const stale = this.staleErrorsOnce(shown) ? shown.length : 0;
+    const errors = stale > 0 ? [] : shown;
     this.lastErrorEls = errors;
     // jr6 SHELL-B (ICIMS-17): an IForm leaf's portal step facts (chain-frame.ts), else null: its step judged by them.
     const facts = chainFactsOf(env.doc); // jr6 SHELL-B
@@ -2942,14 +3703,92 @@ export class FillRun {
     // hold auto-Next ('required-empty'), rows or none.
     const advanceFacts = finality === 'not-final' && !this.request.dryRun
       ? { requiredEmpty: this.requiredLeftIn(this.scanNow()) } : {};
-    // An engine step's errors are the person's (engineFilled).
-    return { type: 'VALIDATED', errors: errors.length, fixable: this.engineFilled ? 0 : this.fixable(errors),
-      step: { finality, nextVisible,
-        ...advanceFacts, // jr8 WORKDAY
-        settled: this.settledStep,
-        unconfirmedDrafts: this.rows.filter((row) => row.provenance === 'llm-draft' && row.needsUserAction).length,
-        captchaUnsolved: this.challengedNow(cache), ...submitFacts,
-        ...(accountLeftNow > 0 ? { accountLeft: accountLeftNow } : {}) } };
+    // 2026-12-10 (wave 2, workday FX3): a step read again after the transition cap is settled as the page shows it now
+    // (no busy sign); one read again at rest (RECHECK) was just settled. Otherwise the fill's own settle.
+    const again = this.revalidating;
+    this.revalidating = null;
+    if (again === 'recheck') this.settledStep = true;
+    else if (again === 'timed-out') this.settledStep = this.quietNow(root);
+    const step: StepFacts = { finality, nextVisible,
+      ...advanceFacts, // jr8 WORKDAY
+      settled: this.settledStep,
+      unconfirmedDrafts: this.rows.filter((row) => row.provenance === 'llm-draft' && row.needsUserAction).length,
+      captchaUnsolved: this.challengedNow(cache), ...submitFacts,
+      ...(accountLeftNow > 0 ? { accountLeft: accountLeftNow } : {}),
+      ...(stale > 0 ? { staleErrors: stale } : {}) }; // 2026-12-10 (iCIMS FX7)
+    this.lastValidated = { errors: errors.length, step };
+    // An engine step's errors are the person's (engineFilled), but (2026-12-10, the owner's D9: "errors the page shows
+    // are fixed where fixable") those on a field TailorIT's own fill may still write: one the page shows empty.
+    return { type: 'VALIDATED', errors: errors.length,
+      fixable: this.engineFilled ? this.engineFixable(errors) : this.fixable(errors), step };
+  }
+
+  /** 2026-12-10 (wave 2): whether the step shows no busy sign now (dom/settle.ts busySigns: the adapter's isBusy among
+   *  them; a list still loading its options is the list's own wait, as settle reads it past its options cap), read at
+   *  once. */
+  private quietNow(root: Element): boolean {
+    try {
+      return busySigns(root, this.env.page.adapter).every((sign) => sign === 'options-loading');
+    } catch {
+      return true;
+    }
+  }
+
+  /** 2026-12-10 (the owner's D9): on a step the engine filled, the errors one more pass of TailorIT's own fill could
+   *  address (engineGapFill: only fields still empty): each on a field the page shows empty now, that the person never
+   *  touched and the page lets a person write. */
+  private engineFixable(errors: readonly Element[]): number {
+    if (errors.length === 0 || this.request.dryRun) return 0;
+    const fresh = this.scanNow();
+    let count = 0;
+    for (const error of errors) {
+      let own: Element[] = [];
+      const field = fresh.fields.find((candidate) => {
+        const target = fresh.target(candidate.key);
+        if (target === null) return false;
+        own = ownElements(target);
+        return own.some((el) => el === error || el.contains(error) || error.contains(el));
+      });
+      if (field === undefined || field.disabled || field.readOnly || !emptyNow(field.current)) continue;
+      if (!own.some(this.touchedEver)) count += 1;
+    }
+    return count;
+  }
+
+  /**
+   * 2026-12-10 (iCIMS FX7: "a refilled iCIMS step moves on past the server's stale error banner, once"): on a page whose
+   * errors stay drawn until the step is posted again (Adapter.quirks.errorsUntilPosted: iCIMS's banner and its marked
+   * rows, in the document it serves a refused step again in), whether `errors` are stale: each one shown before this
+   * document's run wrote anything (noteLoadErrors), the step filled by this run since (lastFill), at least one of them
+   * a field and every field among them holding an answer now. Answered true once per step in a run; the step's attempts
+   * bound it across documents (its next document goes to step-retry-limit), and a refusal again draws them again.
+   */
+  private staleErrorsOnce(errors: readonly Element[]): boolean {
+    if (this.env.page.adapter.quirks?.errorsUntilPosted !== true || errors.length === 0 || this.request.dryRun) {
+      return false;
+    }
+    const step = this.state.stepSignature;
+    const load = this.loadErrors;
+    if (step === null || load === null || load.signature !== step || this.staleDropped.has(step)
+      || this.state.lastFill === null || !errors.every((el) => load.errors.has(el))) return false;
+    const fields = errors.filter((el) => ['input', 'select', 'textarea'].includes(el.localName));
+    if (fields.length === 0 || !fields.every(answered)) return false;
+    this.staleDropped.add(step);
+    log('content.errors-stale', { count: errors.length });
+    return true;
+  }
+
+  /** 2026-12-10 (iCIMS FX7 on a final step; wave 2 F1's note to F2): the errors this step's validation left out as
+   *  stale (staleErrorsOnce: shown before this document's run wrote anything, every field among them answered since),
+   *  while every field among them still holds an answer; none otherwise. Submit mode Auto's last look before its press
+   *  (autoSubmit) leaves them out, as the validation did, so a final step iCIMS serves again past its banner is
+   *  submitted; a new error, or a field emptied since, still holds it. */
+  private staleDroppedNow(): ReadonlySet<Element> | undefined {
+    const step = this.state.stepSignature;
+    const load = this.loadErrors;
+    if (step === null || load === null || load.signature !== step || !this.staleDropped.has(step)) return undefined;
+    const fields = [...load.errors].filter((el) => ['input', 'select', 'textarea'].includes(el.localName));
+    return fields.every(answered) ? load.errors : undefined;
   }
 
   /** What Submit mode Auto's verdict reads of the final step (v3 Phase 4): Submit shown, the required questions still
@@ -3055,6 +3894,8 @@ export class FillRun {
   /** press-next: the one untrusted click on the adapter's Next, never Submit (module header, 7). What the run wrote
    *  is read again first, and a value changed since the fill is reported (E9). */
   private async pressNext(): Promise<RunEvent> {
+    // 2026-12-10 (wave 2 F3; pinpoint FX9): why a click is withheld here, for the rest it leads to (NextHold).
+    this.withheld = null;
     if (this.stopRequested) return { type: 'USER_STOPPED' };
     if (await this.lookBeforeLeaving()) await this.report();
     this.alive();
@@ -3067,6 +3908,7 @@ export class FillRun {
         log('content.form-hidden');
         this.notices.add('next-hidden');
         // v4 (D7): no hand-off: the run rests for the person's own Next.
+        this.withheld = 'no-next';
         return { type: 'NEXT_WITHHELD', reason: 'not-pressable' };
       }
       if (this.stopRequested) return { type: 'USER_STOPPED' };
@@ -3099,16 +3941,21 @@ export class FillRun {
       next = null;
     }
     // v4 (D7): no Next to press, or a click the page refused: no hand-off, the run rests for the person's own Next.
-    if (next === null || !isUserVisible(next, newScanCache())) return { type: 'NEXT_WITHHELD', reason: 'not-pressable' };
+    if (next === null || !isUserVisible(next, newScanCache())) {
+      this.withheld = 'no-next';
+      return { type: 'NEXT_WITHHELD', reason: 'not-pressable' };
+    }
     // jr8 WORKDAY (the owner's rule of 2026-11-13): a required field the step shows empty now holds Next too.
     if (this.requiredLeftIn(this.scanNow()) > 0) {
       log('content.next-withheld');
+      this.withheld = 'required';
       return { type: 'NEXT_WITHHELD', reason: 'not-pressable' };
     }
     // v1.3 B: the step's questions and answers, read before it is left.
     this.env.stepLeaving?.();
     if (!clickIfAllowed(next, { adapter, root, allowNext: true, facts })) { // jr6 SHELL-B: facts
       log('content.next-refused');
+      this.withheld = 'no-next';
       return { type: 'NEXT_WITHHELD', reason: 'not-pressable' };
     }
     log('content.next-pressed');
@@ -3121,6 +3968,20 @@ export class FillRun {
     if (capMs !== null) return this.watchStep(from, capMs, false);
     // It rests from here (resting): the report says so, and the panels show the review, not "Autofilling".
     this.resting = true;
+    this.restSince = monotonicNow();
+    this.answerHeard = false;
+    this.answeredAtRest = false;
+    this.restPressed = false;
+    // 2026-12-10 (wave 2 F3; pinpoint FX9): why Next stays the person's here, said once the re-reads are over.
+    this.nextHeld = this.holdNow();
+    // 2026-12-10 (wave 2, workday FX3): a rest after a refusal a quiet moment may clear is read again by itself.
+    const rechecks = this.armRechecks(from);
+    // 2026-12-10 (wave 2 F3; the owner's D10): and any rest whose Next the run may still press (auto-advance on, no dry
+    // run, the step's fill kept) reads the step again at the person's answer (answerAtRest).
+    const ctx = this.ctx();
+    const pressable = rechecks || (ctx.autoAdvance && !this.request.dryRun && this.state.lastFill !== null);
+    // A hold with nothing left to read again by itself is said at once (toast, notice).
+    if (!this.rechecking) this.holdShown();
     this.reportDue = true;
     await this.flushReport();
     this.launcher({ state: 'review', action: 'open-review', ...this.progressNow() });
@@ -3130,8 +3991,237 @@ export class FillRun {
     // (signInContainerNow's guards: Auto, no dry run, once per step, no error, check or required field left).
     void this.signInContainerNow().catch(() => undefined);
     if (this.request.dryRun) return null;
-    return this.watchStep(from, null, true);
+    return this.watchStep(from, null, true, pressable ? () => this.recheckNow() : undefined);
   }
+
+  // ── 2026-12-10 (wave 2, workday FX3; the owner's D10; the lead's L4) ──
+  /**
+   * Whether the rest about to begin on the step `from` is read again by itself (RECHECK): auto-advance on, no dry run,
+   * the step's fill kept (lastFill: a rest after the run's own refusal, never after the person's own Next), its last
+   * validation refused for a fact a quiet moment may clear (RECHECKABLE: a busy page, Next not drawn, an error shown for a
+   * moment, a value the page commits late, the account section typed at rest), or passed and the press found Next not
+   * pressable then (never the person's setting turned off, nor a CAPTCHA), and the step's re-reads left: at most
+   * RECHECK_MAX, within RECHECK_WINDOW_MS of the step's first rest. Arms the window's end (the report then says the run
+   * rests for the person: FrameReport.rechecking goes).
+   */
+  private armRechecks(from: string): boolean {
+    this.endRechecks(false);
+    const ctx = this.ctx();
+    const facts = this.lastValidated;
+    if (!ctx.autoAdvance || this.request.dryRun || facts === null) return false;
+    // 2026-12-10 (wave 2 F3; pinpoint FX9: "a timeout"): a rest after the run's own press, whose step stayed as it was
+    // past the transition cap (its lastFill cleared: nothing more is pressed), is still watched for a slow page moving on
+    // within the window, the report saying so (the agent waits), then said; never read again for a press.
+    const slow = this.state.lastFill === null && this.pressTimedOut;
+    if (this.state.lastFill === null && !slow) return false;
+    if (!slow) {
+      const verdict = autoAdvanceVerdict(this.state, facts, ctx);
+      if (!verdict.advance && !RECHECKABLE.has(verdict.refusal)) return false;
+      if (verdict.advance && this.challengedNow()) return false;
+    }
+    const max = this.env.options.recheck?.max ?? RECHECK_MAX;
+    const windowMs = this.recheckWindowMs();
+    const now = monotonicNow();
+    if (this.rechecks === null || this.rechecks.signature !== from) {
+      this.rechecks = { signature: from, count: 0, since: now, asked: 0 };
+    }
+    const budget = this.rechecks;
+    const left = windowMs - (now - budget.since);
+    if (budget.ended === true || budget.count >= max || left <= 0) return false;
+    this.rechecking = true;
+    // 2026-12-10 (FIX-1, the run-flow review's finding 1): the window and its looks end with every way out of the rest
+    // (the person's Stop or Cancel, a confirmation, a CAPTCHA refusal), never firing for a run that ended.
+    const restOver = this.restOverSignal();
+    this.recheckEnds = startDeadline(left, () => {
+      budget.ended = true;
+      this.endRechecks(true);
+    }, restOver);
+    if (slow) return false;
+    // 2026-12-10 (wave 2 F3; pinpoint FX9): looked at again after each growing wait too, within the window (lookNow).
+    let at = 0;
+    for (const wait of this.env.options.recheck?.waitsMs ?? RECHECK_WAITS_MS) {
+      at += wait;
+      if (at >= left) break;
+      this.restLooks.push(startDeadline(at, () => this.lookNow?.(), restOver));
+    }
+    return true;
+  }
+
+  /** 2026-12-10 (FIX-1, the run-flow review's finding 1): aborted by every way out of a rest's watch: the run's end, the
+   *  person's Stop (stopping) or Cancel (cancelled), the platform's confirmation, a CAPTCHA refusal. */
+  private restOverSignal(): AbortSignal {
+    return AbortSignal.any([this.controller.signal, this.stopping.signal, this.cancelled.signal, this.confirmed.signal,
+      this.checkRefused.signal]);
+  }
+
+  /** 2026-12-10 (wave 2 F4; D2, F3's note): the rest's re-read window (RECHECK_WINDOW_MS, or the test's), longer while
+   *  the document is hidden (capFor), where a slow page's own timers wake once a second (and the window and its looks
+   *  run on the worker's clock: dom/time.ts setWakeSource), so a hidden queued tab gets as long to settle before its rest
+   *  is said. Read where the window is armed and where an unknown step asks whether it is still open. */
+  private recheckWindowMs(): number {
+    return capFor(this.env.options.recheck?.windowMs ?? RECHECK_WINDOW_MS, this.env.doc);
+  }
+
+  /** The rest's re-reads end (their window passed, the run works again); `say`: the resting run's report says so.
+   *  2026-12-10 (wave 2 F3; pinpoint FX9, L4): and why its Next stays the person's (holdShown); a rest at an unknown
+   *  finality is then validated once more, which takes it to review as before (unknownSettles). */
+  private endRechecks(say: boolean): void {
+    this.recheckEnds?.();
+    this.recheckEnds = null;
+    for (const cancel of this.restLooks.splice(0)) cancel();
+    if (!this.rechecking) return;
+    this.rechecking = false;
+    // 2026-12-10 (FIX-1, the run-flow review's finding 1): said only by a run that still waits at its rest (never one
+    // that stopped, was confirmed or paused meanwhile: its report and toasts are no longer the rest's).
+    if (!say || !this.resting || this.ended !== 'waiting') return;
+    log('content.rechecked', { ended: true });
+    this.holdShown();
+    this.reportDue = true;
+    void this.flushReport().catch(() => undefined);
+    if (this.nextHeld === 'unknown' && this.lookNow !== null) {
+      this.unknownSettles = true;
+      this.lookNow();
+    }
+  }
+
+  /** 2026-12-10 (wave 2 F3; pinpoint FX9, L4, D8): why the rest leaves Next to the person (NextHold), under Next mode
+   *  Auto, read as it begins: a click press-next withheld (`withheld`), a press the page did not move on from (its
+   *  lastFill cleared after the cap), else the auto-advance refusal of the step's last validation. None for the person's
+   *  own choices (Next on Manual, their own Next that left the step), a check to solve (its own toast), a dry run. */
+  private holdNow(): NextHold | null {
+    const withheld = this.withheld;
+    this.withheld = null;
+    const ctx = this.ctx();
+    if (!ctx.autoAdvance || this.request.dryRun) return null;
+    if (withheld !== null) return withheld;
+    if (this.state.lastFill === null) return this.pressTimedOut ? 'not-moved' : null;
+    const facts = this.lastValidated;
+    if (facts === null) return null;
+    const verdict = autoAdvanceVerdict(this.state, facts, ctx);
+    if (verdict.advance) return null;
+    switch (verdict.refusal) {
+      case 'not-settled':
+        return 'busy';
+      case 'no-next':
+        return 'no-next';
+      case 'final-unknown':
+        return 'unknown';
+      case 'errors':
+        return 'errors';
+      case 'flagged':
+      case 'required-empty':
+        return 'required';
+      case 'account-left':
+        return 'account';
+      case 'attempts':
+        return 'tried';
+      default:
+        return null;
+    }
+  }
+
+  /** 2026-12-10 (wave 2 F3): the rest's hold said now: the report's 'next-held' notice, and the page's toast. */
+  private holdShown(): void {
+    if (this.nextHeld !== null) this.notices.add('next-held');
+    this.drawToasts();
+  }
+
+  /** Asked at each quiet look of the rest that finds the step as it was (transition.ts `recheck`): whether auto-advance
+   *  would press Next now, as the step's facts read now (stepFactsNow), within the step's re-reads (armRechecks). Yes
+   *  counts one re-read; the machine then validates the step again (RECHECK) and presses Next where that passes. */
+  private recheckNow(): boolean {
+    // A rest whose fill is gone (the person's own Next left the step) is never validated again by itself (X-S2).
+    if (this.machine === null || this.machine.lastFill === null) return false;
+    // 2026-12-10 (FIX-1, the run-flow review's finding 4): nor one whose Next a panel pressed for the person.
+    if (this.restPressed) return false;
+    // 2026-12-10 (wave 2 F3; pinpoint FX9): the window of a rest at an unknown finality is over: validated once more,
+    // the unknown step then goes to review as before (RunContext.retryUnknown no longer set).
+    if (this.unknownSettles) {
+      this.unknownSettles = false;
+      this.recheckFill = null;
+      return !this.stopRequested;
+    }
+    const max = this.env.options.recheck?.max ?? RECHECK_MAX;
+    // 2026-12-10 (wave 2 F3; the owner's D10): or a look the person's answer at rest asked for (answerAtRest), within
+    // RECHECK_MAX of them a step; the step's counts are read as its rows stand now (lastFillNow), so a required field the
+    // person (or the page) answered since holds Next no more.
+    const asked = this.answeredAtRest;
+    this.answeredAtRest = false;
+    const step = this.machine?.stepSignature ?? null;
+    if (asked && step !== null && (this.rechecks === null || this.rechecks.signature !== step)) {
+      this.rechecks = { signature: step, count: 0, since: monotonicNow(), asked: 0 };
+    }
+    const budget = this.rechecks;
+    if (this.stopRequested || budget === null) return false;
+    const reading = this.rechecking && budget.count < max;
+    const answering = asked && budget.asked < max;
+    if (!reading && !answering) return false;
+    // Never while the person types in a box: their answer is in once they leave it (its change).
+    if (this.typingNow()) return false;
+    let fill: NonNullable<RunState['lastFill']>;
+    try {
+      const facts = this.stepFactsNow();
+      if (facts === null) return false;
+      fill = this.lastFillNow();
+      if (!autoAdvanceVerdict({ ...this.state, lastFill: fill }, facts, this.ctx()).advance) return false;
+    } catch {
+      return false;
+    }
+    if (answering) budget.asked += 1;
+    else budget.count += 1;
+    this.recheckFill = fill;
+    log('content.rechecked', { count: budget.count, asked: budget.asked });
+    this.endRechecks(false);
+    return true;
+  }
+
+  /** 2026-12-10 (wave 2 F3; the owner's D10): the step's counts (RunState.lastFill) as its rows read now (report.ts
+   *  lastFillOf over required-left.ts countedAsShown, as at FILLED), a fresh scan read: a required field the person or
+   *  the page answered at rest is no longer one left. */
+  private lastFillNow(): NonNullable<RunState['lastFill']> {
+    return lastFillOf(countedAsShown(this.scanNow(), this.rows, this.touchedEver));
+  }
+
+  /** 2026-12-10 (wave 2 F3): whether the person types in a box now: the document's focused element (through open
+   *  shadow roots) is a box that takes typing, which they touched since the rest began. A re-read never presses Next
+   *  then (recheckNow): a half-typed answer is no answer. */
+  private typingNow(): boolean {
+    let active: Element | null = this.env.doc.activeElement;
+    while (active?.shadowRoot?.activeElement != null) active = active.shadowRoot.activeElement;
+    if (active === null || active === this.env.doc.body) return false;
+    const typed = active.localName === 'textarea' || (active as HTMLElement).isContentEditable
+      || (active.localName === 'input' && TYPED_INPUTS.has(((active as HTMLInputElement).type || 'text').toLowerCase()));
+    return typed && this.env.touches.touchedSince(active, this.restSince);
+  }
+
+  /** The step's facts as validateStep reads them, read now and changing nothing (no notice, no stale error dropped);
+   *  null where the step is another now, a pause or the page's refusal for its check shows. The page was just settled. */
+  private stepFactsNow(): { errors: number; step: StepFacts } | null {
+    const { env } = this;
+    const { adapter } = env.page;
+    const root = this.rootNow();
+    if (this.movedOn() !== null || this.pauseNow() !== null) return null;
+    const cache = newScanCache();
+    if (captchaRefusalShown(env.doc, root, adapter, { afterPress: false }, cache)) return null;
+    const errors = this.errorsNow(root, cache);
+    const facts = chainFactsOf(env.doc);
+    let finality: StepFacts['finality'] = 'unknown';
+    let next: HTMLElement | null = null;
+    try {
+      finality = adapter.isFinalStep?.(env.doc, facts) ?? 'unknown';
+      next = adapter.nextButton?.(root, facts) ?? null;
+    } catch {
+      return null;
+    }
+    const accountLeftNow = accountLeft(adapter, env.doc, root);
+    return { errors: errors.length, step: { finality,
+      nextVisible: next !== null && isUserVisible(next, cache) && (next as HTMLButtonElement).disabled !== true,
+      ...(finality === 'not-final' ? { requiredEmpty: this.requiredLeftIn(this.scanNow()) } : {}),
+      settled: true,
+      unconfirmedDrafts: this.rows.filter((row) => row.provenance === 'llm-draft' && row.needsUserAction).length,
+      captchaUnsolved: this.challengedNow(cache), ...(accountLeftNow > 0 ? { accountLeft: accountLeftNow } : {}) } };
+  }
+  // ── end 2026-12-10 ──
 
   /** pause {auth, handoff}: the page shows what only the person does; the run carries on once it goes (v4: by itself,
    *  watchPauseGone; or their Continue starts the next run, the runtime). At a CAPTCHA pause the widgets the step shows
@@ -3161,6 +4251,9 @@ export class FillRun {
     this.signInDue = due && !handedOver;
     this.signInTyping = this.signInDue && typing;
     if (this.signInDue && !this.signInTyping) this.notices.add('sign-in-auto');
+    // 2026-12-10 (the owner's D8): a wall left to the person (or typed for their press) because Sign-in acts as Manual
+    // says why: its report's notice, and the page's toast.
+    if (!auto && this.wallShown()) this.noteSignInHold();
     if (this.state.pauseReason === 'captcha') {
       const signature = this.signatureNow();
       const before = this.handed !== null && this.handed.signature === signature ? [...this.handed.elements] : [];
@@ -3294,24 +4387,95 @@ export class FillRun {
    *  (the top one, or the subframe that claims the tab's application), the saved job-site sign-in typed once per step
    *  into the form's account section while one of its required boxes is empty (content/sign-in.ts, section mode:
    *  nothing pressed). Whatever comes of it, the fill goes on; a box still empty holds Next at validation. */
-  private async signInAccountSection(): Promise<void> {
+  private async signInAccountSection(): Promise<boolean> {
     const signInSection = this.env.signInSection;
     const step = this.state.stepSignature ?? '';
-    // jr6: on Manual too, with a password saved (the section's press is the person's either way).
-    if ((!this.signInAuto && !this.signInTypes) || this.request.dryRun || signInSection === undefined
-      || (!this.isTop && !this.claimed) || this.accountTyped.has(step)) return;
-    if (accountLeft(this.env.page.adapter, this.env.doc, this.rootNow()) === 0) return;
+    if (this.request.dryRun || signInSection === undefined || (!this.isTop && !this.claimed)) return false;
+    if (accountLeft(this.env.page.adapter, this.env.doc, this.rootNow()) === 0) return false;
+    // jr6: on Manual too, with a password saved (the section's press is the person's either way). 2026-12-10 (the
+    // owner's D8): one left to the person says why (its notice, the page's toast at rest): Sign-in on Manual, or on
+    // Auto and held (the notice, the password).
+    const auto = this.signInAuto || this.request.signIn === true;
+    if (!auto && !this.signInTypes) {
+      this.noteSignInHold();
+      return false;
+    }
     // The jr6 review (sec-3): on Manual, typed only into a document shown to the person: a background tab's fill (the
-    // sequential auto-apply's) goes on without it, and a run once it is shown types it.
-    const typeOnly = !this.signInAuto && this.request.signIn !== true;
-    if (typeOnly && this.env.doc.visibilityState !== 'visible') return;
-    this.accountTyped.add(step);
+    // sequential auto-apply's) goes on without it, and a run once it is shown types it (2026-12-10, iCIMS FX5:
+    // sectionAtRest, on the document's visibilitychange).
+    const typeOnly = !auto;
+    if (typeOnly && this.env.doc.visibilityState !== 'visible') {
+      this.noteSignInHold();
+      this.typeSectionWhenShown();
+      return false;
+    }
+    // 2026-12-10 (iCIMS FX5): ACCOUNT_SECTION_TRIES a step at most (before the engine's step, after it, at rest).
+    const tries = this.accountTries.get(step) ?? 0;
+    if (tries >= ACCOUNT_SECTION_TRIES) return false;
+    this.accountTries.set(step, tries + 1);
     const outcome = await signInSection(AbortSignal.any([this.controller.signal, this.stopping.signal,
       this.cancelled.signal]), typeOnly);
     // jr6 SHELL-A (FIXPLAN §6.12 item 1; ICIMS-07): a password the page's own rules refuse was not typed: its toast.
     this.sectionDetail = outcome === 'unavailable' ? signInDetailOf(this.env.doc) : null;
-    log('content.account-section', { typed: outcome === 'continue' });
+    // 2026-12-10 (iCIMS FX5): and the run's report says the saved sign-in could not be used here.
+    if (this.sectionDetail !== null) this.notices.add('sign-in-unavailable');
+    log('content.account-section', { typed: outcome === 'continue', tries: tries + 1 });
+    if (outcome !== 'continue') return false;
+    this.notices.forget(['sign-in-manual', 'sign-in-held-disclosure', 'sign-in-held-password']);
+    return true;
   }
+
+  // ── 2026-12-10 (the owner's D8; iCIMS FX5, password FX2) ──
+  /** A sign-in, an account's creation or the form's account section left to the person: the run's report says why
+   *  (the hold's notice: Sign-in Auto held until the updated notice is accepted, or a job-site password is saved;
+   *  else Sign-in on Manual), and so does the page's toast at rest (toastsNow). */
+  private noteSignInHold(): void {
+    const auto = this.signInAuto || this.request.signIn === true;
+    const code = this.signInHeld.includes('disclosure') ? 'sign-in-held-disclosure'
+      : this.signInHeld.includes('password') ? 'sign-in-held-password' : auto ? null : 'sign-in-manual';
+    if (code === null || this.notices.has(code)) return;
+    this.notices.forget(['sign-in-manual', 'sign-in-held-disclosure', 'sign-in-held-password']);
+    this.notices.add(code);
+  }
+
+  /** The account section skipped for a document a person could not see (Sign-in Manual): typed once it is shown, while
+   *  the run rests on that step (sectionAtRest), once per run. */
+  private typeSectionWhenShown(): void {
+    if (this.sectionWhenShown) return;
+    this.sectionWhenShown = true;
+    const doc = this.env.doc;
+    const signal = AbortSignal.any([this.controller.signal, this.cancelled.signal, this.stopping.signal]);
+    const look = () => {
+      if (doc.visibilityState !== 'visible') return;
+      doc.removeEventListener('visibilitychange', look);
+      void this.sectionAtRest().catch(() => undefined);
+    };
+    doc.addEventListener('visibilitychange', look, { signal });
+  }
+
+  /**
+   * The form's account section typed while the run rests on its step (review, or waiting for the person's Next), once
+   * Sign-in may act there (a password saved, Sign-in set to Auto, the document shown to the person: iCIMS FX5, password
+   * FX2), within the step's ACCOUNT_SECTION_TRIES. The report goes out again. 2026-12-10 (wave 2 F3; the owner's D10):
+   * then a rest waiting for the Next the run may press reads the step again (answerAtRest), and the run presses Next
+   * where nothing else holds it (Next Auto); at review, Next stays the person's.
+   */
+  private async sectionAtRest(): Promise<void> {
+    if (this.machine === null || (this.ended !== 'review' && this.ended !== 'waiting')
+      || this.movedOn() !== null || this.controller.signal.aborted) return;
+    if (!(await this.signInAccountSection())) {
+      this.drawToasts();
+      return;
+    }
+    if (this.controller.signal.aborted || (this.ended !== 'review' && this.ended !== 'waiting')) return;
+    log('content.account-section', { rest: true });
+    this.drawToasts();
+    await this.report();
+    // 2026-12-10 (wave 2 F3; the owner's D10, F1's note): the section typed, nothing of it holds Next any more
+    // (accountLeft 0): a rest whose Next the run may press reads the step again, and presses it where nothing else holds.
+    this.answerAtRest();
+  }
+  // ── end 2026-12-10 ──
 
   // ── snapshot build 2026-11-06 (core pass Z1, item 24) ──
   /** Sign-in mode Auto on a step the adapter declares a sign-in container on (Adapter.signInContainer: ADP's guest page,
@@ -3455,8 +4619,23 @@ export class FillRun {
       return { outcome: this.ended === null ? 'busy' : 'not-offered' };
     }
     if (this.ended !== 'review' && this.ended !== 'waiting') return { outcome: 'not-offered' };
+    // 2026-12-10 (FIX-1, the run-flow review's finding 4): the panels' Next is the person's press: from here the rest's
+    // re-reads never press Next behind it (recheckNow), the look under way included; kept once it presses.
+    const pressingNext = target === 'next' && this.ended === 'waiting';
+    if (pressingNext) this.restPressed = true;
     await this.lookBeforeLeaving();
     if (this.controller.signal.aborted) return { outcome: 'gone' };
+    // The run went on meanwhile (its own re-read pressed Next before this press was heard): nothing pressed twice.
+    if (this.ended !== 'review' && this.ended !== 'waiting') return { outcome: 'busy' };
+    const answered = await this.pressNow(target, confirmed);
+    // Nothing pressed (a required field still empty, no Next to press: answered before any await): the rest's
+    // re-reads go on as before.
+    if (pressingNext && answered.outcome !== 'pressed' && answered.outcome !== 'not-accepted') this.restPressed = false;
+    return answered;
+  }
+
+  /** press's click and what the page answered it, the step read again first (lookBeforeLeaving, done by press). */
+  private async pressNow(target: StepTarget, confirmed: boolean): Promise<PressAnswer> {
     // From here to the click nothing is awaited: what is checked is what is clicked.
     const page = this.pressPage();
     const before = target === 'submit' ? this.env.beforePress?.() : undefined;
@@ -3474,6 +4653,12 @@ export class FillRun {
     const answer = pressStep(page, target, { confirmed });
     log(answer.outcome === 'pressed' ? 'content.step-pressed' : 'content.step-press-refused',
       { submit: target === 'submit', confirmed });
+    // 2026-12-10 (FIX-1, the run-flow review's finding 4): a Next pressed at the rest, in the click's own tick: the
+    // rest's re-reads end, and an answer heard before it presses nothing more.
+    if (answer.outcome === 'pressed' && target === 'next' && this.ended === 'waiting') {
+      this.answeredAtRest = false;
+      this.endRechecks(false);
+    }
     if (answer.outcome === 'pressed' && target === 'submit') this.submitWasPressed('panel', before);
     // A Next the page did not take: the same step still shows, with what to fix (the review).
     if (answer.outcome === 'pressed' && target === 'next') {
@@ -3508,8 +4693,10 @@ export class FillRun {
     this.alive();
     // After the last await: every fact the verdict read must still hold, or the Submit is the person's.
     if (this.stopRequested || this.request.dryRun || !this.autoSubmitOn) return;
+    // 2026-12-10 (iCIMS FX7 on a final step, wave 2 F1's note): the stale errors the step's validation left out
+    // (staleErrorsOnce) are left out of this last look too, while every field they mark still holds an answer.
     if (changed || this.movedOn() !== null || refusalNow({ doc: this.env.doc, adapter: this.env.page.adapter,
-      root: this.rootNow() }) > 0) {
+      root: this.rootNow() }, 0, this.staleDroppedNow()) > 0) {
       log('content.step-press-refused', { submit: true, auto: true });
       this.notify('submit-held-check');
       return;
@@ -3738,6 +4925,14 @@ export class FillRun {
       this.frameId = frame.frameId;
       this.isTop = frame.isTop;
       this.claimed = frame.claimed === true;
+      // 2026-12-10 (iCIMS FX9): a fresh run's RunState is stored at detect before its slow run/begin (TailorIT's lookup)
+      // and the engine's attach: a document the page replaces meanwhile (iCIMS's wrapper reloading its gate after Apply,
+      // whose next document gets no start of its own: the grant and the queue start a job once) resumes it by itself.
+      if (this.request.from === undefined && !this.request.dryRun) {
+        this.machine = createRunState({ applicationKey: page.app.applicationKey, platform: page.app.platform,
+          now: env.now() });
+        await this.persist();
+      }
       await this.begin();
 
       // 1b. A frame inside another page fills only while its launcher can be seen on that page (S1): the page around it
@@ -3748,7 +4943,13 @@ export class FillRun {
         if (!shown) {
           log('content.form-hidden');
           this.notices.add('form-hidden');
-          // Before the machine starts: nothing is stored, and the report says the run stopped.
+          // Before the machine starts: the report says the run stopped. 2026-12-10 (FIX-1, the run-flow review's
+          // finding 3): a fresh run's RunState, stored at detect (iCIMS FX9), is stored stopped, so no load resumes a
+          // run that never reached a step by itself; a resumed run's stays as it was.
+          if (this.request.from === undefined && this.machine !== null && this.machine.status === 'detect') {
+            this.machine = reduceRun(this.machine, { type: 'USER_STOPPED' }, this.ctx()).state;
+            await this.persist();
+          }
           this.reportStatus = 'stopped';
           await this.report();
           this.launcher({ state: 'idle', action: 'fill' });
@@ -3757,9 +4958,9 @@ export class FillRun {
         }
       }
 
-      // 2. The machine, from the run's RunState.
+      // 2. The machine, from the run's RunState (a fresh run's, stored already: iCIMS FX9).
       const from = this.request.from;
-      this.machine = from?.state ?? createRunState({ applicationKey: page.app.applicationKey,
+      this.machine = from?.state ?? this.machine ?? createRunState({ applicationKey: page.app.applicationKey,
         platform: page.app.platform, now: env.now() });
       if (from !== undefined) {
         // A stored RunState's canaries are page text the worker checked: every write is scanned for them too.
@@ -3771,8 +4972,10 @@ export class FillRun {
       }
       // jr7 ENGINE-7 E2 item 2 (ADP7-7): a new document's resume names the application whose form it shows (this run's
       // page: a run starts only with a form root), so a run paused at an email code or a sign-in wall goes on by itself.
+      // 2026-12-10 (the owner's D11): and the step it shows, so a run resting at review goes on at another step by
+      // itself (iCIMS draws each step as a document of its own), never the same step reloaded.
       const first = from?.event.type === 'RESUMED' && from.event.by === 'load'
-        ? { ...from.event, formOf: page.app.applicationKey } : from?.event;
+        ? { ...from.event, formOf: page.app.applicationKey, signature: this.signatureNow() } : from?.event;
       await this.drive(first ?? { type: 'DETECTED' });
       if (this.ended === null) this.end(this.state.status === 'review' ? 'review' : 'stopped');
     } catch (failure) {
@@ -3825,8 +5028,10 @@ export class FillRun {
 
   /** The fill step's reactive loop (loop.ts). plan/request carries the 32 nearest canaries; each write is scanned for
    *  all of the frame's (both as the checks before each later pass leave them), and refused while a pause shows or
-   *  once another step shows. */
-  private async fillLoop(carry: LoopCarry | undefined): Promise<LoopResult> {
+   *  once another step shows. 2026-12-10 (the owner's D9): `only`, the part of the step the loop may write (an engine
+   *  step's fields left empty: engineGapFill), its required fields written first. */
+  private async fillLoop(carry: LoopCarry | undefined,
+    only?: (field: ScannedField, scanned: ScanResult) => boolean): Promise<LoopResult> {
     const { env } = this;
     const inMemory = () => this.inMemory;
     const rootNow = () => this.rootNow();
@@ -3889,6 +5094,7 @@ export class FillRun {
       // v5 p2-stream: the worker's plan/ready ends a wait for the AI at once.
       wake: this.aiWake,
       ...(carry === undefined ? {} : { carry }),
+      ...(only === undefined ? {} : { only, requiredFirst: true }),
       widgetReadings: this.widgetReadings,
       // s2 lists: what this host's dropdowns showed before, and each learnable dropdown's whole read told.
       learnedLists: this.learnedLists,

@@ -27,6 +27,21 @@ describe('draft requests', () => {
     }
   });
 
+  // 2026-12-09 (the owner's D3): every draft question carries the length the core named.
+  it('send each question’s length as the core named it, valid as TailorIT reads it', () => {
+    const lengths = ['line', 'brief', 'ordinary', 'letter'] as const;
+    const items = lengths.map((length, at) => ({ ...item(at + 1), length }));
+    const { batches } = draftBatches(items, CONTEXT, [], vocab);
+    expect(batches.flatMap((batch) => batch.body.questions.map((question) => question.length))).toEqual([...lengths]);
+    for (const batch of batches) expect(AutofillDraftRequestSchema.safeParse(batch.body).success).toBe(true);
+    // A rewrite keeps its length beside its current answer and the person's instruction.
+    const rewrite = { ...item(1), current: 'I like the product.' as UntrustedText, length: 'ordinary' as const };
+    const [asked] = draftBatches([rewrite], CONTEXT, [], vocab, { key: rewrite.key, instruction: 'Make it longer' })
+      .batches;
+    expect(asked!.body.questions).toEqual([{ key: rewrite.key, question: rewrite.question, maxLength: 500,
+      currentAnswer: 'I like the product.', instruction: 'Make it longer', length: 'ordinary' }]);
+  });
+
   it('never sends a question naming a sensitive topic, and cuts the job text to TailorIT’s cap', () => {
     const { batches, withheld } = draftBatches([item(1, 'Explain your visa sponsorship needs.'), item(2)],
       { ...CONTEXT, jobText: `${'word '.repeat(6000)}end` }, [], vocab);

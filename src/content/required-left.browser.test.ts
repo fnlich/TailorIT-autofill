@@ -100,18 +100,44 @@ describe('jr8: a required question is filled as the page shows it (required-left
     expect(requiredUnfilledOf(scanned, rows, nobody)).toBe(3);
   });
 
-  it('never reads what a field shows where the page did not keep the run’s choice (nothing written), until the person’s touch',
+  // 2026-12-10 (pinpoint FX11: "don't hold Next for a page-committed value the run cannot match exactly"): what a field
+  // shows where the page did not keep the run's choice is the page's committed answer for Next, but on a legal,
+  // self-identification, sensitive, consent or attention question, and never a native control's own default.
+  it('never reads what a legal or self-identification field shows where the page did not keep the run’s choice, until the person’s touch',
     async () => {
       const page = await step();
       (page.doc.getElementById('city') as HTMLInputElement).value = 'Another City';
       const scanned = page.scan();
       const city = page.doc.getElementById('city')!;
       for (const reason of ['verify-mismatch', 'unexpected-selection', 'value-rejected-by-site'] as const) {
-        const rows = rowsOf(scanned, 'unknown-field').map((row) => (row.label === 'City'
-          ? { ...row, reason } as FillResult : row));
-        expect(labelsLeft(scanned, rows), reason).toEqual(['Badge number', 'City']);
-        expect(labelsLeft(scanned, rows, (el) => el === city), reason).toEqual(['Badge number']);
+        for (const category of ['workAuth.authorized', 'eeo.gender', 'consent.other'] as const) {
+          const rows = rowsOf(scanned, 'unknown-field').map((row) => (row.label === 'City'
+            ? { ...row, reason, category } as FillResult : row));
+          expect(labelsLeft(scanned, rows), `${reason} ${category}`).toEqual(['Badge number', 'City']);
+          expect(labelsLeft(scanned, rows, (el) => el === city), `${reason} ${category}`).toEqual(['Badge number']);
+        }
       }
+    });
+
+  it('reads the page’s committed value where it did not keep the run’s choice as an answer for Next (pinpoint FX11)',
+    async () => {
+      const page = await step();
+      (page.doc.getElementById('city') as HTMLInputElement).value = 'Another City';
+      const scanned = page.scan();
+      for (const reason of ['verify-mismatch', 'unexpected-selection', 'value-rejected-by-site'] as const) {
+        const rows = rowsOf(scanned, 'unknown-field').map((row) => (row.label === 'City'
+          ? { ...row, reason, category: 'address.city' } as FillResult : row));
+        expect(labelsLeft(scanned, rows), reason).toEqual(['Badge number']);
+        expect(requiredUnfilledOf(scanned, rows, nobody), reason).toBe(1);
+        // Counted so at FILLED (Next mode Auto's count), the row itself still saying the page chose it.
+        const counted = countedAsShown(scanned, rows, nobody);
+        expect(counted.find((row) => row.label === 'City')?.detail?.filledByYou, reason).toBe(true);
+        expect(rows.find((row) => row.label === 'City')?.reason, reason).toBe(reason);
+      }
+      // A native select back at its own markup default is no value the page committed: it still waits.
+      const period = rowsOf(scanned, 'unknown-field').map((row) => (row.label === 'Desired salary period'
+        ? { ...row, reason: 'value-rejected-by-site', category: 'salary.period' } as FillResult : row));
+      expect(labelsLeft(scanned, period)).toContain('Desired salary period');
     });
 
   it('reads a row the run marked the page’s (an Ashby Yes/No pressed, detail.filledByYou) as filled', async () => {

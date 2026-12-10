@@ -55,11 +55,38 @@
  *   stored run at the old card (policy-notice) is scanned again once resumed.
  * - After a reload (resumeMode): automatic in the same tab within RESUME_AUTO_MS of updatedAt, otherwise the person's
  *   Continue; never in another tab, and never once RunState has expired (RUN_STATE_TTL_MS). A paused run shows its
- *   pause again. A run at review (a final, unknown or limited step: the person's turn) is never filled again by
- *   itself: it offers Continue, and done is never resumed. jr7 ENGINE-7 E2 item 2 (FIX7PLAN §6.2, ADP7-7): except a run
+ *   pause again. A run at review (a final, unknown or limited step: the person's turn) never fills that step again by
+ *   itself: it offers Continue (but D11, below), and done is never resumed. jr7 ENGINE-7 E2 item 2 (FIX7PLAN §6.2, ADP7-7): except a run
  *   paused at an email code or a sign-in wall (not one handed off from review) whose application's next document in
  *   the same tab shows a form within RESUME_AUTO_MS (RESUMED's formOf, resumeMode's): the person has typed the code or
  *   signed in, so it resumes by itself at that form (pastPause), as Jobright goes on after a page turn.
+ * - 2026-12-10 (the owner's D11: "a new document showing a DIFFERENT step resumes filling by itself even if the previous
+ *   step rested at review (not after a Submit; not the same step reloaded)"): a run at review whose next document in the
+ *   same tab shows another step (RESUMED's `signature`), one the run may still fill, within RESUME_AUTO_MS, with no
+ *   Submit of the application pressed in the tab lately (RESUMED's `submitted`), scans it as a resting run scans a step
+ *   it watched change in its own document (TRANSITIONED): iCIMS draws each step as a document of its own. Autofill after
+ *   page turn: Manually still offers Continue, and the person's Stop (stopped) ends the run for good.
+ * - 2026-12-10 (iCIMS FX2; "iCIMS's own reloads do not spend step attempts"): a document that replaced the one a step's
+ *   attempt was under way in (stored at scan-step or fill-step: iCIMS's wrapper reloading itself, its résumé parse
+ *   reloading the profile) goes on with that attempt; so does an email gate the run fills as a step, scanned again
+ *   (SCANNED's `wall`), whose Next the sign-in step's own limit bounds. At most MAX_STEP_RELOADS times a step
+ *   (RunState.stepReloads; L4): past it each such scan counts an attempt again.
+ * - 2026-12-10 (wave 2; the owner's D10: "Workday (and any engine-filled step): if a step is unchanged about 45 s after
+ *   the extension pressed Next and shows no error, press Next once more"; the investigation's workday FX3; the lead's L4):
+ *   where the run may press again (RunContext.pressAgain: Workday, and any step the autofill engine filled), TIMED_OUT on
+ *   the same step keeps its lastFill while the step's presses (RunState.stepPresses) are under MAX_STEP_PRESSES, so the
+ *   validation that follows presses Next once more where nothing holds it (no error among them); and a step on its second
+ *   attempt after its Next was refused (the page's errors fixed by the fix pass) may be pressed once more the same way. A
+ *   run resting for the person's Next after an auto-advance refusal (lastFill kept) is validated again when the content
+ *   script finds, at a quiet moment, that auto-advance would now press it (RECHECK; the content script bounds how often).
+ *   A step whose finality is unknown while the page is still busy is no verdict yet: it rests the same way, re-checked,
+ *   instead of going to review.
+ * - 2026-12-10 (wave 2 F3; the owner's D10: "When the person fills the last missing required field while the run waits,
+ *   Next is pressed (Next = Auto)"): RECHECK may carry the step's counts as its rows read now (`lastFill`): the person's
+ *   answers at rest, or the account section typed at rest, so the validation that follows presses Next where nothing
+ *   else holds it. And (the investigation's pinpoint FX9: "an unknown last step"; L4) a step whose finality is unknown
+ *   rests to be read again while the content script says its re-reads are not over (RunContext.retryUnknown), settled
+ *   or not; then it goes to review('final-unknown') as before.
  * - RunState holds no value: signatures are hashes, filled keys are stored with their section and label slug hashed
  *   (storedFieldKey, as the reveal edges are), counters are numbers, and the canaries are the page's, which the worker
  *   checks against the profile before storing. The reducer never adds a field RunState does not declare.
@@ -70,12 +97,12 @@ import type { Platform } from '../enums';
 import type { FieldKey } from '../types/field';
 import type { ReasonCode } from '../types/fill';
 import {
-  MAX_STEP_ATTEMPTS, MAX_STEPS, REPEATABLE_KINDS, RESUME_AUTO_MS, RUN_STATE_TTL_MS, type PauseReason,
-  type RepeatableCounter, type RepeatableKind, type RunState, type RunStatus, type StepFinality,
+  MAX_STEP_ATTEMPTS, MAX_STEP_PRESSES, MAX_STEP_RELOADS, MAX_STEPS, REPEATABLE_KINDS, RESUME_AUTO_MS, RUN_STATE_TTL_MS,
+  type PauseReason, type RepeatableCounter, type RepeatableKind, type RunState, type RunStatus, type StepFinality,
 } from '../types/run';
 import { isStepSignature } from './signature';
 
-export { MAX_STEP_ATTEMPTS, MAX_STEPS } from '../types/run';
+export { MAX_STEP_ATTEMPTS, MAX_STEP_PRESSES, MAX_STEP_RELOADS, MAX_STEPS } from '../types/run';
 
 /** After the extension's own click on Next, the next step is awaited at most this long (the adapter may raise it:
  *  RunContext.transitionCapMs). The content script runs the timer; the core only names the cap. */
@@ -129,6 +156,12 @@ export interface StepFacts {
    *  them, as for any required field left for the person ('account-left'); the content script counts them among the
    *  required fields Submit mode Auto's rule reads (requiredEmpty). */
   accountLeft?: number;
+  /** 2026-12-10 (iCIMS FX7: "a refilled iCIMS step moves on past the server's stale error banner, once"): the errors
+   *  the page drew before this document's run wrote anything, left out of `errors` once (the content script's rule:
+   *  each field they mark now holds an answer, on a page whose errors stay until the step is posted again). A step on
+   *  its second attempt may then be advanced once more: the page's refusal, not the run's fill, was the first attempt's
+   *  end (absent: 0). */
+  staleErrors?: number;
 }
 
 /** What the content script tells the machine. Counts, keys and hashes only: no event carries a value. */
@@ -149,7 +182,10 @@ export type RunEvent =
   /** The step was scanned: its signature (stepSignature), the policy statements and tripwire hits found on it, and its
    *  canaries, nearest their hit first (the worker drops any that equals a profile value when it stores RunState).
    *  v4: policyHits is a count the content script reports, which stops nothing (D6: no policy card). */
-  | { type: 'SCANNED'; signature: string; policyHits: number; tripwireHits: number; canaries: readonly string[] }
+  | { type: 'SCANNED'; signature: string; policyHits: number; tripwireHits: number; canaries: readonly string[];
+    /** 2026-12-10 (iCIMS FX2): the step is an email gate the run fills as a step (content/orchestrator.ts
+     *  gateFilling): scanned again, it goes on with the attempt it had (MAX_STEP_RELOADS). */
+    wall?: true }
   /** The step's fill ended (its repeatable sections, then the reactive loop): the keys written, and the counts of the
    *  step's rows as they stand after it, as RunState.lastFill holds them (report.ts lastFillOf). `signature`: the step
    *  as the fill left it, where that differs from the one scanned (2026-12-07: a step the autofill engine filled, whose
@@ -171,6 +207,13 @@ export type RunEvent =
   | { type: 'STEP_UNCHANGED' }
   /** TRANSITION_CAP_MS passed after the extension's click; `signature` is the step's at that moment. */
   | { type: 'TIMED_OUT'; signature: string }
+  /** 2026-12-10 (wave 2, workday FX3): the run, resting for the person's Next after an auto-advance refusal or a Next it
+   *  could not press (lastFill kept), read the step again at a quiet moment and found that auto-advance would press it
+   *  now (a busy page settled, Next drawn, an error gone, a value the page committed late): validate it again.
+   *  `lastFill` (2026-12-10, wave 2 F3; the owner's D10: "When the person fills the last missing required field while
+   *  the run waits, Next is pressed"): the step's counts as its rows read now, the person's answers at rest (and the
+   *  account section typed at rest) among them; they replace the fill's. Counts only. */
+  | { type: 'RECHECK'; lastFill?: { flagged: number; blocked: number; unresolved: number } }
   /** The platform's confirmation page: the person submitted. */
   | { type: 'SUBMITTED' }
   /** A new document found this tab's RunState (`load`, the content script's own start), or the person chose
@@ -178,7 +221,13 @@ export type RunEvent =
   | { type: 'RESUMED'; by: 'load' | 'person'; sameTab: boolean;
     /** jr7 ENGINE-7 E2 item 2 (ADP7-7): the application whose form the new document shows (the content script's run,
      *  which starts only with a form root). Absent: no form is known to show. */
-    formOf?: string }
+    formOf?: string;
+    /** 2026-12-10 (the owner's D11): the step the new document shows (its stepSignature), read as it starts. Absent: not
+     *  read (the person's Continue). */
+    signature?: string;
+    /** 2026-12-10 (D11): a Submit of the application was pressed in this tab lately (the worker's arm): a run at review
+     *  never goes on by itself past it. */
+    submitted?: boolean }
   /** A repeatable section's counters on the current step (planRepeatable's), stored before each Add click. */
   | { type: 'REPEATABLE'; kind: RepeatableKind; counter: RepeatableCounter }
   /** The person's Cancel. */
@@ -255,6 +304,15 @@ export interface RunContext {
   /** v3 Phase 4: Submit mode Auto, with the skip rules it reads (settings modes.agentSkip); absent or null: Manual, the
    *  person submits. Never in a dry run. */
   autoSubmit?: SubmitSkipRules | null;
+  /** 2026-12-10 (the owner's D10; module header): the step's Next may be pressed once more (MAX_STEP_PRESSES in all)
+   *  when it stayed after the extension's press (at the transition cap, no error shown; or its errors fixed by the fix
+   *  pass): Workday's steps and any step the autofill engine filled. Absent: false. */
+  pressAgain?: boolean;
+  /** 2026-12-10 (wave 2 F3; the investigation's pinpoint FX9: "an unknown last step", L4): a step whose finality is
+   *  unknown, validated with auto-advance on and its fill kept, rests to be read again (RECHECK) instead of going to
+   *  review at once, as one on a page still busy does: the content script sets it while the step's re-reads are not over
+   *  (its window, RECHECK_MAX), and only for an adapter that judges finality at all. Absent: false (review, as before). */
+  retryUnknown?: boolean;
 }
 
 /** The skip rules Submit mode Auto reads (settings modes.agentSkip): which of these leave the Submit to the person. */
@@ -374,14 +432,17 @@ export function noticeOfPause(reason: PauseReason): StepNotice {
 /**
  * How a RunState found after a reload goes on. None: there is none, it belongs to another tab, it has expired or the
  * run is finished. Continue: it is paused (the person must act), at review (the person's turn: never filled again by
- * itself), or more than RESUME_AUTO_MS have passed since its last update. Otherwise it resumes by itself at the step it
- * was on (its attempts counted).
+ * itself; 2026-12-10, D11: but a new document showing another step it may still fill, `signature`, with no Submit
+ * pressed, `submitted`), or more than RESUME_AUTO_MS have passed since its last update. Otherwise it resumes by itself
+ * at the step it was on (its attempts counted; iCIMS FX2: one under way when its document went goes on).
  */
-export function resumeMode(state: RunState | null, input: { now: number; sameTab: boolean; formOf?: string }):
-  ResumeMode {
+export function resumeMode(state: RunState | null, input: { now: number; sameTab: boolean; formOf?: string;
+  signature?: string; submitted?: boolean }): ResumeMode {
   if (state === null || !input.sameTab || expired(state, input.now) || FINISHED.has(state.status)) return 'none';
   // jr7 ENGINE-7 E2 item 2 (ADP7-7): past an email code or a sign-in wall, the application's form shown.
   if (pastPause(state, input.formOf, input.now)) return 'auto';
+  // 2026-12-10 (the owner's D11): at review, a new document showing another step the run may still fill.
+  if (state.status === 'review' && turnedPage(state, input.signature, input.submitted, input.now)) return 'auto';
   if (PAUSED.has(state.status) || state.status === 'review' || input.now - state.updatedAt > RESUME_AUTO_MS) {
     return 'continue';
   }
@@ -397,7 +458,7 @@ export function resumeMode(state: RunState | null, input: { now: number; sameTab
  * first rule that fails is the refusal.
  */
 export function autoAdvanceVerdict(state: RunState, check: { errors: number; step: StepFacts },
-  ctx: Pick<RunContext, 'autoAdvance'>): AdvanceVerdict {
+  ctx: Pick<RunContext, 'autoAdvance' | 'pressAgain'>): AdvanceVerdict {
   const refuse = (refusal: AdvanceRefusal): AdvanceVerdict => ({ advance: false, refusal });
   const { step } = check;
   if (!ctx.autoAdvance) return refuse('setting-off');
@@ -418,8 +479,26 @@ export function autoAdvanceVerdict(state: RunState, check: { errors: number; ste
   if (step.unconfirmedDrafts > 0) return refuse('unconfirmed-draft');
   if (step.captchaUnsolved) return refuse('captcha-unsolved');
   if (!step.settled) return refuse('not-settled');
-  if (attemptsOf(state) >= MAX_STEP_ATTEMPTS) return refuse('attempts');
+  // 2026-12-10 (iCIMS FX7): a step refilled after the page refused it, its stale errors left out, is pressed once more
+  // on its second attempt; never past it (its next document goes to step-retry-limit).
+  // 2026-12-10 (wave 2; the owner's D9 "errors the page shows are fixed where fixable", then Next as usual; D10): where
+  // the run may press again (pressAgain), a second attempt that fixed the errors the page showed after the extension's
+  // press is pressed once more, MAX_STEP_PRESSES in all.
+  const attempts = attemptsOf(state);
+  if (attempts > MAX_STEP_ATTEMPTS || (attempts === MAX_STEP_ATTEMPTS && (step.staleErrors ?? 0) === 0
+    && !pressesLeft(state, ctx))) {
+    return refuse('attempts');
+  }
+  // Never more than MAX_STEP_PRESSES presses of one step where the run may press again (L4).
+  if (ctx.pressAgain === true && whole(state.stepPresses ?? 0) >= MAX_STEP_PRESSES) return refuse('attempts');
   return { advance: true };
+}
+
+/** 2026-12-10 (the owner's D10): whether the extension may press the step's Next once more (RunContext.pressAgain): it
+ *  pressed it before, fewer than MAX_STEP_PRESSES times. */
+function pressesLeft(state: RunState, ctx: Pick<RunContext, 'pressAgain'>): boolean {
+  const presses = whole(state.stepPresses ?? 0);
+  return ctx.pressAgain === true && presses > 0 && presses < MAX_STEP_PRESSES;
 }
 
 /**
@@ -526,9 +605,19 @@ function transition(state: RunState, event: RunEvent, ctx: RunContext): Outcome 
     case 'TIMED_OUT':
       // v4 (D7): no hand-off. The same step after our click: validated again, its lastFill cleared so Next is never
       // pressed again by itself (the person's own Next moves it on); another step still busy: scanned as it is.
+      // 2026-12-10 (the owner's D10): where the run may press again (pressAgain), its lastFill is kept while the step's
+      // presses allow one more (MAX_STEP_PRESSES): the validation presses Next once more where nothing holds it.
       if (status !== 'wait-transition') return null;
-      return event.signature === state.stepSignature
-        ? move(enter(state, 'validate', { lastFill: null }), [{ type: 'validate' }]) : rescan(state);
+      if (event.signature !== state.stepSignature) return rescan(state);
+      return move(enter(state, 'validate', pressesLeft(state, ctx) ? {} : { lastFill: null }), [{ type: 'validate' }]);
+    case 'RECHECK':
+      // 2026-12-10 (wave 2, workday FX3): a rest after an auto-advance refusal (lastFill kept; never after the person's
+      // own Next, which clears it: X-S2), read again at a quiet moment: validated again. (Wave 2 F3, D10: with the
+      // step's counts as its rows read now, the person's answers at rest among them.)
+      if (status !== 'wait-transition' || state.lastFill === null) return null;
+      return move(enter(state, 'validate', event.lastFill === undefined ? {} : { lastFill: {
+        flagged: whole(event.lastFill.flagged), blocked: whole(event.lastFill.blocked),
+        unresolved: whole(event.lastFill.unresolved) } }), [{ type: 'validate' }]);
     case 'SUBMITTED':
       return move(enter(state, 'done'));
     case 'RESUMED':
@@ -542,9 +631,10 @@ function transition(state: RunState, event: RunEvent, ctx: RunContext): Outcome 
   }
 }
 
-/** Scan the step again: after the person's Continue, a resume, or a transition. */
-function rescan(state: RunState): Outcome {
-  return move(enter(state, 'scan-step'), [{ type: 'scan' }]);
+/** Scan the step again: after the person's Continue, a resume, or a transition. `patch` (2026-12-10, iCIMS FX2): a
+ *  resume's `resumeStatus`, the status its document went at mid-attempt (MID_ATTEMPT), read by scanned(). */
+function rescan(state: RunState, patch: Partial<RunState> = {}): Outcome {
+  return move(enter(state, 'scan-step', patch), [{ type: 'scan' }]);
 }
 
 /** A sign-in or account wall: auth-needed, remembering where it came from (a handoff keeps its own origin). */
@@ -580,6 +670,12 @@ function scanned(state: RunState, event: Extract<RunEvent, { type: 'SCANNED' }>)
   const attempts = known ? state.stepAttempts[signature]! : 0;
   const hits = whole(event.tripwireHits);
   const canaries = event.canaries.filter((canary) => canary.length <= CANARY_MAX_LENGTH);
+  // 2026-12-10 (iCIMS FX2; module header): the same step in a document that replaced the one its attempt was under way
+  // in, or an email gate scanned again, goes on with that attempt, MAX_STEP_RELOADS times a step at most.
+  const same = signature === state.stepSignature;
+  const reloads = same ? whole(state.stepReloads ?? 0) : 0;
+  const again = known && attempts > 0 && reloads < MAX_STEP_RELOADS
+    && ((same && MID_ATTEMPT.has(state.resumeStatus ?? 'detect')) || event.wall === true);
   const seen: Partial<RunState> = {
     stepSignature: signature,
     stepIndex: positionOf(state, signature),
@@ -587,23 +683,26 @@ function scanned(state: RunState, event: Extract<RunEvent, { type: 'SCANNED' }>)
     // A step's hits count once, at its first scan; a reload's scan of the same step finds the same text again.
     tripwire: { triggered: state.tripwire.triggered || hits > 0, hits: state.tripwire.hits + (known ? 0 : hits) },
   };
+  const counted = withPresses(withReloads({ ...state, ...seen }, again ? reloads + 1 : reloads), same);
   const notices = hits > 0 ? [notify('tripwire')] : [];
-  if (attempts >= MAX_STEP_ATTEMPTS) {
-    return move(enter(state, 'review', seen),
-      [...notices, notify('step-retry-limit'), review('step-retry-limit')]);
+  if (!again && attempts >= MAX_STEP_ATTEMPTS) {
+    return move(enter(counted, 'review'), [...notices, notify('step-retry-limit'), review('step-retry-limit')]);
   }
   // The step guard counts distinct steps: Back and forth over the same steps never trips it (the Phase 5 review, C-S8).
   if (!known && Object.keys(state.stepAttempts).length >= MAX_STEPS) {
-    return move(enter(state, 'review', seen), [...notices, notify('max-steps'), review('max-steps')]);
+    return move(enter(counted, 'review'), [...notices, notify('max-steps'), review('max-steps')]);
   }
-  return startFill({ ...state, ...seen }, {}, notices, false);
+  return startFill(counted, {}, notices, false, again);
 }
 
-/** The step's fill starts: one attempt more, counted before anything is written. */
-function startFill(state: RunState, patch: Partial<RunState>, before: RunEffect[], fix: boolean): Outcome {
+/** The step's fill starts: one attempt more, counted before anything is written; `again` (2026-12-10, iCIMS FX2): the
+ *  attempt it had goes on, counted once already. */
+function startFill(state: RunState, patch: Partial<RunState>, before: RunEffect[], fix: boolean, again = false):
+  Outcome {
   const signature = state.stepSignature;
   if (signature === null) return move(enter(state, 'review'), [review('error', 'internal-error')]);
-  const attempt = (state.stepAttempts[signature] ?? 0) + 1;
+  const held = state.stepAttempts[signature] ?? 0;
+  const attempt = again && held > 0 ? held : held + 1;
   // lastFill describes the step being filled: a new attempt starts without one, a fix pass replaces it when it ends.
   const next = enter(state, 'fill-step', { ...patch, stepAttempts: { ...state.stepAttempts, [signature]: attempt },
     lastFill: fix ? state.lastFill : null });
@@ -624,7 +723,7 @@ function filled(state: RunState, event: Extract<RunEvent, { type: 'FILLED' }>): 
     [signature]: Math.max(state.stepAttempts[signature] ?? 0, state.stepAttempts[scanned] ?? 1) } : state.stepAttempts;
   const keys = [...new Set([...(state.filledFieldKeys[signature] ?? []), ...event.filledKeys.map(storedFieldKey)])]
     .slice(0, MAX_FILLED_KEYS_PER_STEP);
-  return move(enter(state, 'validate', {
+  return move(enter(withPresses(state, !moved), 'validate', {
     ...(moved ? { stepSignature: signature, stepIndex: positionOf({ ...state, stepAttempts }, signature), stepAttempts }
       : {}),
     filledFieldKeys: { ...state.filledFieldKeys, [signature]: keys },
@@ -654,6 +753,15 @@ function validated(state: RunState, event: Extract<RunEvent, { type: 'VALIDATED'
     const count = verdict.refusal === 'required-empty' ? event.step.requiredEmpty : undefined;
     return move(enter(state, 'review'), [notify(noticeOfSubmitRefusal(verdict.refusal), count), review('final-step')]);
   }
+  // 2026-12-10 (wave 2, workday FX3 and FX6): a step whose finality cannot be told while the page is still busy (Workday
+  // hides its footer's button while it saves) is no verdict yet: with auto-advance on, it rests for the person's Next
+  // like a refusal, and the content script validates it again once the page is quiet (RECHECK).
+  // 2026-12-10 (wave 2 F3; pinpoint FX9): a settled one too, while its re-reads are not over (RunContext.retryUnknown):
+  // an iFrame's step facts, or a step bar, may come later.
+  if (finality !== 'not-final' && ctx.autoAdvance && state.lastFill !== null
+    && (!event.step.settled || ctx.retryUnknown === true)) {
+    return awaitTransition(state, null);
+  }
   if (finality !== 'not-final') {
     return move(enter(state, 'review'), [...(ctx.autoAdvance ? [notify('final-unknown')] : []),
       review('final-unknown')]);
@@ -665,10 +773,13 @@ function validated(state: RunState, event: Extract<RunEvent, { type: 'VALIDATED'
   return awaitTransition(state, null, verdict.refusal === 'captcha-unsolved' ? [notify('captcha-next')] : []);
 }
 
-/** Next was pressed: the extension's click is awaited with its cap, the person's without a timer. */
+/** Next was pressed: the extension's click is awaited with its cap, the person's without a timer. 2026-12-10 (the
+ *  owner's D10): the extension's press is counted on the step (RunState.stepPresses). */
 function advanced(state: RunState, by: 'extension' | 'person', ctx: RunContext): Outcome | null {
   if (state.status === 'advance') {
-    return awaitTransition(state, by === 'extension' ? ctx.transitionCapMs ?? TRANSITION_CAP_MS : null);
+    if (by === 'person') return awaitTransition(state, null);
+    return awaitTransition({ ...state, stepPresses: whole(state.stepPresses ?? 0) + 1 },
+      ctx.transitionCapMs ?? TRANSITION_CAP_MS);
   }
   if (state.status === 'validate' && by === 'person') return awaitTransition(state, null);
   return null;
@@ -692,13 +803,54 @@ function resumed(state: RunState, event: Extract<RunEvent, { type: 'RESUMED' }>,
   if (status === 'handoff') {
     return quiet([{ type: 'pause', kind: 'handoff' }, notify(noticeOfPause(state.pauseReason ?? 'needs-click'))]);
   }
+  // 2026-12-10 (the owner's D11; module header): at review, the next document shows another step the run may still
+  // fill, with no Submit pressed: filled as a step the resting run watched its own document change to.
+  if (status === 'review' && ctx.fillAfterPageTurn !== false
+    && turnedPage(state, event.signature, event.submitted, ctx.now)) return rescan(state);
   // Review is the person's turn: a reload never fills that step again by itself; nor any step, with Autofill after page
   // turn: Manually (v3 Phase 3).
   if (status === 'review' || ctx.fillAfterPageTurn === false || ctx.now - state.updatedAt > RESUME_AUTO_MS) {
     return quiet([{ type: 'offer-continue' }]);
   }
-  return rescan(state);
+  // 2026-12-10 (iCIMS FX2): a document that replaced the one a step's attempt was under way in: that attempt goes on.
+  return rescan(state, MID_ATTEMPT.has(status) ? { resumeStatus: status } : {});
 }
+
+// ── 2026-12-10 (the owner's D11; iCIMS FX1, FX2) ──
+/** The statuses a step's attempt is under way in, its fill not yet judged: a document that went then took the attempt's
+ *  work with it (iCIMS FX2). */
+const MID_ATTEMPT: ReadonlySet<RunStatus> = new Set<RunStatus>(['scan-step', 'fill-step']);
+
+/** Whether a new document's step (`signature`) is a page turn a run at review goes on to by itself (module header):
+ *  another step than the one it rests at, one it may still fill (atLimit), no Submit of the application pressed in the
+ *  tab lately, and within RESUME_AUTO_MS of the run's last update. 2026-12-10 (the lead's review of D11): and a step the
+ *  run has not filled yet, a page turn forward: a step it filled before, shown again (the person's own Back from the
+ *  step it rests at), is the person's to look at, never filled and moved on from by itself (Continue is offered).
+ *  2026-12-10 (FIX-1, the run-flow review's finding 3): and a run that reached a step: one that came to review before
+ *  its first scan (its run/begin refused: ERROR with no step) never goes on by itself, at the same page reloaded or any
+ *  other; Continue is offered. */
+function turnedPage(state: RunState, signature: string | undefined, submitted: boolean | undefined, now: number):
+  boolean {
+  if (state.stepSignature === null || Object.keys(state.stepAttempts).length === 0) return false;
+  return signature !== undefined && isStepSignature(signature) && signature !== state.stepSignature
+    && !Object.hasOwn(state.stepAttempts, signature) && !atLimit(state, signature) && submitted !== true
+    && now - state.updatedAt <= RESUME_AUTO_MS;
+}
+
+/** `state` with its step's reloads at `count` (absent at none). */
+function withReloads(state: RunState, count: number): RunState {
+  const { stepReloads: _held, ...rest } = state;
+  return count > 0 ? { ...rest, stepReloads: count } : rest;
+}
+
+/** 2026-12-10 (the owner's D10): `state` with its step's presses (RunState.stepPresses) kept on the same step, dropped
+ *  on another. */
+function withPresses(state: RunState, same: boolean): RunState {
+  if (same || state.stepPresses === undefined) return state;
+  const { stepPresses: _held, ...rest } = state;
+  return rest;
+}
+// ── end 2026-12-10 ──
 
 // ── jr7 ENGINE-7 E2 item 2 (FIX7PLAN §6.2, ADP7-7) ──
 /**

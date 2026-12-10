@@ -139,6 +139,11 @@ export const RULE_IDS = ['name.split', 'phone.format', 'date.format', 'location.
   // school diploma from the education entries (ADP-20); "Upload File" for a run that has a résumé (ADP-18).
   'education.graduated', 'education.high-school', 'resume.upload-method',
   // jr6 RULES end
+  // 2026-12-09 (the owner's D1 and D6, resolver/pay.ts): the expected pay converted between periods, clamped into the
+  // job's posted range or laid out in the question's scale or range (a transform of the profile's figure); a currency
+  // from the job's posted pay, or from the posting's or the address's country; a pay basis from the posting's period,
+  // else Annually.
+  'salary.fit', 'salary.currency-from-posting', 'salary.currency-from-country', 'salary.period-default',
 ] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 
@@ -205,8 +210,9 @@ export type IntendedValue =
   | { kind: 'boolean'; value: boolean }
   /** Choose the form's decline option. */
   | { kind: 'decline'; domain: VocabDomain }
-  | { kind: 'number'; value: number; unit: 'currency-year' | 'currency-month' | 'currency-hour' | 'years' | 'weeks';
-      currency?: string }
+  /** 2026-12-09 (D1): pay per week too ('currency-week'), the four periods pay converts between. */
+  | { kind: 'number'; value: number; unit: 'currency-year' | 'currency-month' | 'currency-week' | 'currency-hour'
+      | 'years' | 'weeks'; currency?: string }
   | { kind: 'date'; y: number; m?: number; d?: number }
   /** A set, highest priority first (a lower number is more important). */
   | { kind: 'set'; items: Array<{ value: IntendedValue; priority: number }> }

@@ -281,6 +281,14 @@ export interface LoopEnv extends PassEnv {
   /** v5 p2-stream: rung by the worker's plan/ready (an answer came in): the wait for the AI polls at once. Without it
    *  the wait polls every AI_POLL_MS only. */
   wake?: AiWake;
+  /** 2026-12-10 (the owner's D9: "Whatever the engine leaves empty on a step is filled by TailorIT's own fill
+   *  afterwards: only fields still empty, never overwriting"): the part of the step this loop may plan and write, asked
+   *  of each field of each scan (`scanned` the whole scan it is in); every scan of the loop reads that part alone, so a
+   *  field outside it is never planned, written, verified or rowed here. Without it, the whole step. */
+  only?(field: ScannedField, scanned: ScanResult): boolean;
+  /** 2026-12-10 (D9: "Required fields first"): each pass writes its required fields before the rest (each group in the
+   *  pass's own order; a field another depends on still first). */
+  requiredFirst?: boolean;
 }
 
 /** What a later attempt on the same step starts from (LoopEnv.carry): the books of the fields written or taken over,
@@ -550,10 +558,13 @@ class ReactiveLoop {
       ...(env.storedLists === undefined ? {} : { storedLists: env.storedLists }) }));
   }
 
-  /** A scan the attribution has seen; its rescans scan the form root found then, never the one it was made from. */
+  /** A scan the attribution has seen; its rescans scan the form root found then, never the one it was made from.
+   *  2026-12-10 (the owner's D9): a loop over part of the step (LoopEnv.only) reads that part alone. */
   private seen(result: ScanResult): ScanResult {
-    this.attribution.saw(result.fields);
-    return { ...result, rescan: () => this.scanNow() };
+    const only = this.env.only;
+    const fields = only === undefined ? result.fields : result.fields.filter((field) => only(field, result));
+    this.attribution.saw(fields);
+    return { ...result, fields, rescan: () => this.scanNow() };
   }
 
   /** A list's control by base key, once the page replaced its element (awaitOptions' refind): every list awaited in a
@@ -993,7 +1004,11 @@ class ReactiveLoop {
     const planned = new Map(writes.map((write) => [write.key, write] as const));
     const queue: QueuedWrite[] = [];
     this.typing = new Set();
-    for (const key of order) {
+    // 2026-12-10 (the owner's D9: "Required fields first", LoopEnv.requiredFirst).
+    const required = (key: FieldKey) => fields.get(key)?.required === true;
+    const keys = this.env.requiredFirst === true ? [...order.filter(required), ...order.filter((key) => !required(key))]
+      : order;
+    for (const key of keys) {
       const row = rows.get(key);
       if (row === undefined || !mayWrite(this.state, key) || this.skipped.has(baseKeyOf(key))) continue;
       const source = this.boxes.get(key);

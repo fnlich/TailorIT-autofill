@@ -1,7 +1,8 @@
 /*
  * RunState, the multi-step machine's memory across reloads (Requirement C). Stored per application in storage.local
  * (`run:<applicationKey>`) and indexed per tab in storage.session (`tabrun:<tabId>`), because a run resumes only in its
- * own tab. Every entry is checked with RunStateSchema on the way in and on the way out, weighs at most
+ * own tab (2026-12-10, wave 2 F3, the owner's D4: but a run resting at the person's email step is carried to the tab the
+ * email's link opens, adopt). Every entry is checked with RunStateSchema on the way in and on the way out, weighs at most
  * MAX_RUN_STATE_BYTES, expires 24 hours after its last update (by the worker's clock, not the page's), and at most 20
  * are kept, the oldest dropped first.
  *
@@ -21,7 +22,7 @@
  * before any run of it can note an AI task; a tab's record says it is private from then on, whatever a put says.
  */
 import { AUTOFILL_TASK_RETENTION_MS } from '../contract/tailorit';
-import { RUN_STATE_TTL_MS, type RunState } from '../core/types/run';
+import { RESUME_AUTO_MS, RUN_STATE_TTL_MS, type RunState } from '../core/types/run';
 import { ok, refuse, type Answer } from '../messaging/envelope';
 import { RunStateSchema } from '../messaging/schemas';
 import type { StorageArea } from '../platform/types';
@@ -45,6 +46,11 @@ export const MAX_RUN_STATES = 20;
 export const MAX_RUN_STATE_BYTES = 256 * 1024;
 const STATE_PREFIX = 'run:';
 const TAB_PREFIX = 'tabrun:';
+/** 2026-12-10 (wave 2 F4): the application a tab's run was carried away from (adopt), in storage.session. */
+const HANDED_PREFIX = 'handed:';
+/** 2026-12-10 (FIX-1, the run-flow review's finding 6): when the worker saw a tab open (tabs.onCreated: tabOpened), by
+ *  its clock, in storage.session: a run is carried only into a tab opened after it paused (adopt). */
+const OPENED_PREFIX = 'opened:';
 /** S-6: a private tab's runs, in storage.session only. */
 export const PRIVATE_RUN_PREFIX = 'privrun:';
 /** S-6: at most this many RunStates a private tab keeps (the latest updated first kept). */
@@ -52,6 +58,8 @@ export const MAX_PRIVATE_STATES = 3;
 
 const stateKey = (applicationKey: string) => `${STATE_PREFIX}${applicationKey}`;
 const tabKey = (tabId: number) => `${TAB_PREFIX}${tabId}`;
+const handedKey = (tabId: number) => `${HANDED_PREFIX}${tabId}`;
+const openedKey = (tabId: number) => `${OPENED_PREFIX}${tabId}`;
 const privateKey = (tabId: number) => `${PRIVATE_RUN_PREFIX}${tabId}`;
 
 /** A private tab's record (S-6): its RunStates by application, and its AI tasks' ids. */
@@ -62,6 +70,15 @@ interface PrivateRecord {
 
 /** Statuses a run never resumes from. */
 const FINISHED: ReadonlySet<RunState['status']> = new Set(['done', 'stopped']);
+
+/** 2026-12-10 (wave 2 F3; the owner's D4, pinpoint FX10): whether a RunState may be carried to the tab the person's
+ *  email link opened (RunStateStore.adopt): it rests at the person's email step (an email code, or a sign-in, account or
+ *  email-gate wall: steps/machine.ts pastPause's pauses), never one handed off from review (a Submit pressed there),
+ *  and was updated within RESUME_AUTO_MS (by the worker's clock). */
+function carriable(state: RunState, now: number): boolean {
+  const paused = state.status === 'auth-needed' || (state.status === 'handoff' && state.pauseReason === 'email-code');
+  return paused && state.resumeStatus !== 'review' && now - state.updatedAt <= RESUME_AUTO_MS && now >= state.updatedAt;
+}
 
 /** RunState, as the content script and runs/clear reach it. */
 export interface RunStateStore {
@@ -80,11 +97,33 @@ export interface RunStateStore {
   activeFor(applicationKey: string, tabId: number): Promise<boolean>;
   /** A closed tab's index goes; its RunState stays until it expires. A private tab's record goes whole (S-6). */
   forgetTab(tabId: number): Promise<void>;
+  /** 2026-12-10 (wave 2 F3; the owner's D4: "Email verification stays manual ...; afterwards the run resumes by itself,
+   *  including in the new tab the email link opens"; the investigation's pinpoint FX10): the application's RunState
+   *  carried to this tab, which shows the application's form and holds no RunState of it, where it rests at the
+   *  person's email step (carriable: an email code, or a sign-in, account or email-gate wall, never one handed off from
+   *  review) and was updated within RESUME_AUTO_MS. The tab indexes it from then on (the tab that held it no more); the
+   *  answer names that tab, or null when none did. Never into or out of a private tab (S-6: a private tab's runs are
+   *  its own record's, never storage.local's). 2026-12-10 (wave 2 F4; F3's open issue): the tab it was carried away from
+   *  is marked handed over (storage.session `handed:<tabId>`): it never carries it back by itself (a document of its
+   *  own loading meanwhile), until a run of the application stored from there (the person's own Autofill there) or the
+   *  tab closes. 2026-12-10 (FIX-1, the run-flow review's finding 6, the privacy review's finding 2): only into a tab
+   *  opened after the run paused (tabOpened: the email link's, never one the person had open already), only from a tab
+   *  that still holds it (a run whose tab closed stays where it was: no tab of the application takes it up by itself),
+   *  and never from a holder `options.holderRefused` refuses (the auto-apply agent's). The answer's `from` is that tab. */
+  adopt(applicationKey: string, tabId: number, options?: AdoptOptions): Promise<{ state: RunState; from: number } | null>;
+  /** 2026-12-10 (FIX-1, the run-flow review's finding 6): the tab was opened now (tabs.onCreated), noted for adopt. */
+  tabOpened(tabId: number): Promise<void>;
   /** Drops expired and unreadable entries, then the oldest beyond MAX_RUN_STATES. */
   prune(): Promise<void>;
   /** The AI tasks' ids of one application, for a run in this tab (Phase 4): noted in storage.session at once, and read
    *  from there or from this tab's RunState.aiTasks. */
   aiTasks(applicationKey: string, tabId: number): AiTaskIds;
+}
+
+/** 2026-12-10 (FIX-1, the privacy review's finding 2): what else may refuse a carry (RunStateStore.adopt). */
+export interface AdoptOptions {
+  /** Whether the tab that holds the run may not give it up (the auto-apply agent's: its job is never the person's). */
+  holderRefused?(tabId: number): Promise<boolean>;
 }
 
 /** What the RunState store needs. */
@@ -236,6 +275,9 @@ export function createRunStateStore(deps: RunStateStoreDeps): RunStateStore {
           return ok({ updatedAt: now });
         }
         await local.set({ [stateKey(stored.applicationKey)]: stored });
+        // 2026-12-10 (wave 2 F4): a run of the application stored from a tab its run was carried away from (one the
+        // person started there) clears that mark.
+        if ((await session.get(handedKey(tabId))) === stored.applicationKey) await session.remove([handedKey(tabId)]);
         // A run lives in one tab: any other tab's pointer to this application goes.
         const pointers = await session.getMany(TAB_PREFIX);
         const others = Object.entries(pointers)
@@ -279,6 +321,9 @@ export function createRunStateStore(deps: RunStateStoreDeps): RunStateStore {
         }
         if (states.length > 0) await local.remove(states);
         if (pointers.length > 0) await session.remove(pointers);
+        // 2026-12-10 (wave 2 F4): the hand-over marks go with the runs.
+        const handed = Object.keys(await session.getMany(HANDED_PREFIX));
+        if (handed.length > 0) await session.remove(handed);
         await session.remove([AI_TASKS_KEY]);
         return states.length + privateStates;
       });
@@ -288,8 +333,40 @@ export function createRunStateStore(deps: RunStateStoreDeps): RunStateStore {
       return state !== null && !FINISHED.has(state.status);
     },
     async forgetTab(tabId) {
-      // S-6: a private tab's record goes whole with it.
-      await queue.run('runstate', () => session.remove([tabKey(tabId), privateKey(tabId)]));
+      // S-6: a private tab's record goes whole with it. 2026-12-10 (wave 2 F4): and its hand-over mark (FIX-1: and when
+      // it opened).
+      await queue.run('runstate', () => session.remove([tabKey(tabId), privateKey(tabId), handedKey(tabId),
+        openedKey(tabId)]));
+    },
+    async tabOpened(tabId) {
+      await session.set({ [openedKey(tabId)]: deps.now() });
+    },
+    adopt(applicationKey, tabId, options = {}) {
+      return queue.run('runstate', async () => {
+        if ((await privateOf(tabId)) !== null || (await session.get(tabKey(tabId))) === applicationKey) return null;
+        // 2026-12-10 (wave 2 F4): never back into a tab it was carried away from.
+        if ((await session.get(handedKey(tabId))) === applicationKey) return null;
+        const state = await read(applicationKey);
+        if (state === null || !carriable(state, deps.now())) return null;
+        // 2026-12-10 (FIX-1, the run-flow review's finding 6): only into a tab opened after the run paused (the tab the
+        // email's link opened), never one the person had open already.
+        const opened = await session.get(openedKey(tabId));
+        if (typeof opened !== 'number' || opened < state.updatedAt) return null;
+        const pointers = await session.getMany(TAB_PREFIX);
+        const holders = Object.entries(pointers).filter(([, value]) => value === applicationKey).map(([key]) => key);
+        // 2026-12-10 (FIX-1): only from the one tab that still holds it (a run whose tab closed is carried nowhere: the
+        // person's next tab of the application starts as before), and never from one that may not give it up (the
+        // auto-apply agent's, the privacy review's finding 2).
+        const held = holders.length === 1 ? Number(holders[0]!.slice(TAB_PREFIX.length)) : null;
+        if (held === null || !Number.isInteger(held) || held < 0) return null;
+        if (options.holderRefused !== undefined && await options.holderRefused(held).catch(() => true)) return null;
+        await session.remove(holders);
+        await session.set({ [tabKey(tabId)]: applicationKey });
+        // 2026-12-10 (wave 2 F4): the tab it left is marked handed over (index.ts tells its frames: run/carried).
+        await session.set({ [handedKey(held)]: applicationKey });
+        log('runstate.adopted', { held: true });
+        return { state, from: held };
+      });
     },
     prune() {
       return queue.run('runstate', pruneNow);

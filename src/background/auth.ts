@@ -12,13 +12,14 @@ import type { AuthStatus, ExternalMessage } from '../messaging/schemas';
 import type { WorkerPlatform } from '../platform/types';
 import { log } from '../shared/log';
 import {
-  DISCLOSURE_KEY, DISCLOSURE_VERSION, DisclosureRecordSchema, PAIRING_KEY, PairingRecordSchema, TokenRecordSchema,
-  type TokenRecord,
+  DISCLOSURE_KEY, DISCLOSURE_VERSION, DisclosureRecordSchema, disclosureCovers, PAIRING_KEY, PairingRecordSchema,
+  TokenRecordSchema, type TokenRecord,
 } from '../shared/stored';
 import { toBase64Url } from './bytes';
 import { createKeyedQueue } from './locks';
 import { CONNECT_PAGE_PATH } from './senders';
 import type { ServerClient, ServerResult } from './server-client';
+import { holdReasonsOf } from './settings'; // 2026-12-09 (D8)
 
 /** How long a pairing waits for TailorIT's page. */
 export const PAIRING_TTL_MS = 10 * 60 * 1000;
@@ -146,8 +147,13 @@ export interface Auth {
   completePairing(message: ExternalMessage): Promise<Answer<Record<string, never>>>;
   redeemCode(code: string): Promise<Answer<AuthStatus>>;
   disconnect(): Promise<Answer<AuthStatus>>;
-  /** The v3 Phase 4 review: whether the person acknowledged the disclosure as it reads now (DISCLOSURE_VERSION). */
+  /** The v3 Phase 4 review: whether the person acknowledged the disclosure as it reads now (DISCLOSURE_VERSION). Since
+   *  2026-12-09 (the owner's D1b, "gated per feature"): the notice every feature but pay to the AI reads, version 19
+   *  (DISCLOSURE_FEATURES.base), so a notice changed about pay alone never holds Submit, Sign-in or the rest. */
   disclosed(): Promise<boolean>;
+  /** 2026-12-09 (the owner's D1b: "pay goes to the AI only once v20 is accepted"): whether a pay question's target
+   *  range, experience and the posting's pay may go to TailorIT's AI (DISCLOSURE_FEATURES.payToAi). */
+  payToAiAllowed(): Promise<boolean>;
   /** auth/acknowledgeDisclosure: the person chose I understand on the updated disclosure. */
   acknowledgeDisclosure(): Promise<Answer<AuthStatus>>;
   /** jr6: the account's email as read already (Sign-up Information's first email), never read for this: null until a
@@ -227,11 +233,17 @@ export function createAuth(deps: AuthDeps): Auth {
     return ok(null);
   }
 
-  /** Whether the person acknowledged the disclosure as it reads now (DISCLOSURE_VERSION): by connecting, which shows
-   *  it, or by I understand. An install connected before the version was kept holds none: version 1. */
-  async function disclosed(): Promise<boolean> {
+  /** The disclosure's version the person last acknowledged: by connecting, which shows it as it reads then, or by I
+   *  understand. An install connected before the version was kept holds none: version 1. */
+  async function acknowledged(): Promise<number> {
     const parsed = DisclosureRecordSchema.safeParse(await platform.storage.local.get(DISCLOSURE_KEY));
-    return (parsed.success ? parsed.data.version : 1) >= DISCLOSURE_VERSION;
+    return parsed.success ? parsed.data.version : 1;
+  }
+
+  /** Whether the acknowledged disclosure covers every feature but pay to the AI (2026-12-09: DISCLOSURE_FEATURES.base,
+   *  version 19; DISCLOSURE_VERSION itself until then). */
+  async function disclosed(): Promise<boolean> {
+    return disclosureCovers(await acknowledged(), 'base');
   }
 
   async function acknowledge(): Promise<void> {
@@ -245,6 +257,8 @@ export function createAuth(deps: AuthDeps): Auth {
       record = await keeper.current();
     }
     const pairing = await pendingPairing();
+    const version = await acknowledged();
+    const password = deps.signUp === undefined ? undefined : await deps.signUp();
     return {
       connection: record !== null ? 'connected' : (keeper.lastDrop ?? 'not-connected'),
       account: record !== null ? account : null,
@@ -253,9 +267,17 @@ export function createAuth(deps: AuthDeps): Auth {
       storageAccess: deps.storageAccess(),
       versionMismatch: keeper.versionMismatch,
       pairingExpiresAt: pairing?.expiresAt ?? null,
-      ...(record !== null ? { disclosure: (await disclosed()) ? 'current' as const : 'changed' as const } : {}),
+      // 2026-12-09 (D1b): shown again, with I understand, whenever the newest version is not acknowledged, whatever of
+      // it the features wait for.
+      ...(record !== null ? { disclosure: version >= DISCLOSURE_VERSION ? 'current' as const : 'changed' as const } : {}),
       // jr6: the sign-up password's word, connected or not (Sign-in Auto needs one).
-      ...(deps.signUp === undefined ? {} : { signUp: (await deps.signUp()) ? 'set' as const : 'not-set' as const }),
+      ...(password === undefined ? {} : { signUp: password ? 'set' as const : 'not-set' as const }),
+      // 2026-12-09 (the owner's D8 and D1b): what holds Submit and Sign-in at Manual now, by the rule frames are told
+      // by, and whether pay may go to the AI.
+      ...(record !== null ? {
+        holds: holdReasonsOf({ disclosed: disclosureCovers(version, 'base'), password: password === true }),
+        payToAi: disclosureCovers(version, 'payToAi'),
+      } : {}),
     };
   }
 
@@ -263,6 +285,7 @@ export function createAuth(deps: AuthDeps): Auth {
     connected: async () => (await keeper.current()) !== null,
     status,
     disclosed,
+    payToAiAllowed: async () => disclosureCovers(await acknowledged(), 'payToAi'),
     knownAccountEmail: () => account?.email ?? null,
     async acknowledgeDisclosure() {
       await acknowledge();

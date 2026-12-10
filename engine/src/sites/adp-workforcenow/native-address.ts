@@ -5,7 +5,7 @@ import { isAdpAddressCountryCompatible, getAdpAddressTargetValue, matchesAdpNati
 import { isAdpInputAccepted } from "./field-validation";
 import { getAdpSdfCommittedTexts } from "./operations";
 import { isAdpWfnDropdown, readAdpWfnDropdownDisplay } from "./wfn-dropdown";
-import { ADDRESS_OWNER_SELECTOR } from "../../constants/sites/adp-workforcenow";
+import { ADDRESS_FOCUS_WAIT_MS, ADDRESS_OWNER_SELECTOR } from "../../constants/sites/adp-workforcenow";
 function isVisible(element) {
   return element.isConnected && element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible";
 }
@@ -147,6 +147,19 @@ export async function selectAdpNativeAddress(streetInput, addressTarget, depende
   const isInputFocusedWithQuery = () => ownerDocument.activeElement === input && hasExpectedInputValue();
   const isInputValueOwned = () => isInputIntact() && (input.value === originalValue || input.value === typedQuery);
   const isPageFocused = () => !ownerDocument.hidden && ownerDocument.hasFocus();
+  // 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"; the owner: "every element filled and the application
+  // completed end to end with no human, in every case, including background tabs and unfocused windows"): the waits for
+  // the page's focus share ADDRESS_FOCUS_WAIT_MS, on the clock. The reference waited as long as the run let it (its step
+  // cap, six minutes), and a background tab or a window behind another application's gets no focus; past it the address
+  // is typed plainly ("unavailable", as where the lookup's box cannot be focused).
+  let unfocusedWaitMs = 0;
+  const waitForPageFocus = async pauseMs => {
+    if (unfocusedWaitMs >= ADDRESS_FOCUS_WAIT_MS) return false;
+    const pausedAt = Date.now();
+    await cancellableDelay(pauseMs);
+    unfocusedWaitMs += Date.now() - pausedAt;
+    return true;
+  };
   const hasLostFocus = () => handledFocusLossCount !== focusLossCount || !isPageFocused();
   const handleWindowBlur = () => {
     focusLossCount++;
@@ -164,7 +177,8 @@ export async function selectAdpNativeAddress(streetInput, addressTarget, depende
     }));
   };
   const restoreInputFocus = async () => {
-    while (isInputValueOwned() && !isPageFocused()) await cancellableDelay(80);
+    // 2026-12-09 (TailorIT): at most ADDRESS_FOCUS_WAIT_MS in all (waitForPageFocus).
+    while (isInputValueOwned() && !isPageFocused()) if (!(await waitForPageFocus(80))) return false;
     checkpoint();
     if (!isInputValueOwned()) return false;
     if (ownerDocument.activeElement !== input) {
@@ -348,7 +362,9 @@ export async function selectAdpNativeAddress(streetInput, addressTarget, depende
     while (isInputValueOwned()) {
       checkpoint();
       if (!isPageFocused()) {
-        await cancellableDelay(150);
+        // 2026-12-09 (TailorIT): at most ADDRESS_FOCUS_WAIT_MS in all (waitForPageFocus), then the address is typed
+        // plainly. No selection was tried yet here (a search that tried one ends the call below).
+        if (!(await waitForPageFocus(150))) return "unavailable";
         continue;
       }
       if (focusRestarts > 0 && ownerDocument.activeElement !== input && ownerDocument.activeElement !== ownerDocument.body) break;

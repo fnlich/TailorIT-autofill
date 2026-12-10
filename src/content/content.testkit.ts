@@ -282,6 +282,9 @@ export interface FakeWorkerOptions {
   settings?: Settings;
   /** jr6: a job-site password is saved and may be typed (ContentSettings.typeSignIn): false by default. */
   typeSignIn?: boolean;
+  /** 2026-12-10 (the owner's D8): why Sign-in, chosen Auto, acts as Manual (ContentSettings.signInHeld); none by
+   *  default. */
+  signInHeld?: Array<'disclosure' | 'password'>;
   /** jr7 AUTO-7 (ENGINE-7 E2's edit 1): the content settings carry the planned settings' Consents mode and pre-approved
    *  consents, as the worker sends them (background/settings.ts contentSettingsOf). Absent: none said (an older
    *  worker's), so a sign-in leaves an account's optional ARIA terms and an upload prompt's agreement to the person. */
@@ -310,9 +313,15 @@ export interface FakeWorkerOptions {
   /** 2026-12-07: the autofill engine fills the run's steps (run/begin answers `engine`, but for a dry run): engine/attach
    *  attaches, each engine/fill runs `fill` (the stand-in for the reference's site filler: it writes the page) and says
    *  it started, and engine/poll says the step is done; 2026-12-08: or what `poll` says (`stop`: the run asks the filler
-   *  to stop). */
-  engine?: { fill(): void | Promise<void>; poll?(stop: boolean): 'filling' | 'done' | 'stopped' };
+   *  to stop). 2026-12-10 (wave 2): `fill` hears the step the run names (its signature) and may answer 'busy' (an
+   *  earlier step's fill still ends: workday FX8), and `poll` may say 'moved' (the filler ended its own fill: FX1), and
+   *  the filler's progress with its state (`{ state, progress }`: the reference's tracker, labels only). */
+  engine?: { fill(step?: string): void | 'busy' | Promise<void | 'busy'>;
+    poll?(stop: boolean): FakeEngineState | { state: FakeEngineState; progress?: unknown } };
 }
+
+/** How the fake engine's step stands (engine/poll's state). */
+export type FakeEngineState = 'filling' | 'done' | 'stopped' | 'moved';
 
 /** The fake worker's draft for a free-text question, when a test scripts none (Phase 6). */
 export const FAKE_DRAFT = 'I have built ordering platforms for four years, and I would like to bring that here.';
@@ -386,6 +395,8 @@ export function createFakeWorker(options: FakeWorkerOptions = {}): FakeWorker {
     // s2 profile (settings version 7).
     noMatch: planned.modes.noMatch, notifications: planned.modes.notifications },
     llm: { ...planned.llm }, offerToSaveAnswers: planned.offerToSaveAnswers, typeSignIn: options.typeSignIn === true,
+    // 2026-12-10 (D8)
+    ...(options.signInHeld === undefined ? {} : { signInHeld: [...options.signInHeld] }),
     // jr7 AUTO-7 (consentModes)
     ...(options.consentModes === true ? { preapprovedConsent: [...planned.preapprovedConsent] } : {}) };
   if (options.consentModes === true) Object.assign(settings.modes, { consents: planned.modes.consents });
@@ -589,10 +600,12 @@ export function createFakeWorker(options: FakeWorkerOptions = {}): FakeWorker {
         return { ok: true, data: { attached: options.engine !== undefined } };
       case 'engine/fill':
         if (options.engine === undefined) return { ok: true, data: { state: 'unsupported' } };
-        await options.engine.fill();
-        return { ok: true, data: { state: 'started' } };
-      case 'engine/poll':
-        return { ok: true, data: { state: options.engine?.poll?.(message.stop === true) ?? 'done' } };
+        return { ok: true, data: { state: await options.engine.fill(message.step as string | undefined) === 'busy'
+          ? 'busy' : 'started' } };
+      case 'engine/poll': {
+        const said = options.engine?.poll?.(message.stop === true) ?? 'done';
+        return { ok: true, data: typeof said === 'string' ? { state: said } : said };
+      }
       default:
         return { ok: false, error: 'bad_message' };
     }

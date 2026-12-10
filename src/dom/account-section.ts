@@ -49,7 +49,7 @@ function declaredFormIn(adapter: Adapter, doc: Document, rows: readonly Element[
 function onlyBoxesIn(rows: readonly Element[], boxes: readonly HTMLInputElement[]): boolean {
   return rows.every((row) => boxes.some((box) => row.contains(box))
     && Array.from(row.querySelectorAll(CONTROL_SELECTOR)).every((control) => boxes.includes(control as HTMLInputElement)
-      || noField(control)));
+      || besideAccountBox(control)));
 }
 
 /** Whether a native control is no field and no auth field (a hidden input, a button input). */
@@ -57,6 +57,22 @@ function noField(control: Element): boolean {
   const kind = kindOf(control);
   return !kind.field && !kind.auth;
 }
+
+// ── 2026-12-10 (iCIMS FX8: "'Create your profile' never becomes a create-account wall") ──
+/** A box's own words that say it shows or hides the password as typed ("Show password", "Hide password"). */
+const PASSWORD_TOGGLE = /\b(?:show|hide|view|reveal|display)\b.{0,24}\bpassword\b|\bpassword\b.{0,24}\b(?:show|hide|visible)\b/i;
+
+/** Whether a control an account part's row holds beside its box asks the person nothing of the application: no field
+ *  (a button, a hidden input), or a box that shows the password as typed (its label, aria-label or title says so).
+ *  Read for the rows' shape alone; never written. */
+export function besideAccountBox(control: Element): boolean {
+  if (noField(control)) return true;
+  if (control.localName !== 'input' || (control as HTMLInputElement).type !== 'checkbox') return false;
+  const labels = Array.from((control as HTMLInputElement).labels ?? []).map((label) => label.textContent ?? '');
+  const words = [control.getAttribute('aria-label') ?? '', control.getAttribute('title') ?? '', ...labels].join(' ');
+  return PASSWORD_TOGGLE.test(words.replace(/\s+/g, ' '));
+}
+// ── end 2026-12-10 ──
 
 /** The declared account part as checked rows (module header): its rows and its create-account form, or null where the
  *  adapter declares none, the rows are not parts of the form root (the root itself, outside it, the same row twice, a

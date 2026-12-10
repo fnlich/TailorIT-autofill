@@ -127,6 +127,177 @@ only `sites/brassring/rules.ts` defines (not exported), so those two lines throw
 Brassring state field's wait then ends at once, and the filler waits 200 ms instead); and `sites/adp-myjobs/deep-query.ts`
 reads the global `HTMLElement` and `ShadowRoot` in comma expressions, to no effect.
 
+## Changes since v4.0
+
+Since v4.0 the engine is changed where the owner decides the reference's behaviour is not TailorIT's (2026-12-09, the
+owner's decision: "The engine is ordinary source: deliberate behaviour changes for these fixes are allowed, each listed
+in engine/README.md and covered by a test"). Each change is listed here with the function it is in, why, and the test that
+holds it; anything the reference did that is not listed is still done as it did it. `test/engine-fixes.test.ts` runs the
+changes that need no page, `test/engine-hidden-waits.test.ts` the waits of a hidden document,
+`src/adapters/adp/engine-wfn.browser.test.ts` the ADP Workforce Now ones that read a page. The changes are grouped by the
+module they are in: a later change goes under its module's group, or in a group of its own before the worker's side.
+
+What a fill asks the worker (`fill/methods/answer.ts serializeRuleForRequest`):
+
+- 2026-12-09 (the owner's decision on AI answers: "Never more characters than the box allows"; "a one-line box at most 20
+  words"): the request's copy of a rule keeps its text box's own `maxlength` (`maxLength`, as an input or a text area
+  sets it), which the copy dropped with `$input`, and says when the box takes lines (`inputType: "textarea"`: a text area,
+  or a rich text editor; a group of radio buttons still says `"radio"`). The worker plans such a rule as a text area
+  with that limit (`src/background/engine/answerer.ts`), so an AI answer or draft is never longer than the box takes,
+  and a one-line box is answered on one line. Test: engine-fixes "keeps a text box's own maxlength".
+
+ADP Workforce Now (`sites/adp-workforcenow`), 2026-12-09, the owner: "currency type is not applied automatically on adp
+... fix it too", and the decision on pay ("Pay basis (Annually/Hourly): the profile's period, else the posting's, else
+Annually; the amount is written in that basis"; the currency "the profile's expected-salary currency, else the
+posting's currency, else the posting country's, else the profile address country's"):
+
+- The desired salary's currency is labelled `<title> - Select currency type` (`salary.ts getAdpSalaryControls`), as the
+  extension's own scan labels the same select (`src/adapters/adp labelFor`, `labelSuffix`), so the panel's row for it is
+  the page's; the reference added the select's id (`[add_info_select_box]`) to tell two salary blocks apart, and the id
+  is still added where two blocks share a title. Test: engine-wfn "labels the currency by the block and the select".
+- The block's pay basis (Annually | Hourly) is a rule of its own, `<title> pay basis` (a `radio-group` rule: `rules.ts
+  extractSalaryRules`), which the worker answers before it asks the amount, and asks the amount in the basis chosen.
+  `runPreFillForm` no longer clicks Annually before any rule is read (the reference's `preselectDesiredSalaryControls`,
+  removed). Its progress reads filled once a basis is chosen (`salary.ts reconcileAdpSalaryProgress`). Tests:
+  engine-wfn "sends the pay basis, the currency and the amount, in that order", "reads the pay basis as missed until";
+  engine-fixes "no longer clicks ADP's Annually".
+- The block's rules are sent, and filled, in the order ADP checks them: the pay basis, the currency, then the amount
+  (the reference sent the amount first, which ADP refuses while no currency is chosen: its `emptyCurrencyField`).
+  Test: engine-wfn "sends the pay basis, the currency and the amount, in that order".
+- A currency the page shows is kept only where it is the answer's (or there is no answer): `operations.ts
+  fillCustomSelectField` replaces another (the reference kept any, so ADP's own USD stood beside a profile's EUR pay).
+  Test: engine-fixes "replaces a currency ADP shows".
+- The currency is told the requisition's posted country, as the work-authorization questions are (`job-country.ts
+  needsAdpJobCountry`: "Target job country: United States (US), from this ADP requisition's posted location." in its
+  description), so the worker can choose the posting country's currency where TailorIT's own lookup names none. Test:
+  engine-fixes "tells ADP's salary currency the requisition's posted country".
+
+ADP Workforce Now's last step, 2026-12-09, the owner: "And if I select this selectbox, full name input field is appeared.
+it should be applied automatically too" (this replaces the decision of 2026-11-06 that the box was always the person's):
+
+- The self-attestation's box ("Yes, I agree to sign electronically.") and the name box its tick draws ("Please type your
+  full name.") are answered like any field (`index.ts getAnswerRules` no longer drops them): the worker's consent rules
+  tick the box the form requires and type the person's full legal name, and the filler's combo round finds the name box
+  the tick drew and fills it in the same fill. The box's rule carries the page's attestation message as its description
+  (`rules.ts extractSelfAttestationRules`), so the consent rules read what the person attests (an employer's "I did not
+  use AI" is never ticked in a run that used AI). Tests: engine-fixes "answers ADP's self-attestation box"; engine-wfn
+  "sends the box with what the person attests".
+
+iCIMS (`sites/icims`), 2026-12-09 (the gate's email was emptied by the engine's own run):
+
+- The email gate's email and the profile's contact email are written only with an email, and only where the box holds
+  another (`email-entry.ts fillIcimsEmailEntry`, `fillIcimsProfileContactEmail`): the reference wrote its registration
+  email whatever it was, and the extension gave it none, so it emptied an email TailorIT's run or the person had typed. A
+  box left holding an email reads filled. Test: engine-fixes "never empties iCIMS's gate email".
+- 2026-12-10 (wave 2 F1: password FX1, iCIMS FX4; the lead's L3), the worker's side, no engine code: the fillers' start
+  and their `getAutofillInfo`/`getUserProfile` now carry `regenerationEmail`, the job site's email (the Sign-up
+  Information email, else the profile's: `src/background/engine/service.ts registrationEmail`, wired in
+  `src/background/index.ts` from the vault's clear email, nothing decrypted), so the gate's email and the create-login's
+  Login are the ones TailorIT's own sign-in types; the password never reaches the engine (its create-login's password
+  stays '' and is typed by TailorIT's sign-in alone). And the panel's Autofill never starts the engine's own run on an
+  iCIMS application frame (`service.ts contentRunsFrame`, `panel.ts`): the content run fills it, its steps by the
+  engine. Tests: src/background/engine/service.test.ts "starts the filler with the job site's email", "never runs its
+  own filler on an iCIMS application frame"; src/background/icims-run-worker.test.ts "iCIMS FX4".
+
+Background tabs and unfocused windows, 2026-12-09, the owner: "every element filled and the application completed end to
+end with no human, in every case, including background tabs and unfocused windows" (decision D2: only what needs no new
+permission, so no `debugger` and no tab brought forward). Chrome checks a hidden page's timers once a second, and a chain
+of them once a minute after five minutes hidden, so a filler's counted waits (iCIMS's twenty of 200 ms,
+`getTargetOrTimeout`'s fifteen of 100 ms) took minutes there and the run's step cap stopped the filler half done; and it
+sends a page without focus no focus event. By module (the values in `constants/fill/methods.ts` and
+`constants/sites/adp-workforcenow.ts`):
+
+`fill/methods`:
+
+- `cancellation.ts cancellableDelay`, and through it `utils/delay`, `getTargetOrTimeout` and every site's delay: while
+  the document is hidden, its page timer races the worker's (`hiddenWorkerTimer`: the reference's `workdayDelay` message,
+  `WORKER_DELAY_MESSAGE`, which the worker answers after its time by its own timer), whichever ends first, for a wait of
+  any length (one ask covers at most `WORKER_TIMED_WAIT_MAX_MS`, 30 s; a longer wait asks again for what is left). An
+  answer refused or come before its time leaves the wait to the page timer; Cancel and Skip still end it at once; nothing
+  is asked while the document is shown. Tests: engine-hidden-waits "ends when the worker says its time passed", "asks
+  again for what is left", "leaves the wait to the page timer", "is cancelled and skipped at once", "asks the worker
+  nothing while the document is shown".
+- `observer.ts waitForCondition`: while the document is hidden, its condition is also read at each change of the whole
+  document (where it watches no `observeTarget` already) and at each poll the worker times (at most every
+  `HIDDEN_POLL_MIN_MS`, 100 ms), and its timeout is the clock's; shown again, the page's timers alone. Tests:
+  engine-hidden-waits "reads its condition at each change of the whole document", "polls on the worker's timer and times
+  out on the clock", "watches nothing more and asks the worker nothing while the document is shown".
+
+`sites/myworkday`:
+
+- `delay.ts delay` is `cancellableDelay`: the reference's own hidden path (delays of 2 s or less, on
+  `*.myworkdayjobs.com` alone) is folded into it, so myworkdaysite.com and longer delays are timed too, and its end checks
+  the fill's `shouldContinue` as `cancellableDelay` always did. Test: engine-hidden-waits "times Workday's delays of any
+  length".
+
+`background/handlers`:
+
+- `workdayDelay.ts` answers every frame of the engine (the reference: `*.myworkdayjobs.com` senders alone), for a wait of
+  up to `WORKER_TIMED_WAIT_MAX_MS` (the reference: 2 s). The engine's port is accepted only from a document the worker
+  injected (`src/background/engine/bridge.ts`). Tests: engine-hidden-waits "answers every frame of the engine after its
+  time", "refuses a wait of nothing, of more than 30 s or of no number"; engine-bundle "holds every reference handler it
+  names".
+
+`fill/crawler`:
+
+- `utils/input.ts fillDefaultInputField` (the base fillers' typing, which most sites' text boxes go through): its blur
+  is followed by a bubbling, composed `focusout` where the blur sent none (`blurInput`), so React 17 and later, whose
+  `onBlur` is the focusout its root hears, and a widget that takes its value once it is left, hear the field left. A page
+  with focus, or the run's focus emulation (`src/dom/focus-emulation.ts`), sends its own, and gets nothing more. Tests:
+  engine-fixes "sends the focusout Chrome withholds from a page without focus"; `src/dom/engine-blur.browser.test.ts`
+  (a React 19 input's `onBlur`, called once with focus and once without).
+
+`sites/adp-workforcenow`:
+
+- `native-address.ts selectAdpNativeAddress` (ADP's Google address lookup): its waits for the page's focus share
+  `ADDRESS_FOCUS_WAIT_MS`, 5 s on the clock, where the reference waited as long as the run let it (its step cap, six
+  minutes); past it the lookup answers `unavailable`, and the address's fields but the County, which only the lookup
+  fills, are typed plainly (`index.ts reconcileAddressRules` hands them to `fillRegularFields`), as where the lookup's
+  box cannot be focused. Tests:
+  engine-fixes "waits at most 5 s in all for ADP's address lookup to have focus", "shares that wait between the lookup's
+  restarts".
+
+`entries`:
+
+- 2026-12-10 (wave 2, wave 1's note on the driver): `entries/content.ts`'s own waits while it enters an application
+  (`wait`: for a site's control to be drawn, for the application its press draws to load) are `driverWait`
+  (`driver/fill-end.ts`): the page's timer, and while the document is hidden the worker's too (`hiddenWorkerTimer`),
+  whichever ends first; shown, the page's timer alone, as before. It is not `cancellableDelay`: a fill may begin while
+  `enter` waits, and that fill's Cancel or Skip neither ends the wait nor is taken by it. Tests: engine-driver "ends on
+  the worker's answer while the document is hidden", "asks the worker nothing while the document is shown", "is never
+  ended by a fill's Cancel or Skip".
+
+A fill its filler ended itself, 2026-12-10 (wave 2; the owner: "sometimes myworkday", the next step not filled by itself
+after a page turn, with Next and After page turn on Auto):
+
+`driver`, `entries`:
+
+- `entries/content.ts start` reads how a filler's run ended with `driver/fill-end.ts fillEnd`. The reference's
+  `CancelledError` that nobody asked for (no `cancel` came: the filler's own check of the page, Workday's step ownership
+  once its progress bar shows another step, `captureSiteFillOwnership`; iCIMS's and Oracle's once their page changed
+  under them) is the outcome `moved`. A stop asked (`cancel`: the person's Cancel, the run's own stop at its cap, the
+  extension gone) stays `cancelled`, whatever the filler threw then; anything else it threw is `failed`. The driver read
+  every `CancelledError` as `cancelled`, so the extension's run ended as at the person's Stop and no later page was
+  filled; the reference itself started a new fill on the new step (its pagination observer), which the run now does
+  ("Steps of a run" 4). Tests: engine-driver "is 'moved' for the filler's own end nobody asked for", "reads a fill its
+  own page check ended", "is the driver's own reading of every end"; `src/background/engine/service.test.ts` "says a
+  content run's step 'moved'"; `src/content/engine-once.browser.test.ts` "follows the step the page shows when the
+  filler ended its own fill", "stops at once at the person's Cancel the worker told the filler".
+
+On the worker's side (`src/background/engine`), beside these: the autofill information carries the job site's email
+as the reference's `regenerationEmail` (the Sign-up Information email, else the profile's; none where the worker gives
+no way to read it: `structured.ts jobSiteEmail`, `handlers.ts`), which iCIMS's gate and Create a login, and the
+sign-in forms of ADP, Brassring, Dayforce, JobDiva, Paycom and SuccessFactors read; ADP's e-signature box is planned
+under its own words and its name box as an electronic signature (`answerer.ts plannedLabel`); a salary block's pay basis
+is planned before its amount, which is then asked in it ("Pay basis: Annually" among its facts), with Annually where
+the planner chooses none; and a reference instruction's number layout and pay units become the planner's (a number box
+asks the AI for one number, an amount of money where it asks pay; "period is Monthly" and "Currency is US Dollar" are
+the field's facts; "120k" is written 120000 and "1.2M" 1200000: `format.ts amountText`). 2026-12-10 (wave 2): a content
+run's step whose filler ended itself reads `moved` on `engine/poll` (`service.ts stepStateOf`); and `engine/fill` names
+the step (its signature), so a fill of the same run's step before, still held for the frame (its driver still ending
+it after the run gave it up at its cap), is told to stop and answered `busy`, never polled as the new step's
+(`service.ts fillStep`).
+
 ## Changing the engine
 
 The engine is ordinary source now: change the module, run `npx tsc -p engine/tsconfig.json` and the tests. The rules
@@ -172,6 +343,10 @@ A constant value is defined once, in `constants/`, and imported where it is used
   functions (`core/pagenation.ts OBSERVER_LIST`), a symbol (`Symbol(...)`, `Symbol.for(...)`: a token, not a value), and
   `core/site-rules/builtin.ts BUILTIN_SITE_RULES`, the index of the site rules' JSON, which is itself in
   `constants/site-rules/`.
+
+The values added since v4.0 ("Changes since v4.0") are defined by the same rules, each under the module it came from
+(test/engine-fixes.test.ts "defines the constant values added since v4.0 in constants/"); a regular expression with the
+`g` flag inside a function stays there (`sites/adp-workforcenow/operations.ts currencyCodesOf`).
 
 ### Types
 
@@ -242,7 +417,14 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
 1. The run asks for the step (`engine/fill`). The worker starts the frame's driver under the run's own id, with the run's
    posting, resume and profile in the shape the reference read (`structured.ts`). Each education and employment entry
    carries its period as the reference's backend named it, `Start` and `End` (YYYY-MM) and `isCurrent` (a current role
-   has no `End`), which UltiPro's, Workday's and iCIMS's fillers read for the dates (2026-12-08).
+   has no `End`), which UltiPro's, Workday's and iCIMS's fillers read for the dates (2026-12-08). 2026-12-10 (wave 2):
+   first the run waits until the adapter says the step a person sees is drawn (`Adapter.stepReady`, Workday's: one step
+   page under a bar whose active step is not the account's, no loading panel or skeleton, its questions drawn), the step's
+   signature read twice across a settle, at most `STEP_READY_CAP_MS` (20 s, longer while the tab is hidden), as the
+   reference waited for Workday's page before its filler started; a step that turned meanwhile is the step filled. The
+   same wait comes at the first scan of a run that goes on (Continue, a pause gone, a sign-in, a reload). The ask names the
+   step; a frame whose filler still ends the same run's fill of the step before answers `busy` (that fill told to stop),
+   and the run asks again, `ENGINE_BUSY_TRIES` times at most, then fills the step itself.
 2. The filler talks to the worker over a port named `tia-engine` (`wire.ts`). Each `sendToBackground` call becomes a
    `req` message, and `handlers.ts` answers it:
    - `getGptResults`: the form's rules become the planner's field specs, and the extension's own planner answers them
@@ -275,10 +457,23 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
 4. The run reads how the step stands (`engine/poll`) until the filler ends, the person presses **Stop**, or
    `ENGINE_STEP_MAX_MS` passes. Each read carries that progress, and the run shows it live. The end carries the labels
    of the answers that were the AI's guesses, and whether one is a legal question (for the Submit mode and the agent's
-   skip).
+   skip). 2026-12-10 (wave 2): `ENGINE_STEP_MAX_MS` counts from the filler's last change in progress (a hidden tab's
+   slowed timers stretch a fill that still moves), `ENGINE_STEP_CEILING_MS` (30 min) in all. A filler that ended its own
+   fill (`moved`: Workday's step check once its bar shows another step) is no Stop: the page settles, and a step it
+   turned to is scanned and filled as the step it is. A stop asked of the filler ends the run at once: the person's Stop
+   the run heard, and one the run never asked for, the person's Cancel the worker told the filler before the frame heard
+   it (`src/background/panel.ts`), or the auto-apply agent letting go of the tab.
 5. The run then judges the step as the page shows it (`src/content/engine-step.ts`): each field a person can answer is a
    row, filled where the page shows an answer, else flagged when required. A stopped step reports what the filler had
    written by then. Validation, the required fields left, Next and Submit read the page again, as for any step.
+   2026-12-10 (the owner's D9: "Whatever the engine leaves empty on a step is filled by TailorIT's own fill afterwards:
+   only fields still empty, never overwriting"): before it is judged, TailorIT's own fill (`src/content/loop.ts`, the
+   planner, the extension's widgets) writes the fields the filler left empty: a field it first sees empty, that the
+   person never touched, outside the form's account section (Sign-in alone types that), its required fields first; the
+   profile, saved answers and TailorIT's AI as the modes say, agreements and signatures as the Consents mode allows.
+   Nothing the filler, the page or the person set is written over, and fields its own writes reveal are filled the same
+   way (`orchestrator.ts engineGapFill`, `gapScope`). Never in a dry run, after the person's Stop, or once a Submit of
+   the application was pressed in the document. Its rows stand beside the filler's in the step's rows.
 6. What the panels list is the reference's own list (`src/shared/engine-rows.ts`), as its panel listed it: each field
    of `fieldRequiredStatus` in its order, under the filler's label, Required or Optional as the filler says, and each
    education and employment row as an Education or Work Experience entry whose fields are categorized by their labels
@@ -290,8 +485,23 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
      uploads the resume, which draws UltiPro's resume review, and saves that review back into the application. Apple's
      chooses to apply by hand and presses its own Continue. The run validates the page the filler left (`FILLED`'s
      `signature`, `src/core/steps/machine.ts`). It no longer reads that page as a step changed under it and fills it
-     again.
-   - An engine step's errors are the person's. No fix pass runs the filler over the whole step again.
+     again. 2026-12-10 (wave 2): only where the adapter says its filler moves the page itself (`quirks.engineMovesSteps`:
+     UltiPro), or tells no steps apart itself (Apple's, read through the reference's page watch). On any other adapter
+     with its own steps (Workday, SmartRecruiters), another step the page shows once the filler ended (a late Save and
+     Continue, the person's Next) is filled as that step; the step filled is remembered under its own signature.
+   - No fix pass runs the filler over the whole step again. An engine step's errors are the person's, but (2026-12-10,
+     D9) those on a field the page shows empty, that the person never touched, are TailorIT's own fill's to fix: the
+     validation's fix pass runs it again (never the filler), and Next follows as for any step.
+   - 2026-12-10 (the owner's D10: "if a step is unchanged about 45 s after the extension pressed Next and shows no error,
+     press Next once more"): an engine step waits `ENGINE_TRANSITION_CAP_MS` (45 s, longer while hidden) for the next
+     after the run's Next, and one still shown then with no error gets Next once more (`RunState.stepPresses`,
+     `MAX_STEP_PRESSES` 2). A rest after an auto-advance refusal (the page still busy, Next not drawn, a value committed
+     late) is read again at the page's quiet moments and after growing waits (`RECHECK_WAITS_MS`: 2, 6, 14, 30 and 62 s
+     after the rest began), the step's rows counted as they read now, `RECHECK_MAX` (5) times within `RECHECK_WINDOW_MS`
+     (90 s; 270 s while the document is hidden, `capFor`, its timers the worker's there), and Next is pressed once it may
+     be (`RECHECK`), as it is on the person's committed answer at rest (never while they type, never behind their own
+     Next); the auto-apply agent waits meanwhile (`FrameReport.rechecking`). Once the re-reads are over, a rest under
+     Next Auto says why Next was left to the person: the report's notice `next-held` and the page's toast, by its reason.
    - The reference's page watch never adds a step beside the adapter's own signature (next section).
 8. A frame keeps one filler for the application it fills, as the reference kept one for the page
    (`driver/keeper.ts`, 2026-12-08, the owner: "In UltiPro, when it is entered to 2nd step(after 1st step), autofill
@@ -303,7 +513,9 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
    same. when I submit, it is refilled again"). A run that goes on by itself (its pause gone, Continue, its next step)
    never runs the filler again over a step it filled in this document: the step is judged as it stands. Once a Submit of
    the application was pressed in the document, nothing the page draws after it is filled by itself. A fresh press of
-   Autofill fills its first step again, as each press of the reference's ran its filler.
+   Autofill fills its first step again, as each press of the reference's ran its filler. 2026-12-10 (wave 2): a step
+   whose filler did not finish (stopped at its cap, or ended itself: `moved`) is judged but never remembered as filled,
+   so a run that goes on fills it again.
 
 The side panel offers **Autofill** on a tab no frame of the extension is on yet where the reference supported the
 address alone (`engineSupportsAddress` in `entries/background.ts`: its site registry's domains, patterns and constrained

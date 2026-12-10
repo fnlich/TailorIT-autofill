@@ -74,10 +74,19 @@ describe('51 (ADP-7): the currency by its code in the list’s words', () => {
     const box = specOf('Currency', 'text');
     expect(written(planned([box], box, { profile: paid('GBP') }).write)).toBe('GBP');
   });
-  it('leaves it to the `all` scope where the profile holds no expected pay (no default from the posting: owner Q8)',
+  // 2026-12-09 (D6, reversing owner Q8's default): the profile's currency, else the posting's, else its country's, else
+  // the address's (the golden profile's: US, so USD).
+  it('takes the address country’s currency where the profile holds no expected pay (D6), and leaves a list without it',
     () => {
-      expect(planned([list], list).write).toBeUndefined();
-      expect(scopes([list])).toEqual(['all']);
+      const withDollar = specOf('Select currency type', 'select', { optionLabels: ['Select...', 'Canadian Dollar ( CAD )',
+        'United States Dollar ( USD )', 'Euro ( EUR )'], required: true });
+      expect(planned([withDollar], withDollar).write).toMatchObject({
+        value: { cleanLabel: 'United States Dollar ( USD )' },
+        origin: { provenance: 'rule', ruleId: 'salary.currency-from-country', path: 'address.country' } });
+      expect(scopes([withDollar])).toEqual([]);
+      // The list offers no US dollar: nothing is chosen in its place, and nothing is asked.
+      expect(planned([list], list)).toMatchObject({ write: undefined, row: { reason: 'no-match' } });
+      expect(scopes([list])).toEqual([]);
     });
 });
 

@@ -9,6 +9,7 @@
  *   an amount as a number alone).
  * Pure.
  */
+import { parsePayAmount } from '../../core/resolver/pay';
 import type { Profile } from '../../core/types/profile';
 import type { EngineRule } from './answerer';
 import { bestOption, similarity } from './match';
@@ -83,6 +84,32 @@ function firstNumber(value: string): string | null {
   return match === null ? null : match[0].replace(/,/g, '');
 }
 
+/**
+ * A description that asks for a number alone (the reference's numeric and salary boxes: careers-page's "Return a numeric
+ * value only", ADP MyJobs' "Return one non-negative number for the salary amount", Avature's "a single non-negative
+ * number", JobScore's "as a number (digits only)", iCIMS's number fields' "Return an integer using digits only",
+ * RippleHire's "as a non-negative whole number of days").
+ */
+export const NUMBER_LAYOUT = /\b(?:digits only|using digits|numeric (?:amount|value)s?|one (?:salary|numeric) amount|non-negative (?:salary )?(?:number|amount)|single non-negative number|whole number|as a number|specific number|numeric currency amount|an integer)\b/i;
+
+/** Two amounts joined as a range ("120,000-140,000", "$120k to $150k"), at the joint. */
+const RANGE_JOINT = /\s*(?:-|–|—|\bto\b)\s*(?=\S{0,4}\s?\d)/;
+
+/**
+ * 2026-12-09 (salary FX5; the owner's decision on pay, D1): the amount a number box takes from a planned answer, as
+ * plain digits: the one amount it states with its scale read (core/resolver/pay.ts parsePayAmount: "120k" is 120000,
+ * "$1.2M" 1200000, "$120,000 per year" 120000), the first of a range ("120,000-140,000" is 120000); else its first number
+ * as written (a negative one too).
+ */
+export function amountText(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('-')) {
+    const amount = parsePayAmount(trimmed) ?? parsePayAmount(trimmed.split(RANGE_JOINT)[0] ?? '');
+    if (amount !== null) return String(amount);
+  }
+  return firstNumber(trimmed);
+}
+
 /** A planned answer in the form its rule's description asks (unchanged when it asks none this module knows). */
 export function formatAnswer(rule: EngineRule, value: unknown, _profile: Profile, _countryName: CountryName): unknown {
   if (typeof value !== 'string') return value;
@@ -100,9 +127,6 @@ export function formatAnswer(rule: EngineRule, value: unknown, _profile: Profile
   if (/\bGPA\b/i.test(description) && /number/i.test(description)) {
     return firstNumber(value.split('/')[0] ?? value) ?? value;
   }
-  if (/(digits only|numeric amount only|numeric value|one salary amount|non-negative number|whole number of days)/i
-    .test(description)) {
-    return firstNumber(value) ?? value;
-  }
+  if (NUMBER_LAYOUT.test(description)) return amountText(value) ?? value;
   return value;
 }

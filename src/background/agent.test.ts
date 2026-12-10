@@ -146,7 +146,10 @@ interface Harness {
   queue: Queue;
   /** What POST …/result was sent (the queue's). */
   results: Queue['results'];
-  windows: { opened: string[]; closedTabs: number[]; tabs: Set<number>; othersOpen: boolean };
+  /** 2026-12-10 (wave 2 F4): `keeps`, each keep the agent told (the tab, kept or let go); `frozen`, the tabs the
+   *  browser froze. */
+  windows: { opened: string[]; closedTabs: number[]; tabs: Set<number>; othersOpen: boolean;
+    keeps: Array<[number, boolean]>; frozen: Set<number> };
   alarms: { started: string[]; stopped: string[]; log: Array<'start' | 'stop'> };
   sent: Array<{ tabId: number; message: { type: string } & Record<string, unknown> }>;
   released: number[];
@@ -178,7 +181,8 @@ function harness(options: { local?: ReturnType<typeof memoryArea>; session?: Ret
     clock: { now: Date.UTC(2026, 10, 2, 12) },
     queue,
     results: queue.results,
-    windows: { opened: [] as string[], closedTabs: [] as number[], tabs: new Set<number>(), othersOpen: true },
+    windows: { opened: [] as string[], closedTabs: [] as number[], tabs: new Set<number>(), othersOpen: true,
+      keeps: [] as Array<[number, boolean]>, frozen: new Set<number>() },
     alarms: { started: [] as string[], stopped: [] as string[], log: [] as Array<'start' | 'stop'> },
     sent: [] as Harness['sent'],
     released: [] as number[],
@@ -211,6 +215,11 @@ function harness(options: { local?: ReturnType<typeof memoryArea>; session?: Ret
     },
     tabExists: async (tabId) => h.windows.tabs.has(tabId),
     othersOpen: async () => h.windows.othersOpen,
+    // 2026-12-10 (wave 2 F4; D2)
+    async keep(tabId, kept) {
+      h.windows.keeps.push([tabId, kept]);
+    },
+    frozen: async (tabId) => h.windows.frozen.has(tabId),
   };
   const alarms: AgentAlarms = {
     async start(name) {
@@ -351,6 +360,20 @@ describe('agentVerdict: what a report of the agent’s run means', () => {
     expect(verdict({ notices: notices('submit-held-check') }, true)).toEqual(finish('needs-you', 'other'));
     expect(verdict({})).toEqual({ kind: 'settle' });
   });
+
+  it('waits while a resting run still reads its step again by itself, then decides its rest as any (2026-12-10, wave 2, '
+    + 'workday FX6)', () => {
+    // Workday's transient rests: the page still busy, Next not drawn yet, a value it commits late.
+    expect(verdict({ status: 'wait-transition', resting: true, rechecking: true })).toEqual({ kind: 'wait' });
+    expect(verdict({ status: 'wait-transition', resting: true, rechecking: true, notices: notices('final-unknown') }))
+      .toEqual({ kind: 'wait' });
+    // Its re-reads over (the report no longer says so): the rest is the person's, as before.
+    expect(verdict({ status: 'wait-transition', resting: true })).toEqual({ kind: 'settle' });
+    expect(verdict({ status: 'wait-transition', resting: true, notices: notices('final-unknown') }))
+      .toEqual(finish('needs-you', 'unsupported_site'));
+    // Only a rest re-reads: review is decided at once.
+    expect(verdict({ status: 'review', notices: notices('final-unknown') })).toEqual(finish('needs-you', 'unsupported_site'));
+  });
 });
 
 describe('the agent', () => {
@@ -406,6 +429,51 @@ describe('the agent', () => {
     h.timers.advance(1_000);
     await h.agent.tick();
     expect(h.windows.opened).toEqual([task(1).url, task(2).url]);
+  });
+
+  // 2026-12-10 (wave 2 F4; the owner's D2: "... including background tabs and unfocused windows"; background FX6).
+  it('keeps the job’s tab from discarding while the job works there, and lets it go when the job ends', async () => {
+    const h = harness({ tasks: [task(1), task(2)] });
+    await on(h);
+    const first = await running(h);
+    expect(h.windows.keeps).toEqual([[first.tabId, true]]);
+    await h.agent.hello(first.tabId, form(first.key, 'doc-1'));
+    h.reports.set(first.tabId, [report({ ...pressedSubmit })]);
+    await h.agent.reported(first.tabId);
+    expect(await h.agent.submitted(first.tabId, first.key)).toBe('recorded');
+    // Let go before its tab closes.
+    expect(h.windows.keeps).toEqual([[first.tabId, true], [first.tabId, false]]);
+    expect(h.windows.closedTabs).toEqual([first.tabId]);
+    // The next job is handed to the person after its Submit (a documents dialog): let go, its tab kept open for them.
+    h.timers.advance(1_000);
+    await h.agent.tick();
+    const second = await running(h);
+    expect(h.windows.keeps.at(-1)).toEqual([second.tabId, true]);
+    await h.agent.hello(second.tabId, form(second.key, 'doc-1'));
+    await h.agent.pressed(second.tabId, second.key, 'doc-1');
+    await h.agent.hello(second.tabId, { frameId: 0, documentId: 'doc-1', hasForm: false, applicationKey: second.key,
+      platform: 'greenhouse' }, { handOver: 'documents' });
+    expect(h.results.at(-1)).toMatchObject({ id: ID(2), body: { state: 'needs-you' } });
+    expect(h.windows.keeps.at(-1)).toEqual([second.tabId, false]);
+    expect(h.windows.closedTabs).not.toContain(second.tabId);
+  });
+
+  it('logs a stall once while the browser has the job’s tab frozen', async () => {
+    const logs = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const h = harness({ tasks: [task(1)] });
+    await on(h);
+    const { tabId } = await running(h);
+    const stalls = () => logs.mock.calls.filter(([line]) => String(line).endsWith('agent.frozen')).length;
+    h.windows.frozen.add(tabId);
+    await h.agent.tick();
+    await h.agent.tick();
+    expect(stalls()).toBe(1);
+    h.windows.frozen.delete(tabId);
+    await h.agent.tick();
+    h.windows.frozen.add(tabId);
+    await h.agent.tick();
+    expect(stalls()).toBe(2);
+    logs.mockRestore();
   });
 
   it('opens the canonical application address, and claims nothing it cannot fill (failed, unsupported_site)', async () => {
@@ -830,6 +898,31 @@ describe('the agent', () => {
     h.clock.now += AGENT_SIGN_IN_WAIT_MS;
     await h.agent.tick();
     expect(h.results.at(-1)).toEqual({ id: ID(2), body: { state: 'needs-you', reason: 'sign_in', aiGuesses: 0, submitPressed: false } });
+  });
+
+  it('keeps a job whose run rests re-reading its step past AGENT_SETTLE_MS, and settles it once those re-reads end '
+    + '(2026-12-10, wave 2, workday FX6)', async () => {
+    const h = harness({ tasks: [task(1)] });
+    await on(h);
+    const { tabId, key } = await running(h);
+    await h.agent.hello(tabId, form(key, 'doc-1'));
+    // Workday's page still busy after the run's Next: the run rests and reads the step again at its quiet moments.
+    h.reports.set(tabId, [report({ status: 'wait-transition', resting: true, rechecking: true, updatedAt: 2 })]);
+    await h.agent.reported(tabId);
+    h.clock.now += AGENT_SETTLE_MS * 4;
+    await h.agent.reported(tabId);
+    await h.agent.tick();
+    expect(h.results).toEqual([]);
+    // It pressed Next, and fills the next step: still the agent's job.
+    h.reports.set(tabId, [report({ status: 'fill-step', updatedAt: 3 })]);
+    await h.agent.reported(tabId);
+    expect(h.results).toEqual([]);
+    // At rest again, its re-reads over: the person's after AGENT_SETTLE_MS, as any rest nothing decides.
+    h.reports.set(tabId, [report({ status: 'wait-transition', resting: true, updatedAt: 4 })]);
+    await h.agent.reported(tabId);
+    h.clock.now += AGENT_SETTLE_MS;
+    await h.agent.reported(tabId);
+    expect(h.results).toEqual([{ id: ID(1), body: { state: 'needs-you', reason: 'other', aiGuesses: 0, submitPressed: false } }]);
   });
 
   it('finds its job again after a worker restart, and never opens it twice', async () => {

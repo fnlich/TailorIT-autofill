@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { goldenProfile } from '../../core/plan/plan.testkit';
-import { formatAnswer, phoneCodeOption, presetAnswer } from './format';
+import { amountText, formatAnswer, phoneCodeOption, presetAnswer } from './format';
 import {
-  autofillInfoOf, baseProfileData, educationRecord, employmentRecord, internationalPhoneOf, locationText, matchKey,
-  nationalPhoneOf, phoneCountryCodeOf, putKey,
+  autofillInfoOf, baseProfileData, educationRecord, employmentRecord, internationalPhoneOf, jobSiteEmail, locationText,
+  matchKey, nationalPhoneOf, phoneCountryCodeOf, putKey,
 } from './structured';
 
 const NAMES: Record<string, string> = { US: 'United States', CA: 'Canada', GB: 'United Kingdom' };
@@ -35,6 +35,17 @@ describe("the profile in the reference's shapes", () => {
     expect(info.employmentInfo).toMatchObject({ gender: 'Decline to self-identify', veteran: 'No',
       workAuthorization: 'Yes', sponsorshipStatus: 'No' });
     expect(info.languages).toEqual(['English', 'Spanish']);
+    // 2026-12-09: no job site's email given, none: the fillers then type none (engine/README.md).
+    expect(info.regenerationEmail).toBe('');
+  });
+
+  // 2026-12-09 (password FX1, iCIMS FX4: the engine wrote an empty email into iCIMS's gate).
+  it("gives the fillers the job site's email: the Sign-up Information email, else the profile's", () => {
+    expect(jobSiteEmail(' signup@example.com ', profile)).toBe('signup@example.com');
+    for (const none of [null, undefined, '', '  ']) expect(jobSiteEmail(none, profile)).toBe('alex.rivera.f7q2@example.com');
+    const info = autofillInfoOf(profile, countryName, jobSiteEmail('signup@example.com', profile));
+    expect(info.regenerationEmail).toBe('signup@example.com');
+    expect(JSON.stringify(info)).not.toMatch(/password/i);
   });
 
   it("builds the records the fillers' findValueInRecord reads", () => {
@@ -118,5 +129,23 @@ describe("the reference's answer formats", () => {
     expect(formatAnswer({ description: 'Return digits only' }, '$120,000 per year', profile, countryName)).toBe('120000');
     expect(formatAnswer({}, 'As written', profile, countryName)).toBe('As written');
     expect(formatAnswer({ description: 'Return only the year' }, ['a'], profile, countryName)).toEqual(['a']);
+  });
+
+  // 2026-12-09 (salary FX5: the AI's "120k" was written 120).
+  it("reads an amount's thousands and millions, and a range's first amount", () => {
+    const salary = { description: 'Return one non-negative number for the salary amount, without currency, grouping '
+      + 'separators, a range, or a time period.' };
+    expect(formatAnswer(salary, '120k', profile, countryName)).toBe('120000');
+    expect(formatAnswer(salary, '$1.2M', profile, countryName)).toBe('1200000');
+    expect(formatAnswer(salary, '120,000-140,000', profile, countryName)).toBe('120000');
+    expect(formatAnswer(salary, '$120k to $150k a year', profile, countryName)).toBe('120000');
+    expect(formatAnswer(salary, 'USD 95,000', profile, countryName)).toBe('95000');
+    expect(formatAnswer(salary, 'Negotiable', profile, countryName)).toBe('Negotiable');
+    // Another number box's: its number as written, a negative one too, and a duration's.
+    expect(amountText('-5')).toBe('-5');
+    expect(formatAnswer({ description: 'Return the notice period as a non-negative whole number of days' }, '30 days',
+      profile, countryName)).toBe('30');
+    expect(formatAnswer({ description: 'Return an integer using digits only' }, '2 months', profile, countryName))
+      .toBe('2');
   });
 });

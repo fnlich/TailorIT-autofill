@@ -1,0 +1,73 @@
+{
+  "items": [
+    {
+      "key": "icims|main|desired-salary|none|0",
+      "shape": "text",
+      "kind": "text",
+      "question": "Desired Salary",
+      "hint": "",
+      "section": "Compensation",
+      "optionSetHash": null,
+      "options": [],
+      "maxLength": 20,
+      "pay": {
+        "target": {
+          "min": 120000,
+          "max": 150000,
+          "period": "year",
+          "currency": "USD"
+        },
+        "experienceYears": 7.5,
+        "level": "senior",
+        "posted": {
+          "min": 200000,
+          "max": 250000,
+          "period": "year",
+          "currency": "USD"
+        },
+        "requiredYears": 5,
+        "keepWithinPosted": true,
+        "fieldPeriod": "year",
+        "fieldCurrency": "USD"
+      }
+    },
+    {
+      "key": "workday|main|expected-hourly-rate|4d8a2c6e1b3f5097|0",
+      "shape": "choice",
+      "kind": "select",
+      "question": "Expected hourly rate",
+      "hint": "",
+      "section": "",
+      "optionSetHash": "4d8a2c6e1b3f5097",
+      "options": [
+        {
+          "index": 1,
+          "label": "$50 - $70"
+        },
+        {
+          "index": 2,
+          "label": "$70 - $90"
+        }
+      ],
+      "maxLength": null,
+      "pay": {
+        "target": {
+          "min": 120000,
+          "max": null,
+          "period": "year",
+          "currency": "USD"
+        },
+        "experienceYears": null,
+        "posted": null,
+        "keepWithinPosted": false,
+        "fieldPeriod": "hour"
+      }
+    }
+  ],
+  "scope": "all",
+  "jobText": "",
+  "company": "Northwind Traders",
+  "jobTitle": "Senior Software Engineer",
+  "resumeId": null,
+  "canaries": []
+}

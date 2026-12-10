@@ -57,8 +57,9 @@ export function createSidebarApp(platformFor: (tabId: number, byItself: () => bo
       };
       for (const type of SIDEBAR_USED_EVENTS) container.addEventListener(type, used, { capture: true });
       const platform = platformFor(tabId, () => unused);
+      // 2026-12-09 (the owner's D8): the settings page itself; each link names the card it opens.
       const onPage = { sidePanelUrl: platform.runtime.getURL('/sidepanel.html'),
-        settingsUrl: platform.runtime.getURL('/options.html#modes') };
+        settingsUrl: platform.runtime.getURL('/options.html') };
       reactRoot.render(
         <OnPageContext.Provider value={onPage}>
           <Panel platform={platform} pinnedTabId={tabId} shell={{ minimise }} refreshPage={() => doc.location.reload()} />

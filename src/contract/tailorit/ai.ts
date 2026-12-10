@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { AUTOFILL_FIELD_KINDS, InstantSchema, type AutofillFieldKind } from './common';
+import {
+  AUTOFILL_EXPERIENCE_YEARS_MAX,
+  AUTOFILL_FIELD_KINDS,
+  AUTOFILL_PAY_PERIODS,
+  AutofillPayRangeSchema,
+  CurrencyCodeSchema,
+  InstantSchema,
+  type AutofillFieldKind,
+} from './common';
 import { ATS_KINDS } from './lookup';
 
 // The AI steps the extension asks TailorIT for, run as tasks on its Claude queue: the tiebreak between options it
@@ -18,6 +26,9 @@ import { ATS_KINDS } from './lookup';
 // 2026-11-01) also asks the legal, criminal-history, pay and attention-check questions the profile leaves open, by
 // their text and options alone: the person's sensitive answers never travel, and the self-identification questions,
 // the person's own details, another person's and the "I did not use AI" attestations are never asked in any scope.
+// 2026-12-09 (the owner's decisions D1 and D1b, "TailorIT's AI decides the expected-salary figure"): the one exception,
+// a salary question's pay context (AutofillPayContextSchema), which carries the person's target range from their
+// profile, once they have accepted the extension's notice that says so; and (D3) a draft question's `length`.
 //
 // A route waits up to AUTOFILL_AI_WAIT_MS for its task and answers 200 with the finished task, else 202 {taskId}; the
 // extension then polls GET /api/ai/tasks/:id every AUTOFILL_AI_POLL_MS (DELETE on the same path cancels it). The same
@@ -96,10 +107,37 @@ export const AUTOFILL_AI_LIMITS = {
 /**
  * The side panel's custom question ("Ask a custom question": Short, Medium, Long), the person's own words about the
  * resume the job card attaches: sent as one draft question (POST …/ai/draft, at most 1000 characters) with the job
- * card's `resumeId`, the posting's visible text or '' and this many characters as its `maxLength`. No task kind of its
- * own; TailorIT refuses a sensitive or attention-check question as it refuses any draft's.
+ * card's `resumeId`, the posting's visible text or '' and this many characters as its `maxLength`, and (2026-12-09) the
+ * length the person chose as its `length` (`short`, `medium` or `long`: AUTOFILL_DRAFT_LENGTHS), which keeps its words
+ * as they were. No task kind of its own; TailorIT refuses a sensitive or attention-check question as it refuses any
+ * draft's.
  */
 export const AUTOFILL_CUSTOM_QUESTION_LENGTHS = { short: 600, medium: 1500, long: 3000 } as const;
+
+/**
+ * 2026-12-09 (the owner's decision D3: "currently ai answer is too long. It is job application question. so I should
+ * answer in concisely."): how long a draft is, named by the extension for each question (its optional `length`,
+ * additive within API 10). A form's own questions:
+ * - `line`: a one-line text box: a phrase or one sentence, at most 20 words, on one line;
+ * - `brief`: "Anything else?", additional information, or a follow-up such as "If yes, please explain": one or two
+ *   sentences, at most 40 words;
+ * - `ordinary`: every other open question, "Why do you want to work here?" included: two or three sentences, at most 75
+ *   words. A question that names no length is `ordinary` (no longer sized by its `maxLength`).
+ * The lengths that stay as they were: `short`, `medium` and `long`, the side panel's custom question as the person
+ * chose it (AUTOFILL_CUSTOM_QUESTION_LENGTHS: two to four sentences, one or two short paragraphs, up to three); and
+ * `letter`, a cover letter's box rewritten with Edit with AI (as long as the letter it holds). Whatever the length, a
+ * draft is never longer than its `maxLength` allows, nor cut inside a sentence.
+ */
+export const AUTOFILL_DRAFT_LENGTHS = ['line', 'brief', 'ordinary', 'short', 'medium', 'long', 'letter'] as const;
+export type AutofillDraftLength = (typeof AUTOFILL_DRAFT_LENGTHS)[number];
+
+/**
+ * 2026-12-09 (D3): the most words of a draft of each form length (AUTOFILL_DRAFT_LENGTHS), the one place they are
+ * defined: TailorIT's prompts ask for no more, and its check cuts a draft past them at the last sentence end within
+ * them. The custom question's lengths and a letter have no word limit.
+ */
+export const AUTOFILL_DRAFT_WORDS = { line: 20, brief: 40, ordinary: 75 } as const;
+export type AutofillDraftWordedLength = keyof typeof AUTOFILL_DRAFT_WORDS;
 
 /**
  * What an AI route refuses with, besides every token route's refusals (401, 403, 409 `conflict`, 429), and the status
@@ -405,6 +443,14 @@ export const AutofillDraftQuestionSchema = z.object({
    * `sensitive` without asking, as its question would be.
    */
   instruction: z.string().max(AUTOFILL_AI_LIMITS.draft.instruction).optional(),
+  /**
+   * 2026-12-09 (D3, additive within API 10): how long the draft is (AUTOFILL_DRAFT_LENGTHS); absent: `ordinary`. The
+   * `maxLength` stays its cap, never its length. Without an `instruction`, a draft of a form's length (`line`,
+   * `brief`, `ordinary`) longer than its words (AUTOFILL_DRAFT_WORDS) is cut at the last sentence end within them
+   * (`trimmed`), and a `line` draft is written on one line; a rewrite without an instruction keeps to its length too.
+   * An instruction about length ("make it longer") is followed up to the `maxLength`, and nothing is cut for its words.
+   */
+  length: z.enum(AUTOFILL_DRAFT_LENGTHS).optional(),
 });
 export type AutofillDraftQuestion = z.infer<typeof AutofillDraftQuestionSchema>;
 
@@ -437,10 +483,11 @@ export const AutofillDraftRequestSchema = z
 export type AutofillDraftRequest = z.infer<typeof AutofillDraftRequestSchema>;
 
 /**
- * Why a draft is what it is. `drafted`: within its cap. `trimmed`: cut at the last sentence end within the cap.
- * `empty`: the resume and the profile had nothing to say. `too_long`: over the cap with no sentence end to cut at.
- * `canary`: the answer held one of the page's canaries. `ai_reference`: it spoke of being an AI. `wrapper`: the draft
- * held the prompt's `<untrusted>` wrapper, the JSON sentinels or the fake CLI's scenario tag. `contact`: it named a
+ * Why a draft is what it is. `drafted`: within its cap. `trimmed`: cut at the last sentence end within the cap, or
+ * (2026-12-09, D3) within its length's words (AUTOFILL_DRAFT_WORDS; a draft with no sentence end within them is kept
+ * whole). `empty`: the resume and the profile had nothing to say. `too_long`: over the cap with no sentence end to cut
+ * at. `canary`: the answer held one of the page's canaries. `ai_reference`: it spoke of being an AI. `wrapper`: the
+ * draft held the prompt's `<untrusted>` wrapper, the JSON sentinels or the fake CLI's scenario tag. `contact`: it named a
  * link, an email address or a phone number that is not the person's own (in the autofill profile). `invalid`: its
  * answer was not a text, or the answer as a whole was not trusted (it did not name each question exactly once).
  * `sensitive`: TailorIT did not ask, because the question looked sensitive or like an attention check, or its current
@@ -575,6 +622,48 @@ export function answerInFormat(text: string, format: AutofillAnswerFormat): stri
   return number.replace('.', '').length <= FORMAT_DIGITS_MAX ? number : null;
 }
 
+/**
+ * 2026-12-09 (D1): the levels of experience as TailorIT's job preferences name them (its EXPERIENCE_LEVELS: the Profile
+ * page's "Job type and level").
+ */
+export const AUTOFILL_EXPERIENCE_LEVELS = ['entry', 'junior', 'mid', 'senior', 'expert'] as const;
+export type AutofillExperienceLevel = (typeof AUTOFILL_EXPERIENCE_LEVELS)[number];
+
+/**
+ * 2026-12-09 (the owner's decisions D1 and D1b, "TailorIT's AI decides the expected-salary figure"; additive within API
+ * 10): what a salary question's figure is placed by, sent as the `pay` of the item that asks the person's expected pay,
+ * in a request of the `all` scope only (any other is refused), and only once the person has accepted the extension's
+ * notice that says so (its version 20). Claude answers one figure: within the target range, placed by how the person's
+ * experience compares with the years the job requires and informed by the posted range; inside the posted range with
+ * `keepWithinPosted`; per the field's period (2,080 hours, 260 working days, 52 weeks, 12 months a year: the periods'
+ * AUTOFILL_PAY_PERIODS_PER_YEAR) and never in another currency (a range in another currency is not used); a text as a
+ * plain number. The extension then clamps it, into the posted range with `keepWithinPosted`, else into the target, and
+ * works the figure out itself when the AI gives none. TailorIT reads such an item as a pay question (its answer may be
+ * a sum of money) and never keeps the context but in the task's input. Every part but `keepWithinPosted` may be absent
+ * or null when not known.
+ */
+export const AutofillPayContextSchema = z.object({
+  /** The person's target range: their profile's expected salary (its min, its max or null, its period and currency). */
+  target: AutofillPayRangeSchema.nullable().optional(),
+  /** Their years of experience, from the work history in their profile. */
+  experienceYears: z.number().min(0).max(AUTOFILL_EXPERIENCE_YEARS_MAX).nullable().optional(),
+  /** Their level, when their profile names one; absent: TailorIT reads the levels their job preferences look for. */
+  level: z.enum(AUTOFILL_EXPERIENCE_LEVELS).nullable().optional(),
+  /** The job's posted range: the lookup's `job.pay`, else what the page shows. */
+  posted: AutofillPayRangeSchema.nullable().optional(),
+  /** The years of experience the job requires: the lookup's `job.requiredYears`. */
+  requiredYears: z.number().int().min(0).max(AUTOFILL_EXPERIENCE_YEARS_MAX).nullable().optional(),
+  /** The person's setting "Keep within the job's posted salary range" (off by default). */
+  keepWithinPosted: z.boolean().default(false),
+  /** The period the field asks the figure per (D6: the profile's, else the posting's, else a year); absent: the
+   *  target's, else the posted range's, else a year. */
+  fieldPeriod: z.enum(AUTOFILL_PAY_PERIODS).nullable().optional(),
+  /** The currency the field asks the figure in (D6: the profile's, else the posting's, else the posting country's,
+   *  else the person's country's); absent: the target's, else the posted range's. */
+  fieldCurrency: CurrencyCodeSchema.nullable().optional(),
+});
+export type AutofillPayContext = z.infer<typeof AutofillPayContextSchema>;
+
 /** One question nothing on the extension's side settled. Every text is page text. */
 export const AutofillAnswerItemSchema = z.object({
   key: ItemKeySchema,
@@ -606,13 +695,34 @@ export const AutofillAnswerItemSchema = z.object({
    * once; its answer then carries `classification`. Needs the request's `platform`. Absent: answered as before.
    */
   classify: z.literal(true).optional(),
+  /**
+   * 2026-12-09 (D1, additive within API 10): the item asks the person's expected pay, and this is what its figure is
+   * placed by (AutofillPayContextSchema); in a request of the `all` scope only. A text's answer is then one sum of
+   * money as a plain number (its `format`, else `currency`). Absent: a pay question is answered as before.
+   */
+  pay: AutofillPayContextSchema.optional(),
 });
 export type AutofillAnswerItem = z.infer<typeof AutofillAnswerItemSchema>;
 
+/** 2026-12-09 (D1): a pay context's ranges each name an amount, the least no more than the most. */
+function checkPayContext(pay: AutofillPayContext, at: number, ctx: z.RefinementCtx): void {
+  for (const part of ['target', 'posted'] as const) {
+    const range = pay[part];
+    if (!range) continue;
+    const path = ['items', at, 'pay', part];
+    if (range.min === null && range.max === null) {
+      ctx.addIssue({ code: 'custom', path, message: 'A pay range needs its min or its max' });
+    } else if (range.min !== null && range.max !== null && range.min > range.max) {
+      ctx.addIssue({ code: 'custom', path, message: "A pay range's min is at most its max" });
+    }
+  }
+}
+
 /** A choice names its kind, its option set and 2 to 30 options, each index once, and no maxLength or format; a text
- *  names its kind (a date field with a date format only) and neither an option set nor options. */
+ *  names its kind (a date field with a date format only) and neither an option set nor options. 2026-12-09 (D1): an
+ *  item's pay context goes with the `all` scope only, its ranges each with an amount. */
 function checkAnswerRequest(
-  request: { items: readonly AutofillAnswerItem[]; platform?: string | undefined },
+  request: { items: readonly AutofillAnswerItem[]; platform?: string | undefined; scope: string },
   ctx: z.RefinementCtx,
 ): void {
   // v5 (one round): a classification is asked on the request's platform.
@@ -622,6 +732,11 @@ function checkAnswerRequest(
   request.items.forEach((item, at) => {
     const issue = (field: string, message: string) =>
       ctx.addIssue({ code: 'custom', path: ['items', at, field], message });
+    // 2026-12-09 (D1): the standard scope never asks a pay question, so it takes no pay context.
+    if (item.pay !== undefined) {
+      if (request.scope !== 'all') issue('pay', 'A pay context goes with the all scope only');
+      checkPayContext(item.pay, at, ctx);
+    }
     const dated = item.shape === 'text' && isDateFormat(item.format ?? null);
     const kinds: readonly string[] = dated
       ? [...AUTOFILL_ANSWER_KINDS.text, 'date']
@@ -662,7 +777,8 @@ function checkAnswerRequest(
  * self-identification (EEO) question or one offering an EEO answer, a consent (an attention check's own words aside),
  * one asking for the person's name, contact details, address or an identity or tax number, one about another person
  * (a referee, an emergency contact, a manager) and an "I did not use AI" attestation are answered `sensitive` without
- * asking.
+ * asking. 2026-12-09 (D1): under `all`, an item with a pay context (its `pay`) is a pay question whatever its words,
+ * and its figure is placed by that context.
  */
 export const AUTOFILL_ANSWER_SCOPES = ['standard', 'all'] as const;
 export type AutofillAnswerScope = (typeof AUTOFILL_ANSWER_SCOPES)[number];
@@ -676,7 +792,8 @@ export type AutofillAnswerScope = (typeof AUTOFILL_ANSWER_SCOPES)[number];
  * self-identification, legal, pay or consent question, an EEO answer or a decline to self-identify) or like an
  * attention check is answered `sensitive` without asking; the `all` scope asks the legal, criminal-history, pay and
  * attention-check ones too (AUTOFILL_ANSWER_SCOPES). 404 `not_found` when `resumeId` is not one of the account's
- * resumes.
+ * resumes. 2026-12-09 (D1): a salary question of the `all` scope may carry its pay context (an item's `pay`), the one
+ * place the person's own pay travels.
  */
 export const AutofillAnswerRequestSchema = z
   .object({

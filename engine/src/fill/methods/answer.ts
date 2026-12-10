@@ -14,10 +14,19 @@ import { formatFieldLabelForDisplay } from "../../utils/field-label";
 import { extractSkillList } from "../../utils/skill-list";
 import { requestStreamedGptResults, AutofillStreamRequestError } from "./autofill-stream-client";
 import { readAutofillStreamEnabled } from "./autofill-stream-config";
-import { MONTH_ABBREVIATIONS, REQUEST_OMITTED_RULE_KEYS, SPECIAL_CHARACTERS_REGEX, NO_RESUME_FOUND_ERROR, EDUCATION_TITLE_KEYS, EDUCATION_SUBTITLE_KEYS, EMPLOYMENT_TITLE_KEYS, EMPLOYMENT_SUBTITLE_KEYS } from "../../constants/fill/methods";
+import { MONTH_ABBREVIATIONS, REQUEST_OMITTED_RULE_KEYS, SPECIAL_CHARACTERS_REGEX, NO_RESUME_FOUND_ERROR, EDUCATION_TITLE_KEYS, EDUCATION_SUBTITLE_KEYS, EMPLOYMENT_TITLE_KEYS, EMPLOYMENT_SUBTITLE_KEYS, TEXT_INPUT_TYPE_REGEX } from "../../constants/fill/methods";
 function serializeRuleForRequest(rule) {
   const serializedRule = omit(rule, ...REQUEST_OMITTED_RULE_KEYS);
   if (Array.isArray(rule?.$checkboxs) && rule.$checkboxs.length > 1 && rule.$checkboxs.every(box => box?.type === "radio")) serializedRule.inputType = "radio";
+  // 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"; the owner's decision on AI answers: "Never more
+  // characters than the box allows"): the request's copy keeps what it dropped with $input and the worker needs, the
+  // box's own maxlength, and whether the box is a text area ("textarea"), so a one-line box is answered on one line.
+  const textBox = rule?.$input;
+  const textBoxTag = typeof textBox?.tagName === "string" ? textBox.tagName.toUpperCase() : "";
+  if (textBoxTag === "TEXTAREA" || textBoxTag === "INPUT" && TEXT_INPUT_TYPE_REGEX.test(String(textBox.type ?? ""))) {
+    if (Number.isInteger(textBox.maxLength) && textBox.maxLength > 0 && serializedRule.maxLength === undefined) serializedRule.maxLength = textBox.maxLength;
+    if (textBoxTag === "TEXTAREA" && serializedRule.inputType === undefined) serializedRule.inputType = "textarea";
+  } else if ((textBox?.isContentEditable === true || typeof textBox?.getAttribute === "function" && textBox.getAttribute("aria-multiline") === "true") && serializedRule.inputType === undefined) serializedRule.inputType = "textarea";
   if (rule?.optionsMode === "searchable") delete serializedRule.options;
   if (typeof serializedRule.label !== "string") return serializedRule;
   const displayRule = {

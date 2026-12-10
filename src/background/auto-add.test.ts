@@ -26,7 +26,7 @@ import { tailoritAddressOf } from '../adapters/tailorit-address';
 import { postingPatternOf } from '../contract/tailorit-extension';
 import postingLinks from '../contract/tailorit-extension/v1/fixtures/posting-links.json';
 import { SITES_MATCH } from '../shared/hosts'; // v3.9.2
-import { DISCLOSURE_VERSION } from '../shared/stored';
+import { DISCLOSURE_FEATURES } from '../shared/stored';
 import { AUTO_ADD_ALARM, AUTO_ADD_LIMIT, AUTO_ADD_OFF_KEY, AUTO_ADD_SEEN_KEY, AUTO_ADD_SEEN_MS, postingKeyOf, reportAddressOf }
   from './auto-add';
 import { AUTO_ADD_KEY, addNewJobsAutomatically, setAddNewJobsAutomatically } from './auto-add-setting';
@@ -167,7 +167,8 @@ describe('the automatic job adds (v3.9.1)', () => {
     const disconnected = await start({ token: null, autoAdd: true });
     await updated(5, { url: SR });
     expect(sent(disconnected)).toEqual([]);
-    const older = await connected({ disclosure: DISCLOSURE_VERSION - 1 });
+    // 2026-12-09 (D1b): the version every feature but pay to the AI reads (DISCLOSURE_FEATURES.base), unacknowledged.
+    const older = await connected({ disclosure: DISCLOSURE_FEATURES.base - 1 });
     await updated(5, { url: SR });
     expect(sent(older)).toEqual([]);
     const narrow = await connected({ token: tokenRecord({ scopes: ['profile:read', 'jobs:lookup', 'resumes:read'] }) });

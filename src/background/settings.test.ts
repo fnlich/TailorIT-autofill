@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { DEFAULT_SETTINGS } from '../core/types/settings';
-import { contentSettingsOf } from './settings';
+import { contentHoldsOf, contentSettingsOf, holdReasonsOf } from './settings';
+import { HOLD_REASONS } from '../messaging/page-schemas';
+import { SIGN_IN_HOLD_REASONS } from '../shared/settings';
 import {
   contentSender, pageSender, saveSignup, sentToFrames, startTestWorker, tokenRecord, typeOfSent,
 } from './worker.testkit';
@@ -28,12 +30,14 @@ const OLD_PANEL = { panel: 'side' as const };
 const ON_PAGE = { panel: 'page' as const, view: 'expanded' as const };
 // v1.5 X: CHOSEN as versions 1 to 9 stored it, with no UI choices (each older version's test is pinned to its era);
 // v1.5 QX: nor the queue settings (version 11); and (2026-12-06) with the anonymous counters' opt-in every version
-// before 12 held, on.
+// before 12 held, on; 2026-12-09: no version before 13 held the salary choice.
 const OPTED_IN = { telemetry: { optIn: true } };
-const { ui: _ui, queue: _queue, ...CHOSEN_V9_FIELDS } = CHOSEN;
+/** 2026-12-09: CHOSEN as version 12 stored it, before the salary choice. */
+const { salary: _salary, ...CHOSEN_V12_FIELDS } = CHOSEN;
+const { ui: _ui, queue: _queue, ...CHOSEN_V9_FIELDS } = CHOSEN_V12_FIELDS;
 const CHOSEN_V9 = { ...CHOSEN_V9_FIELDS, ...OPTED_IN };
 /** v1.5 QX: CHOSEN as version 10 stored it, before the queue settings. */
-const { queue: _queueV10, ...CHOSEN_V10_FIELDS } = CHOSEN;
+const { queue: _queueV10, ...CHOSEN_V10_FIELDS } = CHOSEN_V12_FIELDS;
 const CHOSEN_V10 = { ...CHOSEN_V10_FIELDS, ...OPTED_IN };
 /** v1.3 B: CHOSEN's modes as versions 7 and 8 stored them, before "Keep my submitted answers in TailorIT". */
 const { keepAnswers: _keepAnswers, ...CHOSEN_MODES_V8 } = CHOSEN.modes;
@@ -164,7 +168,7 @@ describe('settings', () => {
     const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': chosen }) });
     expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: {
       // v5 p1-shell: version 7's 'in-page' (the small card) is the sidebar on the page (version 8).
-      version: 12, panel: 'page', view: 'expanded',
+      version: 13, panel: 'page', view: 'expanded',
       // Auto-advance became the Next mode; version 3's `all` answers took their default (All), and act only while
       // answers are on; the other modes take theirs.
       modes: { ...DEFAULT_SETTINGS.modes, next: 'auto' },
@@ -179,6 +183,8 @@ describe('settings', () => {
       ui: { skipUploadEditConfirm: false },
       // v1.5 QX: version 11's queue settings at their defaults.
       queue: { durationSec: 8, accelerationSec: 0.5, autofillOnOpen: 'auto', maxOpenTabs: 5 },
+      // 2026-12-09: version 13's salary choice, off.
+      salary: { withinPostedRange: false },
     } } });
   });
 
@@ -227,7 +233,7 @@ describe('settings', () => {
     const oldest = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1':
       { ...v4, modes: older } }) });
     expect(await oldest.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toMatchObject({ ok: true,
-      data: { settings: { version: 12, modes: { recordOwn: 'on', resumeOnPage: 'keep', keepAnswers: 'on' } } } });
+      data: { settings: { version: 13, modes: { recordOwn: 'on', resumeOnPage: 'keep', keepAnswers: 'on' } } } });
   });
 
   it('migrates version 5 settings to version 9’s (v4, D6): "Ask me each time" Profile only, the draft confirmation gone, and stores them', async () => {
@@ -336,15 +342,15 @@ describe('settings', () => {
         .toEqual({ ok: false, error: 'bad_message' });
     }
     // A version 10 value saved as it is: refused (the queue is version 11's).
-    expect(await worker.deliver({ v: 1, type: 'settings/save', settings: { ...CHOSEN_V10_FIELDS, version: 12 } },
-      OPTIONS)).toEqual({ ok: false, error: 'bad_message' });
+    expect(await worker.deliver({ v: 1, type: 'settings/save', settings: { ...CHOSEN_V10_FIELDS, salary: CHOSEN.salary,
+      version: 13 } }, OPTIONS)).toEqual({ ok: false, error: 'bad_message' });
     // The content settings never carry it: the worker opens the tabs and starts their fills.
     expect('queue' in contentSettingsOf(CHOSEN)).toBe(false);
   });
   // end v1.5 QX
 
   it('migrates version 11 settings to version 12’s (2026-12-06): every choice kept but the anonymous counters’ opt-in, the counts kept removed, and stores them; refuses a save that names the opt-in', async () => {
-    const v11 = { ...CHOSEN, version: 11, ...OPTED_IN };
+    const v11 = { ...CHOSEN_V12_FIELDS, version: 11, ...OPTED_IN };
     const counts = [{ platform: 'lever', fieldKind: 'email', matcherStage: 'exact', outcome: 'success',
       tripwireTriggered: false, count: 3 }];
     const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': v11,
@@ -359,6 +365,90 @@ describe('settings', () => {
     // A save that still names the opt-in is refused: it is gone.
     expect(await worker.deliver({ v: 1, type: 'settings/save', settings: { ...CHOSEN, ...OPTED_IN } }, OPTIONS))
       .toEqual({ ok: false, error: 'bad_message' });
+  });
+
+  // 2026-12-09 (the owner's D1: "The setting 'Keep within the job's posted salary range' lives in the extension's
+  // Settings, off by default").
+  it('migrates version 12 settings to version 13’s: every choice kept, the salary choice off, and stores them; saves it on; refuses a version 13 value without it or with a choice it does not know', async () => {
+    const v12 = { ...CHOSEN_V12_FIELDS, version: 12, modes: { ...CHOSEN.modes, submit: 'auto' } };
+    const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': v12 }) });
+    const expected = { ...CHOSEN, modes: { ...CHOSEN.modes, submit: 'auto' }, salary: { withinPostedRange: false } };
+    expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: expected } });
+    expect(await fakeBrowser.storage.local.get('settings:v1')).toEqual({ 'settings:v1': expected });
+    const within = { ...CHOSEN, salary: { withinPostedRange: true } };
+    expect(await worker.deliver({ v: 1, type: 'settings/save', settings: within }, OPTIONS)).toEqual({ ok: true,
+      data: { settings: within } });
+    expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: within } });
+    for (const settings of [{ ...CHOSEN_V12_FIELDS, version: 13 }, { ...CHOSEN, salary: {} },
+      { ...CHOSEN, salary: { withinPostedRange: 'yes' } }, { ...CHOSEN, salary: { withinPostedRange: true, more: 1 } },
+      { ...v12 }]) {
+      expect(await worker.deliver({ v: 1, type: 'settings/save', settings }, OPTIONS))
+        .toEqual({ ok: false, error: 'bad_message' });
+    }
+    // The content settings never carry it: the worker plans the salary answer.
+    expect('salary' in contentSettingsOf(within)).toBe(false);
+    // A save from the sidebar may turn it on or off: it lets the extension act no more on its own.
+    expect(DEFAULT_SETTINGS.salary.withinPostedRange).toBe(false);
+  });
+
+  // 2026-12-09 (the owner's D8: "Every hold of Auto becomes visible (why Submit or Sign-in act as Manual, and how to fix
+  // it)"): one rule for what frames are told and what the extension's pages show.
+  it('holds Submit for the notice, and Sign-in for the notice and a saved password, as frames are told', () => {
+    expect(holdReasonsOf({ disclosed: true, password: true })).toEqual({ submit: [], signIn: [] });
+    expect(holdReasonsOf({ disclosed: true, password: false })).toEqual({ submit: [], signIn: ['password'] });
+    expect(holdReasonsOf({ disclosed: false, password: true })).toEqual({ submit: ['disclosure'], signIn: ['disclosure'] });
+    expect(holdReasonsOf({ disclosed: false, password: false }))
+      .toEqual({ submit: ['disclosure'], signIn: ['disclosure', 'password'] });
+    // What contentSettingsOf reads, as index.ts holds() gave it before (a saved password typed wherever Sign-in may act).
+    for (const disclosed of [true, false]) {
+      for (const password of [true, false]) {
+        expect(contentHoldsOf(holdReasonsOf({ disclosed, password })), `${disclosed} ${password}`).toEqual({
+          holdSubmit: !disclosed, holdSignIn: !(disclosed && password), typeSignIn: disclosed && password });
+      }
+    }
+    const auto = { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, submit: 'auto' as const, signIn: 'auto' as const } };
+    expect(contentSettingsOf(auto, contentHoldsOf(holdReasonsOf({ disclosed: true, password: false }))).modes)
+      .toMatchObject({ submit: 'auto', signIn: 'manual' });
+  });
+
+  // 2026-12-10 (the owner's D8, wave 2 F1): a frame whose person chose Sign-in Auto hears why it is held, so a run that
+  // leaves a sign-in or an account section to the person says so; never where they chose Manual, nor where nothing holds.
+  it('tells a frame why Sign-in, chosen Auto, is held (ContentSettings.signInHeld), in the agent’s window too', async () => {
+    const auto = { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, signIn: 'auto' as const } };
+    const heldBy = (facts: { disclosed: boolean; password: boolean }) => {
+      const reasons = holdReasonsOf(facts);
+      return { ...contentHoldsOf(reasons), signInHeldBy: reasons.signIn };
+    };
+    expect(contentSettingsOf(auto, heldBy({ disclosed: true, password: false })))
+      .toMatchObject({ modes: { signIn: 'manual' }, typeSignIn: false, signInHeld: ['password'] });
+    expect(contentSettingsOf(auto, { ...heldBy({ disclosed: false, password: false }), agent: true }).signInHeld)
+      .toEqual(['disclosure', 'password']);
+    expect('signInHeld' in contentSettingsOf(auto, heldBy({ disclosed: true, password: true }))).toBe(false);
+    expect('signInHeld' in contentSettingsOf(DEFAULT_SETTINGS, heldBy({ disclosed: true, password: false }))).toBe(false);
+    // Sign up & Autofill's grant is a chosen Auto too.
+    expect(contentSettingsOf(DEFAULT_SETTINGS, { ...heldBy({ disclosed: true, password: false }), signUp: true })
+      .signInHeld).toEqual(['password']);
+    // The words are the page catalogue's own.
+    expect([...SIGN_IN_HOLD_REASONS]).toEqual([...HOLD_REASONS]);
+    // Through the worker: a frame's hello says it.
+    const worker = await startTestWorker({ token: tokenRecord() });
+    expect(await worker.deliver({ v: 1, type: 'settings/save', settings: { ...CHOSEN, modes: { ...CHOSEN.modes,
+      signIn: 'manual' as const } } }, OPTIONS)).toMatchObject({ ok: true });
+    const hello = await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, contentSender()) as
+      { data: { settings: Record<string, unknown> } };
+    expect('signInHeld' in hello.data.settings).toBe(false);
+  });
+
+  it('acts as chosen once only the notice about pay waits (2026-12-09, the owner’s D1b: "a notice change about pay must not switch Auto off")', async () => {
+    const chosen = { ...CHOSEN, modes: { ...CHOSEN.modes, signIn: 'auto' as const, submit: 'auto' as const } };
+    const worker = await startTestWorker({ token: tokenRecord(), disclosure: 19 });
+    await saveSignup(worker);
+    expect(await worker.deliver({ v: 1, type: 'settings/save', settings: chosen }, OPTIONS)).toMatchObject({ ok: true });
+    expect(await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, contentSender()))
+      .toMatchObject({ ok: true, data: { settings: { modes: { signIn: 'auto', submit: 'auto' }, typeSignIn: true } } });
+    // The notice shows again, and nothing but pay waits for it.
+    expect(await worker.deliver({ v: 1, type: 'auth/status' }, OPTIONS)).toMatchObject({ ok: true,
+      data: { disclosure: 'changed', holds: { submit: [], signIn: [] }, payToAi: false } });
   });
 
   it('saves a list with no match left empty and each notification time, gives them to a frame, and refuses a choice it does not know or a version 7 value without them', async () => {

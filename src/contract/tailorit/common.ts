@@ -37,14 +37,52 @@ export const HostNameSchema = z
     "Enter the site's host name in lower case, like acme.wd5.myworkdayjobs.com",
   );
 
+/** ISO 4217, upper case ("USD", "EUR"). */
+export const CurrencyCodeSchema = z.string().regex(/^[A-Z]{3}$/, 'Use a three-letter currency code, like USD');
+
+/**
+ * 2026-12-09 (the owner's decision D1, "TailorIT's AI decides the expected-salary figure", and D6): the periods a pay
+ * figure is stated per, as TailorIT's jobs store them (its SALARY_PERIODS), and how many of each a year holds (its
+ * PERIODS_PER_YEAR): 2,080 hours, 260 working days, 52 weeks, 12 months. A figure may be converted between periods,
+ * never between currencies (there are no live rates).
+ */
+export const AUTOFILL_PAY_PERIODS = ['year', 'month', 'week', 'day', 'hour'] as const;
+export type AutofillPayPeriod = (typeof AUTOFILL_PAY_PERIODS)[number];
+export const AUTOFILL_PAY_PERIODS_PER_YEAR = {
+  year: 1,
+  month: 12,
+  week: 52,
+  day: 260,
+  hour: 2080,
+} as const satisfies Record<AutofillPayPeriod, number>;
+
+/**
+ * 2026-12-09 (D1): a pay range: its least and most (either may be missing, as "$120k+" and "up to $150k" are, never
+ * both: TailorIT sends none such, and a request that holds one is refused), the period it is stated per and its
+ * currency, each null when not known. The lookup's `job.pay` (the posting's, as TailorIT stores it) and an answer
+ * item's pay context (the person's target, the posting's) are such ranges.
+ */
+export const AutofillPayRangeSchema = z.object({
+  min: z.number().positive().nullable(),
+  max: z.number().positive().nullable(),
+  period: z.enum(AUTOFILL_PAY_PERIODS).nullable(),
+  currency: CurrencyCodeSchema.nullable(),
+});
+export type AutofillPayRange = z.infer<typeof AutofillPayRangeSchema>;
+
+/** 2026-12-09 (D1): the most years of experience a pay figure is placed by (the person's, or the job's requirement). */
+export const AUTOFILL_EXPERIENCE_YEARS_MAX = 60;
+
 /** The three states of a sensitive answer; see `sensitive()`. */
 export const SENSITIVE_ANSWER_STATES = ['not_provided', 'declined', 'value'] as const;
 export type SensitiveAnswerState = (typeof SENSITIVE_ANSWER_STATES)[number];
 
 /**
  * A sensitive answer (work authorization, self-identification, pay, age): never inferred, never logged, never sent
- * to Claude. `not_provided`: leave the question blank and flag it. `declined`: choose the form's "Decline / Prefer not
- * to say" option, else leave it blank. `value`: fill exactly this.
+ * to Claude, but for the expected salary (2026-12-09, D1b): the extension sends it with a salary question, as an answer
+ * item's pay context (ai.ts), once the person has accepted its notice that says so. `not_provided`: leave the question
+ * blank and flag it. `declined`: choose the form's "Decline / Prefer not to say" option, else leave it blank. `value`:
+ * fill exactly this.
  */
 export function sensitive<T extends z.ZodType>(value: T) {
   return z.discriminatedUnion('state', [

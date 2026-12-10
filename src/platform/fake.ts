@@ -95,6 +95,10 @@ export interface HandFakes {
   /** What such a function returned in its document (undefined: none); a thrown error is Chrome refusing. By default
    *  undefined, which the check reads as no answer. */
   probeAnswer: (probe: HandFakes['probes'][number]) => unknown;
+  /** 2026-12-10 (wave 2 F4): what a function run with arguments in every frame of a tab (target allFrames:
+   *  background/frame-shown.ts) returned in each frame Chrome let it into; a thrown error is Chrome refusing. None by
+   *  default. Such a run is recorded in `probes` too, with its target. */
+  everyFrameAnswer: (probe: HandFakes['probes'][number]) => Array<{ frameId: number; result: unknown }>;
   /** v3 Phase 8: the optional host permissions Chrome holds (permissions.contains reads them; the every-https-page
    *  pattern covers every https origin). */
   granted: Set<string>;
@@ -196,6 +200,7 @@ export function installHandFakes(): HandFakes {
     topDocument: () => ({ documentId: 'doc-top', url: 'https://careers.example.com/jobs/1' }),
     probes: [],
     probeAnswer: () => undefined,
+    everyFrameAnswer: () => [],
     granted: new Set(),
     grant(origins) {
       for (const origin of origins) fakes.granted.add(origin);
@@ -280,6 +285,10 @@ export function installHandFakes(): HandFakes {
         const probe = JSON.parse(JSON.stringify({ target: injection.target, args: injection.args })) as
           HandFakes['probes'][number];
         fakes.probes.push(probe);
+        // 2026-12-10 (wave 2 F4): every frame of the tab, each with its own answer.
+        if ((injection.target as { allFrames?: boolean }).allFrames === true) {
+          return JSON.parse(JSON.stringify(fakes.everyFrameAnswer(probe))) as unknown;
+        }
         const result = await fakes.probeAnswer(probe);
         const documentId = probe.target.documentIds?.[0];
         return [{ frameId: probe.target.frameIds?.[0] ?? 0, ...(documentId === undefined ? {} : { documentId }),

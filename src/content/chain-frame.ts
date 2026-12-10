@@ -77,6 +77,49 @@ export function claimsApplication(app: ApplicationRef | null, wrapper: { doc: Do
   });
 }
 
+// ── 2026-12-10 (password FX4, iCIMS RC9: "an iCIMS frame inside an employer's cross-origin page is not a claim frame:
+// the gate is never filled and Sign-in never acts") ──
+/**
+ * Whether this subframe draws an application embedded on another origin's page, a company's own site framing its iCIMS
+ * portal (careers-<co>.icims.com in www.<co>.com): the frame is directly below the tab's top frame, whose document it
+ * cannot read (`crossOrigin`: another origin's page), its address is an application page of its own platform's
+ * (`app.page` 'application') drawn for a frame (in_iframe=1, as iCIMS's own wrapper draws it), and an adapter of its
+ * address declares an application frame (Adapter.applicationFrame: iCIMS's). Such a frame says so in its hello
+ * (`claimed`, `embedded`), and the worker takes it as the tab's claim frame only where the top frame holds no ATS
+ * application of its own and it is the one such frame (background/frames.ts claimFrameOf). Nothing is read of the page
+ * around it.
+ */
+export function claimsEmbeddedApplication(app: ApplicationRef | null, href: string, crossOrigin: boolean,
+  adapters: (url: URL) => Adapter[]): boolean {
+  if (app === null || app.page !== 'application' || !crossOrigin) return false;
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return false;
+  }
+  if (url.searchParams.get('in_iframe') !== '1') return false;
+  return adapters(url).some((adapter) => adapter.applicationFrame !== undefined);
+}
+
+/** Whether this frame's window sits directly below the tab's top frame and cannot read its document (another
+ *  origin's page). */
+export function belowForeignTop(view: Window | null): boolean {
+  if (view === null) return false;
+  try {
+    if (view.parent === view || view.parent !== view.top) return false;
+  } catch {
+    return false;
+  }
+  try {
+    void view.parent.document.documentElement;
+    return false;
+  } catch {
+    return true;
+  }
+}
+// ── end 2026-12-10 ──
+
 /** Whether this top frame is a company's wrapper that draws the application in a frame of its own (its adapter names
  *  one: Adapter.applicationFrame). */
 export function wrapsApplication(doc: Document, url: URL | null, adapters: (url: URL) => Adapter[]): boolean {

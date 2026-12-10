@@ -36,7 +36,9 @@ import { svgOf } from './svg';
 export const TOAST_KINDS = ['challenge', 'sign-in', 'no-sign-in', 'submit-held', 'submit-errors', 'validation',
   'tripwire', 'complete',
   // v5 p2-fill review (security 4): the page's messages the run's writes held back, counted (never their words)
-  'dialogs'] as const;
+  'dialogs',
+  // 2026-12-10 (wave 2 F3; pinpoint FX9, L4): a run under Next mode Auto that left the step's Next to the person, and why
+  'next-held'] as const;
 export type ToastKind = (typeof TOAST_KINDS)[number];
 
 /** One toast as the run gives it: its kind, its sentence, and an action (its label, and what a counted click does). */

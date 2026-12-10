@@ -118,6 +118,7 @@ import { newScanCache, type ScanCache } from '../../dom/scan-cache';
 import { TEXT_CAP_LABEL } from '../../dom/thresholds';
 import { visibleText } from '../../dom/visible-text';
 import { isUserVisible } from '../../dom/visibility';
+import { besideAccountBox } from '../../dom/account-section';
 import { genericAdapter } from '../generic';
 import type { Adapter, ChainStepFacts, HandOverKind, PagePasswordClass, PagePasswordRules, SignInForm, SignInWall,
   WidgetDecl } from '../types';
@@ -475,8 +476,23 @@ export function stepWordOf(url: URL): string {
   return word === 'questions' && url.searchParams.get('global') === '1' ? 'questions-global' : word;
 }
 
-/** The step's parts (module header). Page text and names only, never a value. */
+/** The step's word in the document's own address (stepWordOf), or '' where it has none to read (a fixture's srcdoc: the
+ *  other parts tell the step). */
+function urlPartOf(doc: Document): string {
+  try {
+    return stepWordOf(new URL(doc.location.href));
+  } catch {
+    return '';
+  }
+}
+
+/** The step's parts (module header). Page text and names only, never a value. 2026-12-10 (iCIMS FX2): the email gate
+ *  (form#enterEmailForm, which no step form holds) is a step of its own, its form's id and its address's word ('login'),
+ *  never the one signature every page without a step shares; so its scans in a new document (the wrapper reloading
+ *  itself after Apply) are that step's, and a step after it is another (the owner's D11). */
 function stepSignature(doc: Document): { heading?: string; progress?: string; urlPart?: string; anchors: string[] } {
+  const gate = gateOf(doc);
+  if (gate !== null) return { urlPart: urlPartOf(doc), anchors: [gate.id] };
   const step = stepOf(doc);
   if (step === null) return { anchors: [] };
   const cache = newScanCache();
@@ -485,12 +501,7 @@ function stepSignature(doc: Document): { heading?: string; progress?: string; ur
   // class="iCIMS_CenteredPageContent"> <h2>Job Specific Questions</h2>.
   const heading = shown(Array.from(doc.querySelectorAll('.iCIMS_PageStepText')), cache)
     ?? shown(Array.from(doc.querySelectorAll('h2:not(.iCIMS_SubHeader):not(.iCIMS_InfoField_Job)')), cache);
-  let urlPart = '';
-  try {
-    urlPart = stepWordOf(new URL(doc.location.href));
-  } catch {
-    // A page with no address of its own (a fixture's srcdoc): the other parts tell the step.
-  }
+  const urlPart = urlPartOf(doc);
   // An IForm's own fields, by the names its form gives once (icims_f_Veteran, icims_f_Disability, icims_f_OfferText):
   // its packet's pages share every other part. A block's numbered names (icims_<n>_..., the profile's
   // -<n>_PersonProfileFields...) are left out, so a block added in place is the same step.
@@ -723,7 +734,8 @@ function createLoginOf(doc: Document): SignInForm | null {
  *  class="iCIMS_ProfileFormTable iCIMS_Table"> holding the Email/Login, Password and Password (Re-enter) rows </div>
  *  </div> (nyu-profile.frame-1.html's the same, "Create a login"): the group around the declared create-account form's
  *  three boxes, inside the profile's form, holding no other control a person fills. Null where the step shows none, or
- *  where that group holds anything else (then the page pauses as an account's creation, as before). */
+ *  where that group holds anything else (2026-12-10, iCIMS FX8: accountRows then gives the three boxes themselves, so
+ *  the page never pauses as an account's creation). */
 function accountSection(root: Element): Element | null {
   const form = createLoginOf(root.ownerDocument);
   if (form === null || form.form !== root || form.email === null) return null;
@@ -738,32 +750,56 @@ function accountSection(root: Element): Element | null {
 
 // ── jr6 ICIMS-04: the account part as rows (Adapter.accountRows) ──
 /** Basic Information's pane (jr6-sentinel-basic-info.frame-1.html's div.iCIMS_BasicProfilePane[role=group]), labelled
- *  by its own h2#iCIMS_BasicProfilePane_Title "Create your profile". */
+ *  by its own h2#iCIMS_BasicProfilePane_Title "Create your profile". 2026-12-10 (iCIMS FX8): a portal that draws the
+ *  pane without its role holds its rows too, where that title names it (BASIC_PROFILE_TITLE). */
 const BASIC_PROFILE_PANE = '.iCIMS_BasicProfilePane[role="group" i]';
+const BASIC_PROFILE_TITLE = 'h2#iCIMS_BasicProfilePane_Title';
 
-/** The create-login's rows where no single element holds them alone (Adapter.accountRows): careers-sentinel's "Basic
+/** The Basic Information pane around `box` (BASIC_PROFILE_PANE, or a .iCIMS_BasicProfilePane its title names), or
+ *  null. */
+function basicPaneOf(box: Element): Element | null {
+  const pane = box.closest('.iCIMS_BasicProfilePane');
+  if (pane === null) return null;
+  if (pane.matches(BASIC_PROFILE_PANE)) return pane;
+  const named = (pane.getAttribute('aria-labelledby') ?? '').split(/\s+/).includes('iCIMS_BasicProfilePane_Title');
+  return named || pane.querySelector(BASIC_PROFILE_TITLE) !== null ? pane : null;
+}
+
+/** The create-login's rows where no single element holds them alone (Adapter.accountRows). 2026-12-10 (iCIMS FX8: the
+ *  owner's screenshot 2, "Create your profile" with its Login, Password and Re-enter left empty): never null where the
+ *  profile's form holds its create-login, so its two password boxes never make the step a create-account wall: the
+ *  pane's rows where they hold their boxes alone (paneRows, a "Show password" box beside one allowed), else the three
+ *  boxes themselves (a row of a portal's that holds another question, a pane drawn otherwise), each its own part. Before
+ *  (jr6 P2) such a page paused as an account's creation and filled nothing. careers-sentinel's "Basic
  *  Information" (snapshot6 icims1: fixtures/icims/jr6-sentinel-basic-info.frame-1.html's <div
  *  class="iCIMS_BasicProfilePane" role="group" aria-labelledby="iCIMS_BasicProfilePane_Title"> <h2
  *  id="iCIMS_BasicProfilePane_Title"> Create your profile </h2> ..., whose table holds First Name, Middle Name, Last
  *  Name and Email beside the rows <div class="... iCIMS_TableRow ... iCIMS_FieldRow_PersonProfileFields.Login">,
  *  "...Password" and "...Password" (Re-enter)). Each box's own .iCIMS_TableRow, three rows, each holding its box alone,
- *  inside that pane (BASIC_PROFILE_PANE) in the step's form; null elsewhere: where accountSection's single group stands
- *  (githubinc's and uscareers-nyu's "Create a login"), where that group holds anything else (jr6 P2: the page then
- *  pauses as an account's creation, as before; icims-core.browser.test.ts holds it), or where the step shows no
- *  create-login. Jobright reads the same pane (~contents/sites/icims ./create-login findIcimsCreateLoginFields: the
- *  smallest container holding both password boxes, or h2#iCIMS_BasicProfilePane_Title's pane) and fills the other rows
- *  as ordinary fields. */
+ *  inside that pane (BASIC_PROFILE_PANE) in the step's form. Null only where accountSection's single group stands
+ *  (githubinc's and uscareers-nyu's "Create a login"), or where the step's form shows no create-login; a "Create a
+ *  login" group that holds anything else gives the three boxes themselves (2026-12-10, iCIMS FX8: jr6 P2's pause as an
+ *  account's creation is gone; icims-core.browser.test.ts and jr6-icims.browser.test.ts hold it). Jobright reads the
+ *  same pane (~contents/sites/icims ./create-login findIcimsCreateLoginFields: the smallest container holding both
+ *  password boxes, or h2#iCIMS_BasicProfilePane_Title's pane) and fills the other rows as ordinary fields. */
 function accountRows(root: Element): readonly Element[] | null {
   if (accountSection(root) !== null) return null;
   const form = createLoginOf(root.ownerDocument);
   if (form === null || form.form !== root || form.email === null) return null;
   const boxes: Element[] = [form.email, form.password!, form.confirm!];
-  const pane = form.email.closest(BASIC_PROFILE_PANE);
+  return paneRows(root, boxes) ?? boxes;
+}
+
+/** The create-login's rows inside Basic Information's pane (accountRows' first reading): each box's own
+ *  .iCIMS_TableRow, holding its box and (2026-12-10, iCIMS FX8) nothing else a person answers (a "Show password" box,
+ *  a button: dom/account-section.ts besideAccountBox); null where the step shows no such pane or rows. */
+function paneRows(root: Element, boxes: readonly Element[]): Element[] | null {
+  const pane = basicPaneOf(boxes[0]!);
   if (pane === null || !root.contains(pane) || !boxes.every((box) => pane.contains(box))) return null;
   const rows = boxes.map((box) => box.closest('.iCIMS_TableRow'));
   if (rows.some((row) => row === null || !pane.contains(row)) || new Set(rows).size !== boxes.length) return null;
   const alone = rows.every((row, at) => Array.from(row!.querySelectorAll('input:not([type="hidden" i]), select, textarea'))
-    .every((control) => control === boxes[at]));
+    .every((control) => control === boxes[at] || besideAccountBox(control)));
   return alone ? rows as Element[] : null;
 }
 
@@ -1431,7 +1467,10 @@ export const icimsAdapter: Adapter = {
   // auto-fill your profile"; githubinc-profile.frame-1.html: "Provide your resume below to pre-fill your profile.
   // Existing data in the form will be replaced", and "Parsing resume, please wait..."): the résumé is written first and
   // its parse waited for (isBusy shows it), so the run's answers go over the parse, never under it.
-  quirks: { resumeParse: true },
+  // 2026-12-10 (iCIMS FX10): a gate or step a person cannot see as the frame's script starts (a frame its wrapper has
+  // not sized yet, a cookie or consent modal over it) is watched for a while (content/late-form.ts), so its run starts
+  // once it shows. iCIMS FX7: its server's errors stay drawn until the step is posted again (errorsUntilPosted).
+  quirks: { resumeParse: true, formLateMs: 8_000, errorsUntilPosted: true },
   // ── jr7 ICIMS-7 (FIX7PLAN §3.1, §6.7) ──
   chainChildOrigins,
   handOver,

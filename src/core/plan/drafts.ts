@@ -22,6 +22,15 @@
  * - What is asked: the field's key, its visible label (UntrustedText) and min(maxLength, DRAFT_MAX_LENGTH), or null
  *   with no maxLength (TailorIT then keeps the draft to DRAFT_DEFAULT_LENGTH). The worker adds the posting's visible
  *   text, the lookup's company and title, the canaries and the resume.
+ * - 2026-12-09 (the owner's decision D3: "currently ai answer is too long. It is job application question. so I should
+ *   answer in concisely."): and how long the draft is (draftLengthOf, the contract's AUTOFILL_DRAFT_LENGTHS), from what
+ *   the planner knows: `line` for a one-line text box (at most 20 words), `brief` for "Anything else?" or additional
+ *   information (freeText.additionalInfo) and a follow-up ("If yes, please explain": asksOnlyFollowUp; one or two
+ *   sentences, at most 40 words), `ordinary` for every other open question, "Why do you want to work here?" included
+ *   (two or three sentences, at most 75 words), and `letter` for Edit with AI on a cover-letter box (as long as the
+ *   letter). TailorIT cuts a draft past its words at a sentence end; the box's own cap stays a refusal here
+ *   (draft-too-long), never a cut, and a one-line box's draft is written on one line (draftText). An optional question
+ *   is still answered, concisely.
  * - Edit with AI (the owner's amendments): aiEditableField names the text boxes the page offers the button on, by the
  *   same screens (a free-text or unknown question, visible, labelled, no tripwire or attention check, no EEO, legal or
  *   sensitive context); rewriteItemOf is the one field's draft question at the person's click, with what the box holds
@@ -36,6 +45,7 @@
  * - What is written: the text, provenance llm-draft {taskId, confirmedByUser: false}, at LLM_DRAFT.
  * Pure: no text is logged or kept here; the worker holds the drafts for the run only.
  */
+import type { AutofillDraftLength } from '../../contract/tailorit';
 import {
   DRAFT_CURRENT_MAX, DRAFT_DEFAULT_LENGTH, DRAFT_MAX_LENGTH, DRAFT_MIN_LENGTH, DRAFT_QUESTION_MAX,
 } from '../confidence';
@@ -64,6 +74,9 @@ export interface DraftItem {
   maxLength: number | null;
   /** Edit with AI: what the box holds now, each line quotable, at most DRAFT_CURRENT_MAX; absent for a new draft. */
   current?: UntrustedText;
+  /** 2026-12-09 (D3): how long the draft is (draftLengthOf). The core always names it (draftItemOf, rewriteItemOf); a
+   *  question sent without one is drafted by TailorIT as `ordinary`. */
+  length?: AutofillDraftLength;
 }
 
 /** The reasons a draft is not written (the worker maps TailorIT's to these; the core adds draft-too-long). */
@@ -117,6 +130,22 @@ export function asksOnlyFollowUp(label: string): boolean {
   // applicable" is that question, no follow-up of the one before it. "If applicable, please explain" still is.
   if (/^if\s+applicable$/.test(found[0]) && found.index > 0 && OWN_QUESTION_START.test(text)) return false;
   return !(found.index === 0 && OWN_QUESTION_ASK.test(text.replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ')));
+}
+
+/**
+ * 2026-12-09 (the owner's decision D3: "a one-line box at most 20 words; 'Anything else?' / 'Additional information'
+ * and follow-ups ('If yes, please explain') 1-2 sentences, at most 40 words; every other open question 2-3 sentences,
+ * at most 75 words ('Why do you want to work here?' included)"; "Cover letters ... are unchanged"): how long a field's
+ * draft is (the contract's AUTOFILL_DRAFT_LENGTHS), from its category and its box: `letter` for a cover-letter box
+ * (only Edit with AI drafts one: a cover-letter box otherwise takes the run's letter), `line` for a one-line text box,
+ * `brief` for additional information and a box that only asks for more about the question before it
+ * (asksOnlyFollowUp), `ordinary` for every other open question.
+ */
+export function draftLengthOf(spec: Pick<FieldSpec, 'kind' | 'label'>, category: FieldCategory): AutofillDraftLength {
+  if (category === 'freeText.coverLetter') return 'letter';
+  if (spec.kind === 'text') return 'line';
+  if (category === 'freeText.additionalInfo' || asksOnlyFollowUp(spec.label)) return 'brief';
+  return 'ordinary';
 }
 
 /** One of the frame's fields, with what classified it, as the planner holds them. */
@@ -266,7 +295,9 @@ export function draftItemOf(spec: FieldSpec, classification: FieldClassification
   if (max !== undefined && max < DRAFT_MIN_LENGTH) return null;
   const cut = questionOf(spec);
   if (cut === '') return null;
-  return { key: spec.key, question: cut, maxLength: max === undefined ? null : Math.min(max, DRAFT_MAX_LENGTH) };
+  return { key: spec.key, question: cut, maxLength: max === undefined ? null : Math.min(max, DRAFT_MAX_LENGTH),
+    // 2026-12-09 (D3): how long its draft is.
+    length: draftLengthOf(spec, resolution.category) };
 }
 
 /** The policy classes Edit with AI is offered on: an open question, never one whose value comes from the profile. */
@@ -316,11 +347,24 @@ export function rewriteItemOf(spec: FieldSpec, classification: FieldClassificati
   // tools in it is never sent (the audit of 2026-11-06, S-10; the tripwire's screen, as on a label).
   if (spec.current.kind === 'text' && hasTripwire(spec.current.text as VisibleText)) return null;
   return { key: spec.key, question: questionOf(spec), maxLength: max === undefined ? null : Math.min(max, DRAFT_MAX_LENGTH),
-    ...(current === '' ? {} : { current }) };
+    ...(current === '' ? {} : { current }),
+    // 2026-12-09 (D3: "Edit with AI without an instruction is concise too"): the box's length, a letter's its own;
+    // TailorIT lets the person's instruction ("make it longer") go up to the box's cap.
+    length: draftLengthOf(spec, resolution.category) };
 }
 
 /** Why a draft text may not be written into this field, or null: past the field's cap, or empty. */
 export function draftRefusal(spec: Pick<FieldSpec, 'constraints'>, text: string): DraftDiscard | null {
   if (text.trim() === '') return 'draft-empty';
   return [...text].length > draftCap(spec) ? 'draft-too-long' : null;
+}
+
+/**
+ * 2026-12-09 (D3, the ai-length investigation's FX5): a draft as its box takes it: a one-line text box's on one line,
+ * its line breaks (with the spaces around them) one space, which the box would otherwise drop and read back otherwise;
+ * a text area's as written. Never cut: a draft past the box's cap stays draft-too-long (draftRefusal), so a draft is
+ * never cut inside a sentence here (TailorIT cuts at a sentence end only).
+ */
+export function draftText(spec: Pick<FieldSpec, 'kind'>, text: string): string {
+  return spec.kind === 'text' ? text.replace(/\s*[\r\n]+\s*/g, ' ').trim() : text;
 }

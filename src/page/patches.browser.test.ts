@@ -13,14 +13,27 @@
  *   v5 p2-fill review (security 7c): only a file input inside the pressed control's scope (its parent, or what its
  *   adapter declares), or one made at the press, is taken: another upload's input is the page's, and the person's own
  *   pointer during the wait disarms at once.
+ * - 2026-12-09 (D2) focus.emulate / focus.release (dom/patch-protocol.ts focusEmulation): on a page with no focus
+ *   (dom/focus.testkit.ts), the page's own focus() and blur() give the events Chrome gives none of, only between the
+ *   two; nothing is patched before; the emulation ends by itself FOCUS_EMULATE_MS after the last focus.emulate; and a
+ *   real react-select (React 19) opens its menu on our mousedown only while it stands, as its own focusInput's focus is
+ *   then heard.
  */
+import createCache from '@emotion/cache';
+import { CacheProvider } from '@emotion/react';
+import { createElement as h } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import Select from 'react-select';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { askPatches } from '../dom/patches';
 import { holdDialogs, withDialogsHeld, withDialogsHeldWhile } from '../dom/fillers/dialogs';
 import { fillThroughPicker } from '../dom/fillers/picker';
 import { loadFixture, removeFixtures, type Fixture } from '../dom/fixture.testkit';
-import { PICKED } from '../dom/patch-protocol';
+import { FOCUS_EMULATE_MS, PICKED } from '../dom/patch-protocol';
+import { focusLog, withoutPageFocus } from '../dom/focus.testkit';
+import { deadline } from '../dom/time';
 import { installPatches } from './patches';
 import { genericAdapter } from '../adapters/generic';
 
@@ -325,3 +338,75 @@ describe('the page\'s own file picker, armed for one press', () => {
     expect((fixture.view as unknown as { __sent?: number }).__sent).toBeUndefined();
   });
 });
+
+// ── 2026-12-09 (D2; the owner: "... including background tabs and unfocused windows") ──
+describe("the page's focus, emulated while a run writes in a page with none", () => {
+  it("gives the page's own focus() and blur() their events only between focus.emulate and focus.release", async () => {
+    const fixture = await page('<!doctype html><body><input id="a"><input id="b"></body>');
+    const root = fixture.doc.documentElement;
+    const { focus, blur } = fixture.view.HTMLElement.prototype;
+    removals.push(withoutPageFocus(fixture));
+    const heard = focusLog(fixture);
+    const a = fixture.doc.getElementById('a') as HTMLInputElement;
+    const b = fixture.doc.getElementById('b') as HTMLInputElement;
+    // Installed, nothing is patched yet.
+    expect(fixture.view.HTMLElement.prototype.focus).toBe(focus);
+    a.focus();
+    expect(heard).toEqual([]);
+    expect(askPatches(root, 'focus.emulate')).toMatchObject({ ok: true, reason: 'ok' });
+    b.focus();
+    expect(heard).toEqual(['blur:a>b', 'focusout:a>b', 'focus:b>a', 'focusin:b>a']);
+    expect(askPatches(root, 'focus.release')).toMatchObject({ ok: true, reason: 'ok' });
+    // Left with its events, and put back as it was.
+    expect(heard.slice(4)).toEqual(['blur:b', 'focusout:b']);
+    expect(fixture.view.HTMLElement.prototype.focus).toBe(focus);
+    expect(fixture.view.HTMLElement.prototype.blur).toBe(blur);
+    a.focus();
+    expect(heard).toHaveLength(6);
+  });
+
+  it('ends the emulation by itself FOCUS_EMULATE_MS after the last focus.emulate', async () => {
+    const fixture = await page('<!doctype html><body><input id="a"></body>');
+    const root = fixture.doc.documentElement;
+    const { focus } = fixture.view.HTMLElement.prototype;
+    const ends: Array<() => void> = [];
+    vi.spyOn(fixture.view, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => {
+      if (ms === FOCUS_EMULATE_MS) ends.push(run);
+      return ends.length;
+    }) as typeof fixture.view.setTimeout);
+    askPatches(root, 'focus.emulate');
+    askPatches(root, 'focus.emulate');
+    expect(ends).toHaveLength(2);
+    expect(fixture.view.HTMLElement.prototype.focus).not.toBe(focus);
+    ends.at(-1)!();
+    expect(fixture.view.HTMLElement.prototype.focus).toBe(focus);
+  });
+
+  it("opens a react-select's menu on a mousedown only while emulated: its own focusInput's focus is heard", async () => {
+    const fixture = await page('<!doctype html><body><div id="app" style="width:300px"></div></body>');
+    removals.push(withoutPageFocus(fixture));
+    const container = fixture.doc.getElementById('app')!;
+    const root = createRoot(container);
+    removals.push(() => root.unmount());
+    const cache = createCache({ key: 'tf', container: fixture.doc.head });
+    flushSync(() => root.render(h(CacheProvider, { value: cache }, h(Select, { inputId: 'pick', classNamePrefix: 'select',
+      options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }] }))));
+    const control = fixture.doc.querySelector('.select__control')!;
+    const input = fixture.doc.getElementById('pick') as HTMLInputElement;
+    const menu = () => fixture.doc.querySelector('.select__menu');
+    const mousedown = () => control.dispatchEvent(new fixture.view.MouseEvent('mousedown', { bubbles: true, cancelable: true,
+      composed: true, button: 0 }));
+    // A page with no focus, as Chrome leaves it: react-select focuses its input, and never hears it.
+    mousedown();
+    await vi.waitFor(() => expect(fixture.doc.activeElement).toBe(input));
+    await deadline(150);
+    expect(menu()).toBeNull();
+    input.blur();
+    expect(askPatches(fixture.doc.documentElement, 'focus.emulate')?.ok).toBe(true);
+    mousedown();
+    await vi.waitFor(() => expect(menu()).not.toBeNull());
+    expect(fixture.doc.activeElement).toBe(input);
+    askPatches(fixture.doc.documentElement, 'focus.release');
+  });
+});
+// ── end 2026-12-09 ──

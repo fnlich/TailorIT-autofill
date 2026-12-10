@@ -261,3 +261,50 @@ describe('s2 core-gh review (C9)', () => {
     expect(checkProvenanceShape(writeOf(origin, { kind: 'check' }))).toEqual({ ok: false, reason: 'policy-violation' });
   });
 });
+
+// 2026-12-09 (the owner's D1 and D6, resolver/pay.ts): the pay rules fill their own part and nothing else; a
+// currency or a basis from the posting or a country passes the sensitive class's rules. Undo proof: drop one from
+// CLASS_RULES.sensitive and its write is a policy violation.
+describe('the pay rules (D1, D6)', () => {
+  const pay = specOf('Desired salary', 'text');
+  it('scope each to its own pay part', () => {
+    expect(RULE_SCOPES['salary.fit']('salary.expected')).toBe(true);
+    expect(RULE_SCOPES['salary.fit']('salary.currency')).toBe(false);
+    expect(RULE_SCOPES['salary.currency-from-posting']('salary.currency')).toBe(true);
+    expect(RULE_SCOPES['salary.currency-from-country']('salary.currency')).toBe(true);
+    expect(RULE_SCOPES['salary.currency-from-country']('address.country')).toBe(false);
+    expect(RULE_SCOPES['salary.period-default']('salary.period')).toBe(true);
+    expect(RULE_SCOPES['salary.period-default']('salary.expected')).toBe(false);
+  });
+
+  it('let a derived currency and basis through the sensitive class, never into another category', () => {
+    const country: ValueOrigin = { provenance: 'rule', ruleId: 'salary.currency-from-country',
+      path: path('address.country') };
+    expect(checkProvenance(writeOf(country, { kind: 'text', text: 'USD' }), pay, 'salary.currency', ctx))
+      .toEqual({ ok: true });
+    expect(checkCategoryPolicy(country, 'salary.currency')).toEqual({ ok: true });
+    expect(checkProvenance(writeOf(country, { kind: 'text', text: 'USD' }), pay, 'contact.email', ctx))
+      .toEqual({ ok: false, reason: 'policy-violation' });
+    for (const ruleId of ['salary.currency-from-posting', 'salary.period-default'] as const) {
+      expect(checkCategoryPolicy({ provenance: 'rule', ruleId }, ruleId === 'salary.period-default' ? 'salary.period'
+        : 'salary.currency'), ruleId).toEqual({ ok: true });
+    }
+    // A transform of the profile's own pay (converted, clamped, laid out) fills the expected pay alone.
+    const fit: ValueOrigin = { provenance: 'profile', path: path('identity.firstName'), transform: 'salary.fit' };
+    expect(checkProvenance(writeOf(fit), pay, 'salary.expected', ctx)).toEqual({ ok: true });
+    expect(checkProvenance(writeOf(fit), pay, 'salary.currency', ctx)).toEqual({ ok: false, reason: 'policy-violation' });
+  });
+
+  // 2026-12-09 (wave 2: D1 and the lead's L1): with no expected salary in the profile, the posted minimum (or the bound
+  // an AI's band passed) is the rule salary.fit's, naming no profile path. Undo proof: take salary.fit out of
+  // CLASS_RULES.sensitive and the write is a policy violation.
+  it('let the posted minimum through as the rule salary.fit, for the expected pay alone', () => {
+    const posted: ValueOrigin = { provenance: 'rule', ruleId: 'salary.fit' };
+    expect(checkProvenance(writeOf(posted, { kind: 'text', text: '200000' }), pay, 'salary.expected', ctx))
+      .toEqual({ ok: true });
+    expect(checkCategoryPolicy(posted, 'salary.expected')).toEqual({ ok: true });
+    expect(checkCategoryPolicy(posted, 'salary.currency')).toEqual({ ok: true });
+    expect(checkProvenance(writeOf(posted, { kind: 'text', text: '200000' }), pay, 'salary.currency', ctx))
+      .toEqual({ ok: false, reason: 'policy-violation' });
+  });
+});

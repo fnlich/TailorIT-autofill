@@ -5,7 +5,7 @@ import type { FieldKey } from '../types/field';
 import { RESUME_AUTO_MS, RUN_STATE_TTL_MS, RUN_STATUSES, type RunState, type RunStatus } from '../types/run';
 import {
   ADVANCE_REFUSALS, autoAdvanceVerdict, autoSubmitVerdict, createRunState, SUBMIT_REFUSALS, MAX_FILLED_KEYS_PER_STEP, MAX_IDLE_TRANSITIONS, MAX_STEP_ATTEMPTS,
-  MAX_STEPS,
+  MAX_STEP_PRESSES, MAX_STEP_RELOADS, MAX_STEPS,
   noticeOfPause, reduceRun, repeatableCounterKey, resumeMode, STEP_NOTICES, storedFieldKey, TRANSITION_CAP_MS,
   type RunContext, type RunEffect, type RunEvent, type StepFacts,
 } from './machine';
@@ -835,12 +835,17 @@ describe('runs end to end', () => {
     expect(third.effects[1]).toContainEqual({ type: 'show-review', cause: 'step-retry-limit', reason: null });
   });
 
-  it('auto-advance needs fewer than two attempts: a reloaded step is left for the person\'s Next', () => {
-    const once = drive(reduceRun(fresh(), { type: 'DETECTED' }, ON).state, [scanned(S1)], ON).state;
-    const reloaded = drive(once, [{ type: 'RESUMED', by: 'load', sameTab: true }, ...step(S1, 'not-final')], ON);
-    expect(reloaded.state.status).toBe('wait-transition');
-    expect(types(reloaded.effects.flat())).not.toContain('press-next');
-  });
+  it('auto-advance needs fewer than two attempts: a step filled again after a reload is left for the person\'s Next',
+    () => {
+      // 2026-12-10 (iCIMS FX2): the first attempt ended (the run waited for the person's Next) before the reload, so the
+      // reload's fill is a second attempt. One whose document went mid-fill goes on with its attempt (below).
+      const once = drive(reduceRun(fresh(), { type: 'DETECTED' }, OFF).state, [...step(S1, 'not-final')], OFF).state;
+      expect(once.status).toBe('wait-transition');
+      const reloaded = drive(once, [{ type: 'RESUMED', by: 'load', sameTab: true }, ...step(S1, 'not-final')], ON);
+      expect(reloaded.state.status).toBe('wait-transition');
+      expect(reloaded.state.stepAttempts[S1]).toBe(2);
+      expect(types(reloaded.effects.flat())).not.toContain('press-next');
+    });
 
   it('v4 (D7): an ignored auto-advance click rests for the person\'s own Next, never a hand-off; their Next moves it on', () => {
     const { state } = drive(reduceRun(fresh(), { type: 'DETECTED' }, ON).state, [
@@ -897,7 +902,8 @@ describe('RunState holds no value', () => {
       validated(), validated(1, 1), validated(1, 0), validated(0, 0, { finality: 'final' }),
       validated(0, 0, { finality: 'unknown' }), { type: 'ADVANCED', by: 'extension' }, { type: 'ADVANCED', by: 'person' },
       { type: 'TRANSITIONED', signature: S2 }, { type: 'TRANSITIONED', signature: S4 }, { type: 'STEP_UNCHANGED' },
-      { type: 'TIMED_OUT', signature: S1 }, { type: 'TIMED_OUT', signature: S3 }, { type: 'RESUMED', by: 'load', sameTab: true },
+      { type: 'TIMED_OUT', signature: S1 }, { type: 'TIMED_OUT', signature: S3 }, { type: 'RECHECK' },
+      { type: 'RESUMED', by: 'load', sameTab: true },
       { type: 'RESUMED', by: 'person', sameTab: true },
       { type: 'REPEATABLE', kind: 'language', counter: { profile: 1, rendered: 0, addClicks: 1 } },
       { type: 'ERROR', reason: 'internal-error' }, { type: 'SUBMITTED' }, { type: 'USER_STOPPED' }];
@@ -933,9 +939,18 @@ describe('RunState holds no value', () => {
         state = result.state;
         previous = result.effects;
         visited.add(state.status);
-        expect(Object.keys(state).sort()).toEqual(keys);
+        // 2026-12-10 (iCIMS FX2): stepReloads, while the step went on with its attempt in a replaced document; (the
+        // owner's D10, wave 2 F2) stepPresses, once the extension pressed the step's Next.
+        expect(Object.keys(state).filter((key) => key !== 'stepReloads' && key !== 'stepPresses').sort()).toEqual(keys);
+        if (state.stepReloads !== undefined) {
+          expect(state.stepReloads).toBeGreaterThanOrEqual(1);
+          expect(state.stepReloads).toBeLessThanOrEqual(MAX_STEP_RELOADS);
+        }
+        if (state.stepPresses !== undefined) expect(Number.isInteger(state.stepPresses) && state.stepPresses >= 1).toBe(true);
         expect(state.pauseReason !== null).toBe(state.status === 'handoff');
-        if (state.status !== 'handoff' && state.status !== 'auth-needed') expect(state.resumeStatus).toBeNull();
+        // iCIMS FX2: a scan a resume began says the status its document went at mid-attempt.
+        if (state.status === 'scan-step') expect([null, 'scan-step', 'fill-step']).toContain(state.resumeStatus);
+        else if (state.status !== 'handoff' && state.status !== 'auth-needed') expect(state.resumeStatus).toBeNull();
         expect(Object.values(state.stepAttempts).every((count) => count >= 1 && count <= MAX_STEP_ATTEMPTS)).toBe(true);
         expect(Object.keys(state.stepAttempts).length).toBeLessThanOrEqual(MAX_STEPS);
         expect(Object.keys(state.filledFieldKeys).every((signature) => signature in state.stepAttempts)).toBe(true);
@@ -1133,5 +1148,285 @@ describe('Submit mode Auto (v3 Phase 4)', () => {
 
   it('is done once the platform’s confirmation is seen after the Submit (SUBMITTED), from review', () => {
     expect(reduceRun(at('review'), { type: 'SUBMITTED' }, OFF).state.status).toBe('done');
+  });
+});
+
+describe('2026-12-10: the owner\'s D11 and iCIMS FX2 (a page turn at review, iCIMS\'s own reloads)', () => {
+  const later = (ms: number, patch: Partial<RunContext> = {}): RunContext => ({ autoAdvance: true, now: T0 + ms,
+    ...patch });
+  const load = (patch: Partial<Extract<RunEvent, { type: 'RESUMED' }>> = {}): RunEvent =>
+    ({ type: 'RESUMED', by: 'load', sameTab: true, ...patch });
+  const step = (signature: string, finality: StepFacts['finality'] = 'not-final'): RunEvent[] =>
+    [scanned(signature), filled(), validated(0, 0, { finality })];
+
+  describe('D11: a new document showing another step, at review', () => {
+    const resting = (patch: Partial<RunState> = {}) => at('review', { updatedAt: T0, ...patch });
+
+    it('scans and fills it by itself, its attempt its own', () => {
+      const { state, effects } = reduceRun(resting(), load({ signature: S2 }), later(1));
+      expect(state).toMatchObject({ status: 'scan-step', stepSignature: S1 });
+      expect(types(effects)).toEqual(['persist', 'report', 'scan']);
+      const filling = reduceRun(state, scanned(S2), later(2));
+      expect(filling.state).toMatchObject({ status: 'fill-step', stepSignature: S2, stepAttempts: { [S1]: 1, [S2]: 1 } });
+      expect(resumeMode(resting(), { now: T0 + 1, sameTab: true, signature: S2 })).toBe('auto');
+    });
+
+    it('offers Continue for the same step reloaded, past a Submit, a step at its limit, after RESUME_AUTO_MS, or with '
+      + 'Autofill after page turn: Manually', () => {
+      const offered = [{ type: 'report' }, { type: 'offer-continue' }];
+      const cases: Array<[string, RunState, RunEvent, RunContext]> = [
+        ['the same step', resting(), load({ signature: S1 }), later(1)],
+        ['no step read', resting(), load(), later(1)],
+        ['a malformed signature', resting(), load({ signature: 'Step 2' }), later(1)],
+        ['past a Submit', resting(), load({ signature: S2, submitted: true }), later(1)],
+        ['a step at its limit', resting({ stepAttempts: { [S1]: 1, [S2]: MAX_STEP_ATTEMPTS } }), load({ signature: S2 }),
+          later(1)],
+        // 2026-12-10 (the lead's review of D11): a step the run filled before, shown again (the person's Back).
+        ['a step filled before', resting({ stepAttempts: { [S2]: 1, [S1]: 1 } }), load({ signature: S2 }), later(1)],
+        ['past the step guard', resting({ stepAttempts: Object.fromEntries(Array.from({ length: MAX_STEPS }, (_, n) =>
+          [stepSignature({ heading: `Page ${n}`, anchors: [] }), 1])) }), load({ signature: S2 }), later(1)],
+        ['too late', resting(), load({ signature: S2 }), later(RESUME_AUTO_MS + 1)],
+        ['Manually', resting(), load({ signature: S2 }), later(1, { fillAfterPageTurn: false })],
+      ];
+      for (const [name, state, event, ctx] of cases) {
+        expect(reduceRun(state, event, ctx), name).toEqual({ state, effects: offered });
+      }
+      expect(resumeMode(resting(), { now: T0 + 1, sameTab: true, signature: S1 })).toBe('continue');
+      expect(resumeMode(resting(), { now: T0 + 1, sameTab: true, signature: S2, submitted: true })).toBe('continue');
+    });
+
+    it('never a run the person stopped, nor one done', () => {
+      for (const status of ['stopped', 'done'] as const) {
+        const state = at(status, { updatedAt: T0 });
+        expect(reduceRun(state, load({ signature: S2 }), later(1))).toEqual({ state, effects: [] });
+        expect(resumeMode(state, { now: T0 + 1, sameTab: true, signature: S2 })).toBe('none');
+      }
+    });
+
+    // 2026-12-10 (FIX-1, the run-flow review's finding 3; this test said before that such a run goes on at the next
+    // document, which iCIMS FX9's stored detect state made any document of the application, the same page reloaded
+    // included): a run that reached no step never goes on by itself; Continue is offered.
+    it('a run that failed before its first step (ERROR at detect) only offers Continue at the next document', () => {
+      const failed = reduceRun(fresh(), { type: 'ERROR', reason: 'internal-error' }, OFF).state;
+      expect(failed).toMatchObject({ status: 'review', stepSignature: null, stepAttempts: {} });
+      for (const signature of [S1, S2]) {
+        expect(reduceRun(failed, load({ signature }), later(1))).toEqual({ state: failed,
+          effects: [{ type: 'report' }, { type: 'offer-continue' }] });
+        expect(resumeMode(failed, { now: T0 + 1, sameTab: true, signature })).toBe('continue');
+      }
+    });
+  });
+
+  describe('FX2: a document replaced mid-attempt goes on with that attempt', () => {
+    it('fill-step or scan-step: the same step scanned keeps its count, and Next is still pressed', () => {
+      for (const status of ['fill-step', 'scan-step'] as const) {
+        const resumed = reduceRun(at(status, { updatedAt: T0 }), load({ signature: S1 }), later(1));
+        expect(resumed.state).toMatchObject({ status: 'scan-step', resumeStatus: status });
+        const again = drive(resumed.state, [...step(S1)], later(2));
+        expect(again.state.stepAttempts[S1], status).toBe(1);
+        expect(again.state.stepReloads, status).toBe(1);
+        expect(again.effects[0]).toContainEqual({ type: 'fill-step', attempt: 1, fix: false });
+        expect(types(again.effects.flat()), status).toContain('press-next');
+      }
+    });
+
+    it('validate, advance or wait-transition: a new attempt, as before', () => {
+      for (const status of ['validate', 'advance', 'wait-transition'] as const) {
+        const resumed = reduceRun(at(status, { updatedAt: T0 }), load({ signature: S1 }), later(1));
+        expect(resumed.state.resumeStatus, status).toBeNull();
+        expect(reduceRun(resumed.state, scanned(S1), later(2)).state.stepAttempts[S1], status).toBe(2);
+      }
+    });
+
+    it('another step scanned after it is counted as any step, and the reloads start again', () => {
+      const resumed = reduceRun(at('fill-step', { updatedAt: T0, stepReloads: 2 }), load(), later(1)).state;
+      const next = reduceRun(resumed, scanned(S2), later(2)).state;
+      expect(next).toMatchObject({ stepSignature: S2, stepAttempts: { [S1]: 1, [S2]: 1 } });
+      expect(next.stepReloads).toBeUndefined();
+    });
+
+    it(`at most MAX_STEP_RELOADS (${MAX_STEP_RELOADS}) times a step; then each counts, ending at step-retry-limit (L4)`,
+      () => {
+        let state = at('fill-step', { updatedAt: T0 });
+        for (let reload = 1; reload <= MAX_STEP_RELOADS; reload += 1) {
+          state = drive(state, [load(), scanned(S1)], later(reload)).state;
+          expect(state).toMatchObject({ status: 'fill-step', stepAttempts: { [S1]: 1 }, stepReloads: reload });
+        }
+        state = drive(state, [load(), scanned(S1)], later(10)).state;
+        expect(state).toMatchObject({ status: 'fill-step', stepAttempts: { [S1]: 2 }, stepReloads: MAX_STEP_RELOADS });
+        const last = drive(state, [load(), scanned(S1)], later(11));
+        expect(last.state.status).toBe('review');
+        expect(last.effects[1]).toContainEqual({ type: 'show-review', cause: 'step-retry-limit', reason: null });
+      });
+  });
+
+  describe('FX2: an email gate the run fills as a step, scanned again', () => {
+    const GATE = stepSignature({ urlPart: 'login', anchors: ['enterEmailForm'] });
+
+    it('goes on with its attempt (a wall at its sign-in, its document reloaded), MAX_STEP_RELOADS times', () => {
+      let state: RunState = { ...fresh(), status: 'auth-needed', resumeStatus: 'validate', stepSignature: GATE,
+        stepAttempts: { [GATE]: 1 }, updatedAt: T0 };
+      for (let reload = 1; reload <= MAX_STEP_RELOADS; reload += 1) {
+        const resumed = reduceRun(state, load({ formOf: APP, signature: GATE }), later(reload));
+        expect(resumed.state.status).toBe('scan-step');
+        state = reduceRun(resumed.state, scanned(GATE, { wall: true }), later(reload)).state;
+        expect(state).toMatchObject({ status: 'fill-step', stepAttempts: { [GATE]: 1 }, stepReloads: reload });
+        state = { ...state, status: 'auth-needed', resumeStatus: 'validate' };
+      }
+      state = reduceRun(reduceRun(state, load({ formOf: APP }), later(9)).state, scanned(GATE, { wall: true }),
+        later(9)).state;
+      expect(state.stepAttempts[GATE]).toBe(2);
+    });
+
+    it('its first scan is attempt 1 as any step\'s', () => {
+      const { state } = reduceRun({ ...fresh(), status: 'scan-step' }, scanned(GATE, { wall: true }), OFF);
+      expect(state).toMatchObject({ status: 'fill-step', stepAttempts: { [GATE]: 1 } });
+      expect(state.stepReloads).toBeUndefined();
+    });
+  });
+});
+
+describe('2026-12-10 (iCIMS FX7): a step refilled past the page’s stale errors', () => {
+  it('is advanced once more on its second attempt, never past it; any other second attempt is the person’s', () => {
+    const second = at('validate', { lastFill: CLEAN }, MAX_STEP_ATTEMPTS);
+    expect(autoAdvanceVerdict(second, { errors: 0, step: facts() }, ON)).toEqual({ advance: false, refusal: 'attempts' });
+    expect(autoAdvanceVerdict(second, { errors: 0, step: facts({ staleErrors: 2 }) }, ON)).toEqual({ advance: true });
+    const third = at('validate', { lastFill: CLEAN }, MAX_STEP_ATTEMPTS + 1);
+    expect(autoAdvanceVerdict(third, { errors: 0, step: facts({ staleErrors: 2 }) }, ON))
+      .toEqual({ advance: false, refusal: 'attempts' });
+    // Through the reducer: VALIDATED clean, its stale errors left out, presses Next.
+    expect(types(reduceRun(second, validated(0, 0, { staleErrors: 2 }), ON).effects)).toContain('press-next');
+    // Its next document goes to step-retry-limit: nothing more is filled or pressed.
+    expect(reduceRun({ ...second, status: 'scan-step' }, scanned(S1), ON).state.status).toBe('review');
+  });
+});
+
+describe('2026-12-10 (wave 2; the owner\'s D9 and D10, workday FX3): Next pressed again, and a rest read again', () => {
+  /** Where the run may press again: Workday, and a step the autofill engine filled (RunContext.pressAgain). */
+  const AGAIN: RunContext = { ...ON, pressAgain: true };
+  /** S1 filled clean, validated and pressed by the extension once: awaiting its next step. */
+  const pressedOnce = (ctx: RunContext) => drive(fresh(), [{ type: 'DETECTED' }, scanned(S1), filled(), validated(),
+    { type: 'ADVANCED', by: 'extension' }], ctx).state;
+
+  it('counts the extension\'s presses on the step, never the person\'s, and forgets them on another step', () => {
+    const once = pressedOnce(AGAIN);
+    expect(once).toMatchObject({ status: 'wait-transition', stepPresses: 1 });
+    const person = drive(fresh(), [{ type: 'DETECTED' }, scanned(S1), filled(), validated(0, 0, { finality: 'not-final' }),
+      { type: 'NEXT_WITHHELD', reason: 'not-pressable' }], AGAIN).state;
+    expect(person.stepPresses).toBeUndefined();
+    const next = drive(once, [{ type: 'TRANSITIONED', signature: S2 }, scanned(S2)], AGAIN).state;
+    expect(next.stepPresses).toBeUndefined();
+    expect(next.stepSignature).toBe(S2);
+  });
+
+  it('presses Next once more when the step stayed at the cap with no error, then never again (MAX_STEP_PRESSES)', () => {
+    const once = pressedOnce(AGAIN);
+    const timedOut = reduceRun(once, { type: 'TIMED_OUT', signature: S1 }, AGAIN);
+    expect(timedOut.state).toMatchObject({ status: 'validate', lastFill: CLEAN });
+    const again = drive(timedOut.state, [validated()], AGAIN);
+    expect(types(again.effects[0]!)).toContain('press-next');
+    const twice = reduceRun(again.state, { type: 'ADVANCED', by: 'extension' }, AGAIN).state;
+    expect(twice.stepPresses).toBe(MAX_STEP_PRESSES);
+    // The second cap: validated with its lastFill cleared, so nothing is pressed by itself any more.
+    const second = drive(twice, [{ type: 'TIMED_OUT', signature: S1 }, validated()], AGAIN);
+    expect(second.state.lastFill).toBeNull();
+    expect(second.effects.flat().some((effect) => effect.type === 'press-next')).toBe(false);
+    expect(second.state.status).toBe('wait-transition');
+    // An error the step shows is never pressed past: the fix pass or the review decides.
+    const failed = drive(once, [{ type: 'TIMED_OUT', signature: S1 }, validated(1, 0)], AGAIN);
+    expect(failed.effects.flat().some((effect) => effect.type === 'press-next')).toBe(false);
+    expect(failed.state.status).toBe('review');
+  });
+
+  it('keeps today\'s rule where the run may not press again: the step after the cap is the person\'s', () => {
+    const once = pressedOnce(ON);
+    const timedOut = drive(once, [{ type: 'TIMED_OUT', signature: S1 }, validated()], ON);
+    expect(timedOut.state.lastFill).toBeNull();
+    expect(timedOut.effects.flat().some((effect) => effect.type === 'press-next')).toBe(false);
+  });
+
+  it('presses a second attempt once after its errors were fixed, where the run may press again (D9)', () => {
+    const once = pressedOnce(AGAIN);
+    // The page refused the press with errors a fix pass can address: the step's second attempt.
+    const fixed = drive(once, [{ type: 'TIMED_OUT', signature: S1 }, validated(2, 2), filled(), validated()], AGAIN);
+    expect(fixed.state.stepAttempts[S1]).toBe(MAX_STEP_ATTEMPTS);
+    expect(types(fixed.effects.at(-1)!)).toContain('press-next');
+    // Without pressAgain (or never pressed before) the second attempt stays the person's.
+    const second = at('validate', { lastFill: CLEAN }, MAX_STEP_ATTEMPTS);
+    expect(autoAdvanceVerdict(second, { errors: 0, step: facts() }, AGAIN)).toEqual({ advance: false, refusal: 'attempts' });
+    expect(autoAdvanceVerdict({ ...second, stepPresses: 1 }, { errors: 0, step: facts() }, ON))
+      .toEqual({ advance: false, refusal: 'attempts' });
+    expect(autoAdvanceVerdict({ ...second, stepPresses: 1 }, { errors: 0, step: facts() }, AGAIN)).toEqual({ advance: true });
+    expect(autoAdvanceVerdict({ ...second, stepPresses: MAX_STEP_PRESSES }, { errors: 0, step: facts() }, AGAIN))
+      .toEqual({ advance: false, refusal: 'attempts' });
+    // Never more than MAX_STEP_PRESSES presses of one step there, whatever its attempts.
+    expect(autoAdvanceVerdict(at('validate', { lastFill: CLEAN, stepPresses: MAX_STEP_PRESSES }), { errors: 0,
+      step: facts() }, AGAIN)).toEqual({ advance: false, refusal: 'attempts' });
+  });
+
+  it('validates a rest after an auto-advance refusal again at RECHECK, keeping its fill; never the person\'s own Next', () => {
+    // Refused: the page was still busy at the validation (not-settled); the run rests for the person's Next.
+    const rest = drive(fresh(), [{ type: 'DETECTED' }, scanned(S1), filled(), validated(0, 0, { settled: false })], ON).state;
+    expect(rest).toMatchObject({ status: 'wait-transition', lastFill: CLEAN });
+    const recheck = reduceRun(rest, { type: 'RECHECK' }, ON);
+    expect(recheck.state).toMatchObject({ status: 'validate', lastFill: CLEAN });
+    expect(types(recheck.effects)).toContain('validate');
+    expect(types(reduceRun(recheck.state, validated(), ON).effects)).toContain('press-next');
+    // After the person's own Next left the step as it was (lastFill cleared), nothing re-arms it.
+    const theirs = reduceRun({ ...rest, lastFill: null }, { type: 'RECHECK' }, ON);
+    expect(theirs.effects).toEqual([]);
+    // Only a rest takes it.
+    for (const status of RUN_STATUSES.filter((each) => each !== 'wait-transition')) {
+      expect(reduceRun(at(status, { lastFill: CLEAN }), { type: 'RECHECK' }, ON).effects, status).toEqual([]);
+    }
+  });
+
+  it('takes the step\'s counts as its rows read now at RECHECK (wave 2 F3, D10: the person filled the last field)', () => {
+    // A required field the fill left (flagged): the run rests for the person's Next.
+    const rest = drive(fresh(), [{ type: 'DETECTED' }, scanned(S1), filled({ flagged: 1 }), validated()], ON);
+    expect(rest.state).toMatchObject({ status: 'wait-transition', lastFill: { flagged: 1 } });
+    expect(rest.effects.flat().some((effect) => effect.type === 'press-next')).toBe(false);
+    // The person answered it at rest: the counts read now replace the fill's, and the validation presses Next.
+    const recheck = reduceRun(rest.state, { type: 'RECHECK', lastFill: { flagged: 0, blocked: 0, unresolved: 0 } }, ON);
+    expect(recheck.state).toMatchObject({ status: 'validate', lastFill: { flagged: 0, blocked: 0, unresolved: 0 } });
+    expect(types(reduceRun(recheck.state, validated(), ON).effects)).toContain('press-next');
+    // Counts are stored whole; a rest after the person's own Next (lastFill cleared) still takes none.
+    expect(reduceRun(rest.state, { type: 'RECHECK', lastFill: { flagged: 1.7, blocked: -2, unresolved: Number.NaN } },
+      ON).state.lastFill).toEqual({ flagged: 1, blocked: 0, unresolved: 0 });
+    expect(reduceRun({ ...rest.state, lastFill: null }, { type: 'RECHECK', lastFill: CLEAN }, ON).effects).toEqual([]);
+  });
+
+  it('rests on a settled step of unknown finality while its re-reads are not over (wave 2 F3, FX9), then reviews', () => {
+    const RETRY: RunContext = { ...ON, retryUnknown: true };
+    const rest = drive(fresh(), [{ type: 'DETECTED' }, scanned(S1), filled(), validated(0, 0, { finality: 'unknown' })],
+      RETRY);
+    expect(rest.state.status).toBe('wait-transition');
+    expect(rest.effects.flat()).not.toContainEqual({ type: 'notify', notice: 'final-unknown' });
+    expect(rest.effects.flat().some((effect) => effect.type === 'press-next')).toBe(false);
+    // Read again and told now: pressed.
+    expect(types(drive(rest.state, [{ type: 'RECHECK' }, validated()], RETRY).effects.at(-1)!)).toContain('press-next');
+    // Its re-reads over (no retryUnknown): still unknown, the review says so, as before.
+    const over = drive(rest.state, [{ type: 'RECHECK' }, validated(0, 0, { finality: 'unknown' })], ON);
+    expect(over.state.status).toBe('review');
+    expect(over.effects.flat()).toContainEqual({ type: 'notify', notice: 'final-unknown' });
+    // Never with auto-advance off, nor once the fill is gone (the person's own Next).
+    expect(drive(fresh(), [{ type: 'DETECTED' }, scanned(S1), filled(), validated(0, 0, { finality: 'unknown' })],
+      { ...OFF, retryUnknown: true }).state.status).toBe('review');
+    expect(reduceRun(at('validate', { lastFill: null }), validated(0, 0, { finality: 'unknown' }), RETRY).state.status)
+      .toBe('review');
+  });
+
+  it('rests on a step whose finality is unknown while the page is busy, and goes to review once it is quiet', () => {
+    const busy = drive(fresh(), [{ type: 'DETECTED' }, scanned(S1), filled(),
+      validated(0, 0, { finality: 'unknown', settled: false })], ON);
+    expect(busy.state.status).toBe('wait-transition');
+    expect(busy.effects.flat()).not.toContainEqual({ type: 'notify', notice: 'final-unknown' });
+    // Read again once quiet: still unknown, the review says so (as before).
+    const quiet = drive(busy.state, [{ type: 'RECHECK' }, validated(0, 0, { finality: 'unknown' })], ON);
+    expect(quiet.state.status).toBe('review');
+    expect(quiet.effects.flat()).toContainEqual({ type: 'notify', notice: 'final-unknown' });
+    // With auto-advance off the review comes at once, as before.
+    expect(drive(fresh(), [{ type: 'DETECTED' }, scanned(S1), filled(),
+      validated(0, 0, { finality: 'unknown', settled: false })], OFF).state.status).toBe('review');
   });
 });

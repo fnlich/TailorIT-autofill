@@ -50,6 +50,11 @@
  *   "Back to Job Posting", the Sign In, Create Account and Forgot Password switches, and the Reset Password button with
  *   the click_filter drawn over it. The beecatcher (input[data-automation-id=beecatcher][name=website], 1 by 0 px,
  *   "This input is for robots only") is a honeypot the scanner never sees, and Sign-in Auto never types into.
+ * - 2026-12-10 (wave 2; the owner: "sometimes myworkday", the next step not filled by itself after a page turn):
+ *   stepReady (./application.ts) says when the step Workday draws in place is drawn for filling, which the run waits for
+ *   before the engine fills it and at its first scan after a Continue or a reload; quirks.transitionCapMs
+ *   (WORKDAY_TRANSITION_CAP_MS, 45 s) and quirks.pressNextAgain: a step still shown with no error that long after the
+ *   run's Next gets it once more (the owner's D10).
  * Nothing here reads, logs or sends a value.
  */
 import { newScanCache, type ScanCache } from '../../dom/scan-cache';
@@ -59,8 +64,8 @@ import { successSignsOf, type SuccessRule } from '../success';
 import type { AccountErrorKind, Adapter, PagePasswordClass, PagePasswordRules, SignInForm, SignInWall } from '../types';
 import {
   accountErrors, dateFor, descriptionFor, fieldAlerts, isBusy, isFinalStep, labelFirst, labelFor, labelSuffix,
-  neverPressedOnSteps, nextButton, repeatables, requiredFor, sections, stepSignature, submitButton, uploadHeld,
-  uploadHeldNames, uploadState, uploadWidgets, widgetFor, widgetRoots,
+  neverPressedOnSteps, nextButton, repeatables, requiredFor, sections, stepReady, stepSignature, submitButton,
+  uploadHeld, uploadHeldNames, uploadState, uploadWidgets, widgetFor, widgetRoots,
 } from './application';
 import { canonicalApplicationUrl, matchesUrl, parseWorkdayUrl } from './url';
 
@@ -76,6 +81,10 @@ export const WORKDAY_SNAPSHOTS = ['fixtures/workday/workday-posting.html', 'fixt
 export const WORKDAY_FORM_LATE_MS = 30_000;
 /** How long the agent's entry waits for the posting's Apply (drawn 6 to 11 s after the address commits, live). */
 export const WORKDAY_ENTRY_WAIT_MS = 15_000;
+/** 2026-12-10 (the owner's D10: "Workday (and any engine-filled step): if a step is unchanged about 45 s after the
+ *  extension pressed Next and shows no error, press Next once more"): how long a step waits for the next after the
+ *  run's Next (quirks.transitionCapMs; the core's TRANSITION_CAP_MS is 20 s), scaled while the tab is hidden. */
+export const WORKDAY_TRANSITION_CAP_MS = 45_000;
 
 /** An element by its data-automation-id, in `scope`. */
 const byId = <T extends Element = HTMLElement>(scope: ParentNode, id: string) =>
@@ -558,10 +567,15 @@ export const workdayAdapter: Adapter = {
   uploadHeldNames,
   repeatables,
   isBusy,
+  // 2026-12-10 (wave 2, workday FX2): a step is filled once Workday drew it (./application.ts stepReady).
+  stepReady,
   // jr6 B5 (APPLYPLAN D5, BUILD.md §4 E-Workday): verily draws its application's steps at …/apply, which url.ts reads
   // as the posting (fixtures/workday/s2-verily-my-information.html's address): formAtPosting lets this adapter claim
   // the page there (APPLYPLAN F2 builds the runtime's side).
-  quirks: { formLateMs: WORKDAY_FORM_LATE_MS, entryPresses: 2, entryWaitMs: WORKDAY_ENTRY_WAIT_MS, formAtPosting: true },
+  // 2026-12-10 (the owner's D10; wave 2, workday FX3): a step waits WORKDAY_TRANSITION_CAP_MS for the next after the
+  // run's Next, and one that stayed with no error gets Next once more (pressNextAgain), whoever filled it.
+  quirks: { formLateMs: WORKDAY_FORM_LATE_MS, entryPresses: 2, entryWaitMs: WORKDAY_ENTRY_WAIT_MS, formAtPosting: true,
+    transitionCapMs: WORKDAY_TRANSITION_CAP_MS, pressNextAgain: true },
   entryControl,
   // Apply and Apply Manually are never pressed by a run (neverPress): the entry door presses that element alone.
   entryNeverPressed: true,

@@ -84,14 +84,14 @@
       "control": "input#question_8"
     },
     {
-      "label": "Select currency type",
+      "label": "Based on the salary range provided in the job description for this role, what are your salary expectations? - Select currency type",
       "kind": "combobox",
       "required": true,
       "section": "Please answer the following questions:",
       "fillable": true,
       "options": "lazy",
       "control": "input#question_currency_type_8",
-      "note": "The salary's currency react-select, named by its own aria-label (shown in its placeholder)."
+      "note": "The salary's currency react-select, titled by its question's label.qLabel[for=question_8] and its own words '- Select currency type' (labelFor, labelSuffix; 2026-12-09, adp-salary F4), as the autofill engine labels it, so the engine's row links to it."
     },
     {
       "label": "Please explain how your experience and background would make you a good candidate for this position.",

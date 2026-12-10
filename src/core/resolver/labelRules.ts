@@ -394,6 +394,22 @@ const DATE_AVAILABLE = /^(?:the\s+)?date\s+(?:you\s+are\s+)?available(?:\s+to\s+
 const PAY_TOPIC = /\b(?:compensation|salary|salaries|pay|payroll)\s+(?:planning|plans?|strateg(?:y|ies)|benchmark\w*|analysis|analyst|analytics|structures?|philosophy|programs?|committee|management|administration|surveys?|data|consulting|practices|polic(?:y|ies)|reviews?|cycles?|design|tools?|software|systems?|teams?|functions?|benefits|equity|transparency|laws?|regulations?)\b|\b(?:compensation|salary|pay)\s+and\s+benefits\b|\b(?:experience|familiar|familiarity|knowledge|expertise)\s+(?:with|in|of)\s+(?:\w+\s+){0,2}(?:compensation|salary|salaries|payroll)\b/;
 /** Current, previous or historical pay, the time word qualifying the pay itself. */
 const PAST_PAY = /\b(?:current|currently|previous|prior|last|present|most\s+recent|existing|former)\s+(?:\w+\s+){0,2}?(?:salary|salaries|compensation|pay|wages?|remuneration|ctc|earnings|income|base)\b|\b(?:salary|pay|compensation)\s+history\b|\bhow\s+much\s+(?:do|did)\s+you\s+(?:currently\s+)?(?:make|earn)\b/;
+/** 2026-12-09 (D13: "Current-salary questions stay unanswered unless they actually ask for the expectation"): current
+ *  pay as the premise of a question ("Given your current salary, …", "How much above your current salary …"), not what
+ *  it asks. */
+const CURRENT_PAY_PREMISE = /\b(?:given|based\s+on|considering|in\s+light\s+of|taking\s+into\s+account|compared\s+(?:to|with)|relative\s+to|beyond|above|over)\s+(?:(?:your|the|my)\s+)?(?:current|currently|previous|prior|last|present|most\s+recent|existing|former)\s+(?:\w+\s+){0,2}?(?:salary|salaries|compensation|pay|wages?|remuneration|ctc|earnings|income|base)\b/g;
+/** D13: what an expectation is asked with ("salary expectations", "expected", "desired", "looking for"). */
+const PAY_EXPECTED = /\b(?:expect\w*|desired?|target|requested|requirements?|looking\s+for|seeking)\b/;
+
+/** Whether normalized text asks for current, previous or historical pay (PAST_PAY), the person's to give. D13: never a
+ *  question that asks for the expectation with current pay only as its premise ("Given your current salary, what are
+ *  your salary expectations?"): that is the expected pay. One that asks both ("current and expected salary") stays
+ *  theirs. */
+function asksPastPay(text: string): boolean {
+  if (!PAST_PAY.test(text)) return false;
+  const rest = text.replace(CURRENT_PAY_PREMISE, ' ');
+  return rest === text || PAST_PAY.test(rest) || !PAY_EXPECTED.test(rest);
+}
 /** Expected-pay wordings §8.3's rule misses. An hourly or day rate is not among them: the value is a yearly figure. */
 const PAY_EXPECTATION = /\bpay\s+range\b|\bbase\s+pay\b|\b(?:desired|expected|target|requested)\s+(?:(?:annual|yearly|base|total)\s+)*(?:pay|compensation|salary)\b|\btotal\s+compensation\b/;
 /** jr7 RULES-7 (ADP7-8, ADP's "What is the minimum hourly rate you would consider for this position?", snapshot7 adp1):
@@ -592,9 +608,14 @@ export function namesBindingWaiver(text: string): boolean {
 /** An ask to take something on now: "Do you agree to", "Will you sign", "Are you willing to", "I agree to", "Do you
  *  waive". */
 const AGREE_ASK = /\b(?:do|will|would|can)\s+you\s+(?:\w+\s+){0,2}?(?:agree|accept|consent|waive|sign|submit|abide|comply|relinquish|assign|forfeit|release)\b|\bare\s+you\s+willing\b|\bi\s+(?:(?:hereby|also|further|expressly|fully|do)\s+)*(?:agree|accept|consent|waive|acknowledge)\b/;
+/** 2026-12-09 (D12: '"Have you at any time signed a non-compete …" is a fact question, not a waiver'; Infor's
+ *  Pinpoint form): the time a question of fact may name between its "have you" and its verb ("ever", "at any time",
+ *  "previously", "in the past"), up to two of them ("ever previously"). */
+const ANY_TIME_BEFORE = String.raw`(?:(?:ever|previously|at\s+any\s+(?:time|point)|in\s+the\s+past)\s+){0,2}`;
 /** A question of fact about a commitment: whether one binds the person now, or did ("Are you subject to a
- *  non-competition agreement", "Have you signed", "Are you bound by", "Do you have"). Its Yes would state a fact. */
-const COMMITMENT_FACT = /\b(?:are|were)\s+you\s+(?:currently\s+|now\s+|still\s+)?(?:subject|bound|party|a\s+party|under)\b|\bhave\s+you\s+(?:ever\s+)?(?:signed|entered|agreed|been)\b|\bdo\s+you\s+(?:currently\s+)?have\b/;
+ *  non-competition agreement", "Have you signed", "Have you at any time signed", "Are you bound by", "Do you have").
+ *  Its Yes would state a fact. */
+const COMMITMENT_FACT = new RegExp(String.raw`\b(?:are|were)\s+you\s+(?:currently\s+|now\s+|still\s+)?(?:subject|bound|party|a\s+party|under)\b|\bhave\s+you\s+${ANY_TIME_BEFORE}(?:signed|entered|agreed|been)\b|\bdo\s+you\s+(?:currently\s+)?have\b`);
 
 /** The v4 review (security M2): an ask whose object is a "that"-clause ("I acknowledge that I am not bound by …", "Do
  *  you agree that you are not currently subject to …"): it asks the person to say something is so, not to take
@@ -736,7 +757,10 @@ const CHECK_CONSENT = /\bare\s+you\s+(?:ok|okay|comfortable|fine|happy|willing|a
 // prevent or limit your ability to do this role at Genworth?", fixtures jr6-gnw-application-questions): an agreement in
 // place with an employer that would prevent, limit or restrict the role.
 const RESTRICTIVE_TOPIC = /\bnon\s?compet\w*|\bnoncompet\w*|\bnon\s?solicit\w*|\bnonsolicit\w*|\brestrictive\s+covenants?\b|\bsubject\s+to\s+(?:any|an?)\s+(?:\w+\s+){0,2}?agreements?\b(?:\s+\w+){0,8}?\s+(?:restrict|preclude|prevent|limit|prohibit)\w*|\bagreements?\s+in\s+place\s+with\s+(?:an?\s+|any\s+|your\s+)?(?:current|former|previous|prior|past)\b(?:\s+\w+){0,4}?\s+employers?\b(?:\s+\w+){0,8}?\s+(?:prevent|limit|restrict|preclude|prohibit)\w*/;
-const RESTRICTIVE_FACT = /^(?:(?:are|were)\s+you\s+(?:currently\s+|now\s+|still\s+)?(?:subject|bound|party|a\s+party|under)\b|(?:have|did)\s+you\s+(?:ever\s+)?(?:signed|entered|agreed)\b|do\s+you\s+(?:currently\s+)?have\b)/;
+// 2026-12-09 (D12, Infor's Pinpoint "Have you at any time signed a non-compete, non-solicitation, confidential
+// information or similar agreement with any previous employer?"): or at any time, previously or in the past
+// (ANY_TIME_BEFORE): a fact the person's own answer states, never the binding waiver an ask to sign one is.
+const RESTRICTIVE_FACT = new RegExp(String.raw`^(?:(?:are|were)\s+you\s+(?:currently\s+|now\s+|still\s+)?(?:subject|bound|party|a\s+party|under)\b|(?:have|did)\s+you\s+${ANY_TIME_BEFORE}(?:signed|entered|agreed)\b|do\s+you\s+(?:currently\s+)?have\b)`);
 /** U.S. military or government service asked as one question (s2-onestream-related-open question_8152429009 "Are you
  *  currently or have you within the last five years served in the U.S. armed forces or been employed by any U.S.
  *  federal, state, and local government?"): a federal, state or local government, or the armed forces beside one.
@@ -753,7 +777,10 @@ const GOVERNMENT_TRADE = /\b(?:government|federal|state|public\s+sector)\s+(?:\w
 // employee (…)?", Parsons' "Are you a relative … of a Parsons employee?"): a familial or personal relationship with an
 // employee, a relative of one. A close friend, a customer, a subcontractor or a vendor stays unclassified (owner Q14):
 // label.relatives' `unless`.
-const RELATIVES = /\brelated\s+to\s+(?:anyone|anybody|someone|any\s+(?:one|employee|person|current\s+employee)|an?\s+(?:current\s+)?employee)\b|\b(?:any\s+)?(?:relatives?|family\s+members?)\s+(?:who\s+(?:currently\s+)?(?:work|works|is\s+employed|are\s+employed)|(?:currently\s+)?(?:working|employed))\b|\b(?:familial|family|personal)\s+(?:(?:or|and)\s+(?:familial|family|personal)\s+)?relationships?\s+with\s+(?:any\s+|an?\s+)?(?:current\s+)?(?:\w+\s+){0,3}?employees?\b|\brelatives?\s+of\s+(?:an?\s+|any\s+)?(?:current\s+)?(?:\w+\s+){0,3}?employees?\b/;
+// 2026-12-09 (D12: '"relatives who are currently employed by X" is recognised'; Infor's Pinpoint "Do you have relatives
+// who are currently employed by Infor or a Koch affiliated company …?"): relatives who are (currently, presently, now)
+// employed or working, the verb after its time word too.
+const RELATIVES = /\brelated\s+to\s+(?:anyone|anybody|someone|any\s+(?:one|employee|person|current\s+employee)|an?\s+(?:current\s+)?employee)\b|\b(?:any\s+)?(?:relatives?|family\s+members?)\s+(?:who\s+(?:(?:are|is)\s+)?(?:currently\s+|presently\s+|now\s+)?(?:work|works|working|employed|(?:is|are)\s+employed)|(?:currently\s+)?(?:working|employed))\b|\b(?:familial|family|personal)\s+(?:(?:or|and)\s+(?:familial|family|personal)\s+)?relationships?\s+with\s+(?:any\s+|an?\s+)?(?:current\s+)?(?:\w+\s+){0,3}?employees?\b|\brelatives?\s+of\s+(?:an?\s+|any\s+)?(?:current\s+)?(?:\w+\s+){0,3}?employees?\b/;
 /** jr6 RULES (WD-15): a relationship the profile's relatives never answer: a close friend's, or one with a customer, a
  *  subcontractor, a vendor or a supplier (owner Q14). */
 const RELATIVES_NOT = /\bclose\s+friends?\b|\b(?:customers?|subcontractors?|vendors?|suppliers?|clients?)\b/;
@@ -896,6 +923,12 @@ const POSTAL_NOT = new RegExp(String.raw`${YES_NO_QUESTION.source}|\b(?:at|for|w
  *  acknowledge or certify, or typed as a signature. A bare "Please type your full name." stays a name box (ADP's
  *  e-signature is one only by its "electronic signature" suffix: adapters/adp adp-4). */
 const TYPED_NAME_SIGNATURE = /\btyping\s+(?:in\s+)?your\s+(?:full\s+)?(?:legal\s+)?name\b|\btype\s+(?:in\s+)?your\s+(?:full\s+)?(?:legal\s+)?name\s+(?:to\s+(?:confirm|sign|acknowledge|certify|attest|agree)|as\s+(?:your\s+)?(?:electronic\s+)?signature|below\s+to\s+(?:confirm|sign|acknowledge|certify|attest|agree))\b|\bfull\s+(?:legal\s+)?name\s+to\s+(?:confirm|sign)\b/;
+/** 2026-12-09 (D5, the adp-esign study's FX6: ADP's "Yes, I agree to sign electronically."): wording that signs
+ *  electronically, as normalizeLabel writes it ("sign electronically", "electronically signed", "e sign",
+ *  "esignature"); "electronic signature" is the signature rule's own word already. */
+const E_SIGN = /\bsign(?:ed|ing|s)?\s+(?:(?:this|the|my|it|documents?|forms?|attestation|application)\s+){0,2}electronically\b|\belectronically\s+sign\w*|\be\s?sign(?:ed|ing|s|ature|atures)?\b|\besignatures?\b/;
+/** D5: on a box of text, e-sign wording asks for the signature itself (a box or a radio is consentEntries'). */
+const TYPED_OR_E_SIGNATURE = new RegExp(`${TYPED_NAME_SIGNATURE.source}|${E_SIGN.source}`);
 /** UKGR-16: the single-choice kinds a bare "Referral" is the source on. */
 const CHOICE_KINDS: ReadonlySet<FieldKind> = new Set<FieldKind>(['select', 'radio', 'combobox']);
 /** UKGR-18: a signature's prompt with the name it shows, to its end ("please type your full name to confirm <name>"). */
@@ -1074,9 +1107,10 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   'label.years': { only: TOTAL_YEARS,
     otherwise: { id: 'label.skill-years', category: 'screening.other', strength: 'normal' } },
   // jr7 RULES-7 (ADP7-8): or an hourly or daily rate asked so (PAY_RATE_EXPECTATION).
+  // 2026-12-09 (D13): current pay as an expectation's premise is no current pay asked (asksPastPay).
   'label.salary': { also: new RegExp(`${PAY_EXPECTATION.source}|${PAY_RATE_EXPECTATION.source}`), unless: PAY_TOPIC,
-    category: (c) => (PAST_PAY.test(c.label) ? 'unknown' : 'salary.expected'),
-    needsUser: (c) => (PAST_PAY.test(c.label) ? 'current-pay' : null) },
+    category: (c) => (asksPastPay(c.label) ? 'unknown' : 'salary.expected'),
+    needsUser: (c) => (asksPastPay(c.label) ? 'current-pay' : null) },
   // jr6 RULES R3 (ADP-8, WD-27): "how soon can you start", "when could you start" (START_WHEN).
   // jr7 RULES-7 R2 (RBP7-15): "Date Available" (DATE_AVAILABLE).
   'label.availability': { also: new RegExp(`${START_WHEN.source}|${DATE_AVAILABLE.source}`),
@@ -1128,7 +1162,10 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // jr7 RULES-7 R2 (RBP7-07, Rippling's attestation help "… acknowledge this by typing your full name in the text field",
   // snapshot7 rippling1; UKGR-18, UKG Ready's "Please type your full name to confirm: …", "Full name to confirm" by the
   // label contract of FIX7PLAN §3.3, snapshot7 secure7.saashr): a typed name asked for, a signature.
-  'label.consent-signature': { also: TYPED_NAME_SIGNATURE },
+  // 2026-12-09 (D5, adp-esign FX6): on any kind but a box or a radio, e-sign wording too ("Sign electronically",
+  // "E-Sign here"): a box's or a radio's is read beside its clause (consentEntries).
+  'label.consent-signature': { also: TYPED_NAME_SIGNATURE,
+    alsoFor: (kind) => (kind === 'checkbox' || kind === 'radio' ? TYPED_NAME_SIGNATURE : TYPED_OR_E_SIGNATURE) },
   // jr7 RULES-7 (DF7-V3, Dayforce's Submit step "I agree to the Candidate Acknowledgement", fixtures/dayforce/
   // submit-challenge; Jobright's agreeCheckbox rule treats it as the application's required terms: cited): the
   // application's terms, decided by the Consents mode.
@@ -1533,6 +1570,7 @@ const STOPPING_CLASSES: readonly PolicyClass[] = ['legal', 'eeo', 'sensitive', '
 
 const SPECIFIC_CONSENT_RULES = CONSENT_RULES.filter((rule) => rule.id !== 'label.consent-generic');
 const GENERIC_CONSENT_RULE = ruleById('label.consent-generic');
+const SIGNATURE_RULE = ruleById('label.consent-signature');
 const AI_CONSENT_RULE = ruleById('label.consent-ai');
 const CRIMINAL_RULE = ruleById('label.criminal');
 
@@ -1584,10 +1622,13 @@ const KIND_SPANS: readonly RegExp[] = SPECIFIC_CONSENT_RULES.flatMap((rule) => [
   .filter((re): re is RegExp => re !== undefined)
   .map((re) => new RegExp(String.raw`\S*(?:${re.source})\S*`, 'g')));
 
-/** The objects a consent clause joins (the review, CORE-1): its words with every specific kind's span marked, cut at
- *  the coordinators that join a further object. */
-function clauseObjects(clause: string): string[][] {
-  const marked = KIND_SPANS.reduce((text, re) => text.replace(re, KIND_MARK), clause);
+/** 2026-12-09 (D5): e-sign wording's span, marked as a kind's on a box of text (consentEntries). */
+const E_SIGN_SPAN = new RegExp(String.raw`\S*(?:${E_SIGN.source})\S*`, 'g');
+
+/** The objects a consent clause joins (the review, CORE-1): its words with every specific kind's span marked (`spans`),
+ *  cut at the coordinators that join a further object. */
+function clauseObjects(clause: string, spans: readonly RegExp[] = KIND_SPANS): string[][] {
+  const marked = spans.reduce((text, re) => text.replace(re, KIND_MARK), clause);
   const words = marked.split(' ').filter((word) => word !== '');
   const objects: string[][] = [[]];
   for (let at = 0; at < words.length;) {
@@ -1607,8 +1648,8 @@ function clauseObjects(clause: string): string[][] {
 }
 
 /** Whether a consent clause holds an object no specific kind names: one with a word of its own and no kind's span. */
-const namesUnrecognisedObject = (clause: string) => clauseObjects(clause).some((object) => !object.includes(KIND_MARK)
-  && object.some((word) => !NO_OBJECT.has(word)));
+const namesUnrecognisedObject = (clause: string, spans: readonly RegExp[] = KIND_SPANS) => clauseObjects(clause, spans)
+  .some((object) => !object.includes(KIND_MARK) && object.some((word) => !NO_OBJECT.has(word)));
 
 interface ConsentEntry {
   rule: LabelRule;
@@ -1631,12 +1672,21 @@ function consentEntries(text: string, kind?: FieldKind): ConsentEntry[] {
   for (const rule of SPECIFIC_CONSENT_RULES) {
     if (refinedMatch(rule, text, undefined, kind) === 'match') add(rule, rule.category as FieldCategory);
   }
+  // 2026-12-09 (D5, adp-esign FX6: ADP's "Yes, I agree to sign electronically."): wording that signs electronically
+  // names a signature too. On a box or a radio (or a choice, `kind` unknown) it is what the person agrees to: its words
+  // stay the clause's own, so the agreement keeps the strictest kind it reads as (unrecognised consent, ticked where
+  // the form requires it, as before) with the signature beside it; on a box of text it is the signature itself, its
+  // span marked as the signature rule's own words are.
+  const eSign = E_SIGN.test(text);
+  if (eSign) add(SIGNATURE_RULE, 'consent.signature');
+  const spans = eSign && kind !== undefined && kind !== 'checkbox' && kind !== 'radio' ? [...KIND_SPANS, E_SIGN_SPAN]
+    : KIND_SPANS;
   // Wording that names AI is an AI attestation (below), the strictest kind, which nothing ticks: its own negation is
   // no opt-out, and nothing it joins can make it stricter.
   const namesAi = AI_NAMED.test(text);
   const clauses = consentClauses(text).map((clause) => (clause.startsWith('i ') ? clause : `i ${clause}`));
   const read = namesAi ? [] : clauses.length > 0 ? clauses : entries.length > 0 ? [text] : [];
-  if (read.some(namesUnrecognisedObject)
+  if (read.some((clause) => namesUnrecognisedObject(clause, spans))
     || (entries.length > 0 && !namesAi && (BINDING_COMMITMENT.test(text) || OPT_OUT.test(text)))
     || (entries.length === 0 && refinedMatch(GENERIC_CONSENT_RULE, text) === 'match')) {
     add(GENERIC_CONSENT_RULE, 'consent.other');

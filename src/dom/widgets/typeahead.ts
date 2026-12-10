@@ -90,7 +90,7 @@ import type { ReasonCode } from '../../core/types/fill';
 import { fireChange, fireInput, fireLeave, setValue, windowOf } from '../fillers/events';
 import { isDisabled, isReadOnly } from '../kinds';
 import { sameOptionLabel } from '../fillers/verify';
-import { SEARCH_FIELD_BUDGET_MS, TYPEAHEAD_QUERY_CAP_MS } from '../thresholds';
+import { capFor, SEARCH_FIELD_BUDGET_MS, TYPEAHEAD_QUERY_CAP_MS } from '../thresholds';
 import { monotonicNow } from '../time';
 import type { FieldTarget, WidgetOptionRead } from '../types';
 import { isUserVisible } from '../visibility';
@@ -246,7 +246,8 @@ function keepsListOpen(widget: NonNullable<FieldTarget['widget']>, before: strin
 }
 
 /** Searches a remote typeahead with the planner's queries (see the header); `budgetMs` is the time after which no
- *  further query is typed (SEARCH_FIELD_BUDGET_MS). */
+ *  further query is typed (SEARCH_FIELD_BUDGET_MS; 2026-12-09, D2: longer while the document is hidden, capFor, as each
+ *  query's wait is, so a hidden search types as many queries). */
 export async function searchTypeahead(target: FieldTarget, queries: readonly string[], ctx: WidgetContext,
   hooks: TypeaheadHooks, budgetMs: number = SEARCH_FIELD_BUDGET_MS, options: SearchOptions = {}):
   Promise<TypeaheadResult> {
@@ -335,7 +336,7 @@ export async function searchTypeahead(target: FieldTarget, queries: readonly str
   for (const [at, query] of queries.slice(0, MAX_SEARCH_QUERIES).entries()) {
     if (ctx.signal?.aborted) return ended();
     // v4 (drop): the field's time budget, checked before each query after the first.
-    if (at > 0 && monotonicNow() - started >= budgetMs) break;
+    if (at > 0 && monotonicNow() - started >= capFor(budgetMs, input.ownerDocument)) break;
     // jr6 ENGINE E1 (FIXPLAN §6.2 item 3, SR-2): a query shorter than the page's own minimum is never typed
     // (WidgetDecl.minQueryLength: SmartRecruiters' minquerylength); the next one is tried.
     const minimum = current.widget?.minQueryLength;

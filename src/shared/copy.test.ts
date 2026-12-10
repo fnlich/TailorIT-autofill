@@ -16,7 +16,7 @@ import { V391_COPY } from '../ui/options/copy-v391'; // v3.9.1 (TailorIT's v391 
 import { CAPTURE_COPY, COPY, PAGE_COPY } from './copy';
 import { QUEUE_SUBMIT_PLATFORMS, RECORDED_SUBMIT_PLATFORMS } from './queue-submit';
 import { NOTICE_CODES } from './report';
-import { DISCLOSURE_VERSION } from './stored';
+import { DISCLOSURE_FEATURES, DISCLOSURE_VERSION, disclosureCovers } from './stored';
 
 /** A sentence a person reads: it starts with a capital or a quote, ends with a full stop, and is not a placeholder. */
 const SENTENCE = /^["A-Z(].*[.]$/s;
@@ -41,6 +41,7 @@ const DISCLOSURE_HASHES: readonly { version: number; sha256: string }[] = [
   { version: 17, sha256: '574ae5cf21149300f2ed23f424fb138d100c917c1ebe667f540abf2ca14934b6' }, // v3.0 X1-EXT (API 9)
   { version: 18, sha256: 'e4fb9eea14177cbdf3c8297a87ef37080343f1f2a67636d7b6e89e50732e47f8' }, // v3.9.1 (TailorIT's v391 AUTO: the automatic job adds)
   { version: 19, sha256: 'e44f8690268661301bc4280611b7c05a1c3421f47a7c3c567aeac974f632cc24' }, // v392 FIX-EXT2 (DX2: the posting a careers page shows from its job board)
+  { version: 20, sha256: 'a2b5878369294d176416e4ff68abb16d574bb3096f672cfefaea45082eb5974a' }, // 2026-12-09 (the owner's D1b: what a pay question gives TailorIT's AI)
 ];
 
 /** The disclosure's words as DISCLOSURE_HASHES pins them: the paragraphs every page shows (v3.0 X1-EXT: copy.ts's with
@@ -49,6 +50,31 @@ function disclosureHash(): string {
   const { consentLine } = COPY.options.connection;
   return createHash('sha256').update(JSON.stringify([...DISCLOSURE_PARAGRAPHS, consentLine])).digest('hex');
 }
+
+/** 2026-12-09 (the owner's D1b): version 20's pay sentences, each beside the words of 19 it took the place of (its
+ *  third paragraph's aside, its fourth's list, its two new sentences, its never-list). */
+const PAY_SENTENCES_V20 = "A question about the pay you expect gets its figure from your TailorIT's AI, which is given your "
+  + 'target pay range from your profile (its minimum, maximum, period and currency), your years of experience from '
+  + "your work history and your job level, the job's posted pay range and the years of experience it asks for where "
+  + "they are known, and whether Keep within the job's posted salary range is on in its settings; the extension then "
+  + 'keeps the figure within the posted range when that is on and the job posts one, else within your target range. '
+  + 'Without the AI (under Profile only for AI answers, with answering the questions your profile does not turned '
+  + 'off, on a posting that says AI is not allowed unless you choose otherwise, or until you choose I understand on '
+  + 'this notice) it answers your minimum, kept within the same range; a question about your current or past pay is '
+  + 'left empty unless it asks what you expect. ';
+const V20_SWAPS: ReadonlyArray<readonly [string, string]> = [
+  [" (for a question about the pay you expect, its AI works from your profile's target pay range instead, as said "
+    + 'below)', ''],
+  ['a non-compete or relatives that your profile does not answer',
+    'a non-compete, relatives or pay that your profile does not answer'],
+  [PAY_SENTENCES_V20, ''],
+  ['essential functions and consent answers never go to the AI, nor does any pay answer but what is said above.',
+    'essential functions, pay and consent answers never go to the AI.'],
+];
+
+/** The paragraphs as version 19 read them: version 20's pay sentences put back as they were. */
+const asV19 = (paragraphs: readonly string[]) => paragraphs.map((paragraph) => V20_SWAPS.reduce((text, [now, was]) =>
+  text.replace(now, was), paragraph));
 
 /** Every string a COPY tree holds (a function's own source too, for the words it builds). */
 function stringsOf(value: unknown): string[] {
@@ -89,9 +115,12 @@ describe('the copy', () => {
       + "answers. To allow it, connect the extension again from TailorIT's Settings › Autofill with that box ticked.");
     expect(COPY.reasons['resume-format-unsupported']).toBe('Your resume is an old Word file. Choose a PDF resume in TailorIT.');
     // The plan's sentence, as the owner's decision of 2026-11-01 left it: the answers never go, and since then the
-    // legal, pay and attention-check questions the profile does not answer may (docs/SPEC-AMENDMENTS.md §11).
-    expect(COPY.options.ai.never).toBe('Your EEO, authorization, sponsorship, criminal record and pay answers never go to '
-      + 'the AI. Self-identification and consent questions are never sent to it.');
+    // legal, pay and attention-check questions the profile does not answer may (docs/SPEC-AMENDMENTS.md §11). 2026-12-09
+    // (the owner's D1b: the notice "changes to say what is sent now"): for a pay question the AI gets the target range
+    // and experience.
+    expect(COPY.options.ai.never).toBe('Your EEO, authorization, sponsorship and criminal record answers never go to the '
+      + 'AI; for a pay question it gets your target pay range and experience. Self-identification and consent questions '
+      + 'are never sent to it.');
     expect([COPY.policyFillAnyway, COPY.policyCancel]).toEqual(['Fill anyway', 'Cancel']);
     // Phase 6: the page's card and the panel's say the same line when only TailorIT's saved copy held the statement.
     expect(COPY.policyFromStoredCopy).toBe(COPY.notices['policy-stored-copy']);
@@ -229,6 +258,9 @@ describe('the copy', () => {
       'main.signUp': COPY.mainView.signUpHelp, 'main.entry': COPY.mainView.entryHelp,
       'unsupported.reload': COPY.panel.unsupported.reloadIntro, 'unsupported.reloadSite': COPY.panel.unsupported.reloadSiteIntro,
       'disclosureChanged.held': COPY.panel.disclosureChanged.held,
+      // 2026-12-09 (the owner's D1, D1b and D8)
+      'disclosureChanged.heldPay': COPY.panel.disclosureChanged.heldPay,
+      'ai.withinPostedRange': COPY.options.ai.withinPostedRangeHelp, 'options.auto': COPY.options.auto.help,
       'job.matchTip': COPY.job.matchTip(12, 20),
       'tailor.resume': COPY.tailor.help.resume, 'tailor.coverLetter': COPY.tailor.help.coverLetter,
       'documents.help': COPY.documents.help, 'documents.ask': COPY.documents.askBeforeUploadEditHelp,
@@ -265,12 +297,46 @@ describe('the copy', () => {
       + "career sites on), it sends that posting's address on its board in the same way, as soon as the page shows it, "
       + "never the careers page's own.";
     expect(V391_COPY.disclosure.split(clause)).toHaveLength(2);
-    const v18 = DISCLOSURE_PARAGRAPHS.map((paragraph) => (paragraph === V391_COPY.disclosure ? paragraph.replace(clause, '.')
-      : paragraph));
+    // 2026-12-09: from 19's words (asV19: version 20 rewrote its pay sentences, never this line).
+    const v18 = asV19(DISCLOSURE_PARAGRAPHS).map((paragraph) => (paragraph === V391_COPY.disclosure
+      ? paragraph.replace(clause, '.') : paragraph));
     const { consentLine } = COPY.options.connection;
     expect(createHash('sha256').update(JSON.stringify([...v18, consentLine])).digest('hex'))
       .toBe(DISCLOSURE_HASHES.find((row) => row.version === 18)!.sha256);
-    expect(DISCLOSURE_HASHES.at(-1)!.version).toBe(19);
+    expect(DISCLOSURE_HASHES.find((row) => row.version === 19)).toBeDefined();
+  });
+
+  // 2026-12-09 (the owner's D1 and D1b: "TailorIT's published notice says pay answers never go to the AI. It changes to
+  // say what is sent now"): version 20 is 19 with its pay sentences rewritten, every other word of 19 kept: put 19's
+  // words back and the paragraphs hash to 19's row again. The new words name what a question about the pay the person
+  // expects gives TailorIT's AI (the target range, experience and job level, the posting's pay and required years, the
+  // setting), the range the extension keeps the figure in, and the answer without the AI; current pay stays empty.
+  it('keeps every word of disclosure 19 in 20 but its pay sentences, which say what a pay question gives the AI', () => {
+    // Each of V20_SWAPS' version 20 words stands once in the notice.
+    const notice = DISCLOSURE_PARAGRAPHS.join('\n');
+    for (const [now] of V20_SWAPS) expect(notice.split(now), now.slice(0, 60)).toHaveLength(2);
+    expect(notice).toContain(PAY_SENTENCES_V20.trim());
+    const { consentLine } = COPY.options.connection;
+    expect(createHash('sha256').update(JSON.stringify([...asV19(DISCLOSURE_PARAGRAPHS), consentLine])).digest('hex'))
+      .toBe(DISCLOSURE_HASHES.find((row) => row.version === 19)!.sha256);
+    // The summary says it too, and no line says pay answers never go.
+    const { summary } = COPY.options.connection;
+    expect(summary).toContain("For a pay question, its AI also gets your target pay range, your experience and the job's "
+      + 'posted pay.');
+    expect(summary.join(' ')).not.toMatch(/\bpay and consent answers never go\b/);
+    expect(DISCLOSURE_HASHES.at(-1)!.version).toBe(20);
+  });
+
+  // 2026-12-09 (the owner's D1b: "DISCLOSURE_VERSION becomes 20, gated per feature: Submit and Sign-in holds keep
+  // needing only v19 (a notice change about pay must not switch Auto off); pay goes to the AI only once v20 is
+  // accepted"). Undo proof: gate everything on DISCLOSURE_VERSION again and 19 no longer covers the base.
+  it('gates each feature on the notice version that first told it: 19 for every feature but pay to the AI, 20 for it', () => {
+    expect(DISCLOSURE_FEATURES).toEqual({ base: 19, payToAi: 20 });
+    expect(Object.values(DISCLOSURE_FEATURES).every((version) => version <= DISCLOSURE_VERSION)).toBe(true);
+    expect([disclosureCovers(1, 'base'), disclosureCovers(18, 'base'), disclosureCovers(19, 'base'),
+      disclosureCovers(20, 'base')]).toEqual([false, false, true, true]);
+    expect([disclosureCovers(18, 'payToAi'), disclosureCovers(19, 'payToAi'), disclosureCovers(20, 'payToAi'),
+      disclosureCovers(21, 'payToAi')]).toEqual([false, false, true, true]);
   });
 
   // v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX1; the ext review's HIGH-1): the set-up view's one visible consent line

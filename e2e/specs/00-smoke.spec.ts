@@ -72,8 +72,13 @@ test.describe('smoke', () => {
       const page = await extContext.newPage();
       await page.goto(url);
       const origin = new URL(url).origin;
+      // 2026-12-10 (FIX-1; wave 2 F1's iCIMS FX10, the owner's "iCIMS not running automatically"): iCIMS's adapter says
+      // its gate or step may be drawn late (quirks.formLateMs 8 s: a frame its wrapper has not sized yet, a modal over
+      // it), and while that wait runs only it may claim the page; the smoke form, which the generic adapter reads, is
+      // claimed once the wait is over. So the poll waits past it.
       await expect
-        .poll(async () => (await frames(worker)).some((frame) => frame.origin === origin && frame.isTop && frame.hasForm), { message: url })
+        .poll(async () => (await frames(worker)).some((frame) => frame.origin === origin && frame.isTop && frame.hasForm),
+          { message: url, timeout: 15_000 })
         .toBe(true);
       await page.close();
     }

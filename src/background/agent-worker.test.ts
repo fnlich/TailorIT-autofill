@@ -16,12 +16,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { applicationOf } from '../adapters';
+import type { RunState } from '../core/types/run';
 import { DEFAULT_SETTINGS } from '../core/types/settings';
 import type { WorkerPlatform } from '../platform/types';
 import { AGENT_RUN_KEY } from './agent';
 import {
-  contentSender, frameReport, pageSender, saveSignup, sentToFrames, SIGNUP_EMAIL, SIGNUP_PASSWORD, startTestWorker,
-  tokenRecord, typeOfSent, type TestWorker,
+  contentSender, frameReport, pageSender, runState, saveSignup, sentToFrames, SIGNUP_EMAIL, SIGNUP_PASSWORD,
+  startTestWorker, tokenRecord, typeOfSent, type TestWorker,
 } from './worker.testkit';
 
 const OPTIONS = pageSender('options.html');
@@ -300,6 +301,43 @@ describe('Run auto-apply in the worker (v3 Phase 5)', () => {
     await worker.deliver({ v: 1, type: 'auth/disconnect' }, OPTIONS);
     await vi.waitFor(async () => expect(await worker.deliver({ v: 1, type: 'agent/status' }, OPTIONS))
       .toMatchObject({ data: { on: false, confirmed: false } }));
+  });
+
+  // 2026-12-10 (FIX-1, the privacy review's finding 2; PRIVACY.md: "never Run auto-apply's job, whose window's settings
+  // never reach a tab of the person's"): D4's carry (runstate/get `adopt`) never crosses the agent's boundary.
+  it('never carries a paused run into the agent’s tab, nor out of it into a tab of the person’s', async () => {
+    const { worker } = await withAgent();
+    worker.fakes.frameAnswers = () => ({ ok: true, data: {} });
+    const key = applicationOf(new URL(GREENHOUSE))!.applicationKey;
+    const paused = runState({ applicationKey: key as RunState['applicationKey'], platform: 'greenhouse',
+      status: 'auth-needed' });
+    const person = (id: number) => contentSender({ url: GREENHOUSE, tab: { id, url: GREENHOUSE }, documentId: `doc-${id}` });
+    const agentFrame = contentSender({ url: GREENHOUSE, tab: { id: AGENT_TAB, url: GREENHOUSE }, documentId: 'doc-a' });
+    const adopt = (sender: ReturnType<typeof contentSender>) =>
+      worker.deliver({ v: 1, type: 'runstate/get', applicationKey: key, adopt: true }, sender);
+    const opened = async (tabId: number) => {
+      worker.clock.now += 1;
+      await fakeBrowser.tabs.onCreated.trigger({ id: tabId } as never);
+      await vi.waitFor(async () => expect(await fakeBrowser.storage.session.get(`opened:${tabId}`))
+        .toEqual({ [`opened:${tabId}`]: worker.clock.now }));
+    };
+    // The person's tab rests at a sign-in wall; then the agent takes the same job in its own window.
+    expect(await worker.deliver({ v: 1, type: 'runstate/put', runState: paused }, person(9))).toMatchObject({ ok: true });
+    await worker.deliver({ v: 1, type: 'agent/set', on: true, confirmed: true }, OPTIONS);
+    worker.timers.advance(1);
+    await vi.waitFor(async () => expect(await fakeBrowser.storage.local.get(AGENT_RUN_KEY))
+      .toMatchObject({ [AGENT_RUN_KEY]: { tabId: AGENT_TAB } }));
+    await opened(AGENT_TAB);
+    expect(await adopt(agentFrame)).toMatchObject({ ok: true, data: { runState: null } });
+    expect(await worker.deliver({ v: 1, type: 'runstate/get', applicationKey: key }, person(9)))
+      .toMatchObject({ ok: true, data: { runState: { status: 'auth-needed' } } });
+    // The agent's tab rests at the same wall (its sign-in wait); a tab of the person's opened since takes nothing.
+    expect(await worker.deliver({ v: 1, type: 'runstate/put', runState: paused }, agentFrame)).toMatchObject({ ok: true });
+    await opened(10);
+    expect(await adopt(person(10))).toMatchObject({ ok: true, data: { runState: null } });
+    expect(await worker.deliver({ v: 1, type: 'runstate/get', applicationKey: key }, agentFrame))
+      .toMatchObject({ ok: true, data: { runState: { status: 'auth-needed' } } });
+    expect(sentToFrames(worker).filter((sent) => typeOfSent(sent) === 'run/carried')).toEqual([]);
   });
 });
 

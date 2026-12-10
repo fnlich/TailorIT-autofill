@@ -55,12 +55,15 @@ interface Loaded {
 }
 
 /** The wizard in a fresh document, its runtime started on `worker` (a reload is another load on the same worker). */
-async function load(worker: FakeWorker, page = html, options: { isTop?: boolean; capMs?: number } = {}): Promise<Loaded> {
+/** 2026-12-10 (wave 2, D10): `rechecks`, how often a rest is read again by itself (orchestrator.ts RECHECK_MAX). */
+async function load(worker: FakeWorker, page = html, options: { isTop?: boolean; capMs?: number; rechecks?: number } = {}):
+  Promise<Loaded> {
   const fixture = await loadFixture(document, page, { width: 900, height: 1400 });
   const events = logEvents(fixture.doc);
   const runtime = await startContentRuntime(worker.platform, fixture.doc, { href: () => WIZARD_URL,
     isTop: options.isTop ?? true, adapters: () => [ADAPTER], settle: { quietMs: 60 },
-    ...(options.capMs === undefined ? {} : { transition: { capMs: options.capMs } }) });
+    ...(options.capMs === undefined ? {} : { transition: { capMs: options.capMs } }),
+    ...(options.rechecks === undefined ? {} : { recheck: { max: options.rechecks } }) });
   runtimes.push(runtime);
   return { fixture, runtime, events };
 }
@@ -335,16 +338,20 @@ describe('C-S4, v4 (D6): a run reloaded at the old policy card', () => {
 });
 
 describe('X-S2: the person\'s own Next on a slow page', () => {
-  it('is never pressed again on top of theirs: no step is skipped unfilled', async () => {
-    // Next is enabled a moment after the phone is typed, and the page moves on 400 ms after a click.
-    const page = html
-      .replace('<button type="button" id="next-details" data-action="next">', '<button type="button" id="next-details" data-action="next" disabled>')
-      .replace('if (wizard.step < LAST) go(wizard.step + 1);', 'setTimeout(() => { if (wizard.step < LAST) go(wizard.step + 1); }, 400);')
-      .replace("wireCurrent(byId('experience-0'));", `byId('phone').addEventListener('change', () => setTimeout(() => { byId('next-details').disabled = false; }, 250));
+  // Next is enabled a moment after the phone is typed, and the page moves on 400 ms after a click.
+  const slowPage = () => html
+    .replace('<button type="button" id="next-details" data-action="next">', '<button type="button" id="next-details" data-action="next" disabled>')
+    .replace('if (wizard.step < LAST) go(wizard.step + 1);', 'setTimeout(() => { if (wizard.step < LAST) go(wizard.step + 1); }, 400);')
+    .replace("wireCurrent(byId('experience-0'));", `byId('phone').addEventListener('change', () => setTimeout(() => { byId('next-details').disabled = false; }, 250));
       wireCurrent(byId('experience-0'));`);
+
+  it('is never pressed again on top of theirs: no step is skipped unfilled', async () => {
+    const page = slowPage();
     expect(page).not.toBe(html);
     const worker = createFakeWorker(AUTO);
-    const loaded = await load(worker, page);
+    // 2026-12-10 (wave 2, the owner's D10): the run's own re-read of its rest would press the Next drawn later itself
+    // (the test below); here the press is the person's alone.
+    const loaded = await load(worker, page, { rechecks: 0 });
     expect(await loaded.runtime.fill()).toBe('waiting');
     const next = byId<HTMLButtonElement>(loaded.fixture, 'next-details');
     await vi.waitFor(() => expect(next.disabled).toBe(false), { timeout: 5000 });
@@ -353,6 +360,20 @@ describe('X-S2: the person\'s own Next on a slow page', () => {
     await vi.waitFor(() => expect(wizard(loaded.fixture).step).toBe(3), { timeout: 15_000 });
     await vi.waitFor(() => expect(lastState(worker).status).toBe('wait-transition'), { timeout: 15_000 });
     expect(wizard(loaded.fixture).next.filter((click) => click.step === 1)).toEqual([{ step: 1, trusted: true }]);
+    expect(wizard(loaded.fixture).shown).toEqual([1, 2, 3]);
+    expect(byId(loaded.fixture, 'company-0').value).toBe(goldenProfile().experience[0]!.company);
+  });
+
+  // 2026-12-10 (wave 2, the owner's D10; workday FX3): Next Auto's rest for a Next not drawn yet is read again once the
+  // page draws it: the run presses it itself, once, and the next step is filled before anything is pressed on it.
+  it('is pressed by the run itself once the page enables it (Next Auto), once: no step is skipped unfilled', async () => {
+    const worker = createFakeWorker(AUTO);
+    const loaded = await load(worker, slowPage());
+    // At rest first: Next was not drawn yet when the step was validated.
+    expect(await loaded.runtime.fill()).toBe('waiting');
+    await vi.waitFor(() => expect(wizard(loaded.fixture).step).toBe(3), { timeout: 15_000 });
+    await vi.waitFor(() => expect(lastState(worker).status).toBe('wait-transition'), { timeout: 15_000 });
+    expect(wizard(loaded.fixture).next.filter((click) => click.step === 1)).toEqual([{ step: 1, trusted: false }]);
     expect(wizard(loaded.fixture).shown).toEqual([1, 2, 3]);
     expect(byId(loaded.fixture, 'company-0').value).toBe(goldenProfile().experience[0]!.company);
   });

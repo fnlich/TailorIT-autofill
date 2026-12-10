@@ -224,6 +224,12 @@ export const RunStateSchema = z.strictObject({
   stepSignature: z.string().regex(/^[a-f0-9]{16}$/).nullable(),
   stepIndex: Count,
   stepAttempts: cappedRecord(z.string().max(64), Count, RUN_STATE_RECORD_CAPS.stepAttempts),
+  /** 2026-12-10 (iCIMS FX2): the current step's attempts that went on in a document that replaced the one they were
+   *  under way in, or as an email gate scanned again (core/types/run.ts MAX_STEP_RELOADS). A count. */
+  stepReloads: Count.optional(),
+  /** 2026-12-10 (the owner's D10): the extension's presses of the current step's Next (core/types/run.ts
+   *  MAX_STEP_PRESSES). A count. */
+  stepPresses: Count.optional(),
   filledFieldKeys: cappedRecord(z.string().max(64), z.array(Key).max(500), RUN_STATE_RECORD_CAPS.filledFieldKeys),
   repeatableCounters: cappedRecord(Text(64), z.strictObject({ profile: Count, rendered: Count, addClicks: Count }),
     RUN_STATE_RECORD_CAPS.repeatableCounters),
@@ -425,6 +431,12 @@ const contentMessages = [
     /** A subframe whose adapter claims the tab's application: the wrapper's own application frame, directly below it,
      *  on its origin, at the same application (content/runtime.ts claimsApplication). */
     claimed: z.literal(true).optional(),
+    /** 2026-12-10 (password FX4): the claim is of an application embedded on another origin's page (a company's own
+     *  site framing its iCIMS portal: content/chain-frame.ts claimsEmbeddedApplication), with `claimed`. */
+    embedded: z.literal(true).optional(),
+    /** 2026-12-10 (password FX6, L2): a top frame at a platform's own sign-in that names no application (iCIMS's
+     *  login.icims.com: adapters/icims/identity.ts): registered for its wall, never a page of the agent's job. */
+    identity: z.literal(true).optional(),
     /** A page whose address names no job but continues an application (adapters/chain.ts): a top frame's names its
      *  referrer's hash (`from`, 16 hex digits, never an address), a subframe's says only that it is one (`frame`: the
      *  security fix of 2026-11-06, S4, the worker reads the tab's frame registry). The worker keys it by that
@@ -493,7 +505,10 @@ const contentMessages = [
     instruction: Text(MAX_EDIT_INSTRUCTION).optional() })
     .refine((message) => message.specs.some((spec) => spec.key === message.fieldKey),
       { message: 'fieldKey names no spec', path: ['fieldKey'] }),
-  z.strictObject({ v, type: z.literal('runstate/get'), applicationKey: z.string().max(80) }),
+  // 2026-12-10 (wave 2 F3; the owner's D4): `adopt`, a document's start-up read: with no RunState of the application in
+  // this tab, the run resting at the person's email step in another tab is carried here (runstate-store.ts adopt).
+  z.strictObject({ v, type: z.literal('runstate/get'), applicationKey: z.string().max(80),
+    adopt: z.literal(true).optional() }),
   z.strictObject({ v, type: z.literal('runstate/put'), runState: RunStateSchema }),
   z.strictObject({ v, type: z.literal('runstate/clear'), applicationKey: z.string().max(80) }),
   z.strictObject({ v, type: z.literal('report/put'), runId: Id, report: FrameReportSchema }),
@@ -570,7 +585,10 @@ const contentMessages = [
    *  jr6 ifix SEC-1: `rules`, the page's own password rules (SignInRulesSchema), absent where it states none: a saved
    *  password they refuse is answered SignInRefusedSchema, with nothing decrypted, sent or marked. */
   z.strictObject({ v, type: z.literal('signin/credential'), wall: z.enum(SIGN_IN_WALLS),
-    typing: z.literal(true).optional(), rules: SignInRulesSchema.optional() }),
+    typing: z.literal(true).optional(), rules: SignInRulesSchema.optional(),
+    // 2026-12-10 (FIX-1, the privacy review's finding 4): the account the page's form signs in to, as the page names it
+    // (Adapter.signInAccount: login.icims.com's password page), compared by the worker with the saved email alone.
+    account: z.string().min(1).max(AUTOFILL_SIGN_IN_LIMITS.email).optional() }),
   /** Round 3 of the v3 Phase 6/7b review (X8): the auto-apply agent's entry press was made in this frame (press.ts
    *  pressEntry, for agent/enter), told at once, before the entry waits on what the press brings: a press that takes
    *  the document away ends it before agent/enter is answered. The worker takes it from the agent's tab's top frame,
@@ -674,7 +692,10 @@ const contentMessages = [
    *  the sending frame (background/engine/service.ts fillStep), in place of its own fill loop: `started`, or
    *  `unsupported` where no reference filler owns the frame (the run then fills the step itself). `noAi`: the run
    *  fills from the profile only (a posting that forbids AI), so the filler's answers ask the AI nothing. */
-  z.strictObject({ v, type: z.literal('engine/fill'), runId: Id, noAi: z.literal(true).optional() }),
+  z.strictObject({ v, type: z.literal('engine/fill'), runId: Id, noAi: z.literal(true).optional(),
+    /** 2026-12-10 (wave 2, workday FX8): the step the run fills (its signature, a hash): a fill of the same run on another
+     *  step still held for the frame is stopped and answered 'busy', never polled as this step's. */
+    step: z.string().regex(/^[a-f0-9]{16}$/).optional() }),
   /** Asked once a run's run/begin answered `engine`, before its first step is read: the engine's driver injected into
    *  the sending frame and asked whether a reference filler owns it (background/engine/service.ts attach). `attached`:
    *  the run's adapter reads the reference's navigation from then on (content/engine-nav.ts), and its steps go to
@@ -684,6 +705,15 @@ const contentMessages = [
    *  took past its cap). */
   z.strictObject({ v, type: z.literal('engine/poll'), runId: Id, stop: z.literal(true).optional() }),
   // ── end the autofill engine's steps ──
+  /** 2026-12-09 (D2: fills in a tab that is not in front): a content script's wait in a hidden document, timed by the
+   *  worker (dom/time.ts setWakeSource): answered `ms` later by the worker's own timers (background/wake.ts), which Chrome
+   *  does not hold back as it holds back a hidden page's. A number, nothing else. */
+  z.strictObject({ v, type: z.literal('time/wake'), ms: z.number().int().min(0).max(30_000) }),
+  /** 2026-12-10 (wave 2 F4; D2, background FX2, iCIMS FX11): whether this frame, inside another page, is shown on the
+   *  pages around it, asked by its run's frame check while its own document is hidden (IntersectionObserver never
+   *  reports there): the worker judges the frame elements on the way up to the top frame (background/frame-shown.ts).
+   *  Nothing but the type. */
+  z.strictObject({ v, type: z.literal('frame/shown') }),
 ] as const;
 
 /** Only the e2e build compiles this in: the content script reports that storage.local refused it. */
@@ -857,6 +887,10 @@ export const WorkerToContentSchema = z.discriminatedUnion('type', [
    *  Answered `expired` where the frame holds none for it. */
   z.strictObject({ v, type: z.literal('chain/leafFacts'), facts: ChainStepFactsSchema.nullable() }),
   // ── end jr6 SHELL-B ──
+  /** 2026-12-10 (wave 2 F4; the owner's D4): the application's run, resting at the person's email step here, was carried
+   *  to the tab the email's link opened (background/runstate-store.ts adopt): this tab's paused run of it ends quietly,
+   *  offering nothing, never resuming by itself, storing nothing. The worker's own script alone. */
+  z.strictObject({ v, type: z.literal('run/carried'), applicationKey: ApplicationKey }),
 ]);
 export type WorkerToContent = z.infer<typeof WorkerToContentSchema>;
 
@@ -908,13 +942,17 @@ export const PlanAnswerSchema = z.strictObject({
   aiAttestation: z.literal(true).optional(),
 });
 
-/** engine/fill's answer: the step's fill began in the reference's filler, or no reference filler owns the frame. */
-export const EngineFillAnswerSchema = z.strictObject({ state: z.enum(['started', 'unsupported']) });
+/** engine/fill's answer: the step's fill began in the reference's filler, or no reference filler owns the frame.
+ *  2026-12-10 (wave 2, workday FX8): 'busy', the frame's filler still ends an earlier step's fill of the same run (told
+ *  to stop now): the run asks again shortly, never reading that older fill as its step's. */
+export const EngineFillAnswerSchema = z.strictObject({ state: z.enum(['started', 'unsupported', 'busy']) });
 /** engine/attach's answer: whether a reference filler owns the sending frame. */
 export const EngineAttachAnswerSchema = z.strictObject({ attached: z.boolean() });
 /** The ends an engine step comes to: filled as far as the filler could; stopped (engine/poll's stop, the person's
- *  Stop); failed (the filler threw); gone (the frame's document, or the worker's record of the step, went). */
-export const ENGINE_STEP_ENDS = ['done', 'stopped', 'failed', 'gone'] as const;
+ *  Stop); failed (the filler threw); gone (the frame's document, or the worker's record of the step, went). 2026-12-10
+ *  (wave 2, workday FX1): moved, the filler ended its own fill, nobody asking (its check of the page: Workday's once the
+ *  progress bar shows another step): never a stop; the run follows the step. */
+export const ENGINE_STEP_ENDS = ['done', 'stopped', 'failed', 'gone', 'moved'] as const;
 /** engine/poll's answer: still filling, or how it ended, with the labels of the fields whose answer was the AI's guess
  *  (page text, as a report's rows carry it; never a value) and whether one of them is a legal question (Submit mode
  *  Auto's skip rule reads it). */
@@ -970,7 +1008,10 @@ export const AnswerReadAnswerSchema = z.union([
 
 /** runstate/get: this tab's RunState for the application, or null when there is none, it has expired (24 h after its
  *  last update) or another tab holds it (a run never resumes in another tab). */
-export const RunStateGetAnswerSchema = z.strictObject({ runState: RunStateSchema.nullable() });
+export const RunStateGetAnswerSchema = z.strictObject({ runState: RunStateSchema.nullable(),
+  /** 2026-12-10 (the owner's D11): a Submit of the application was pressed in this tab lately (an arm the worker holds,
+   *  background/submissions.ts): a run at review never goes on by itself at the next document then. A flag only. */
+  submitted: z.literal(true).optional() });
 
 /** runstate/put: the worker's own clock at storing, which becomes the stored updatedAt (expiry runs from it). */
 export const RunStatePutAnswerSchema = z.strictObject({ updatedAt: Count });
@@ -1119,6 +1160,9 @@ export const CONTENT_ANSWER_SCHEMAS = {
   'engine/fill': EngineFillAnswerSchema,
   'engine/attach': EngineAttachAnswerSchema,
   'engine/poll': EnginePollAnswerSchema,
+  'time/wake': DoneAnswerSchema, // 2026-12-09 (D2)
+  // 2026-12-10 (wave 2 F4; D2): shown, not shown, or null where the worker could not read a frame on the way.
+  'frame/shown': z.strictObject({ shown: z.boolean().nullable() }),
 } as const satisfies Record<Exclude<ContentMessage['type'], 'e2e/probe'>, z.ZodType>;
 
 /** The data schema of a frame's answer to each message the worker sends it. */
@@ -1150,6 +1194,7 @@ export const FRAME_ANSWER_SCHEMAS = {
   'preview/show': DialogShownAnswerSchema,
   'edit/confirm': DialogShownAnswerSchema,
   'chain/leafFacts': DoneAnswerSchema, // jr6 SHELL-B
+  'run/carried': DoneAnswerSchema, // 2026-12-10 (wave 2 F4)
 } as const satisfies Record<WorkerToContent['type'], z.ZodType>;
 
 // ── The resume port ───────────────────────────────────────────────────────────────────────────────────────────────

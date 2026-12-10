@@ -14,8 +14,11 @@
  * v3 Phase 8 (the review's B5): a company's own page, where the worker injected the content script, is watched for its
  * form for the document's life instead (watchForSiteForm), and cheaply: a batch of mutations counts only when it adds a
  * form, a control or JSON-LD (dom/page-signals.ts addsFormParts, by tag and attribute alone), and each look waits for
- * the browser's next frame (never in a hidden tab) and for its gap, SITE_LOOK_GAP_MS doubling up to
- * SITE_LOOK_MAX_GAP_MS.
+ * the browser's next frame and for its gap, SITE_LOOK_GAP_MS doubling up to SITE_LOOK_MAX_GAP_MS. 2026-12-09 (D2; the
+ * owner: "every element filled and the application completed end to end with no human, in every case, including
+ * background tabs and unfocused windows"): a hidden tab draws no frame, so there a look waits for a short timer instead
+ * (dom/time.ts frameOrTimer): a form a company page or an ADP, BambooHR, JobDiva or UKG Ready page (formInPlace) draws
+ * after it loaded in a queued or agent's tab is found without the tab being shown.
  * jr6 apply F2 item 5 (APPLYPLAN D5; C3, apply-c-new-1): a page may draw its form hidden and show it later by an
  * attribute alone (a dialog's `open`, a class, a style, `hidden`: Workable's job site opens its form's dialog so), so
  * both watches also hear those attributes (SHOWN_ATTRIBUTES); an attribute change counts only on an element that is,
@@ -26,7 +29,8 @@
  */
 import type { Adapter } from '../adapters/types';
 import { addsFormParts } from '../dom/page-signals';
-import { monotonicNow, nextFrame, startDeadline, type Cancel } from '../dom/time';
+import { MIN_BOX_PX } from '../dom/thresholds';
+import { frameOrTimer, monotonicNow, startDeadline, type Cancel } from '../dom/time';
 
 /** One look at the page this long after the first mutation of a burst: the page has drawn more of its form by then. */
 export const LATE_FORM_LOOK_MS = 100;
@@ -106,10 +110,18 @@ export function attributesShow(records: readonly MutationRecord[], parts: string
 }
 // ── end jr6 apply F2 item 5 ──
 
+/** 2026-12-10 (iCIMS FX10): whether a window is too small for anything in it to be seen (dom/visibility.ts's frame
+ *  rule: MIN_BOX_PX either way). */
+function tooSmall(view: Window): boolean {
+  return view.innerWidth < MIN_BOX_PX || view.innerHeight < MIN_BOX_PX;
+}
+
 /**
  * Watches `doc` for `capMs` (see the header), calling `look` once after each burst of mutations; stops as soon as a
  * look answers true, at the cap (calling `expired`), or when `signal` aborts. Answers how to stop it sooner.
  * jr6 apply F2 item 5: a burst of attribute changes alone counts where it shows a control (attributesShow).
+ * 2026-12-10 (iCIMS FX10): and its window given a size from one too small to show anything, which changes nothing in
+ * its DOM: a frame its page sizes only after it loaded (iCIMS's wrapper sizing iframe#icims_content_iframe).
  */
 export function watchForLateForm(doc: Document, capMs: number, look: () => boolean, signal: AbortSignal,
   expired?: () => void): Cancel {
@@ -119,15 +131,28 @@ export function watchForLateForm(doc: Document, capMs: number, look: () => boole
   let done = false;
   /** jr6 ifix B3: the wrappers this watch read, drawn or not (attributesShow). */
   const drawn = new WeakMap<Element, boolean>();
-  const observer = new view.MutationObserver((records) => {
+  const soon = () => {
     if (done || pending !== null) return;
-    // jr6 apply F2 item 5: nodes added count as before; attribute changes only where they show a control.
-    if (!records.some((record) => record.type === 'childList') && !attributesShow(records, PROMPT_PARTS, drawn)) return;
     pending = startDeadline(LATE_FORM_LOOK_MS, () => {
       pending = null;
       if (!done && look()) stop();
     }, signal);
+  };
+  const observer = new view.MutationObserver((records) => {
+    if (done || pending !== null) return;
+    // jr6 apply F2 item 5: nodes added count as before; attribute changes only where they show a control.
+    if (!records.some((record) => record.type === 'childList') && !attributesShow(records, PROMPT_PARTS, drawn)) return;
+    soon();
   });
+  // 2026-12-10 (iCIMS FX10): the window given a size a person can see things in, from one too small for anything
+  // (dom/visibility.ts: a frame under MIN_BOX_PX reads hidden), as a frame's page sizes it after it loaded.
+  const resized = new AbortController();
+  let small = tooSmall(view);
+  view.addEventListener('resize', () => {
+    const was = small;
+    small = tooSmall(view);
+    if (was && !small) soon();
+  }, { signal: AbortSignal.any([resized.signal, signal]) });
   const cap = startDeadline(capMs, () => {
     if (done) return;
     stop();
@@ -137,6 +162,7 @@ export function watchForLateForm(doc: Document, capMs: number, look: () => boole
     if (done) return;
     done = true;
     observer.disconnect();
+    resized.abort();
     pending?.();
     pending = null;
     cap();
@@ -154,9 +180,10 @@ export const SITE_LOOK_GAP_MS = 750;
 export const SITE_LOOK_MAX_GAP_MS = 12_000;
 
 /** Watches a company page for its form for the document's life (the module header): calls `look` when the page adds a
- *  form's parts, at the browser's next frame once the gap is over; stops as soon as a look answers true or `signal`
- *  aborts. Answers how to stop it sooner. jr6 apply F2 item 5: or shows a form's parts by an attribute (attributesShow);
- *  the same cheap watch serves a platform that draws its form in place (Adapter.quirks.formInPlace: runtime.ts). */
+ *  form's parts, at the browser's next frame (2026-12-09: or a short timer while the tab is hidden) once the gap is
+ *  over; stops as soon as a look answers true or `signal` aborts. Answers how to stop it sooner. jr6 apply F2 item 5:
+ *  or shows a form's parts by an attribute (attributesShow); the same cheap watch serves a platform that draws its form
+ *  in place (Adapter.quirks.formInPlace: runtime.ts). */
 export function watchForSiteForm(doc: Document, look: () => boolean, signal: AbortSignal): Cancel {
   const view = doc.defaultView;
   if (view === null || signal.aborted) return () => undefined;
@@ -172,7 +199,8 @@ export function watchForSiteForm(doc: Document, look: () => boolean, signal: Abo
     const gap = looks === 0 ? 0 : Math.min(SITE_LOOK_GAP_MS * 2 ** (looks - 1), SITE_LOOK_MAX_GAP_MS);
     let frame: Cancel | null = null;
     const timer = startDeadline(Math.max(0, last + gap - monotonicNow()), () => {
-      frame = nextFrame(view, () => {
+      // 2026-12-09 (D2): a hidden tab draws no frame: a timer then (frameOrTimer).
+      frame = frameOrTimer(view, () => {
         pending = null;
         looks += 1;
         last = monotonicNow();

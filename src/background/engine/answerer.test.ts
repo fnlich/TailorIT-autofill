@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { WriteValue } from '../../core/types/intent';
-import { goldenProfile } from '../../core/plan/plan.testkit';
+import { goldenProfile, inputOf } from '../../core/plan/plan.testkit';
+import type { AnswerItem, AnswerVerdict } from '../../core/plan/answers';
+import type { DraftItem } from '../../core/plan/drafts';
+import { planFrame } from '../../core/plan/frame';
+import type { PlanInput, PlanOutput } from '../../core/plan/types';
+import { payAskOf } from '../../core/resolver/pay';
+import type { FieldKey, FieldSpec } from '../../core/types/field';
+import type { Profile, Salary } from '../../core/types/profile';
+import { DEFAULT_SETTINGS, type Settings } from '../../core/types/settings';
 import {
   answerRules, kindOf, valueOfWrite, yearFirst, type AnswererDeps, type AnswerRun, type EngineRule,
 } from './answerer';
@@ -50,6 +58,43 @@ function runOf(): AnswerRun {
   return { runId: 'run-1', from: FROM, platform: 'greenhouse', profile: goldenProfile(), passes: 0 };
 }
 
+/** A planner that plans as the worker's does (core/plan/frame.ts planFrame, over the keys each request plans), with
+ *  `profile` and `settings`, and asks no AI; it keeps each request's specs. */
+function realPlanner(profile: Profile = goldenProfile(), settings: Settings = DEFAULT_SETTINGS) {
+  const requests: FieldSpec[][] = [];
+  const planner: AnswererDeps['planner'] = {
+    async request(message) {
+      const specs = message.specs as unknown as FieldSpec[];
+      requests.push(specs);
+      const out = planFrame(inputOf(specs, { profile, settings, planKeys: message.planKeys as unknown as FieldKey[] }));
+      return { ok: true, data: { writes: out.writes.map((write) => ({ key: write.key, value: write.value })),
+        awaiting: [], results: out.results.map((row) => ({ key: row.key, label: row.label, category: row.category,
+          reason: row.reason })) } };
+    },
+    async poll() {
+      return { ok: true, data: { writes: [], awaiting: [] } };
+    },
+  };
+  return { planner, requests };
+}
+
+/** The golden profile with an expected pay. */
+const paid = (value: Salary): Profile => {
+  const golden = goldenProfile();
+  return { ...golden, preferences: { ...golden.preferences, expectedSalary: { kind: 'value', value } } };
+};
+
+/** ADP Workforce Now's desired salary block as the engine sends it (engine/src/sites/adp-workforcenow/rules.ts
+ *  extractSalaryRules: the pay basis, the currency, then the amount). */
+const ADP_SALARY: EngineRule[] = [
+  { type: 'radio-group', label: 'What is your desired salary? pay basis', options: ['Annually', 'Hourly'], required: false },
+  { type: 'select', label: 'What is your desired salary? - Select currency type', required: true,
+    options: ['United States Dollar ( USD )', 'Canada Dollar ( CAD )', 'Euro Member Countries ( EUR )'] },
+  { type: 'number', label: 'What is your desired salary?', required: false },
+];
+const answerOf = (answer: { fill_data_list: Array<{ name: string; value: unknown }> }, name: string) =>
+  answer.fill_data_list.find((entry) => entry.name === name)?.value;
+
 describe("the engine's rules as the planner's fields", () => {
   it("reads each of the reference's field types as a planner kind, or none", () => {
     expect(kindOf({ type: 'text' })).toBe('text');
@@ -71,6 +116,9 @@ describe("the engine's rules as the planner's fields", () => {
     expect(kindOf({ type: 'checkbox', options: ['I agree'], inputType: 'radio' })).toBe('checkbox');
     expect(kindOf({ type: 'multi-select', options: ['A', 'B'] })).toBe('multiselect');
     expect(kindOf({ type: 'date' })).toBe('date');
+    // 2026-12-09: a text rule whose box is a text area (the engine's request says so) is one.
+    expect(kindOf({ type: 'text', inputType: 'textarea' })).toBe('textarea');
+    expect(kindOf({ type: 'text' })).toBe('text');
     for (const type of ['file', 'submit', 'education', 'employment', 'password']) expect(kindOf({ type })).toBeNull();
   });
 
@@ -202,6 +250,233 @@ describe('getGptResults, answered from TailorIT', () => {
       label: 'Please check one of the boxes below:', options: ['I identify as one or more of the classifications of '
         + 'protected veteran listed above', 'I am not a protected veteran', "I don't wish to answer"] }]);
     expect(requests[0]!.specs.map((spec) => spec.label)).toEqual(['Please check one of the boxes below:']);
+  });
+});
+
+// 2026-12-09 (the owner's decision on AI answers, D3: "Never more characters than the box allows"; ai-length FX7).
+describe("a box's own limits, from the engine's request", () => {
+  it("plans a box with its own maxlength, and a text area as one", async () => {
+    const { planner, requests } = fakePlanner({});
+    await answerRules(deps(planner), runOf(), [{ type: 'text', label: 'City', maxLength: 80 },
+      { type: 'text', label: 'Anything else you would like us to know?', maxLength: 3500, inputType: 'textarea' },
+      { type: 'text', label: 'Nickname', maxLength: 0 }]);
+    const specs = requests[0]!.specs as unknown as FieldSpec[];
+    expect(specs.map((spec) => [spec.label, spec.kind, spec.constraints.maxLength])).toEqual([['City', 'text', 80],
+      ['Anything else you would like us to know?', 'textarea', 3500], ['Nickname', 'text', undefined]]);
+  });
+
+  // 2026-12-09 (the owner's D3: "a one-line box at most 20 words; 'Anything else?' ... at most 40 words; every other
+  // open question ... at most 75 words"): the planner names each draft's length from the box the engine describes.
+  it("asks ADP's \"anything else\" box for a brief draft, a one-line box for a line, any other for an ordinary one",
+    async () => {
+      const asked: DraftItem[] = [];
+      const planner: AnswererDeps['planner'] = {
+        async request(message) {
+          const specs = message.specs as unknown as FieldSpec[];
+          const out = planFrame(inputOf(specs, { planKeys: message.planKeys as unknown as FieldKey[] }));
+          asked.push(...(out.ask?.drafts ?? []));
+          return { ok: true, data: { writes: [], awaiting: [] } };
+        },
+        async poll() {
+          return { ok: true, data: { writes: [], awaiting: [] } };
+        },
+      };
+      await answerRules(deps(planner), { ...runOf(), platform: 'adp' }, [
+        { type: 'text', label: '7. Do you want to tell us anything else about yourself?', maxLength: 3500,
+          inputType: 'textarea' },
+        { type: 'textarea', label: 'Why are you interested in this role?' },
+        { type: 'text', label: 'Why do you want to work here?', maxLength: 200 }]);
+      expect(asked.map((item) => [item.question, item.maxLength, item.length])).toEqual([
+        ['7. Do you want to tell us anything else about yourself?', 3500, 'brief'],
+        ['Why are you interested in this role?', null, 'ordinary'],
+        ['Why do you want to work here?', 200, 'line']]);
+    });
+
+  it('answers a one-line box on one line, and a text area with its lines', async () => {
+    const twoLines = 'I like the ledger work.\n\nAnd the team.';
+    const { planner } = fakePlanner({ 'Why us?': { kind: 'text', text: twoLines },
+      'Why Acme?': { kind: 'text', text: twoLines } });
+    const answer = await answerRules(deps(planner), runOf(), [{ type: 'text', label: 'Why us?' },
+      { type: 'text', label: 'Why Acme?', inputType: 'textarea' }]);
+    expect(answerOf(answer, 'Why us?')).toBe('I like the ledger work. And the team.');
+    expect(answerOf(answer, 'Why Acme?')).toBe(twoLines);
+  });
+});
+
+// 2026-12-09 (salary FX5; the owner's decision on pay, D1).
+describe("a number box's layout and pay units, from the reference's instructions", () => {
+  it('asks a number box for one number, an amount of money where it asks pay, and keeps the units it names',
+    async () => {
+      const { planner, requests } = fakePlanner({});
+      await answerRules(deps(planner), runOf(), [
+        // careers-page's salary box (engine/src/sites/careers-page/rules.ts).
+        { type: 'text', label: 'Expected Salary', description: 'Return a numeric value only (digits, optional decimal). '
+          + 'Currency is US Dollar and period is Monthly; do not include symbols or units.' },
+        // ADP MyJobs' amount (engine/src/sites/adp-myjobs/rules.ts).
+        { type: 'text', label: 'Desired Salary - Amount', description: 'Return one non-negative number for the salary '
+          + 'amount, without currency, grouping separators, a range, or a time period.' },
+        // iCIMS's number fields (engine/src/sites/icims/answer.ts).
+        { type: 'text', label: 'How many weeks of notice do you need?', description: 'Return an integer using digits '
+          + 'only, between -2147483648 and 2147483647. Respect the unit in the question (for example weeks).' },
+        { type: 'number', label: 'How many years of related experience do you have?' },
+        { type: 'number', label: 'What is your desired salary?' },
+        { type: 'text', label: 'Preferred name', description: 'Return the name the person goes by.' },
+      ]);
+      const specs = requests[0]!.specs as unknown as FieldSpec[];
+      expect(specs.map((spec) => [spec.label, spec.constraints.format, spec.description])).toEqual([
+        ['Expected Salary', 'currency', 'Pay period: Monthly\nCurrency: US Dollar'],
+        ['Desired Salary - Amount', 'currency', ''],
+        ['How many weeks of notice do you need?', 'integer', ''],
+        ['How many years of related experience do you have?', 'number', ''],
+        ['What is your desired salary?', 'currency', ''],
+        ['Preferred name', undefined, ''],
+      ]);
+      // The planner reads the monthly box's period and currency (core/resolver/pay.ts payAskOf).
+      const ask = payAskOf(specs[0]!);
+      expect([ask.period, [...ask.currencies]]).toEqual(['month', ['USD']]);
+    });
+});
+
+// 2026-12-09 (the owner, on ADP Workforce Now's last step: "And if I select this selectbox, full name input field is
+// appeared. it should be applied automatically too"): the engine sends the box and the name box its tick draws.
+describe("ADP's self-attestation, answered", () => {
+  const MESSAGE = 'I certify that I have read and understand the applicant instructions included with this application '
+    + 'and that the answers given by me to the foregoing questions and statements made by me are complete and true to the '
+    + 'best of my knowledge and belief.';
+  const BOX: EngineRule = { type: 'checkbox', label: 'Self Attestation is required.', required: true,
+    options: ['Yes, I agree to sign electronically.'], description: MESSAGE };
+  const NAME: EngineRule = { type: 'text', label: 'Please type your full name.', required: true, maxLength: 255 };
+  const adpRun = (): AnswerRun => ({ ...runOf(), platform: 'adp' });
+
+  it('plans the box under its own words and the name box as an electronic signature', async () => {
+    const { planner, requests } = realPlanner();
+    await answerRules(deps(planner), adpRun(), [BOX, NAME]);
+    expect(requests[0]!.map((spec) => [spec.label, spec.kind])).toEqual([
+      ['Yes, I agree to sign electronically.', 'checkbox'], ['Please type your full name. electronic signature', 'text']]);
+    // Anywhere else, the labels are the rules' own.
+    const other = realPlanner();
+    await answerRules(deps(other.planner), runOf(), [BOX, NAME]);
+    expect(other.requests[0]!.map((spec) => spec.label)).toEqual(['Self Attestation is required.',
+      'Please type your full name.']);
+  });
+
+  it("ticks the box and types the person's full legal name, under both Consent modes, each under its own label",
+    async () => {
+      const requiredOnly: Settings = { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, consents: 'required' },
+        preapprovedConsent: DEFAULT_SETTINGS.preapprovedConsent.filter((kind) => kind !== 'signature') };
+      for (const settings of [DEFAULT_SETTINGS, requiredOnly]) {
+        const { planner } = realPlanner(goldenProfile(), settings);
+        const answer = await answerRules(deps(planner), adpRun(), [BOX, NAME]);
+        expect(answer.fill_data_list).toEqual([
+          { name: 'Self Attestation is required.', value: ['Yes, I agree to sign electronically.'] },
+          { name: 'Please type your full name.', value: goldenProfile().identity.fullName }]);
+      }
+      // The name box alone, as the engine's combo round sends it once the tick drew it.
+      const { planner } = realPlanner();
+      const answer = await answerRules(deps(planner), adpRun(), [NAME]);
+      expect(answerOf(answer, 'Please type your full name.')).toBe(goldenProfile().identity.fullName);
+    });
+
+  it('leaves an optional box under Required only, as any optional agreement', async () => {
+    const requiredOnly: Settings = { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, consents: 'required' } };
+    const { planner } = realPlanner(goldenProfile(), requiredOnly);
+    const answer = await answerRules(deps(planner), adpRun(), [{ ...BOX, required: false }]);
+    expect(answer.fill_data_list).toEqual([]);
+  });
+});
+
+// 2026-12-09 (the owner's decision D6: "Pay basis (Annually/Hourly): the profile's period, else the posting's, else
+// Annually; the amount is written in that basis").
+describe("ADP's desired salary: the pay basis first, the amount in it", () => {
+  it('plans the pay basis with the currency, then the amount told the basis chosen', async () => {
+    const { planner, requests } = fakePlanner({
+      'What is your desired salary? pay basis': { kind: 'option', index: 1, cleanLabel: 'Hourly' },
+      'What is your desired salary?': { kind: 'text', text: '60' } });
+    const answer = await answerRules(deps(planner), { ...runOf(), platform: 'adp' }, [{ type: 'text', label: 'Email' },
+      ...ADP_SALARY]);
+    expect(requests.map((request) => request.specs.map((spec) => spec.label))).toEqual([
+      ['What is your desired salary? pay basis', 'What is your desired salary? - Select currency type'],
+      ['Email', 'What is your desired salary?']]);
+    const amount = (requests[1]!.specs as unknown as FieldSpec[])[1]!;
+    expect([amount.description, amount.constraints.format]).toEqual(['Pay basis: Hourly', 'currency']);
+    expect(answerOf(answer, 'What is your desired salary? pay basis')).toBe('Hourly');
+    expect(answerOf(answer, 'What is your desired salary?')).toBe('60');
+  });
+
+  it('chooses Annually where the planner chooses none, and asks the amount in it', async () => {
+    const { planner, requests } = fakePlanner({});
+    const answer = await answerRules(deps(planner), { ...runOf(), platform: 'adp' }, ADP_SALARY);
+    expect((requests[1]!.specs as unknown as FieldSpec[])[0]!.description).toBe('Pay basis: Annually');
+    expect(answerOf(answer, 'What is your desired salary? pay basis')).toBe('Annually');
+  });
+
+  it("writes the person's pay in its own period where the basis offers it", async () => {
+    const hourly = realPlanner(paid({ min: 60, currency: 'CAD', period: 'hour' }));
+    const byHour = await answerRules(deps(hourly.planner), { ...runOf(), platform: 'adp' }, ADP_SALARY);
+    expect([answerOf(byHour, 'What is your desired salary? pay basis'),
+      answerOf(byHour, 'What is your desired salary? - Select currency type'),
+      answerOf(byHour, 'What is your desired salary?')]).toEqual(['Hourly', 'Canada Dollar ( CAD )', '60']);
+    const yearly = realPlanner(paid({ min: 150_000, currency: 'EUR', period: 'year' }));
+    const byYear = await answerRules(deps(yearly.planner), { ...runOf(), platform: 'adp' }, ADP_SALARY);
+    expect([answerOf(byYear, 'What is your desired salary? pay basis'),
+      answerOf(byYear, 'What is your desired salary? - Select currency type'),
+      answerOf(byYear, 'What is your desired salary?')]).toEqual(['Annually', 'Euro Member Countries ( EUR )', '150000']);
+  });
+
+  // 2026-12-09 (wave 2: the owner's D1 and D1b): through the same planner, the engine's amount is TailorIT's AI's
+  // figure under the same gate, asked with its pay context and bounded by D1.
+  it("asks the amount's figure of TailorIT's AI with its pay context once the person allows it, and bounds it",
+    async () => {
+      const posting = { pay: { min: 200_000, max: 250_000, currency: 'USD', period: 'year' as const }, minYears: 5 };
+      const target = paid({ min: 120_000, max: 150_000, currency: 'USD', period: 'year' });
+      /** The real planFrame with `extra`; a poll answers each waiting key with the AI's `said`. */
+      const aiPlanner = (said: string, extra: Partial<PlanInput>) => {
+        const asked: AnswerItem[] = [];
+        let last: FieldSpec[] = [];
+        const rows = (out: PlanOutput) => ({ writes: out.writes.map((write) => ({ key: write.key, value: write.value })),
+          awaiting: out.awaiting as string[], results: out.results.map((row) => ({ key: row.key, label: row.label,
+            category: row.category, reason: row.reason })) });
+        const planner: AnswererDeps['planner'] = {
+          async request(message) {
+            last = message.specs as unknown as FieldSpec[];
+            const out = planFrame(inputOf(last, { profile: target, ...extra,
+              planKeys: message.planKeys as unknown as FieldKey[] }));
+            asked.push(...(out.ask?.answers ?? []));
+            return { ok: true, data: rows(out) };
+          },
+          async poll(message) {
+            const keys = message.keys as unknown as FieldKey[];
+            const answers = new Map<string, AnswerVerdict>(keys.map((key) => [key, { key, kind: 'text', text: said,
+              basis: 'profile', taskId: 'task-pay' }]));
+            return { ok: true, data: rows(planFrame(inputOf(last, { profile: target, ...extra, planKeys: keys,
+              ai: { verdicts: new Map(), classifications: new Map(), answers } }))) };
+          },
+        };
+        return { planner, asked };
+      };
+      const amountOf = async (said: string, extra: Partial<PlanInput>) => {
+        const { planner, asked } = aiPlanner(said, extra);
+        const answer = await answerRules(deps(planner), { ...runOf(), platform: 'adp', profile: target }, ADP_SALARY);
+        return { asked, amount: answerOf(answer, 'What is your desired salary?') };
+      };
+      const kept = await amountOf('180000', { payToAi: true, posting, keepWithinPosted: true });
+      expect(kept.asked.map((item) => [item.question, item.scope, item.pay?.fieldPeriod, item.pay?.keepWithinPosted]))
+        .toEqual([['What is your desired salary?', 'all', 'year', true]]);
+      expect(kept.asked[0]!.pay).toMatchObject({ target: { min: 120_000, max: 150_000 }, posted: posting.pay,
+        requiredYears: 5, fieldCurrency: 'USD' });
+      expect(kept.amount).toBe('200000');
+      expect((await amountOf('180000', { payToAi: true, posting })).amount).toBe('150000');
+      // Without the notice accepted: never asked, the profile's minimum (D1).
+      const before = await amountOf('180000', { posting });
+      expect([before.asked, before.amount]).toEqual([[], '120000']);
+    });
+
+  it('asks a monthly pay in the basis it chose, never a monthly figure under Annually', async () => {
+    const monthly = realPlanner(paid({ min: 8000, currency: 'USD', period: 'month' }));
+    const answer = await answerRules(deps(monthly.planner), { ...runOf(), platform: 'adp' }, ADP_SALARY);
+    expect(answerOf(answer, 'What is your desired salary? pay basis')).toBe('Annually');
+    expect(monthly.requests[1]![0]!.description).toBe('Pay basis: Annually');
+    expect(answerOf(answer, 'What is your desired salary?')).not.toBe('8000');
   });
 });
 

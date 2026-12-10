@@ -137,7 +137,7 @@
  *   run is not on Manual, never where the gate asks more of the person (personPresses), whose typing is 'typed': the
  *   person checks the rest and presses Next. Codes and CAPTCHAs are never touched.
  */
-import { signInHostCovered } from '../contract/tailorit/credentials';
+import { AUTOFILL_SIGN_IN_LIMITS, signInHostCovered } from '../contract/tailorit/credentials';
 import type { AccountErrorKind, Adapter, PagePasswordClass, PagePasswordRules, SignInForm } from '../adapters/types';
 import type { ConsentCategory } from '../core/enums';
 import { clickIfAllowed } from '../dom/fillers';
@@ -600,6 +600,19 @@ function fill(ctx: SignInContext, wall: SignInWall, asked: URL, held: SignInForm
  *  custom element may draw its state a frame later), at most. */
 export const ARIA_TERM_MS = 1_500;
 
+/** 2026-12-10 (FIX-1, the privacy review's finding 4): the account a sign-in form signs in to as the page names it
+ *  (Adapter.signInAccount), at most AUTOFILL_SIGN_IN_LIMITS.email characters, or null. */
+function accountOf(ctx: SignInContext, form: SignInForm): string | null {
+  let named: string | null = null;
+  try {
+    named = ctx.adapter.signInAccount?.(form, ctx.doc) ?? null;
+  } catch {
+    named = null;
+  }
+  const trimmed = named?.trim() ?? '';
+  return trimmed === '' || trimmed.length > AUTOFILL_SIGN_IN_LIMITS.email ? null : trimmed;
+}
+
 /** signInRefusal, but (core-x, item 2) in an account section, whose button is never pressed here (its declared form's
  *  press is the person's), the button's own state is no reason to refuse the boxes: the page may disable "Submit
  *  Profile" while it reads a resume (githubinc-profile.frame-1.html's input#cp_form_submit_i disabled="disabled"). Every
@@ -847,10 +860,15 @@ export async function signIn(ctx: SignInContext): Promise<SignInOutcome> {
   // jr6 ifix SEC-1: the page's own rules go with the ask (numbers and closed words), so the worker refuses a saved
   // password they break before it marks a press or decrypts it; fill() still checks them on what is answered.
   const rules = signInRulesOf(wall, form, ctx.adapter);
+  // 2026-12-10 (FIX-1, the privacy review's finding 4): the account the page's form signs in to, where the page names it
+  // with no box of its own (login.icims.com's password page): the worker types the saved password there only for the
+  // account it was saved for, or after its own press of the tab's identifier step.
+  const account = accountOf(ctx, form);
   let answer: Awaited<ReturnType<Channel['request']>>;
   try {
     answer = await ctx.channel.request({ v: 1, type: 'signin/credential', wall,
-      ...(typing ? { typing: true as const } : {}), ...(rules === null ? {} : { rules }) });
+      ...(typing ? { typing: true as const } : {}), ...(rules === null ? {} : { rules }),
+      ...(account === null ? {} : { account }) });
   } catch (failure) {
     if (failure instanceof Invalidated) return 'left';
     throw failure;

@@ -20,7 +20,7 @@ import { isAdpInputAccepted } from "./field-validation";
 import { needsAdpJobCountry, loadAdpJobCountry, addAdpJobCountryContext } from "./job-country";
 import { normalizeAdpNumberAnswer, isAdpNumberInputAccepted } from "./number-answer";
 import { adpAddressFieldValue, adpAddressCountryValue, selectAdpNativeAddress, currentAdpAddressOwner, currentAdpAddressControl, isAdpAddressFieldAccepted } from "./native-address";
-import { hasCommittedAdpRadioSelection, fillAdpWorkforceNowPhoneInput, fillAdpWorkforceNowTextInput, isAdpNumericValueCommitted, getCurrentAdpWorkforceNowTextInput, fillAdpWorkforceNowPhoneCountryCode, fillCustomSelectField, fillRadioGroupField, bindCoverLetterAdvanceRecheckObserver, getAdpWorkforceNowAdvanceButton, getCoverLetterFieldStatus, preclickAddButtons, prefillCountry, preselectDesiredSalaryControls, fillDisabilityStatusIfPresent, getResumeUploadDom, uploadResume, hasCoverLetterUploadSlot, uploadCoverLetter, fillCountry } from "./operations";
+import { hasCommittedAdpRadioSelection, fillAdpWorkforceNowPhoneInput, fillAdpWorkforceNowTextInput, isAdpNumericValueCommitted, getCurrentAdpWorkforceNowTextInput, fillAdpWorkforceNowPhoneCountryCode, fillCustomSelectField, fillRadioGroupField, bindCoverLetterAdvanceRecheckObserver, getAdpWorkforceNowAdvanceButton, getCoverLetterFieldStatus, preclickAddButtons, prefillCountry, fillDisabilityStatusIfPresent, getResumeUploadDom, uploadResume, hasCoverLetterUploadSlot, uploadCoverLetter, fillCountry } from "./operations";
 import { getRules, partitionAdpWorkforceNowVsidRaceRules, getFormSnapshot, hasAdpWorkforceNowVsidRaceDependency, isAdpWorkforceNowSelfAttestationRule, isAdpWorkforceNowManualPersonalCheckboxRule, isAdpWorkforceNowVsidRaceRequiredAfterEthnicity, getEnabledAdpWorkforceNowVsidRaceRule, createNextSnapshotHandler } from "./rules";
 import { getMdfLabelSelector } from "./rules-contract";
 import { reconcileAdpSalaryProgress } from "./salary";
@@ -203,7 +203,9 @@ export class AdpWorkforceNow extends BaseFiller {
       hasCountry: !!this.currentRunCountry,
       committed: this.currentRunCountryCommitted
     }));
-    await preselectDesiredSalaryControls();
+    // 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"): the desired salary's pay basis is no longer clicked
+    // Annually here, before any rule is read: it is a rule (salary.ts getAdpSalaryControls), which the worker answers,
+    // and the amount is asked in the basis it chose.
   }
   async extractFormRules() {
     const rules = await getRules(getMdfLabelSelector());
@@ -300,7 +302,8 @@ export class AdpWorkforceNow extends BaseFiller {
     await this.executeSiteSpecificSteps(finalRules);
     reconcileAdpSalaryProgress(finalRules, this.progressTracker, this.readSalaryAmountWrite);
     const personalCheckboxRules = finalRules.filter(finalRule => getAdpPersonalCheckboxState(finalRule) !== undefined);
-    const selfAttestationRules = readyRules.filter(isAdpWorkforceNowSelfAttestationRule);
+    // 2026-12-09 (TailorIT): with the name box the tick drew (a combo round's rule).
+    const selfAttestationRules = finalRules.filter(isAdpWorkforceNowSelfAttestationRule);
     for (const attestationRule of selfAttestationRules) {
       const hasCommittedValue = attestationRule.type === FIELD_TYPE.CHECKBOX ? attestationRule.$checkboxs?.[0]?.checked : attestationRule.$input?.value.trim();
       if (hasCommittedValue) this.progressTracker.updateFilledProgress(attestationRule.label);else this.progressTracker.updateMissedProgress(attestationRule.label);
@@ -405,8 +408,13 @@ export class AdpWorkforceNow extends BaseFiller {
     if (countryRules.length > 0) await this.taskQueue.run();
     return hasFilledCountry;
   }
+  // 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"; the owner: "And if I select this selectbox, full name
+  // input field is appeared. it should be applied automatically too"): the self-attestation's box ("Yes, I agree to sign
+  // electronically.") and the name box its tick draws ("Please type your full name.") are answered like any field, where
+  // the reference left both to the person: the worker's consent rules tick the box the form requires and type the
+  // person's full legal name, and a combo round (runComboQuestionAutofillIfNeeded) finds the name box the tick drew.
   getAnswerRules(rules) {
-    return rules.filter(rule => !isCountryRule(rule) && !isAdpWorkforceNowManualPersonalCheckboxRule(rule) && !isAdpWorkforceNowSelfAttestationRule(rule));
+    return rules.filter(rule => !isCountryRule(rule) && !isAdpWorkforceNowManualPersonalCheckboxRule(rule));
   }
   async fillDeferredAdpWorkforceNowVsidRace(deferredRaceRules, hasVsidRaceDependency, fromAgent) {
     await fillDeferredAdpVsidRace({

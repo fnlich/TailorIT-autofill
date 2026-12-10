@@ -109,11 +109,15 @@ export interface WorkerPlatform {
     /** Opens a tab in front; resolves with its id. */
     create(url: string): Promise<number | null>;
     onRemoved(cb: (tabId: number) => void): void;
+    /** 2026-12-10 (FIX-1, the run-flow review's finding 6): calls `cb` with a tab's id when the browser opens it
+     *  (tabs.onCreated), its id alone: the worker notes when, so a paused run is carried only into a tab opened after it
+     *  paused (background/runstate-store.ts adopt). */
+    onCreated?(cb: (tabId: number) => void): void;
     /** Calls `cb` with a tab's id whenever it finishes loading a page (tabs.onUpdated, status 'complete'), and what
      *  the page the load reports shows (atsPageOf's reading of the change's or the tab's address), read only when `cb`
      *  asks: the auto-apply agent answers its own tab's page from it, and reads no other tab's (round 2 of the v3 Phase
-     *  6/7b review, K3; round 3, X8). */
-    onLoaded?(cb: (tabId: number, shown: () => AtsPage | null) => void): void;
+     *  6/7b review, K3; round 3, X8). 2026-12-10 (wave 2 F4): and whether the tab is a private one. */
+    onLoaded?(cb: (tabId: number, shown: () => AtsPage | null, incognito?: boolean) => void): void;
     /** v3.9.1 (TailorIT's v391 AUTO, background/auto-add.ts): calls `cb` with a tab's id, its address and whether it is
      *  a private one, whenever its address changes (tabs.onUpdated's `url`: a load, a single-page move, a fragment) and
      *  when it finishes loading (its address then). Chrome gives the address only on the hosts the extension may read
@@ -206,6 +210,29 @@ export interface AgentWindows {
    *  windows it left open for the person once they are gone, so the list holds only open ones and needs no cap.
    *  Absent: none is dropped. */
   windowExists?(windowId: number): Promise<boolean>;
+  /** 2026-12-09 (D2): the job's tab kept from the browser's discarding while it fills, or let go (TabKeeping.keep). */
+  keep?: TabKeeping['keep'];
+  /** 2026-12-09 (D2): whether the browser froze the job's tab (TabKeeping.frozen). */
+  frozen?: TabKeeping['frozen'];
+}
+
+/**
+ * 2026-12-09 (D2; the owner: "every element filled and the application completed end to end with no human, in every
+ * case, including background tabs and unfocused windows"; and their decision of the day: nothing that needs a new
+ * permission, no tab brought to the front): what keeps a tab the worker opened for a job (the Queue's, the agent's)
+ * filling while nobody looks at it. A queued tab sits hidden in the person's window and the agent's window is
+ * unfocused; Memory Saver (or low memory) may discard such a tab, its page and its run gone with it, and Energy Saver
+ * may freeze it, when its page runs nothing at all. No extension API thaws a frozen tab without the debugger, so a
+ * frozen one is only read, for the job to say why it stalled.
+ */
+export interface TabKeeping {
+  /** Keeps the tab from being discarded while `kept` (chrome.tabs.update autoDiscardable false, no permission), or lets
+   *  the browser discard it again; a tab gone is no error. A job keeps its tab while it fills, and lets it go when the
+   *  job ends or the tab is the person's. */
+  keep(tabId: number, kept: boolean): Promise<void>;
+  /** Whether the browser froze the tab now (chrome.tabs Tab.frozen, Chrome 132 and later): false where it does not say,
+   *  or the tab is gone. */
+  frozen(tabId: number): Promise<boolean>;
 }
 
 // v1.5 QX
@@ -226,6 +253,10 @@ export interface QueueTabs {
   state(tabId: number): Promise<'gone' | 'active' | 'background'>;
   /** Closes the tab; a tab already gone is no error. */
   close(tabId: number): Promise<void>;
+  /** 2026-12-09 (D2): the job's tab kept from the browser's discarding while it fills, or let go (TabKeeping.keep). */
+  keep?: TabKeeping['keep'];
+  /** 2026-12-09 (D2): whether the browser froze the job's tab (TabKeeping.frozen). */
+  frozen?: TabKeeping['frozen'];
 }
 // end v1.5 QX
 
@@ -249,6 +280,11 @@ export interface SitesScripting {
    *  document id and its address as the frame itself reads it (location.href, in the isolated world); [] where Chrome
    *  refused the tab. Absent on a platform without it (the engine then reaches the top frame alone). */
   frames?(tabId: number): Promise<Array<{ frameId: number; documentId: string; url: string }>>;
+  /** 2026-12-10 (wave 2 F4; D2): a self-contained function of the worker's run in every frame of a tab Chrome lets the
+   *  extension into, in the isolated world, with its JSON arguments; each frame's result with its frame id; [] where
+   *  Chrome refused the tab (background/frame-shown.ts). Absent on a platform without it. */
+  everyFrame?(tabId: number, func: (...args: never[]) => unknown, args: unknown[]):
+    Promise<Array<{ frameId: number; result: unknown }>>;
 }
 
 /** v3 Phase 8: the optional host permissions, as Chrome holds them. Asking for one is an extension page's, on the

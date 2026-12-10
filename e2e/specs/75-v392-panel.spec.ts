@@ -15,6 +15,7 @@
 import { join } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
 import { COPY } from '../../src/shared/copy';
+import { DISCLOSURE_VERSION } from '../../src/shared/stored';
 import { expect, test } from '../fixtures.ts';
 import type { Extension } from '../helpers/extension.ts';
 import { AI_USAGE_USED_UP, MOCK_CONTROL } from '../helpers/mock.ts';
@@ -204,7 +205,8 @@ test.describe('v3.9.2: the set-up view, the red strips, the unsupported row', ()
       await expect(changed).toHaveCount(0);
       expect((await ext.authStatus()).disclosure).toBe('current');
     } finally {
-      await setDisclosure(19);
+      // 2026-12-09: the notice as it reads now (20 since the owner's D1b), as the connected fixture left it.
+      await setDisclosure(DISCLOSURE_VERSION);
     }
   });
 });

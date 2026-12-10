@@ -1,8 +1,9 @@
 /*
  * The settings schema and where they are kept. The worker reads and writes them; content scripts receive the part
- * they need with run/begin and never touch storage. Version 12 (2026-12-06: the anonymous counters' opt-in gone;
- * version 11, v1.5 QX: the sequential auto-apply's `queue`) is stored under the same key; a version 1 to 11 value read
- * there is migrated (core/types/settings.ts migrateSettings, migrateSettingsV2 to migrateSettingsV11) and stored again.
+ * they need with run/begin and never touch storage. Version 13 (2026-12-09: the salary choice, `salary`; version 12,
+ * 2026-12-06: the anonymous counters' opt-in gone; version 11, v1.5 QX: the sequential auto-apply's `queue`) is stored
+ * under the same key; a version 1 to 12 value read there is migrated (core/types/settings.ts migrateSettings,
+ * migrateSettingsV2 to migrateSettingsV12) and stored again.
  * The older versions' schemas, which only the worker reads, are in ./settings-stored.ts (the behaviour review of
  * 2026-11-06: kept out of the content script's bundle, and its budget).
  */
@@ -10,7 +11,7 @@ import { z } from 'zod';
 import { CONSENT_CATEGORIES } from '../core/enums';
 import {
   AI_FORBIDDEN_MODES, AI_FORBIDDEN_MODES_V5, MODE_CHOICES, NO_MATCH_MODES, NOTIFICATION_TIMES, PANEL_PLACES, PANEL_VIEWS,
-  QUEUE_AUTOFILL_CHOICES, QUEUE_LIMITS, type QueueSettings, type Settings,
+  QUEUE_AUTOFILL_CHOICES, QUEUE_LIMITS, type QueueSettings, type SalaryChoices, type Settings,
 } from '../core/types/settings';
 
 export const SETTINGS_KEY = 'settings:v1';
@@ -71,8 +72,11 @@ export const QueueSettingsSchema = z.strictObject({
 }) satisfies z.ZodType<QueueSettings>;
 // end v1.5 QX
 
+/** Version 13 (2026-12-09, the owner's D1): "Keep within the job's posted salary range". */
+export const SalaryChoicesSchema = z.strictObject({ withinPostedRange: z.boolean() }) satisfies z.ZodType<SalaryChoices>;
+
 export const SettingsSchema = z.strictObject({
-  version: z.literal(12),
+  version: z.literal(13),
   panel: z.enum(PANEL_PLACES),
   view: z.enum(PANEL_VIEWS),
   modes: ModesSchema,
@@ -82,6 +86,7 @@ export const SettingsSchema = z.strictObject({
   interpretations: Interpretations,
   ui: UiChoicesSchema, // v1.5 X
   queue: QueueSettingsSchema, // v1.5 QX
+  salary: SalaryChoicesSchema, // 2026-12-09 (version 13)
 }) satisfies z.ZodType<Settings>;
 
 /** The modes a content script acts on (v3 Phase 3 review): Next, and whether a new step fills as it appears; since v3
@@ -99,6 +104,12 @@ export const ContentModesSchema = ModesSchema.pick({ next: true, afterPageTurn: 
   notifications: z.enum(NOTIFICATION_TIMES).default('until-closed'),
 });
 
+/** 2026-12-10 (the owner's D8: "Every hold of Auto is visible"; wave 2 F1): why Sign-in acts as Manual though the person
+ *  chose Auto, in the words of the worker's one rule (background/settings.ts holdReasonsOf; the same as
+ *  messaging/page-schemas.ts HOLD_REASONS, which shared/settings.test.ts holds them to): the updated notice not accepted,
+ *  no job-site password saved in this browser. */
+export const SIGN_IN_HOLD_REASONS = ['disclosure', 'password'] as const;
+
 /** What a content script needs to know of the settings for a run: panel placement, the modes it acts on
  *  (ContentModesSchema), the AI switches (what a posting that forbids AI does among them), and whether to offer saving
  *  a fixed answer (Phase 6: off means no row is marked for the offer). v5 p1-shell (version 8): the Default view, so the
@@ -110,5 +121,9 @@ export const ContentSettingsSchema = SettingsSchema.pick({ panel: true, llm: tru
   .extend({ modes: ContentModesSchema, view: z.enum(PANEL_VIEWS).default('expanded'),
     typeSignIn: z.boolean().default(false),
     // jr7 AUTO-7 (ENGINE-7 E2's edit 1): the optional consents the person pre-approved (Settings.preapprovedConsent).
-    preapprovedConsent: Consents.optional() });
+    preapprovedConsent: Consents.optional(),
+    // 2026-12-10 (the owner's D8): Sign-in chosen Auto (or the tab's Sign up & Autofill grant) acting as Manual, and why
+    // (SIGN_IN_HOLD_REASONS): a run that leaves a sign-in or the form's account section to the person says so, in its
+    // report's notices and the page's toast. Absent: nothing held (a message without it, an older worker's, reads none).
+    signInHeld: z.array(z.enum(SIGN_IN_HOLD_REASONS)).max(SIGN_IN_HOLD_REASONS.length).optional() });
 export type ContentSettings = z.infer<typeof ContentSettingsSchema>;

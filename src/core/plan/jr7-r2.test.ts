@@ -120,14 +120,17 @@ describe('ICIMS7-V4 (rules half): the IForm date parts beside a signature', () =
 describe('ADP7-8 + ADP7-9: ADP’s pay rate and related experience', () => {
   const rate = specOf('What is the minimum hourly rate you would consider for this position?', 'text', { required: true,
     platform: 'adp' });
-  it('writes an hourly profile figure, never converts a yearly one (the `all` scope asks the AI)', () => {
+  // 2026-12-09 (D1: "Pay may be converted between hourly, weekly, monthly and yearly (2,080 hours …)").
+  it('writes an hourly profile figure, and a yearly one converted into the rate, flagged (D1)', () => {
     const hourly: Profile = { ...golden, preferences: { ...golden.preferences,
       expectedSalary: { kind: 'value', value: { min: 70, currency: 'USD', period: 'hour' } } } };
     expect(written(planned([rate], rate, { profile: hourly }).write)).toBe('70');
     const yearly: Profile = { ...golden, preferences: { ...golden.preferences,
       expectedSalary: { kind: 'value', value: { min: 120_000, currency: 'USD', period: 'year' } } } };
-    expect(planned([rate], rate, { profile: yearly }).write).toBeUndefined();
-    expect(asked([rate], { profile: yearly }).answers).toContain(rate.key);
+    expect(planned([rate], rate, { profile: yearly })).toMatchObject({ write: { value: { text: '57.69' },
+      origin: { provenance: 'profile', path: 'preferences.expectedSalary', transform: 'salary.fit' } },
+    row: { status: 'flagged', reason: 'filled-low-confidence', needsUserAction: false } });
+    expect(asked([rate], { profile: yearly }).answers).not.toContain(rate.key);
   });
   it('answers related experience from the entries', () => {
     const years = specOf('How many years of related experience do you have?', 'text', { platform: 'adp' });
@@ -270,15 +273,26 @@ describe('the owner-gated items, held to their defaults (§9; the owner accepted
     expect(planned([spec], spec).write).toBeUndefined();
     expect(asked([spec]).answers).toEqual([]);
   });
-  it('ADP7-6 (jr6 Q8, default the profile’s currency only): a required currency list is left without one', () => {
+  // 2026-12-09 (D6, reversing Q8's default: "the profile's expected-salary currency, else the posting's currency, else
+  // the posting country's, else the profile address country's (US gives USD)").
+  it('ADP7-6 (jr6 Q8, now D6): a required currency list takes the profile’s, the posting’s or a country’s', () => {
     // ADP's list holds 158 rows, more than an AI answer takes (ANSWER_MAX_OPTIONS): 40 stand for them here.
     const spec = specOf('Select currency type', 'combobox', { required: true, platform: 'adp',
       optionLabels: ['Euro Member Countries ( EUR )', 'United States Dollar ( USD )', 'Canada Dollar ( CAD )',
         ...Array.from({ length: 37 }, (_, at) => `Currency ${at + 1} ( C${String(at).padStart(2, '0')} )`)] });
-    expect(planned([spec], spec).write).toBeUndefined();
+    // The golden profile names no pay: its address is in the US.
+    expect(planned([spec], spec)).toMatchObject({ write: { value: { cleanLabel: 'United States Dollar ( USD )' },
+      origin: { provenance: 'rule', ruleId: 'salary.currency-from-country', path: 'address.country' } },
+    row: { needsUserAction: false } });
     expect(asked([spec]).answers).toEqual([]);
     const euro: Profile = { ...golden, preferences: { ...golden.preferences,
       expectedSalary: { kind: 'value', value: { min: 90_000, currency: 'EUR', period: 'year' } } } };
     expect(written(planned([spec], spec, { profile: euro }).write)).toBe('Euro Member Countries ( EUR )');
+    // The posting's currency, then its country's, come before the address's.
+    expect(written(planned([spec], spec, { posting: { pay: { min: 90_000, max: 110_000, currency: 'CAD',
+      period: 'year' } } }).write)).toBe('Canada Dollar ( CAD )');
+    expect(planned([spec], spec, { posting: { location: 'Berlin, Germany' } }).write).toMatchObject({
+      value: { cleanLabel: 'Euro Member Countries ( EUR )' },
+      origin: { provenance: 'rule', ruleId: 'salary.currency-from-country' } });
   });
 });

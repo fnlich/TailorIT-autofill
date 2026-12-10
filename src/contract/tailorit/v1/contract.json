@@ -3,16 +3,16 @@
   "zod": "4.6.7",
   "files": {
     "agent.ts": "b1a91e9a5df857e4b1d78b143a4ba1ad056a4c91d0d363ed5ec879f9df9d45eb",
-    "ai.ts": "249382954dd275de9aa864a2b504a8f81c54775ea5aeeb15096516001a35111b",
+    "ai.ts": "8879fc7253a0d1be91f20e09d6b60a49d3bc755a98f543fee20db42de8c3ba12",
     "answers.ts": "e0d87c386f62dd0d9a8d40eed6a879cd5a9c1e36dfeb9502b5bf4a1deb443607",
     "closed.ts": "7e74eb2aed8205e52f9b088f80eab4e2323bccc16ae2d65f5c3941126bbb47e4",
-    "common.ts": "59991e1a6b8f838080dac0eb140b43c6c9b2d0982dc8b5e7f5d82cff53522ea4",
+    "common.ts": "05673a39eb8502311c6d64af95e32fdec21705500734ca11cc843055c4d34935",
     "connect.ts": "c7c32bda21eb64b78ec9e8085549144384fbf1d5c676b72918dbe726588b0071",
     "cover-letters.ts": "b53295eb22f5abd6b3d94803d75759a8f7f2e757a656e8d1ae3c4bbaf0516eb7",
     "credentials.ts": "447f5662174deb4a35ea9ccb0d5481a3e19df57e4e34ac03bdfc7aec483f47b4",
     "forms.ts": "6ad2fc38d6d9b6bde9714c52a1deb7e4403d7f6ec31f821ae7170d9a651d10f3",
     "index.ts": "86cab394a8793ebd0f760d842347b29e2d7eed9fea531b91d8286f7619ed0cad",
-    "lookup.ts": "ea3f50538beb1a0eefcaba07dd94e61dfe28ea354ff2241a37b64931d4a574f7",
+    "lookup.ts": "55c82e3d83ba377601f7352a3098310a8901a662078c9fba0021512cef0a3ce2",
     "profile.ts": "fe77af28b23cf240d54d9a09083ba843ca26ce49083583bf8295a17e2a39e44a",
     "registry.ts": "db68ba400ff3c4f3a439385f8694ec5ce1dc0c19801da27f60e3372097168432",
     "resumes.ts": "1505b849fa46a4461e0f5d121c954f01041834cde900924b6367df0cadee7f39",
@@ -92,6 +92,8 @@
     "AutofillAnswerRequest/invalid/max-length-over-500.json": "707d41e433cbd76a01e4e9b543cb42b18e28d22f0868fcb5158e4f759826c7c4",
     "AutofillAnswerRequest/invalid/no-items.json": "036e132f900e53ab5a22ba2133e804a20c69b30488dcbd348fc77e7813afcc6d",
     "AutofillAnswerRequest/invalid/one-letter-canary.json": "fa14078c64d95ae0a799740d12e347831a779d375c62e70a56cfa2c40078f527",
+    "AutofillAnswerRequest/invalid/pay-in-standard-scope.json": "84436b696930a1165fcdb5bcf32ecb0e3560313000e48ab4c8aec7097e5efb6c",
+    "AutofillAnswerRequest/invalid/pay-range-without-amounts.json": "45aee9e66a8e576d1c0bd706a0ee05be0729d25577379cbe85c11ce0272fb63d",
     "AutofillAnswerRequest/invalid/repeated-key.json": "e27aa70f059d684cc4bb8013bb0ef6e92536fcda0a858d8e38da0edcf8a2efcc",
     "AutofillAnswerRequest/invalid/repeated-option-index.json": "7772a8e2dc8aa405bf1a5cf124572d3ad516325a73c6ede65ba8db6657e53bae",
     "AutofillAnswerRequest/invalid/text-kind-for-a-choice.json": "8e8ac962e214cad8f0acda66f5bba9730663fa304cd45f69633d2d7e1161f871",
@@ -105,6 +107,7 @@
     "AutofillAnswerRequest/valid/embedded-form.json": "3de37f26bbb87f03af2aae169ad562285f5e26c14301e20e294b582cc7fffd02",
     "AutofillAnswerRequest/valid/formats.json": "0052bb7a4829d48a7c8e17ae04b5f2f4807d95db113064475fd15a2af09e858a",
     "AutofillAnswerRequest/valid/golden.json": "733701c61af16b788a5820dabfd8406f74239bc432e10c52c71b8cb6bb366b8f",
+    "AutofillAnswerRequest/valid/pay.json": "a8e914dd64e726684424ab52c71bc6f8c7cb3f5f4a969297a0268ebcf3b27e35",
     "AutofillAnswerResult/invalid/answered-without-basis.json": "0b4e9b688f9cd776e38777ecdcd1e8a62cd197e1f134e19f61b8f135df2693a0",
     "AutofillAnswerResult/invalid/basis-without-answer.json": "1d453bc98211f148a59e7ad00801bb92d02d34be05ca4c2206791445b6d480c5",
     "AutofillAnswerResult/invalid/choice-with-text.json": "e00356090adf88e3e22fe619fb13fd87cd7cabac71862a294e1fa36bf44c5575",
@@ -213,9 +216,13 @@
     "AutofillDraftRequest/invalid/max-length-under-50.json": "4d39f5e568f8adc3b9a1830d850f926c096acae60c52c4755e212c7f161153ce",
     "AutofillDraftRequest/invalid/one-letter-canary.json": "1a8feb5f8c0b2be5da245a80f6d35188abefafc8bfd7775bce55d12a8bcf70c8",
     "AutofillDraftRequest/invalid/repeated-key.json": "f8a2d8a4bdd9ee78bef0efb7c5d974e914f41af2f5c5de46bb59582756ac5bae",
+    "AutofillDraftRequest/invalid/unknown-length.json": "75069ff19766b966deb8016697be6fc6f5e9fec23d31f83e03aab263b2fc6cb8",
+    "AutofillDraftRequest/valid/custom-question-length.json": "833daa374cec6d8e02fa1187fbad98f2171e1a91495a0ba4f1dc686ddc2a476a",
     "AutofillDraftRequest/valid/custom-question.json": "c0120833d00fccf6604fa66b6faceb7ed786270bfd80f09261051224b2c20c14",
     "AutofillDraftRequest/valid/embedded-form.json": "a6ff1b5dbf542616a93b425c4b27ba61887e03c6068a17db501f949bd0b4aba4",
+    "AutofillDraftRequest/valid/form-lengths.json": "e0ce2023e95258483890014308c8a8d3944d80eb5a8c01059fb6a7629a615664",
     "AutofillDraftRequest/valid/golden.json": "d5316170d715aa0dbc31557e1920afdcd74458066af1e27ba3aeed57ab8cf3b6",
+    "AutofillDraftRequest/valid/letter-rewrite.json": "fdc6d8f3599606541909a14fa6fa63a60b41b2639db360b5440a413989a107e4",
     "AutofillDraftRequest/valid/rewrite-with-instruction.json": "3e3b355163ab072acbb46778baf1dec541d81038859460e1ef0e918ad31f441c",
     "AutofillDraftRequest/valid/rewrite.json": "5708f051f2b487c1174345331e7e44054fe76ede638850b98aebae48f750ee2f",
     "AutofillDraftResult/invalid/text-over-5000.json": "abea5f35347e80fa5e612188bfb0567ad6a7c0ebbd30c7153767b9586be8aa75",
@@ -275,6 +282,7 @@
     "AutofillLookupResponse/invalid/held-not-boolean.json": "073805a2ff9f548f27810223560766392c11ed06cd89d02554d6773b3904f9f9",
     "AutofillLookupResponse/invalid/jibe-ats.json": "ad48b60e16d698b0430248dafb318d5377a6adcac1a0b73d6f0fb81ac665a21e",
     "AutofillLookupResponse/invalid/match-over-100.json": "9a662e535c370a74b29c19d4c3ce8466dc6285b71b675a7695123522a6df0c8b",
+    "AutofillLookupResponse/invalid/pay-unknown-period.json": "0d30cfef98e3093677b20235fd77374eba3a49c6a5537b7b187cd0de3bbde246",
     "AutofillLookupResponse/invalid/unknown-add-route.json": "a0380eceea1d9c2e6afefac635b9757986f4ac51f40cf4a51f4eba3052342160",
     "AutofillLookupResponse/invalid/unknown-ats.json": "8e31e528301785b6cd65ad46d519537b5fce0fc9be9a2f811578bbd44930107b",
     "AutofillLookupResponse/invalid/unknown-reason.json": "e00de97035250da2aaf12c335e04c78d1debd2e88ad05a3dad6057e3139bff45",
@@ -290,6 +298,7 @@
     "AutofillLookupResponse/valid/linkedin.json": "724c65444746bbcdb0c86c4d3abacbf6f95c39a84828c53b2395bd1e5b502762",
     "AutofillLookupResponse/valid/new-ats.json": "784199249339f2d1d48361868ff17e3890f2ad6b4cadfeaa7827c8b950a505f9",
     "AutofillLookupResponse/valid/no-keywords.json": "40d8063549e470411510662202d3104a9c34aac8d5ac960238188571dd57e616",
+    "AutofillLookupResponse/valid/posted-pay.json": "b22f7a4f9b4e85f87109087fcab128c0db4505ed9565548bf58710cea1f2519a",
     "AutofillLookupResponse/valid/unknown-page-default-resume.json": "bfcfbc3f71d4fa6a784a5f2310ae3f8933cede22df18ac23f310f4164700e95e",
     "AutofillLookupResponse/valid/unknown-page.json": "5944f7ddc56b5fe9908e8648ec1cac4abd6f366d066d1efe837ec6fd6b2bd3b8",
     "AutofillLookupResponse/valid/with-posting-text.json": "ab9f86a9a6300b0683f7ed97a6de4221b89cfa8c1539ca40972a5f8ef4d66e4a",
@@ -10872,6 +10881,98 @@
                     "text"
                   ],
                   "additionalProperties": false
+                },
+                "pay": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "min": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "max": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "period": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "year",
+                                "month",
+                                "week",
+                                "day",
+                                "hour"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "currency": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[A-Z]{3}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "min",
+                        "max",
+                        "period",
+                        "currency"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "requiredYears": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 60
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "countryCode": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[A-Z]{2}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -11412,6 +11513,98 @@
                         "text"
                       ],
                       "additionalProperties": false
+                    },
+                    "pay": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "min": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "max": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "period": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "year",
+                                    "month",
+                                    "week",
+                                    "day",
+                                    "hour"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "currency": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Z]{3}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "min",
+                            "max",
+                            "period",
+                            "currency"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "requiredYears": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 60
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "countryCode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Z]{2}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -12649,6 +12842,18 @@
               "instruction": {
                 "type": "string",
                 "maxLength": 750
+              },
+              "length": {
+                "type": "string",
+                "enum": [
+                  "line",
+                  "brief",
+                  "ordinary",
+                  "short",
+                  "medium",
+                  "long",
+                  "letter"
+                ]
               }
             },
             "required": [
@@ -13041,6 +13246,226 @@
               "classify": {
                 "type": "boolean",
                 "const": true
+              },
+              "pay": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "period": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "year",
+                                  "month",
+                                  "week",
+                                  "day",
+                                  "hour"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "currency": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[A-Z]{3}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max",
+                          "period",
+                          "currency"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "experienceYears": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "level": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "entry",
+                          "junior",
+                          "mid",
+                          "senior",
+                          "expert"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "posted": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "min": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "max": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "period": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "year",
+                                  "month",
+                                  "week",
+                                  "day",
+                                  "hour"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "currency": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[A-Z]{3}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max",
+                          "period",
+                          "currency"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "requiredYears": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "keepWithinPosted": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "fieldPeriod": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "year",
+                          "month",
+                          "week",
+                          "day",
+                          "hour"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fieldCurrency": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "keepWithinPosted"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -18283,6 +18708,98 @@
                         "text"
                       ],
                       "additionalProperties": false
+                    },
+                    "pay": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "min": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "max": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "period": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "year",
+                                    "month",
+                                    "week",
+                                    "day",
+                                    "hour"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "currency": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Z]{3}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "min",
+                            "max",
+                            "period",
+                            "currency"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "requiredYears": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 60
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "countryCode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Z]{2}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [

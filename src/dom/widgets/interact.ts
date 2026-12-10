@@ -2,12 +2,13 @@
  * Acting on an ARIA widget (Phase 4; docs/design/runtime.md §6; docs/ARCHITECTURE.md "Filler"), with untrusted DOM
  * events only, and only these:
  * - open: at most one activation, an untrusted click() through assertNotSubmit, or the one mousedown, mouseup or focus
- *   the adapter declared for the widget (and named its snapshot for); then the page gets a quiet window to answer. A
- *   widget whose adapter names the element that says it is open (WidgetDecl.expanded: react-select's aria-expanded) is
- *   open by that element's word, and its declared activation, which toggles the list, is sent only while it says
- *   "false". The run's first declared activation that the page does not answer at all waits once for the page's script
- *   to attach (a bounded wait, WIDGET_READY_CAP_MS) and is sent once more (Greenhouse's React attaches seconds after its
- *   form shows, and nothing answers before: the capture of 2026-11-01);
+ *   the adapter declared for the widget (and named its snapshot for; a focus with its focusin, since 2026-12-09); then
+ *   the page gets a quiet window to answer. A widget whose adapter names the element that says it is open
+ *   (WidgetDecl.expanded: react-select's aria-expanded) is open by that element's word, and its declared activation,
+ *   which toggles the list, is sent only while it says "false". The run's first declared activation that the page does
+ *   not answer at all waits once for the page's script to attach (a bounded wait, WIDGET_READY_CAP_MS) and is sent once
+ *   more (Greenhouse's React attaches seconds after its form shows, and nothing answers before: the capture of
+ *   2026-11-01);
  * - close: focusout and blur on the widget (the text filler's leave events), and only if its list is still open
  *   after them, an Escape its adapter declared (WidgetDecl.keys: a list that ignores focusout and blur), sent only
  *   while the widget says it is open (WidgetDecl.expanded), to its text box or, where the adapter says so, to the
@@ -27,9 +28,12 @@
  * focused. A widget that does not answer untrusted events is reported as such (the caller flags it needs-your-click)
  * and is never tried another way.
  * Every wait is settle.ts's quietWait on dom/time.ts's timers: it ends on a DOM condition, its cap or the run's
- * signal, never a fixed sleep. While the person may Skip the write (v3 Phase 3: WidgetContext.runSignal), its Skip
- * ends the waits too; what the write had done to its widget is then put back (its typed text, its open list) through
- * skipTidyContext: a fresh, short-capped signal that only the run's own end aborts.
+ * signal, never a fixed sleep. 2026-12-09 (D2; the owner: "every element filled and the application completed end to end
+ * with no human, in every case, including background tabs and unfocused windows"): each cap is longer while the
+ * document is hidden (thresholds.ts capFor), where the page's own timers (a search's debounce, a list's load) wake once
+ * a second. While the person may Skip the write (v3 Phase 3: WidgetContext.runSignal), its Skip ends the waits too;
+ * what the write had done to its widget is then put back (its typed text, its open list) through skipTidyContext: a
+ * fresh, short-capped signal that only the run's own end aborts.
  * jr6 ENGINE E1 (FIXPLAN §6.2 items 1 to 4 and 12):
  * - a list its adapter declares outside the form root's own tree (another shadow tree: SmartRecruiters' menus; a portal
  *   at the end of the body: ADP's) is watched directly, with the hosts of rows slotted into it (watchList): the form
@@ -47,10 +51,10 @@ import type { Adapter } from '../../adapters/types';
 import type { OptionSetHash } from '../../core/types/field';
 import { askBridge } from '../bridge';
 import type { BridgeReason } from '../bridge-protocol';
-import { fireKey, fireLeave, WIDGET_KEYS, windowOf, type WidgetKey } from '../fillers/events';
+import { fireFocus, fireKey, fireLeave, WIDGET_KEYS, windowOf, type WidgetKey } from '../fillers/events';
 import { assertKeyTarget, assertNotSubmit, optionWordsRefusal } from '../fillers/not-submit';
 import { isOwnRecord, quietWait, type QuietWait } from '../settle';
-import { WIDGET_CAP_MS, WIDGET_QUIET_MS, WIDGET_READY_CAP_MS, WIDGET_READY_QUIET_MS } from '../thresholds';
+import { capFor, WIDGET_CAP_MS, WIDGET_QUIET_MS, WIDGET_READY_CAP_MS, WIDGET_READY_QUIET_MS } from '../thresholds';
 import { monotonicNow, startDeadline } from '../time';
 import type { WidgetTarget } from '../types';
 import { followsItsField, isUserVisible, stopsFollowing } from '../visibility';
@@ -168,13 +172,14 @@ function watchList(wait: Pick<QuietWait<unknown>, 'observe'>, widget: WidgetTarg
 }
 
 /** Waits for the page to answer one action on a widget: a quiet window with no busy sign of the widget's own, at most
- *  `capMs`. Its list is watched too when the page draws it outside the form (watchList). */
+ *  `capMs` (2026-12-09: longer while the document is hidden, capFor). Its list is watched too when the page draws it
+ *  outside the form (watchList). */
 export async function afterAction(widget: WidgetTarget, ctx: WidgetContext, capMs: number = WIDGET_CAP_MS):
   Promise<ActionAnswer> {
   const view = windowOf(ctx.root);
   let mutated = false;
   const wait: QuietWait<boolean> = quietWait<boolean>({
-    view, quietMs: WIDGET_QUIET_MS, capMs, signal: ctx.signal, aborted: false,
+    view, quietMs: WIDGET_QUIET_MS, capMs: capFor(capMs, ctx.root.ownerDocument), signal: ctx.signal, aborted: false,
     atQuiet: (): boolean | null => {
       const listbox = widgetListOf(widget);
       if (watchList(wait, widget, listbox, ctx.root)) return null;
@@ -193,7 +198,9 @@ export async function afterAction(widget: WidgetTarget, ctx: WidgetContext, capM
 
 /** The one activation that opens a widget: the adapter's declared mousedown, mouseup or focus, else click(); false
  *  when assertNotSubmit refuses its opener. A declared mouse event bubbles, as a page's listener on an ancestor needs
- *  (react-select's wrapper in Greenhouse), with the main button. Nothing else is dispatched. */
+ *  (react-select's wrapper in Greenhouse), with the main button. 2026-12-09 (D2): a declared focus goes with its focusin,
+ *  which bubbles (events.ts fireFocus), as a person's focus sends both: React 17 and later hear a field's onFocus only as
+ *  focusin, at their root. Nothing else is dispatched. */
 export function activate(widget: WidgetTarget, ctx: WidgetContext): boolean {
   const opener = widget.opener ?? (widget.element as HTMLElement);
   if (!assertNotSubmit(opener, ctx).ok) return false;
@@ -202,7 +209,7 @@ export function activate(widget: WidgetTarget, ctx: WidgetContext): boolean {
   if (declared === 'mousedown' || declared === 'mouseup') {
     opener.dispatchEvent(new view.MouseEvent(declared, { bubbles: true, cancelable: true, composed: true, button: 0 }));
   } else if (declared === 'focus') {
-    opener.dispatchEvent(new view.FocusEvent('focus', { composed: true }));
+    fireFocus(opener);
   } else {
     opener.click();
   }
@@ -276,7 +283,8 @@ export async function activateAndAwait(widget: WidgetTarget, ctx: WidgetContext)
 async function awaitReady(ctx: WidgetContext): Promise<'ready' | 'aborted'> {
   let changed = false;
   const wait = quietWait<'ready' | 'aborted'>({
-    view: windowOf(ctx.root), quietMs: WIDGET_READY_QUIET_MS, capMs: WIDGET_READY_CAP_MS, signal: ctx.signal,
+    view: windowOf(ctx.root), quietMs: WIDGET_READY_QUIET_MS, capMs: capFor(WIDGET_READY_CAP_MS, ctx.root.ownerDocument),
+    signal: ctx.signal,
     aborted: 'aborted', atQuiet: () => (changed || !ctx.root.isConnected ? 'ready' : null), atCap: () => 'ready',
     onPageRecords: () => {
       changed = true;
@@ -436,7 +444,7 @@ export interface ListWait {
  * Waits for a widget's list to show real options whose hash differs from `prevHash` (any, when null), quiet for one
  * window with its busy signs cleared; at `capMs` it answers never-loaded (awaitOptions' rule for a listbox). A list that
  * shows no option once its busy sign has cleared, or after `emptyAfterMs` of quiet, is 'empty'. The same results again
- * after a busy sign count as ready.
+ * after a busy sign count as ready. 2026-12-09 (D2): both times are longer while the document is hidden (capFor).
  */
 export async function awaitList(widget: WidgetTarget, ctx: WidgetContext,
   options: { prevHash: OptionSetHash | null; capMs: number; emptyAfterMs?: number;
@@ -444,10 +452,12 @@ export async function awaitList(widget: WidgetTarget, ctx: WidgetContext,
     answered?: () => boolean }): Promise<ListWait> {
   const view = windowOf(ctx.root);
   const started = monotonicNow();
+  const emptyAfterMs = options.emptyAfterMs === undefined ? undefined : capFor(options.emptyAfterMs, ctx.root.ownerDocument);
   let mutated = false;
   let sawBusy = false;
   const wait: QuietWait<ListWait['status']> = quietWait<ListWait['status']>({
-    view, quietMs: WIDGET_QUIET_MS, capMs: options.capMs, signal: ctx.signal, aborted: 'aborted',
+    view, quietMs: WIDGET_QUIET_MS, capMs: capFor(options.capMs, ctx.root.ownerDocument), signal: ctx.signal,
+    aborted: 'aborted',
     atQuiet: (): ListWait['status'] | null => {
       if (options.answered?.() === true) return 'ready'; // jr8 WORKDAY
       const listbox = widgetListOf(widget);
@@ -464,7 +474,7 @@ export async function awaitList(widget: WidgetTarget, ctx: WidgetContext,
         return null;
       }
       if (sawBusy) return state.waiting === 'unchanged' ? 'ready' : 'empty';
-      if (options.emptyAfterMs !== undefined && monotonicNow() - started >= options.emptyAfterMs
+      if (emptyAfterMs !== undefined && monotonicNow() - started >= emptyAfterMs
         && (state.waiting === 'placeholders' || state.waiting === 'unchanged')) return 'empty';
       return null;
     },

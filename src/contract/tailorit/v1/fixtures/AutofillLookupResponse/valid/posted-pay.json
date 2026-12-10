@@ -1,0 +1,36 @@
+{
+  "ats": {
+    "kind": "icims",
+    "board": "careers-northwind",
+    "externalId": "2041"
+  },
+  "job": {
+    "id": 1077,
+    "title": "Senior Backend Engineer",
+    "companyName": "Northwind",
+    "location": "Austin, TX, USA",
+    "active": true,
+    "matchedBy": "source_link",
+    "postedAt": "2026-12-01T15:20:00.000Z",
+    "salary": "$200k - $250k/yr",
+    "workArrangement": "hybrid",
+    "pay": {
+      "min": 200000,
+      "max": 250000,
+      "period": "year",
+      "currency": "USD"
+    },
+    "requiredYears": 5,
+    "countryCode": "US"
+  },
+  "application": null,
+  "suggestedResume": {
+    "id": "c5a3e1f0-6b2d-4c8e-9f17-2a4b6d8e0c13",
+    "label": "Senior Software Engineer",
+    "kind": "built",
+    "fileKind": "pdf",
+    "fileName": "Elena Ruiz Resume.pdf",
+    "reason": "profile"
+  },
+  "match": null
+}

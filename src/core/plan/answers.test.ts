@@ -517,7 +517,7 @@ describe('Edit with AI (aiEditable and the rewrite)', () => {
     const asked = planOf([typed], { planKeys: [typed.key], rewrite: typed.key });
     expect(asked.awaiting).toEqual([typed.key]);
     expect(asked.ask?.drafts).toEqual([{ key: typed.key, question: typed.label, maxLength: null,
-      current: 'I like your\nproduct.' }]);
+      current: 'I like your\nproduct.', length: 'ordinary' }]);
     const drafts = new Map<string, DraftVerdict>([[typed.key, { key: typed.key, text: 'I admire your product.',
       taskId: TASK }]]);
     const { write, row } = fieldOf(planOf([typed], { rewrite: typed.key, ai: { verdicts: new Map(),

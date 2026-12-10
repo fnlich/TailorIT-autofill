@@ -11,7 +11,9 @@
  *   {v: 1, id, ok, reason} and, for dialogs.release, `dialogs` {alerts, confirms} (0 to DIALOGS_COUNT_MAX each);
  * - the ops: dialogs.hold / dialogs.release (the page's alert and confirm held through one write: page/dialogs.ts;
  *   v5 p2-fill review, security 4: dialogs.hold-alerts holds the page's alert alone, through a wait),
- *   picker.arm / picker.disarm (the page's own file picker armed for one press: page/picker.ts);
+ *   picker.arm / picker.disarm (the page's own file picker armed for one press: page/picker.ts),
+ *   2026-12-09 (D2) focus.emulate / focus.release (the page's focus emulated while a run writes in a page with none:
+ *   focusEmulation below, which both worlds run, page/patches.ts and dom/focus-emulation.ts);
  * - while armed, the page's world tells the isolated world what the page opened with PICKED (a FocusEvent on the armed
  *   control, the one event kind that carries an element across the worlds, as its relatedTarget: the file input the
  *   page clicked, detail PICKED_INPUT; none for its showOpenFilePicker, detail PICKED_FILE_SYSTEM), and the isolated
@@ -37,7 +39,9 @@ export const PICKED_FILE_SYSTEM = 2;
 /** What the patches may be asked. */
 export const PATCH_OPS = ['dialogs.hold', 'dialogs.release', 'picker.arm', 'picker.disarm',
   // v5 p2-fill review (security 4)
-  'dialogs.hold-alerts'] as const;
+  'dialogs.hold-alerts',
+  // 2026-12-09 (D2)
+  'focus.emulate', 'focus.release'] as const;
 export type PatchOp = (typeof PATCH_OPS)[number];
 /** Why the patches did or did not do what they were asked. */
 export const PATCH_REASONS = ['ok', 'failed'] as const;
@@ -131,3 +135,146 @@ export function parsePatchAnswer(detail: unknown, id: string): PatchAnswer | nul
 export function isPatchId(id: string): boolean {
   return ID.test(id);
 }
+
+// ── 2026-12-09 (D2; the owner: "every element filled and the application completed end to end with no human, in every
+// case, including background tabs and unfocused windows"): the page's focus, emulated while a run writes ──
+/** How long the page's world keeps its focus emulated at most after the isolated world last asked (focus.emulate), so a
+ *  run that never ends it (its document gone, the extension updated) leaves nothing standing for longer. */
+export const FOCUS_EMULATE_MS = 120_000;
+
+/** One window's focus emulation (focusEmulation). */
+export interface FocusEmulation {
+  /** Arms it; an arm within an arm deepens it. */
+  arm(): void;
+  /** Ends one arm. The last, while the page still has no focus, first leaves the element the emulation focused (its
+   *  blur and focusout sent), so the browser fires no late focus on it when the person comes back; then it puts every
+   *  method back as it was (a replacement the page made meanwhile is kept). */
+  release(): void;
+  /** Whether an arm stands. */
+  readonly armed: boolean;
+}
+
+/**
+ * Chrome moves a document's focus on focus() and blur() while its page has no focus (a background tab, a window behind
+ * another application's) but fires no blur, focusout, focus or focusin ("event will be dispatched on page focus"), so a
+ * widget that opens or commits on them never hears it: react-select opens its menu on its input's focus, and React 17
+ * and later hear onFocus and onBlur only as focusin and focusout. Armed, each focus() and blur() of `view`'s HTML and SVG
+ * elements called in this world that moved the document's focus with no event of the browser's gives those events,
+ * untrusted, composed, in Chrome's order: blur and focusout on the element left, then focus and focusin on the one
+ * focused, each the other's relatedTarget. A page with its focus hears the browser's own and nothing more. Both worlds
+ * run it, only while a run writes in a page with no focus: the isolated world's for the run's and the engine's own calls
+ * (dom/focus-emulation.ts), the page's for the page's own (page/patches.ts, focus.emulate). Nothing but `view`'s own.
+ */
+export function focusEmulation(view: Window & typeof globalThis): FocusEmulation {
+  const doc = view.document;
+  const nativeHasFocus = view.Document.prototype.hasFocus;
+  let depth = 0;
+  let restore: (() => void) | null = null;
+  /** The element the emulation focused last. */
+  let focused: Element | null = null;
+  /** How many focus and blur events the document has heard while armed (one listener, from the arm to the end). */
+  let heard = 0;
+  const hear = (): void => {
+    heard += 1;
+  };
+
+  const pageFocused = (): boolean => {
+    try {
+      return Reflect.apply(nativeHasFocus, doc, []) === true;
+    } catch {
+      return true;
+    }
+  };
+  /** The element that holds the document's focus, inside open shadow roots too; null for none (its body). */
+  const active = (): Element | null => {
+    let at = doc.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    return at === doc.body || at === doc.documentElement ? null : at;
+  };
+  const send = (el: Element, type: string, bubbles: boolean, related: Element | null): void => {
+    el.dispatchEvent(new view.FocusEvent(type, { bubbles, composed: true, relatedTarget: related }));
+  };
+  /** `native` called on `el`; then, where it moved the focus and the browser said nothing of it, the events. */
+  const call = (native: (...args: unknown[]) => unknown, el: Element, args: unknown[]): unknown => {
+    if (depth === 0 || el?.ownerDocument !== doc || pageFocused()) return Reflect.apply(native, el, args);
+    const before = active();
+    const count = heard;
+    try {
+      return Reflect.apply(native, el, args);
+    } finally {
+      const after = active();
+      if (heard === count && after !== before) {
+        if (before !== null && before.isConnected) {
+          send(before, 'blur', false, after);
+          send(before, 'focusout', true, after);
+        }
+        if (after !== null) {
+          send(after, 'focus', false, before);
+          send(after, 'focusin', true, before);
+        }
+        focused = after;
+      }
+    }
+  };
+  const patch = (): (() => void) => {
+    const undo: Array<() => void> = [];
+    for (const proto of [view.HTMLElement?.prototype, view.SVGElement?.prototype]) {
+      for (const name of ['focus', 'blur'] as const) {
+        const own = proto === undefined ? undefined : Object.getOwnPropertyDescriptor(proto, name);
+        const native = own?.value as ((...args: unknown[]) => unknown) | undefined;
+        if (own === undefined || typeof native !== 'function') continue;
+        const wrapper = function (this: Element, ...args: unknown[]): unknown {
+          return call(native, this, args);
+        };
+        try {
+          Object.defineProperty(proto, name, { ...own, value: wrapper });
+        } catch {
+          continue;
+        }
+        undo.push(() => {
+          // The page's own replacement since stands; ours goes.
+          if (Object.getOwnPropertyDescriptor(proto, name)?.value !== wrapper) return;
+          try {
+            Object.defineProperty(proto, name, own);
+          } catch {
+            // Left as it is: disarmed, the wrapper calls the browser's own at once.
+          }
+        });
+      }
+    }
+    doc.addEventListener('focus', hear, true);
+    doc.addEventListener('blur', hear, true);
+    return () => {
+      undo.forEach((step) => step());
+      doc.removeEventListener('focus', hear, true);
+      doc.removeEventListener('blur', hear, true);
+    };
+  };
+
+  return {
+    arm() {
+      depth += 1;
+      restore ??= patch();
+    },
+    release() {
+      if (depth === 0) return;
+      const left = focused;
+      if (depth === 1 && left !== null && left.isConnected && left === active() && !pageFocused()) {
+        try {
+          (left as HTMLElement).blur();
+        } catch {
+          // The page's own blur threw: the element stays as it is.
+        }
+      }
+      depth -= 1;
+      if (depth > 0) return;
+      focused = null;
+      restore?.();
+      restore = null;
+    },
+    get armed() {
+      return depth > 0;
+    },
+  };
+}
+// ── end 2026-12-09 ──

@@ -36,7 +36,7 @@
  */
 import type { CurrentValue } from '../../core/types/field';
 import { quietWait } from '../settle';
-import { WIDGET_CAP_MS, WIDGET_QUIET_MS } from '../thresholds';
+import { capFor, WIDGET_CAP_MS, WIDGET_QUIET_MS } from '../thresholds';
 import type { DatePart, DatePartsTarget, FieldTarget, FillOutcome } from '../types';
 import { fireChange, fireFocus, fireInput, fireKey, fireLeave, setValue, windowOf, type DigitKey } from './events';
 import { assertKeyTarget, type NotSubmitContext } from './not-submit';
@@ -143,10 +143,12 @@ async function leaveDate(parts: readonly DatePart[], ctx: DatePartsContext): Pro
 }
 
 /** The page's answer to what was just sent: one quiet window on the form root, at most WIDGET_CAP_MS (React draws a
- *  part's digits after the event that set them). False when the run's signal ended the wait. */
+ *  part's digits after the event that set them; 2026-12-09, D2: longer while the document is hidden, capFor). False
+ *  when the run's signal ended the wait. */
 async function answered(ctx: DatePartsContext): Promise<boolean> {
-  const wait = quietWait<boolean>({ view: windowOf(ctx.root), quietMs: WIDGET_QUIET_MS, capMs: WIDGET_CAP_MS,
-    signal: ctx.signal, aborted: false, atQuiet: () => true, atCap: () => true });
+  const wait = quietWait<boolean>({ view: windowOf(ctx.root), quietMs: WIDGET_QUIET_MS,
+    capMs: capFor(WIDGET_CAP_MS, ctx.root.ownerDocument), signal: ctx.signal, aborted: false, atQuiet: () => true,
+    atCap: () => true });
   wait.observe(ctx.root);
   return wait.done;
 }

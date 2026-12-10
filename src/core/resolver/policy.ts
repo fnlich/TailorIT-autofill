@@ -48,7 +48,7 @@ import { none, value, type Candidate, type Choice, type ValueResult } from './ca
 import { USER_ONLY_CATEGORIES } from './categories';
 import { prepareOptions } from '../matcher/prepare';
 import { residencePlaceOf, YES_NO_QUESTION } from './labelRules';
-import { companyKey, namesPostingCompany } from './values';
+import { companiesNamed, companyKey, namesPostingCompany, sameCompany } from './values';
 import { basisClassAt, readBasisOptions, type BasisClass, type BasisOption } from './workBasis';
 import {
   asksYesOrNo, countriesOfStatus, meaningsOfStatus, namesStatusList, readStatusOptions, statusMeaningOf, statusOptionFor,
@@ -76,7 +76,10 @@ export const SENSITIVE_PART_CATEGORIES: ReadonlySet<FieldCategory> = new Set<Fie
   // jr6 RULES R2 (WD-30): OPT, from the work-authorization entry.
   'workAuth.opt',
   // jr6 RULES R3 (WD-29): military training, from the service and veteran answers.
-  'screening.militaryTraining']);
+  'screening.militaryTraining',
+  // 2026-12-09 (D6): the pay basis, whose first choice is the expected pay's own period (values.ts payPeriodValue): a
+  // browser that may not read the pay never chooses one in its place.
+  'salary.period']);
 
 /** What the sensitive part's state means for a field of this category: answer it ('ready'), fetch the part first
  *  ('fetch'), or leave it blank and flagged with the state's reason. */
@@ -646,12 +649,21 @@ function relativesValue(spec: FieldSpec, profile: Profile, postingCompany: strin
   const answer = profile.screening.relativesAt;
   if (answer === undefined) return none('legal-not-in-profile');
   if (answer.kind === 'decline') return legalAnswer({ kind: 'decline' }, 'screening.relativesAt');
+  const question = `${spec.label} ${spec.description}`;
   const company = postingCompany === undefined ? '' : companyKey(postingCompany);
-  if (company === '' || !namesPostingCompany(`${spec.label} ${spec.description}`, company)) {
-    return none('legal-not-in-profile');
-  }
-  const related = answer.value.some((name) => companyKey(name) === company);
-  return asTyped(yesNo(related, fromProfile('screening.relativesAt')), spec);
+  const posting = company !== '' && namesPostingCompany(question, company);
+  // 2026-12-09 (D12, Infor's Pinpoint "Do you have relatives who are currently employed by Infor or a Koch affiliated
+  // company (ex. Georgia-Pacific, …)?"): the companies the question names itself count too, with or without the
+  // posting's (values.ts companiesNamed: the one employer it names, or a company's group and its example list). Yes
+  // for a relative at any of them (or in its group), else No; a No over a group's examples is flagged for a look,
+  // unless no relative works anywhere.
+  const named = companiesNamed(question);
+  if (!posting && named.names.length === 0) return none('legal-not-in-profile');
+  const related = answer.value.some((name) => (posting && companyKey(name) === company)
+    || named.names.some((other) => (named.group ? sameCompany(name, other) : companyKey(name) === companyKey(other))));
+  const sure = related || answer.value.length === 0 || !named.group;
+  return asTyped(yesNo(related, fromProfile('screening.relativesAt'), VALUE_EXPLICIT,
+    sure ? {} : { flag: 'filled-low-confidence' }), spec);
 }
 
 /** The two sentences a right-to-work question may offer instead of a Yes and a No (s2-tripledot-right-to-work-open

@@ -9,13 +9,13 @@
 // fillForm itself, as the reference did on its top frame and on the iframe it signalled.
 import factoryModule from "../fill/crawler/factory";
 import { getTargetName } from "../fill/crawler/target";
-import { CancelledError } from "../fill/methods/cancellation";
 import { checkSupportDomain, checkSupportIframeSrc, shouldSkipAutofillIframeSrc } from "../core/utils";
 import { setAutofillInstance, jobId as initialJobId } from "../fill/session";
 import { useAutofillInfoStore } from "../store/autofill-info";
 import { useProfileStore } from "../store/profile";
 import { alive, listen, onReconnect, post } from "../platform/runtime";
 import { createKeeper } from "../driver/keeper";
+import { driverWait, fillEnd } from "../driver/fill-end";
 import { createNavigation } from "../driver/navigation";
 import { quietPatternChecks } from "../driver/validity";
 import { PROGRESS_EVERY_MS, ENTER_WAIT_MS, ENTER_POLL_MS, ENTER_LOAD_MS, ENTER_FIND_MS, ENTRIES } from "../constants/entries";
@@ -225,8 +225,10 @@ function startDriver() {
       result = await filler.fillForm(false, controller.signal, () => !controller.signal.aborted);
       if (controller.signal.aborted) outcome = 'cancelled';
     } catch (error) {
-      if (error instanceof CancelledError || controller.signal.aborted) outcome = 'cancelled';else {
-        outcome = 'failed';
+      // 2026-12-10 (wave 2): a filler that ended its own fill, nobody asking (Workday's step check once the page shows
+      // another step), is 'moved', never the person's Stop (driver/fill-end.ts).
+      outcome = fillEnd(error, controller.signal.aborted);
+      if (outcome === 'failed') {
         detail = String(error && error.message ? error.message : error).slice(0, 300);
         console.error('[tia-engine] fill failed', error);
       }
@@ -299,8 +301,9 @@ function firstByXpath(xpath) {
     return null;
   }
 }
+/** 2026-12-10 (wave 2): worker-timed while the document is hidden (driver/fill-end.ts driverWait). */
 function wait(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+  return driverWait(ms);
 }
 
 /** The application its press drew, once its document loaded (or ENTER_LOAD_MS after it was drawn). */

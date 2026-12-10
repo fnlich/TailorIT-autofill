@@ -54,6 +54,9 @@ export interface FrameEntry {
   wraps?: true;
   /** A subframe whose adapter claims the tab's application (its hello said so; claimFrameOf checks it). */
   claimed?: true;
+  /** 2026-12-10 (password FX4): the claim is of an application embedded on another origin's page (a company's own
+   *  site framing its iCIMS portal), which the worker takes only where the top frame holds no ATS application. */
+  embedded?: true;
   /** The frame's document took its application from the tab's chain (background/chain.ts): its key is that one, and
    *  `chainUrl` the application's canonical address, the one TailorIT is asked with for it (never the page's own); a
    *  subframe's names the frame that framed it (`chainedFrom`). */
@@ -138,7 +141,7 @@ export interface FrameChain {
 export async function registerFrame(
   session: StorageArea,
   frame: { tabId: number; frameId: number; documentId: string | undefined; url: string; isTop: boolean; hasForm: boolean;
-    nav?: number; letter?: true; keepKey?: string; wraps?: true; claimed?: true; chain?: FrameChain;
+    nav?: number; letter?: true; keepKey?: string; wraps?: true; claimed?: true; embedded?: true; chain?: FrameChain;
     /** jr7 AUTO-7 (ICIMS7-11): the checked address TailorIT is asked with for a top frame's posting. */
     tailoritUrl?: string;
     /** v4: the same document's wall and choice, kept from its entry (frame/wall); s2 profile, what it waits for;
@@ -166,6 +169,7 @@ export async function registerFrame(
     ...applicationKeyOf(frame.url, frame.keepKey),
     ...(frame.wraps === true && frame.frameId === 0 ? { wraps: true as const } : {}),
     ...(frame.claimed === true && frame.frameId !== 0 ? { claimed: true as const } : {}),
+    ...(frame.claimed === true && frame.embedded === true && frame.frameId !== 0 ? { embedded: true as const } : {}),
     // core-x, items 7 and 14: a chain's application, in place of the address's own.
     ...(frame.chain === undefined ? {} : { applicationKey: frame.chain.applicationKey, chained: true as const,
       chainUrl: frame.chain.url, ...(frame.chain.parentFrameId === undefined ? {}
@@ -262,13 +266,32 @@ export function chainOf(entry: FrameEntry): FrameChain | undefined {
  */
 export function claimFrameOf(frames: readonly FrameEntry[]): FrameEntry | null {
   const top = frames.find((frame) => frame.frameId === 0) ?? null;
-  if (top === null || top.applicationKey === undefined) return null;
+  // 2026-12-10 (password FX4): a top frame that holds no ATS application of its own (none of ours, or a company's own
+  // page): the one application frame embedded in it (embeddedClaimOf).
+  if (top === null || top.applicationKey === undefined || (top.platform === 'site' && !top.hasForm)) {
+    return embeddedClaimOf(frames);
+  }
   if (top.wraps !== true) return top;
   const claimed = frames.filter((frame) => frame.frameId !== 0 && frame.claimed === true && frame.origin === top.origin
     && frame.applicationKey === top.applicationKey && frame.chained !== true);
   if (claimed.length === 1) return claimed[0]!;
   const holding = claimed.filter((frame) => frame.hasForm); // jr6 SHELL-B
   return holding.length === 1 ? holding[0]! : null; // jr6 SHELL-B
+}
+
+/**
+ * 2026-12-10 (password FX4, iCIMS RC9): the frame that draws an application embedded on a company's own page of another
+ * origin (its hello said `claimed` and `embedded`: content/chain-frame.ts claimsEmbeddedApplication), where the tab's top
+ * frame holds no ATS application (claimFrameOf decides that): the one such frame, of an ATS platform (never a
+ * company's own page), at an application of its own, no chain page, showing a form or a wall. None, or two or more:
+ * unsure, none. Every guard of what it may do stays its own: Sign-in Auto's https, its covered host and path, its form
+ * posting to its own origin (background/sign-in.ts, content/sign-in.ts).
+ */
+function embeddedClaimOf(frames: readonly FrameEntry[]): FrameEntry | null {
+  const embedded = frames.filter((frame) => frame.frameId !== 0 && frame.claimed === true && frame.embedded === true
+    && frame.platform !== null && frame.platform !== 'site' && frame.applicationKey !== undefined
+    && frame.chained !== true && (frame.hasForm || frame.wall !== undefined));
+  return embedded.length === 1 ? embedded[0]! : null;
 }
 
 /** core-x, items 3 and 7: the frames the agent may act in for the tab's application: its claim frame, and a chain

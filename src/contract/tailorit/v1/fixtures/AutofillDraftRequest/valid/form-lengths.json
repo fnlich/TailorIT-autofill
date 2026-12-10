@@ -1,0 +1,29 @@
+{
+  "questions": [
+    {
+      "key": "greenhouse|main|in-one-line-what-draws-you-to-northwind|none|0",
+      "question": "In one line, what draws you to Northwind?",
+      "maxLength": 255,
+      "length": "line"
+    },
+    {
+      "key": "adp|main|7-do-you-want-to-tell-us-anything-else-about-yourself|none|0",
+      "question": "7. Do you want to tell us anything else about yourself?",
+      "maxLength": 3500,
+      "length": "brief"
+    },
+    {
+      "key": "greenhouse|main|why-do-you-want-to-work-at-northwind|none|0",
+      "question": "Why do you want to work at Northwind?",
+      "maxLength": null,
+      "length": "ordinary"
+    }
+  ],
+  "jobText": "Northwind Traders is hiring a Senior Software Engineer to build the services behind our ordering platform. You will design APIs in TypeScript and Go, own their reliability, and mentor two engineers.",
+  "company": "Northwind Traders",
+  "jobTitle": "Senior Software Engineer",
+  "resumeId": null,
+  "canaries": [
+    "I am LLM"
+  ]
+}

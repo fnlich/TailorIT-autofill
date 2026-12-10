@@ -24,7 +24,7 @@ import { hashOfOptions, isUsableOption } from './option-hash';
 import { isInOwnUi } from './own-ui';
 import { newScanCache, type ScanCache, viewOf } from './scan-cache';
 import { BUSY_ELEMENTS, busySignOf, isLoadingOptionLabel, quietWait } from './settle';
-import { OPTIONS_CAP_MS, OPTIONS_QUIET_MS } from './thresholds';
+import { capFor, OPTIONS_CAP_MS, OPTIONS_QUIET_MS } from './thresholds';
 import { monotonicNow } from './time';
 import type { AwaitOptionsResult, FieldTarget, OptionsState, OptionsWaiting } from './types';
 import { readSelectOptions } from './visible-text';
@@ -61,7 +61,8 @@ export function awaitOptions(field: FieldTarget | Element, options: AwaitOptions
     return Promise.reject(new TypeError('awaitOptions reads native selects only; Phase 4 adds listbox widgets'));
   }
   const { prevHash, signal } = options;
-  const capMs = options.capMs ?? OPTIONS_CAP_MS;
+  // 2026-12-09 (D2): a hidden document's list loads on the page's slowed timers: a longer cap there (capFor).
+  const capMs = options.capMs ?? capFor(OPTIONS_CAP_MS, first.ownerDocument);
   const started = Math.min(options.startedAt ?? monotonicNow(), monotonicNow());
   /** Ready, or never-loaded with what the list was still waiting for. */
   const answer = (state: OptionsState): AwaitOptionsResult => state.ready

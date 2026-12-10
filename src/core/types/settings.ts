@@ -53,6 +53,11 @@
  * Version 12 (2026-12-06, the owner on the anonymous counters: "remove it completely"): `telemetry` is gone, with the
  * counters themselves; every version 11 value keeps every other choice (migrateSettingsV11), and the counts an install
  * that had them on kept go with it (background/settings.ts).
+ * Version 13 (2026-12-09, the owner's D1: "The setting 'Keep within the job's posted salary range' lives in the
+ * extension's Settings, off by default"): `salary.withinPostedRange`, shown beside the AI answer settings. On, an
+ * expected-salary answer (TailorIT's AI's, or the extension's own without it) is kept within the job's posted range
+ * when the job posts one; off, within the profile's target range. Every version 12 value takes it off
+ * (migrateSettingsV12).
  */
 import type { ConsentCategory } from '../enums';
 
@@ -161,8 +166,8 @@ export type PanelPlace = (typeof PANEL_PLACES)[number];
 /** Versions 1 to 7's places: the browser's side panel, or the small in-page review card. */
 export type PanelPlaceV7 = 'side' | 'in-page';
 
-/** The settings' version now (2026-12-06: the anonymous counters' switch gone). */
-export const SETTINGS_VERSION = 12;
+/** The settings' version now (2026-12-09: the salary choice; 12, 2026-12-06: the anonymous counters' switch gone). */
+export const SETTINGS_VERSION = 13;
 
 // v1.5 QX
 /** "Autofill when a queued tab opens" (version 11): the tab's form fills by itself, as the side panel's Autofill would
@@ -208,6 +213,20 @@ export interface UiChoices {
 }
 // end v1.5 X
 
+// ── 2026-12-09 (the owner's D1, version 13) ──
+/** How an expected-salary answer is bounded: the extension clamps the figure TailorIT's AI decides (or, without the AI,
+ *  the profile's minimum) into the job's posted range when `withinPostedRange` is on and the job posts one, else into
+ *  the profile's target range when it holds one (the owner: target 120-150K against a posted 200-250K gives 200K with it
+ *  on). */
+export interface SalaryChoices {
+  /** "Keep within the job's posted salary range": off by default. */
+  withinPostedRange: boolean;
+}
+
+/** The salary choice's default (version 13): off. */
+export const DEFAULT_SALARY: SalaryChoices = { withinPostedRange: false };
+// ── end 2026-12-09 ──
+
 export interface Settings {
   version: typeof SETTINGS_VERSION;
   /** Where the panel shows (version 8): the sidebar on the page (the default) or Chrome's side panel. */
@@ -246,6 +265,8 @@ export interface Settings {
   ui: UiChoices;
   /** v1.5 QX (version 11): the sequential auto-apply's timer, tabs and fill. */
   queue: QueueSettings;
+  /** 2026-12-09 (version 13): how an expected-salary answer is bounded (SalaryChoices). */
+  salary: SalaryChoices;
 }
 
 /** The consents pre-approved by default (version 2): marketing and SMS stay off under Consents: Required only; an AI
@@ -270,7 +291,7 @@ export const DEFAULT_MODES: Modes = {
 export const DEFAULT_UI: UiChoices = { skipUploadEditConfirm: false };
 
 export const DEFAULT_SETTINGS: Settings = {
-  version: 12,
+  version: 13,
   panel: 'page',
   view: 'expanded',
   modes: { ...DEFAULT_MODES, agentSkip: { ...DEFAULT_MODES.agentSkip } },
@@ -280,6 +301,7 @@ export const DEFAULT_SETTINGS: Settings = {
   interpretations: { postingCountryForLegal: true, twoOrMoreRaces: true, eeoDeclineByDefault: true },
   ui: { ...DEFAULT_UI },
   queue: { ...DEFAULT_QUEUE }, // v1.5 QX
+  salary: { ...DEFAULT_SALARY }, // 2026-12-09 (version 13)
 };
 
 /** Versions 2 to 5's AI switches: the draft confirmation, and "Ask me each time" among what a posting that forbids AI
@@ -294,8 +316,13 @@ export interface LlmV5 {
   whenForbidden: AiForbiddenModeV5;
 }
 
+/** Version 12's settings, as an install stored them before the salary choice (version 13, 2026-12-09). */
+export interface SettingsV12 extends Omit<Settings, 'version' | 'salary'> {
+  version: 12;
+}
+
 /** Version 11's settings, as an install stored them before the anonymous counters went (version 12). */
-export interface SettingsV11 extends Omit<Settings, 'version'> {
+export interface SettingsV11 extends Omit<SettingsV12, 'version'> {
   version: 11;
   /** The anonymous counters' opt-in (versions 1 to 11). */
   telemetry: { optIn: boolean };
@@ -374,14 +401,24 @@ export interface SettingsV2 extends Omit<SettingsV3, 'version' | 'llm'> {
 }
 
 /**
- * Version 11's settings as version 12's (2026-12-06): every choice is kept but the anonymous counters' opt-in, which
- * goes with the counters.
+ * Version 12's settings as version 13's (2026-12-09, the owner's D1): every choice is kept, and "Keep within the job's
+ * posted salary range" takes its default, off.
+ */
+export function migrateSettingsV12(old: SettingsV12): Settings {
+  return { ...old, version: 13, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
+    preapprovedConsent: [...old.preapprovedConsent], llm: { ...old.llm }, interpretations: { ...old.interpretations },
+    ui: { ...old.ui }, queue: { ...old.queue }, salary: { ...DEFAULT_SALARY } };
+}
+
+/**
+ * Version 11's settings as version 13's, through version 12 (2026-12-06): every choice is kept but the anonymous
+ * counters' opt-in, which goes with the counters.
  */
 export function migrateSettingsV11(old: SettingsV11): Settings {
   const { telemetry: _gone, ...kept } = old;
-  return { ...kept, version: 12, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
+  return migrateSettingsV12({ ...kept, version: 12, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
     preapprovedConsent: [...old.preapprovedConsent], llm: { ...old.llm }, interpretations: { ...old.interpretations },
-    ui: { ...old.ui }, queue: { ...old.queue } };
+    ui: { ...old.ui }, queue: { ...old.queue } });
 }
 
 // v1.5 QX

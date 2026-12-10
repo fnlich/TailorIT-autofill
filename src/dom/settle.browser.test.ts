@@ -339,3 +339,66 @@ describe('settleCapFor', () => {
     expect(settleCapFor(quirk(Number.NaN))).toBe(SETTLE_CAP_MS);
   });
 });
+
+// ── 2026-12-09 (D2; workday FX5: "at settle's cap, read the busy signs once more") ──
+describe('settle in a hidden document, whose quiet window is held back', () => {
+  afterEach(() => removeFixtures(document));
+
+  /** An unusual quiet window, so no other timer of the test is held back with it. */
+  const HELD_QUIET_MS = 337;
+  const CAP_MS = 700;
+
+  /** The content side's timers of `ms` held back as a hidden page's chain of them is (to a minute, after five minutes
+   *  hidden): the quiet window's here, never the cap's. */
+  function holdBack(ms: number): () => void {
+    const own = globalThis.setTimeout;
+    globalThis.setTimeout = ((run: TimerHandler, wait?: number, ...rest: unknown[]) =>
+      own(run, wait === ms ? 60_000 : wait, ...rest)) as typeof setTimeout;
+    return () => {
+      globalThis.setTimeout = own;
+    };
+  }
+
+  const hide = (fixture: Fixture) => Object.defineProperty(fixture.doc, 'visibilityState', { configurable: true,
+    get: () => 'hidden' });
+
+  it('answers settled at the cap where the page was quiet for a window and shows no busy sign', async () => {
+    const { fixture, root } = await page(NAME);
+    hide(fixture);
+    const release = holdBack(HELD_QUIET_MS);
+    try {
+      expect(await settle(root, { quietMs: HELD_QUIET_MS, capMs: CAP_MS })).toMatchObject({ settled: true });
+    } finally {
+      release();
+    }
+  });
+
+  it('answers page-still-busy as before where the page changed within its last window, or shows a busy sign',
+    async () => {
+      const { fixture, root, hooks } = await page(`${NAME}${SAVING}`);
+      hide(fixture);
+      const release = holdBack(HELD_QUIET_MS);
+      try {
+        expect(await settle(root, { quietMs: HELD_QUIET_MS, capMs: CAP_MS }))
+          .toEqual({ settled: false, reason: 'page-still-busy' });
+        fixture.doc.getElementById('saving')!.remove();
+        hooks.churn(30, 1_000);
+        expect(await settle(root, { quietMs: HELD_QUIET_MS, capMs: CAP_MS }))
+          .toEqual({ settled: false, reason: 'page-still-busy' });
+      } finally {
+        release();
+      }
+    });
+
+  it('answers page-still-busy at the cap of a document shown, as before', async () => {
+    const { root } = await page(NAME);
+    const release = holdBack(HELD_QUIET_MS);
+    try {
+      expect(await settle(root, { quietMs: HELD_QUIET_MS, capMs: CAP_MS }))
+        .toEqual({ settled: false, reason: 'page-still-busy' });
+    } finally {
+      release();
+    }
+  });
+});
+// ── end 2026-12-09 ──

@@ -362,6 +362,9 @@ describe('across reloads', () => {
       const second = await load(worker);
       expect(worker.of('runstate/get')).toHaveLength(2);
       await vi.waitFor(() => expect(lastState(worker).stepAttempts[signature]).toBe(2), { timeout: 15_000 });
+      // 2026-12-10 (iCIMS FX2): the reload comes once this attempt ended (the run waits for the person's Next): a
+      // document replaced mid-attempt would go on with that attempt instead.
+      await vi.waitFor(() => expect(second.runtime.run?.ended).toBe('waiting'), { timeout: 15_000 });
       await vi.waitFor(() => expect(lastReport(worker).status).toBe('wait-transition'), { timeout: 15_000 });
       expect(worker.of('run/begin').at(-1)).toMatchObject({ trigger: 'resume' });
       expect(lastState(worker)).toMatchObject({ stepSignature: signature, stepIndex: 0 });
@@ -388,10 +391,8 @@ describe('across reloads', () => {
     const worker = createFakeWorker();
     const first = await load(worker);
     expect(await first.runtime.fill()).toBe('waiting');
-    // The run moves on to the end, then the page is loaded again at review.
-    pageNext(first.fixture);
-    await vi.waitFor(() => expect(lastState(worker).stepIndex).toBe(1), { timeout: 15_000 });
-    await vi.waitFor(() => expect(lastState(worker).status).toBe('wait-transition'), { timeout: 15_000 });
+    // The page is loaded again while the run rests at review on the step the reload shows. 2026-12-10 (the owner's
+    // D11): the same step reloaded; another step is filled by itself (below).
     const atReview = { ...lastState(worker), status: 'review' as const };
     first.runtime.stop();
     removeFixtures(document);
@@ -405,6 +406,51 @@ describe('across reloads', () => {
     await worker.platform.deliver({ v: 1, type: 'run/continue' });
     await vi.waitFor(() => expect(lastState(worker).status).toBe('wait-transition'), { timeout: 15_000 });
     expect(byId(second.fixture, 'email').value).toBe(goldenProfile().contact.email);
+  });
+
+  it('2026-12-10 (the owner\'s D11): a reload at review that shows another step fills it by itself', async () => {
+    const worker = createFakeWorker();
+    const first = await load(worker);
+    expect(await first.runtime.fill()).toBe('waiting');
+    // The run moves on to the second step and rests at review there; the reload shows the first step again.
+    pageNext(first.fixture);
+    await vi.waitFor(() => expect(lastState(worker).stepIndex).toBe(1), { timeout: 15_000 });
+    await vi.waitFor(() => expect(lastState(worker).status).toBe('wait-transition'), { timeout: 15_000 });
+    const resting = lastState(worker);
+    // 2026-12-10 (the lead's review of D11): only a step the run has not filled yet goes on by itself (a page turn
+    // forward, never the person's Back). This wizard's reload shows its first step, so the stored run here knows only
+    // the step it rests at.
+    const atReview = { ...resting, status: 'review' as const, stepAttempts: Object.fromEntries(
+      Object.entries(resting.stepAttempts).filter(([signature]) => signature === resting.stepSignature)) };
+    first.runtime.stop();
+    removeFixtures(document);
+    await worker.platform.runtime.send({ v: 1, type: 'runstate/put', runState: atReview });
+    const second = await load(worker);
+    await vi.waitFor(() => expect(second.runtime.run?.ended).toBe('waiting'), { timeout: 15_000 });
+    expect(second.runtime.run?.trigger).toBe('resume');
+    expect(byId(second.fixture, 'email').value).toBe(goldenProfile().contact.email);
+    // Its step is the second the run knows (positionOf: the order of its attempts).
+    expect(lastState(worker)).toMatchObject({ status: 'wait-transition', stepIndex: 1 });
+  });
+
+  it('2026-12-10 (the lead\'s review of D11): a reload at review that shows a step the run filled before offers '
+    + 'Continue', async () => {
+    const worker = createFakeWorker();
+    const first = await load(worker);
+    expect(await first.runtime.fill()).toBe('waiting');
+    pageNext(first.fixture);
+    await vi.waitFor(() => expect(lastState(worker).stepIndex).toBe(1), { timeout: 15_000 });
+    await vi.waitFor(() => expect(lastState(worker).status).toBe('wait-transition'), { timeout: 15_000 });
+    const atReview = { ...lastState(worker), status: 'review' as const };
+    first.runtime.stop();
+    removeFixtures(document);
+    await worker.platform.runtime.send({ v: 1, type: 'runstate/put', runState: atReview });
+    const second = await load(worker);
+    // The person's Back to the first step: nothing is filled by itself; the run offers Continue.
+    await vi.waitFor(() => expect(second.runtime.run?.ended).toBe('paused'), { timeout: 15_000 });
+    expect(second.runtime.ui!.launcher.view).toMatchObject({ state: 'needs-you', action: 'continue' });
+    expect(second.events.events.filter((event) => event.type === 'change')).toEqual([]);
+    expect(lastReport(worker).status).toBe('review');
   });
 });
 

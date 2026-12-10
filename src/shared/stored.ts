@@ -113,10 +113,35 @@ export const DISCLOSURE_KEY = 'disclosure';
  *  review's MEDIUM-1: one clause on the automatic adds' line, every word of 18 kept: on an employer's careers page
  *  that shows a Greenhouse or Ashby job board's posting, with Company career sites on, that posting's address on its
  *  board goes the same way as soon as the page shows it, never the careers page's; background/index.ts frame/hello's
- *  X-add sends nothing until 19 is acknowledged). Raise it whenever the disclosure's substance changes; copy.test.ts
- *  pins each version's words (DISCLOSURE_HASHES). */
-export const DISCLOSURE_VERSION = 19;
+ *  X-add sends nothing until 19 is acknowledged); 20, 2026-12-09 (the owner's D1 and D1b: "TailorIT's published notice
+ *  says pay answers never go to the AI. It changes to say what is sent now": for a question about the pay the person
+ *  expects, TailorIT's AI is given their target pay range from the profile (minimum, maximum, period, currency), their
+ *  years of experience from the work history and their job level, the job's posted pay range and required years of
+ *  experience where known, and whether "Keep within the job's posted salary range" is on; the extension then keeps the
+ *  figure within the posted or the target range, and without the AI answers the profile's minimum the same way; the
+ *  summary's AI line and a new summary line, the submitted answers' sentence and the AI paragraph's never-list say
+ *  so). Raise it whenever the disclosure's substance changes; copy.test.ts pins each version's words
+ *  (DISCLOSURE_HASHES). Since 20 each feature waits for the version that first told it (DISCLOSURE_FEATURES), not for
+ *  the newest. */
+export const DISCLOSURE_VERSION = 20;
 export const DisclosureRecordSchema = z.strictObject({ version: z.number().int().positive() });
+
+/** 2026-12-09 (the owner's D1b: "DISCLOSURE_VERSION becomes 20, gated per feature: Submit and Sign-in holds keep
+ *  needing only v19 (a notice change about pay must not switch Auto off); pay goes to the AI only once v20 is
+ *  accepted"): the version of the notice each feature waits for. `base`, every feature the notice governed through 19
+ *  (Submit and Sign-in acting as chosen, a saved password typed, recording Applied, the lookups as a page loads, the
+ *  automatic adds, the closed-link reports, Run auto-apply and the Queue tab): 19. `payToAi`, a pay question's target
+ *  range, experience and posted pay given to TailorIT's AI: 20. A browser shows the notice again with I understand
+ *  whenever it acknowledged less than DISCLOSURE_VERSION, whatever waits for it. */
+export const DISCLOSURE_FEATURES = { base: 19, payToAi: 20 } as const;
+/** A feature the notice gates. */
+export type DisclosureFeature = keyof typeof DISCLOSURE_FEATURES;
+
+/** Whether the notice version a browser acknowledged (`acknowledged`; an install that kept none reads 1) covers
+ *  `feature`. */
+export function disclosureCovers(acknowledged: number, feature: DisclosureFeature): boolean {
+  return acknowledged >= DISCLOSURE_FEATURES[feature];
+}
 
 /** storage.session `pairing`: the single-use state a pairing waits for, 32 random bytes in base64url. */
 export const PAIRING_KEY = 'pairing';

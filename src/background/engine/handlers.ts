@@ -19,7 +19,7 @@ import type { ServerClient } from '../server-client';
 import type { AnswerRun, EngineRule } from './answerer';
 import type { EngineFrom } from './bridge';
 import { resolveOperation, type PageSearch, type SearchDeps } from './search';
-import { autofillInfoOf, type CountryName } from './structured';
+import { autofillInfoOf, jobSiteEmail, type CountryName } from './structured';
 
 /** What the engine's fill of one frame knows (service.ts): its run, and the posting and resume it is for. */
 export interface EngineRunInfo {
@@ -50,6 +50,10 @@ export interface EngineHandlerDeps {
   /** Answers a fill's rules (answerer.ts answerRules, bound to the worker's planner). */
   answerRules(run: AnswerRun, rules: readonly EngineRule[]):
     Promise<{ fill_data_list: Array<{ name: string; value: unknown }>; profile_data: Record<string, unknown> }>;
+  /** 2026-12-09 (password FX1, iCIMS FX4): the Sign-up Information email, in the clear ('' with none saved; never the
+   *  password). Given, the autofill information's registration email is the job site's (structured.ts jobSiteEmail:
+   *  this email, else the profile's); absent, it is '' and the fillers type none. */
+  registrationEmail?(): Promise<string>;
 }
 
 /** The reference backend's HTTP statuses its fillers read (enums/http.js HTTP_STATUS_CODES). */
@@ -80,6 +84,12 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     return loaded.ok ? withResumeSummaries(loaded.value.profile, deps.runOf(from)?.roles) : null;
   }
 
+  /** The autofill information in the reference's shape, with the job site's email (registrationEmail). */
+  async function autofillInfoNow(profile: Profile) {
+    const signup = deps.registrationEmail === undefined ? null : await deps.registrationEmail().catch(() => '');
+    return autofillInfoOf(profile, deps.countryName, signup === null ? '' : jobSiteEmail(signup, profile));
+  }
+
   async function resumeBlob(id: string): Promise<{ base64URL: string; extension: string }> {
     if (id === '' || id.length > 64) return { base64URL: '', extension: '' };
     const file = await deps.server.resumeFile(id);
@@ -106,7 +116,7 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     async getAutofillInfo(body, from) {
       const profile = await profileNow(from);
       if (profile === null) return null;
-      const data = autofillInfoOf(profile, deps.countryName);
+      const data = await autofillInfoNow(profile);
       return body.withAutoUpdate === true ? { data, autoUpdate: true, revision: null } : data;
     },
     async getGptResults(body, from) {
@@ -169,8 +179,7 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     async getUserProfile(_body, from) {
       const profile = await profileNow(from);
       if (profile === null) return { data: { userStage: null, userProfile: null } };
-      return { data: { userStage: { logined: true }, userProfile: { step: 5, profile: autofillInfoOf(profile,
-        deps.countryName) } } };
+      return { data: { userStage: { logined: true }, userProfile: { step: 5, profile: await autofillInfoNow(profile) } } };
     },
   };
 

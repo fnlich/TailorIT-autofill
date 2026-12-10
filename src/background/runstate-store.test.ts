@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FieldKey } from '../core/types/field';
-import { MAX_STEPS, RUN_STATE_TTL_MS, type RunState } from '../core/types/run';
+import { MAX_STEPS, RESUME_AUTO_MS, RUN_STATE_TTL_MS, type RunState } from '../core/types/run';
 import { MAX_RUN_STATE_BYTES, MAX_RUN_STATES } from './runstate-store';
-import { contentSender, LEVER_KEY, pageSender, runState, startTestWorker, tokenRecord, type TestWorker } from './worker.testkit';
+import { contentSender, LEVER_KEY, pageSender, runState, sentToFrames, startTestWorker, tokenRecord, typeOfSent,
+  type TestWorker } from './worker.testkit';
 
 const put = (worker: TestWorker, state: unknown, sender = contentSender()) =>
   worker.deliver({ v: 1, type: 'runstate/put', runState: state }, sender);
@@ -256,5 +257,144 @@ describe("a RunState's size", () => {
     expect(await fakeBrowser.storage.session.get(null)).toEqual(before.session);
     expect(worker.tailorit.count('GET /api/autofill/profile')).toBe(profileReads);
     expect(await get(worker)).toEqual({ ok: true, data: { runState: small } });
+  });
+});
+
+// 2026-12-10 (wave 2 F3; the owner's D4: "Email verification stays manual ...; afterwards the run resumes by itself,
+// including in the new tab the email link opens"; the investigation's pinpoint FX10): a document's start-up read
+// (runstate/get `adopt`) in a tab holding no RunState of the application takes the run resting at the person's email
+// step in another tab.
+describe('the RunState carried to the tab the email link opens (wave 2 F3, D4)', () => {
+  const adopt = (worker: TestWorker, sender: ReturnType<typeof contentSender>) =>
+    worker.deliver({ v: 1, type: 'runstate/get', applicationKey: LEVER_KEY, adopt: true }, sender);
+  const linkTab = contentSender({ tab: { id: 8 }, documentId: 'doc-link' });
+  /** 2026-12-10 (FIX-1, the run-flow review's finding 6): the browser opens a tab (tabs.onCreated) a moment later, as
+   *  the email's link does once the run paused; the worker notes when. */
+  async function opened(worker: TestWorker, tabId = 8): Promise<void> {
+    worker.clock.now += 1;
+    await fakeBrowser.tabs.onCreated.trigger({ id: tabId, index: 0, pinned: false, highlighted: false, windowId: 1,
+      active: false, incognito: false, selected: false, discarded: false, autoDiscardable: true, groupId: -1 } as never);
+    await vi.waitFor(async () => expect(await fakeBrowser.storage.session.get(`opened:${tabId}`))
+      .toEqual({ [`opened:${tabId}`]: worker.clock.now }));
+  }
+
+  it('is taken by the new tab at an email code or a sign-in wall, within RESUME_AUTO_MS, and the old tab holds it no more',
+    async () => {
+      for (const paused of [{ status: 'handoff', pauseReason: 'email-code', resumeStatus: 'validate' },
+        { status: 'auth-needed', pauseReason: null, resumeStatus: 'scan-step' }] as const) {
+        await fakeBrowser.storage.session.clear();
+        await fakeBrowser.storage.local.clear();
+        const worker = await startTestWorker();
+        await put(worker, runState(paused));
+        await opened(worker);
+        // A plain read in the new tab (any later read of a document's) never takes it.
+        expect(await get(worker, LEVER_KEY, linkTab)).toEqual({ ok: true, data: { runState: null } });
+        expect(await adopt(worker, linkTab)).toMatchObject({ ok: true, data: { runState: { status: paused.status } } });
+        expect(await get(worker, LEVER_KEY, linkTab)).toMatchObject({ ok: true, data: { runState: { status: paused.status } } });
+        expect(await get(worker)).toEqual({ ok: true, data: { runState: null } });
+        expect(await fakeBrowser.storage.session.get('tabrun:7')).toEqual({});
+      }
+    });
+
+  it('is never taken from a run that works, rests elsewhere, was handed off from review, or is too old', async () => {
+    const cases: Array<[string, Partial<RunState>, number]> = [
+      ['working', { status: 'wait-transition' }, 0],
+      ['at review', { status: 'review' }, 0],
+      ['at a CAPTCHA', { status: 'handoff', pauseReason: 'captcha', resumeStatus: 'validate' }, 0],
+      ['handed off from review', { status: 'handoff', pauseReason: 'email-code', resumeStatus: 'review' }, 0],
+      ['too old', { status: 'handoff', pauseReason: 'email-code', resumeStatus: 'validate' }, RESUME_AUTO_MS + 1],
+    ];
+    for (const [name, state, later] of cases) {
+      await fakeBrowser.storage.session.clear();
+      await fakeBrowser.storage.local.clear();
+      const worker = await startTestWorker();
+      await put(worker, runState(state));
+      await opened(worker);
+      worker.clock.now += later;
+      expect(await adopt(worker, linkTab), name).toEqual({ ok: true, data: { runState: null } });
+      expect(await get(worker), name).toMatchObject({ ok: true, data: { runState: { applicationKey: LEVER_KEY } } });
+    }
+  });
+
+  // 2026-12-10 (wave 2 F4; F3's open issue): the tab it left is told and marked, so its paused run never takes it back.
+  it('tells the tab it left (run/carried to its frames), which never carries it back by itself', async () => {
+    const worker = await startTestWorker();
+    worker.fakes.frameAnswers = () => ({ ok: true, data: {} });
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, contentSender());
+    const paused = runState({ status: 'handoff', pauseReason: 'email-code', resumeStatus: 'validate' });
+    await put(worker, paused);
+    await opened(worker);
+    expect(await adopt(worker, linkTab)).toMatchObject({ ok: true, data: { runState: { status: 'handoff' } } });
+    await vi.waitFor(() => expect(sentToFrames(worker).filter((sent) => typeOfSent(sent) === 'run/carried'))
+      .toEqual([{ tabId: 7, message: { v: 1, type: 'run/carried', applicationKey: LEVER_KEY },
+        options: { frameId: 0, documentId: 'doc-1' } }]));
+    expect(await fakeBrowser.storage.session.get('handed:7')).toEqual({ 'handed:7': LEVER_KEY });
+    // A document of the old tab's loading meanwhile, while the run still rests at the code: it stays the link tab's.
+    expect(await adopt(worker, contentSender({ documentId: 'doc-2' }))).toEqual({ ok: true, data: { runState: null } });
+    expect(await get(worker, LEVER_KEY, linkTab)).toMatchObject({ ok: true, data: { runState: { status: 'handoff' } } });
+    // A run the person starts there anew, stored from there: the mark goes, and the run is that tab's (as any put).
+    await put(worker, runState({ status: 'scan-step' }), contentSender({ documentId: 'doc-2' }));
+    expect(await fakeBrowser.storage.session.get('handed:7')).toEqual({});
+    expect(await get(worker)).toMatchObject({ ok: true, data: { runState: { status: 'scan-step' } } });
+    // A closed tab's mark goes with it.
+    await put(worker, runState({ status: 'auth-needed' }));
+    await opened(worker);
+    expect(await adopt(worker, linkTab)).toMatchObject({ ok: true, data: { runState: { status: 'auth-needed' } } });
+    expect(await fakeBrowser.storage.session.get('handed:7')).toEqual({ 'handed:7': LEVER_KEY });
+    await fakeBrowser.tabs.onRemoved.trigger(7, { windowId: 1, isWindowClosing: false });
+    await vi.waitFor(async () => expect(await fakeBrowser.storage.session.get('handed:7')).toEqual({}));
+  });
+
+  // 2026-12-10 (FIX-1, the run-flow review's finding 6): only into a tab opened after the run paused, and only from a
+  // tab that still holds it (e2e 38-agent and 42-workday: a later test's new tab of the same application took the run an
+  // earlier test's closed tab left paused, and signed in or kept Fill busy there).
+  it('is never taken by a tab opened before the run paused, nor from a tab that closed', async () => {
+    const worker = await startTestWorker();
+    await opened(worker);
+    worker.clock.now += 1;
+    await put(worker, runState({ status: 'auth-needed' }));
+    expect(await adopt(worker, linkTab)).toEqual({ ok: true, data: { runState: null } });
+    expect(await get(worker)).toMatchObject({ ok: true, data: { runState: { status: 'auth-needed' } } });
+    await fakeBrowser.tabs.onRemoved.trigger(7, { windowId: 1, isWindowClosing: false });
+    await vi.waitFor(async () => expect(await fakeBrowser.storage.session.get('tabrun:7')).toEqual({}));
+    await opened(worker, 9);
+    expect(await adopt(worker, contentSender({ tab: { id: 9 }, documentId: 'doc-9' })))
+      .toEqual({ ok: true, data: { runState: null } });
+    expect(sentToFrames(worker).filter((sent) => typeOfSent(sent) === 'run/carried')).toEqual([]);
+  });
+
+  // 2026-12-10 (FIX-1, the privacy review's finding 3): only a top frame, or a claim frame below a wrapper of its own
+  // origin, takes it: never an application framed on another site's page, nor a frame that claims nothing.
+  it('is taken only by a top frame or a claim frame below a wrapper of its own origin', async () => {
+    const worker = await startTestWorker();
+    worker.fakes.frameAnswers = () => ({ ok: true, data: {} });
+    const sub = (frameId: number) => contentSender({ tab: { id: 8 }, frameId, documentId: `doc-${frameId}` });
+    await put(worker, runState({ status: 'auth-needed' }));
+    await opened(worker);
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false, wraps: true },
+      contentSender({ tab: { id: 8 }, documentId: 'doc-top' }));
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: false, hasForm: true, claimed: true, embedded: true }, sub(3));
+    expect(await adopt(worker, sub(3))).toEqual({ ok: true, data: { runState: null } });
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: false, hasForm: true }, sub(4));
+    expect(await adopt(worker, sub(4))).toEqual({ ok: true, data: { runState: null } });
+    expect(await adopt(worker, sub(5))).toEqual({ ok: true, data: { runState: null } });
+    expect(await get(worker)).toMatchObject({ ok: true, data: { runState: { status: 'auth-needed' } } });
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: false, hasForm: true, claimed: true }, sub(6));
+    expect(await adopt(worker, sub(6))).toMatchObject({ ok: true, data: { runState: { status: 'auth-needed' } } });
+  });
+
+  it('never carries a run into a private tab, nor one a private tab keeps', async () => {
+    const worker = await startTestWorker();
+    await put(worker, runState({ status: 'handoff', pauseReason: 'email-code', resumeStatus: 'validate' }));
+    await opened(worker, 9);
+    await opened(worker);
+    const privateTab = contentSender({ tab: { id: 9, incognito: true }, documentId: 'doc-private' });
+    expect(await adopt(worker, privateTab)).toEqual({ ok: true, data: { runState: null } });
+    expect(await get(worker)).toMatchObject({ ok: true, data: { runState: { status: 'handoff' } } });
+    // A private tab's own paused run stays its own (S-6): another tab finds none to take.
+    const kept = contentSender({ tab: { id: 10, incognito: true }, documentId: 'doc-kept' });
+    await put(worker, runState({ applicationKey: keyOf(5), status: 'auth-needed' }), kept);
+    expect(await worker.deliver({ v: 1, type: 'runstate/get', applicationKey: keyOf(5), adopt: true }, linkTab))
+      .toEqual({ ok: true, data: { runState: null } });
   });
 });

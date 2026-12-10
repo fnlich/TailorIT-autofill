@@ -1,0 +1,27 @@
+{
+  "ats": {
+    "kind": "icims",
+    "board": "careers-northwind",
+    "externalId": "2041"
+  },
+  "job": {
+    "id": 1077,
+    "title": "Senior Backend Engineer",
+    "companyName": "Northwind",
+    "location": "Austin, TX, USA",
+    "active": true,
+    "matchedBy": "source_link",
+    "salary": "$200k - $250k/yr",
+    "pay": {
+      "min": 200000,
+      "max": 250000,
+      "period": "fortnight",
+      "currency": "USD"
+    },
+    "requiredYears": 5,
+    "countryCode": "US"
+  },
+  "application": null,
+  "suggestedResume": null,
+  "match": null
+}

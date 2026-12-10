@@ -24,8 +24,8 @@ import { CONTROL_SELECTOR, kindOf } from './kinds';
 import { cleanOptionLabel } from './option-hash';
 import { isInOwnUi } from './own-ui';
 import { newScanCache, type ScanCache, viewOf } from './scan-cache';
-import { OPTIONS_CAP_MS, SETTLE_CAP_MAX_MS, SETTLE_CAP_MS, SETTLE_QUIET_MS } from './thresholds';
-import { type Cancel, monotonicNow, startDeadline } from './time';
+import { capFor, OPTIONS_CAP_MS, SETTLE_CAP_MAX_MS, SETTLE_CAP_MS, SETTLE_QUIET_MS } from './thresholds';
+import { type Cancel, hiddenNow, monotonicNow, startDeadline } from './time';
 import { BUSY_SIGNS, type BusySign, type SettleResult } from './types';
 import { readSelectOptions } from './visible-text';
 import { isUserVisible } from './visibility';
@@ -47,7 +47,8 @@ export interface SettleOptions {
 /** Waits until `root` has been quiet for a window with no busy sign showing, at most the cap. */
 export function settle(root: Element, options: SettleOptions = {}): Promise<SettleResult> {
   const adapter = options.adapter ?? null;
-  const optionsCapMs = options.optionsCapMs ?? OPTIONS_CAP_MS;
+  // 2026-12-09 (D2): a hidden document's option lists load on the page's slowed timers (capFor), as awaitOptions waits.
+  const optionsCapMs = options.optionsCapMs ?? capFor(OPTIONS_CAP_MS, root.ownerDocument);
   const view = viewOf(root);
   const started = monotonicNow();
   if (view === null) return Promise.resolve({ settled: false, reason: 'aborted' });
@@ -264,12 +265,18 @@ const OBSERVE_ALL: MutationObserverInit = { childList: true, subtree: true, attr
  * Starts a wait that ends at the first quiet window whose atQuiet() answers, at the cap with atCap(), or with
  * `aborted` when the signal aborts. Every page mutation on an observed node starts the window again. Its only timers
  * are dom/time.ts's deadlines, all cleared when it ends.
+ * 2026-12-09 (D2; workday FX5: "at settle's cap, read the busy signs once more"): a hidden document's timers are held
+ * back (to a second, a chain of them to a minute after five minutes hidden), so its quiet window may not have come round
+ * by the cap although the page has been quiet that long: at the cap of a hidden document quiet for a window, atQuiet()
+ * is asked once more, and an answer it gives counts before atCap(). Shown, the cap answers atCap() as before.
  */
 export function quietWait<T>(spec: QuietWaitSpec<T>): QuietWait<T> {
   const { view, quietMs, capMs, signal } = spec;
   let finished = false;
   let cancelQuiet: Cancel = () => undefined;
   let cancelCap: Cancel = () => undefined;
+  /** When the page last changed what is watched (the wait's start, before any change). */
+  let lastPageChange = monotonicNow();
   let settleDone: (answer: T) => void = () => undefined;
   let failDone: (error: unknown) => void = () => undefined;
   const done = new Promise<T>((resolve, reject) => {
@@ -281,6 +288,7 @@ export function quietWait<T>(spec: QuietWaitSpec<T>): QuietWait<T> {
     if (finished) return;
     const page = records.filter((record) => !isOwnRecord(record));
     if (page.length === 0) return;
+    lastPageChange = monotonicNow();
     guarded(() => {
       spec.onPageRecords?.(page);
       restartQuiet();
@@ -340,7 +348,16 @@ export function quietWait<T>(spec: QuietWaitSpec<T>): QuietWait<T> {
     return { done, observe, unobserveAll };
   }
   signal?.addEventListener('abort', onAbort, { once: true });
-  cancelCap = startDeadline(capMs, () => guarded(() => finish(spec.atCap())), signal);
+  cancelCap = startDeadline(capMs, () => guarded(() => finish(atCapNow())), signal);
   restartQuiet();
   return { done, observe, unobserveAll };
+
+  /** The answer at the cap: a hidden document quiet for a window answers as at a quiet window's end where it can. */
+  function atCapNow(): T {
+    if (hiddenNow(view.document) && monotonicNow() - lastPageChange >= quietMs) {
+      const answer = spec.atQuiet();
+      if (answer !== null) return answer;
+    }
+    return spec.atCap();
+  }
 }

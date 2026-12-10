@@ -318,17 +318,20 @@ describe('labels, required and widgets no attribute ties', () => {
     expect(fieldAt(plain.doc, plain.result, '#vsidGender')).toBeUndefined();
   });
 
-  it('classifies the e-signature as the signature consent, its box as consent the person ticks (adp-4)', async () => {
+  // 2026-12-09 (the owner: "And if I select this selectbox, full name input field is appeared. it should be applied
+  // automatically too"): the box is a consent the form requires (ticked by the consent rules, no longer always the
+  // person's), and the name box it draws a signature, typed with the person's full legal name.
+  it('classifies the e-signature as the signature consent, its box as a consent the form requires (adp-4)', async () => {
     const { doc, result } = await scanWith('self-attest');
     const name = fieldAt(doc, result, '#electronicSignature')!;
     expect(name.label).toBe('Please type your full name. electronic signature');
     expect(classifyByRules(toFieldSpec(name))?.category).toBe('consent.signature');
     const box = fieldAt(doc, result, 'input[name="self_att_agree_chk"]')!;
     expect([box.required, classifyByRules(toFieldSpec(box))?.category]).toEqual([true, 'consent.other']);
-    // The rule undone: "Please type your full name." alone is no signature to the rules.
+    // The rule undone: the page's own words alone, "Please type your full name." (since 2026-12-09 the rules also read
+    // the box's "sign electronically" beside it as a signature's: resolver/labelRules.ts E_SIGN).
     const plain = await scanWith('self-attest', without('labelSuffix'));
     const bare = fieldAt(plain.doc, plain.result, '#electronicSignature')!;
     expect(bare.label).toBe('Please type your full name.');
-    expect(classifyByRules(toFieldSpec(bare))?.category).not.toBe('consent.signature');
   });
 });

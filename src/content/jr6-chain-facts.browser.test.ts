@@ -315,9 +315,14 @@ describe('the claim frame says its step facts (jr6 SHELL-B, chain/facts)', () =>
   });
 });
 
+/** 2026-12-10 (wave 2 F3): how long a leaf's step of unknown finality is read again before its review, here. */
+const UNKNOWN_WINDOW_MS = 800;
+
 describe('the IForm leaf’s run judges its Submit by the facts the worker hands it (jr6 SHELL-B, chain/leafFacts)', () => {
   /** The leaf frame of a case started as a chain subframe the worker keyed (its portal's application), its form's own
-   *  post cancelled; `referrer` as Chrome gives it (its portal's origin: the portal loaded it). */
+   *  post cancelled; `referrer` as Chrome gives it (its portal's origin: the portal loaded it). 2026-12-10 (wave 2 F3,
+   *  pinpoint FX9: "an unknown last step"): a step whose finality is unknown (no facts held) rests and is read again
+   *  before its review, here within a short window (RunOptions.recheck). */
   async function leafRun(name: string, referrer?: string) {
     testVocab();
     const leaf = await load(`${name}.frame-2`);
@@ -331,7 +336,9 @@ describe('the IForm leaf’s run judges its Submit by the facts the worker hands
       script: { 'frame/hello': [hello(3, key), hello(3), hello(3), hello(3)] } as never });
     const runtime = await startContentRuntime(worker.platform, leaf.doc, { href: () => leaf.address, isTop: false,
       ancestors: () => [], referrer: () => referrer ?? `${new URL(portalAddress).origin}/`, adapters: () => [icimsAdapter],
-      settle: { quietMs: 40 } });
+      settle: { quietMs: 40 }, recheck: { windowMs: UNKNOWN_WINDOW_MS, waitsMs: [100, 200] },
+      // 2026-12-10 (wave 2 F4, iCIMS FX11 (a)): a leaf with no facts yet waits for them a moment at its first frame check.
+      leafFactsWaitMs: 200 });
     runtimes.push(runtime);
     await expect.poll(() => runtime.page?.app.applicationKey ?? null).toBe(key);
     return { leaf, worker, runtime, clicked, button, key };
@@ -343,6 +350,18 @@ describe('the IForm leaf’s run judges its Submit by the facts the worker hands
     expect(chainFactsOf(leaf.doc)).toEqual(SIGNATURE);
     void runtime.fill();
     await expect.poll(() => clicked.mock.calls.length, { timeout: 15_000 }).toBe(1);
+  });
+
+  // 2026-12-10 (wave 2 F3; the investigation's pinpoint FX9: "an unknown last step", retried with a growing wait): the
+  // facts come by message after the run rested at the unknown step, with no change in the leaf's document; a later look
+  // reads them, and the leaf's Submit is pressed as Next, once.
+  it('jr6-nyu-iform-signature: facts that come after the run rested are read again, and its Submit pressed as Next', async () => {
+    const { worker, runtime, clicked } = await leafRun('jr6-nyu-iform-signature');
+    expect(await runtime.fill()).toBe('waiting');
+    expect(clicked).not.toHaveBeenCalled();
+    expect(worker.reports.at(-1)).toMatchObject({ status: 'wait-transition', resting: true, rechecking: true });
+    expect(await worker.platform.deliver({ v: 1, type: 'chain/leafFacts', facts: SIGNATURE })).toEqual(done);
+    await expect.poll(() => clicked.mock.calls.length, { timeout: 10_000 }).toBe(1);
   });
 
   it('presses nothing without facts, with facts it may not hold, or with facts that say nothing certain', async () => {
@@ -366,8 +385,9 @@ describe('the IForm leaf’s run judges its Submit by the facts the worker hands
         expect(answer).toEqual(each.answer);
       }
       await runtime.fill();
+      // 2026-12-10 (wave 2 F3, pinpoint FX9): read again before its review, never pressed.
+      await expect.poll(() => worker.reports.at(-1)?.status, { timeout: 10_000 }).toBe('review');
       expect(clicked, JSON.stringify(each)).not.toHaveBeenCalled();
-      expect(worker.reports.at(-1)?.status).toBe('review');
       for (const running of runtimes.splice(0)) running.stop();
       removeFixtures(document);
     }
@@ -393,7 +413,9 @@ describe('the IForm leaf’s run judges its Submit by the facts the worker hands
     async (name, facts) => {
       // Without facts: neither offered nor pressed.
       const bare = await leafRun(name);
-      expect(await bare.runtime.fill()).toBe('review');
+      // 2026-12-10 (wave 2 F3, pinpoint FX9: "an unknown last step"): it rests and is read again first, then reviews.
+      expect(await bare.runtime.fill()).toBe('waiting');
+      await expect.poll(() => bare.runtime.run?.ended, { timeout: 10_000 }).toBe('review');
       expect(bare.worker.reports.at(-1)?.buttons).toMatchObject({ final: 'unknown', next: false, submit: false });
       expect(await bare.worker.platform.deliver({ v: 1, type: 'run/press', target: 'submit', confirmed: true }))
         .toEqual({ ok: true, data: { outcome: 'not-offered' } });

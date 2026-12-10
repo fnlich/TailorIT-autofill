@@ -103,6 +103,29 @@ describe('watchForLateForm', () => {
     expect(watchForLateForm(fixture.doc, 0, () => true, new AbortController().signal)()).toBeUndefined();
   });
 
+  // 2026-12-10 (iCIMS FX10): a frame its page sizes only after it loaded changes nothing in its own DOM.
+  it('looks when its window is given a size from one too small to show anything, and only then', async () => {
+    const fixture = await loadFixture(document, '<main></main>');
+    const frame = Array.from(document.querySelectorAll('iframe')).find((each) => each.contentDocument === fixture.doc)!;
+    frame.style.height = '0px';
+    await until(fixture.view, fixture.doc, () => fixture.view.innerHeight === 0, 1_000);
+    let looks = 0;
+    const stop = watchForLateForm(fixture.doc, 4_000, () => {
+      looks += 1;
+      return false;
+    }, new AbortController().signal);
+    // Resized and still too small: no look.
+    frame.style.height = '1px';
+    expect(await until(fixture.view, fixture.doc, () => looks > 0, LATE_FORM_LOOK_MS * 4)).toBe(false);
+    frame.style.height = '600px';
+    expect(await until(fixture.view, fixture.doc, () => looks === 1, 2_000)).toBe(true);
+    stop();
+    frame.style.height = '0px';
+    await until(fixture.view, fixture.doc, () => fixture.view.innerHeight === 0, 1_000);
+    frame.style.height = '600px';
+    expect(await until(fixture.view, fixture.doc, () => looks > 1, LATE_FORM_LOOK_MS * 4)).toBe(false);
+  });
+
   it('says when its wait ran out, and only then', async () => {
     const fixture = await loadFixture(document, '<main></main>');
     let expired = 0;
@@ -285,3 +308,32 @@ describe('the late watches hear an attribute that shows a form (jr6 apply F2 ite
     });
 });
 // ── end jr6 apply F2 item 5 ──
+
+// ── 2026-12-09 (D2; the owner: "every element filled and the application completed end to end with no human, in every
+// case, including background tabs and unfocused windows") ──
+describe('a hidden tab, where the browser draws no frame', () => {
+  it("watchForSiteForm still looks when a company or formInPlace page draws its form after it loaded", async () => {
+    const fixture = await loadFixture(document, '<main id="m"><p>Our openings</p></main>');
+    const { doc, view } = fixture;
+    // A background tab: hidden, and its next frame never drawn.
+    Object.defineProperty(doc, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    const frames = vi.spyOn(view, 'requestAnimationFrame').mockImplementation(() => 1);
+    const stopped = new AbortController();
+    let looks = 0;
+    try {
+      watchForSiteForm(doc, () => {
+        looks += 1;
+        return doc.querySelector('form') !== null;
+      }, stopped.signal);
+      const form = doc.createElement('form');
+      form.append(doc.createElement('input'));
+      doc.getElementById('m')!.append(form);
+      expect(await until(view, doc, () => looks === 1, 2_000)).toBe(true);
+      expect(frames).toHaveBeenCalled();
+    } finally {
+      stopped.abort();
+      vi.restoreAllMocks();
+    }
+  });
+});
+// ── end 2026-12-09 ──

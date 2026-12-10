@@ -19,8 +19,11 @@ export default defineConfig({
       {
         define,
         // Pre-bundled, so Vite does not discover React mid-run and reload the browser page under a running test.
+        // 2026-12-09: and the packages the autofill engine's modules import (engine/src, which dom tests such as
+        // src/adapters/adp/engine-wfn.browser.test.ts load as they are), which a cold cache found mid-run too.
         optimizeDeps: { include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-dev-runtime', 'react-select',
-          '@emotion/react', '@emotion/cache'] },
+          '@emotion/react', '@emotion/cache', 'lodash-es', 'zustand', 'dayjs', 'dataurl-to-blob', 'libphonenumber-js/core',
+          'libphonenumber-js/min/metadata', 'intl-tel-input/data', 'intl-tel-input/i18n/en', '@webext-core/match-patterns'] },
         test: {
           name: 'dom',
           // On Windows 'localhost' can resolve to ::1 while the server listens on 127.0.0.1: name the address.

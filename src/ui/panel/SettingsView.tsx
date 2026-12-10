@@ -30,6 +30,8 @@
  *
  * 2026-12-07 (docs/SPEC-AMENDMENTS.md §32): "How TailorIT Autofill Works" under Autofill Information, a row that opens
  * the practice page (shared/tutorial.ts TUTORIAL_PAGE) in a new tab, whether or not the settings have been read.
+ * 2026-12-09 (the owner's D8): under Submit and Sign-in, why a mode chosen Auto acts as Manual (AuthStatus.holds) or
+ * why Sign-in's Auto cannot be chosen, with a link to the settings page's card that fixes it (ui/page/modes.tsx).
  */
 import { useId, useState } from 'react';
 import type { Settings } from '../../core/types/settings';
@@ -138,8 +140,11 @@ export function SettingsView({ platform, settings, status, onClose, onSaved, onA
             <section className="tia-settings__section" data-settings-section="autofill"
               aria-labelledby={`${headingId}-autofill`}>
               <h3 className="tia-card__title" id={`${headingId}-autofill`}>{WORDS.autofill}</h3>
+              {/* 2026-12-09 (the owner's D8): the holds and the settings page's address, for the lines under Submit
+                  and Sign-in (the sidebar's links go through its click gate). */}
               <ModesFields settings={draft} disabled={saving} signIn={signInAvailability(status)} stored={base}
-                onChange={change} extras={{
+                holds={status?.connection === 'connected' ? status.holds : undefined}
+                optionsUrl={platform.runtime.getURL('/options.html')} onChange={change} extras={{
                   autoApply: <AutoApplyRows platform={platform} status={status} />,
                   tailorit: <TailorItRows platform={platform} />,
                   data: <SavedRunsRow platform={platform} />,

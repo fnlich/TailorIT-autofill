@@ -255,7 +255,7 @@ export function ConnectionRow({ platform, status, onChanged }: { platform: PageP
       )}
       {!connected && <ConsentFold button={WORDS.connect} />}
       {connected && status?.disclosure === 'changed' && onPage === null && (
-        <DisclosureChanged onUnderstand={() => void run('auth/acknowledgeDisclosure')} />
+        <DisclosureChanged status={status} onUnderstand={() => void run('auth/acknowledgeDisclosure')} />
       )}
       {note !== null && (
         <p className={note.error ? 'tia-error' : 'tia-note'} role={note.error ? 'alert' : 'status'}>{note.text}</p>

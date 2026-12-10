@@ -20,7 +20,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFakeWorker, goldenProfile, NOW, testVocab } from '../../content/content.testkit';
 import { declaredChildOrigins, holdChainFacts, leafAdapter, loadedByPortal } from '../../content/chain-frame';
-import { heldIn } from '../../content/orchestrator';
 import { lastFillOf } from '../../content/report';
 import { startContentRuntime, type ContentRuntime } from '../../content/runtime';
 import { planFrame } from '../../core/plan/frame';
@@ -298,20 +297,19 @@ describe('P2: what RULES-7 decides on the snapshots', () => {
     }
   });
 
-  it('ICIMS7-V3 with V4 (O-3): with no profile pay the time frame is no answer of ours, and the page’s own "Hr." never '
-    + 'counts as filled', async () => {
+  it('ICIMS7-V3 with V4 (O-3) and D6: with no profile pay the time frame takes the default, "Yr.", flagged, over the '
+    + 'page’s own "Hr."', async () => {
     const fixture = await load('jr7-icims1-profile.frame-1');
     const ran = planOn(fixture.doc);
-    const frame = ran.row('CandProfileFields.Salary_Timeframe');
-    expect(frame).toMatchObject({ category: 'salary.period', status: 'flagged', reason: 'no-profile-value' });
-    expect(ran.write('CandProfileFields.Salary_Timeframe')).toBeUndefined();
+    // 2026-12-09 (the owner's D6: the pay basis is "the profile's period, else the posting's, else Annually"): no
+    // longer no-profile-value and left for the person, but Annually, flagged for a look.
+    expect(ran.row('CandProfileFields.Salary_Timeframe')).toMatchObject({ category: 'salary.period', status: 'flagged',
+      reason: 'filled-low-confidence', needsUserAction: false });
+    expect(optionOf(ran.write('CandProfileFields.Salary_Timeframe'))).toBe('Yr.');
     expect(ran.awaits('CandProfileFields.Salary_Timeframe')).toBe(false);
-    // The page shows its first option ("Hr.") as chosen: ENGINE-7's FILLED reading keeps the row left (heldIn).
+    // The page shows its first option ("Hr.") as chosen; the write replaces it.
     const select = fixture.doc.getElementById('CandProfileFields.Salary_Timeframe') as HTMLSelectElement;
     expect(select.selectedIndex).toBe(0);
-    const held = heldIn(ran.result.rescan(), frame);
-    expect(held.detail?.filledByYou).not.toBe(true);
-    expect(lastFillOf([held]).flagged).toBe(1);
   });
 
   it('ICIMS7-V4 (jr7-icims1-iform-1.frame-2, the (1/2) leaf): "Today’s Date" is today’s, and nothing left holds its '

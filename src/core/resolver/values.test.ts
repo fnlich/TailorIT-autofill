@@ -150,7 +150,7 @@ describe('the rest of the table', () => {
     expect(valueOf('file.other', field('Portfolio', 'file'), withLetter).ok).toBe(false);
   });
 
-  it('dates a start from a notice period (availability.from-notice), and never converts pay between periods', () => {
+  it('dates a start from a notice period (availability.from-notice), and converts pay between periods (D1)', () => {
     const notice: Profile = { ...profile, preferences: { startDate: { kind: 'notice', weeks: 2 } } };
     expect(candidate(valueOf('availability.startDate', field('When can you start?'), notice))).toMatchObject({
       date: { y: 2026, m: 11, d: 13 }, confidence: 0.85, origin: { ruleId: 'availability.from-notice' } });
@@ -158,29 +158,47 @@ describe('the rest of the table', () => {
     expect(addWeeks({ y: 2028, m: 2, d: 22 }, 1)).toEqual({ y: 2028, m: 2, d: 29 });
     const pay: Profile = { ...profile, preferences: { expectedSalary: { kind: 'value', value: { min: 65,
       currency: 'USD', period: 'hour' } } } };
-    // jr7 RULES-7 R2 (ADP7-8): another period than the person's is never converted, and stays open (no-profile-value:
-    // only the `all` scope's AI answers it, flagged as its guess).
-    expect(valueOf('salary.expected', field('Expected annual salary'), pay)).toEqual({ ok: false,
-      none: { reason: 'no-profile-value', flagged: true } });
+    // 2026-12-09 (D1: "Pay may be converted between hourly, weekly, monthly and yearly (2,080 hours, 52 weeks, 12
+    // months a year)"): another period than the person's is converted (salary.fit, derived: written, flagged).
+    expect(candidate(valueOf('salary.expected', field('Expected annual salary'), pay))).toMatchObject({
+      text: '135200', confidence: 0.85, origin: { provenance: 'profile', path: 'preferences.expectedSalary',
+        transform: 'salary.fit' },
+      choice: { intended: { kind: 'number', value: 135200, unit: 'currency-year', currency: 'USD' } } });
+    expect(candidate(valueOf('salary.expected', field('Expected weekly pay'), pay))).toMatchObject({ text: '2600',
+      choice: { intended: { unit: 'currency-week' } } });
     expect(candidate(valueOf('salary.expected', field('Desired hourly rate'), pay))).toMatchObject({ text: '65',
+      confidence: 1, origin: { provenance: 'profile', path: 'preferences.expectedSalary' },
       choice: { intended: { kind: 'number', value: 65, unit: 'currency-hour' } } });
+    expect(candidate(valueOf('salary.expected', field('Desired hourly rate'), pay)).origin).not.toHaveProperty('transform');
+    // A day's pay is no period D1 names: never converted, it stays open (the `all` scope's AI answers it).
+    expect(valueOf('salary.expected', field('Expected daily rate'), pay)).toEqual({ ok: false,
+      none: { reason: 'no-profile-value', flagged: true } });
   });
 
   // CORE-8 (Phase 2 review): pay was checked for its period only, so 120000 US dollars was written into a question
-  // that asks in pounds, in euros or in thousands.
-  it('never writes pay in a currency or a unit the question does not take', () => {
+  // that asks in pounds, in euros or in thousands. 2026-12-09 (D1): a question in another currency stays open for the
+  // `all` scope's AI (currency is never converted); one in a scale takes the figure in that scale.
+  it('never writes pay in a currency the question does not take, and writes it in the question’s scale', () => {
     const payIn = (currency: string): Profile => ({ ...profile, preferences: { expectedSalary: { kind: 'value',
       value: { min: 120000, currency, period: 'year' } } } });
-    const unsupported = { ok: false, none: { reason: 'format-unsupported', flagged: true } };
+    const open = { ok: false, none: { reason: 'no-profile-value', flagged: true } };
     for (const label of ['Expected annual salary (GBP)', 'Expected salary in EUR', 'Desired salary (\u{00A3})',
-      'Expected salary in \u{20AC}', 'Expected CTC (INR)', 'Expected salary (in thousands)', 'Expected salary (k)',
-      'Salary expectations ($K)', 'Expected salary, e.g. 120k', 'Expected salary in lakhs', 'Expected salary (000s)',
-      'Expected salary in Canadian dollars', 'Expected salary (C$)']) {
-      expect(valueOf('salary.expected', field(label), payIn('USD')), label).toEqual(unsupported);
+      'Expected salary in \u{20AC}', 'Expected CTC (INR)', 'Expected salary in lakhs', 'Expected salary in Canadian dollars',
+      'Expected salary (C$)']) {
+      expect(valueOf('salary.expected', field(label), payIn('USD')), label).toEqual(open);
     }
     expect(valueOf('salary.expected', field('Expected salary', 'text', { description: 'Please answer in euros.' }),
-      payIn('USD'))).toEqual(unsupported);
-    expect(valueOf('salary.expected', field('Expected salary (USD)'), payIn('CAD'))).toEqual(unsupported);
+      payIn('USD'))).toEqual(open);
+    expect(valueOf('salary.expected', field('Expected salary (USD)'), payIn('CAD'))).toEqual(open);
+    for (const [label, text] of [['Expected salary (in thousands)', '120'], ['Expected salary (k)', '120'],
+      ['Salary expectations ($K)', '120'], ['Expected salary (000s)', '120'], ['Expected salary, e.g. 120k', '120k']]) {
+      expect(candidate(valueOf('salary.expected', field(label!), payIn('USD'))), label).toMatchObject({ text,
+        confidence: 0.97, origin: { transform: 'salary.fit' },
+        choice: { intended: { kind: 'number', value: 120000 } } });
+    }
+    const rupees: Profile = { ...profile, preferences: { expectedSalary: { kind: 'value',
+      value: { min: 1_850_000, currency: 'INR', period: 'year' } } } };
+    expect(candidate(valueOf('salary.expected', field('Expected CTC (LPA)'), rupees))).toMatchObject({ text: '18.5' });
     // The opposites: the currency the person stated, a sign several currencies share, no currency at all.
     for (const label of ['Expected annual salary (USD)', 'Expected salary in US dollars', 'Desired salary ($)',
       'Expected salary (US$)', 'Expected salary', 'Expected salary (USD or EUR)', 'Expected salary (excluding 401k)']) {

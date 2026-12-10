@@ -69,8 +69,14 @@ const MANIFEST_KEY = readFileSync(join(ROOT, 'keys', 'manifest-key.txt'), 'utf8'
  *  the CAPTCHA switch (PLAN decision 9, about 2.9 KB), while React's in-page card was still in it. v5 p1-shell
  *  (2026-11-08): React and every view it draws left for the sidebar's own bundle (SIDEBAR_APP_BUDGET; test/
  *  content-no-react.test.ts), so with P1-panel and P1-rules merged (ee0e382) the content script is 817,527 bytes in
- *  production and 820,321 in the e2e variant, and the budget is 1 MiB again: about 222 KiB to spare. */
-const CONTENT_SCRIPT_BUDGET = 1024 * 1024;
+ *  production and 820,321 in the e2e variant, and the budget is 1 MiB again: about 222 KiB to spare.
+ *  2026-12-10 (the fixes of 2026-12-09/10, waves 1 and 2; the owner's D2 and the other decisions): 1,044,473 bytes
+ *  before them, 1,084,789 in production once wired: the hidden-tab waits (dom/time.ts's worker wake race, set by the
+ *  runtime) and the page-focus emulation held through a step's fill, the frame check a hidden frame asks the worker
+ *  (frame/shown) and the run handed over to the email link's tab, the iCIMS sign-in and identity-page work, the engine
+ *  follow-through (stepReady, the gap fill, the re-press) and the rests' re-reads. 1 MiB and 48 KiB: about 12 KiB to
+ *  spare. */
+const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 48 * 1024;
 /** v5 p1-shell: the sidebar's bundle (src/entrypoints/sidebar-app.ts: React and react-dom, the side panel's views with
  *  P1-panel's sheet and modals, the in-page card's views, their stylesheets and words, and the zod schemas the views
  *  parse with) must stay under this. The worker runs it in a tab's top frame only when the sidebar or a card opens, never

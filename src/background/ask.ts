@@ -6,7 +6,8 @@
  * - The active resume: the one the person chose for the tab, else the one the tab's job card attaches (read through the
  *   form frame when no card is held: job-cards.ts), else the profile's own choice. None: 'no-resume', nothing sent.
  * - The draft request: one question (the person's own words, at most 1000 characters) with the length's cap
- *   (AUTOFILL_CUSTOM_QUESTION_LENGTHS), the card's company and job title, the posting's visible text as the form frame
+ *   (AUTOFILL_CUSTOM_QUESTION_LENGTHS) and (2026-12-09, D3) the length itself (`short`, `medium` or `long`, the
+ *   contract's AUTOFILL_DRAFT_LENGTHS), the card's company and job title, the posting's visible text as the form frame
  *   reads it ('' for a form inside another site's page, and never TailorIT's stored copy: job/postingText), the page's
  *   canaries and the active resume's id. It goes to POST /api/autofill/ai/draft, and a task TailorIT did not finish
  *   within its wait is polled every AUTOFILL_AI_POLL_MS, for at most ASK_CAP_MS.
@@ -153,7 +154,10 @@ export function createAsk(deps: AskDeps): (message: Ask) => Promise<Answer<Panel
     const limits = AUTOFILL_AI_LIMITS.draft;
     const started = deps.now();
     const submitted = await deps.server.aiDraft({
-      questions: [{ key: ASK_KEY, question: cutAtWord(question, limits.question), maxLength }],
+      // 2026-12-09 (the owner's D3: "the side panel's explicit Short/Medium/Long lengths are unchanged"): the length the
+      // person chose goes as the question's own `length`, which keeps its words; without it TailorIT would draft it as
+      // an ordinary form question (75 words).
+      questions: [{ key: ASK_KEY, question: cutAtWord(question, limits.question), maxLength, length: message.length }],
       jobText: cutAtWord(text, limits.jobText),
       company: cutAtWord(job.company, limits.company),
       jobTitle: cutAtWord(job.jobTitle, limits.jobTitle),

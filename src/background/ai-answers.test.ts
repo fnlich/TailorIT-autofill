@@ -10,7 +10,9 @@ import { vocab } from '../core/plan/plan.testkit';
 import { sha256Hex } from '../core/text/sha256';
 import type { FieldKey } from '../core/types/field';
 import type { UntrustedText } from '../core/types/text';
-import { answerBatches, answerItemOfCore, answerVerdicts, batchHash, draftBatches } from './ai-tasks';
+import {
+  answerBatches, answerItemOfCore, answerVerdicts, batchHash, batchIdentity, draftBatches, signatureOf,
+} from './ai-tasks';
 
 const u = (text: string) => text as UntrustedText;
 const HASH = '0e7f3a9c5b1d2468';
@@ -95,6 +97,56 @@ describe('answer requests', () => {
     expect(answerItemOfCore(choice(1, ['Only']))).toBeNull();
     expect(answerItemOfCore(text(1, 501))).toBeNull();
     expect(answerItemOfCore(text(1, null))).toMatchObject({ maxLength: null });
+  });
+
+  // wave 1's B (D12): Infor's relatives question names "Guardian Industries" among Koch's companies, no guardian.
+  it('sends Infor’s relatives question under the `all` scope (a company named Guardian is no guardian)', () => {
+    const relatives: AnswerItem = { ...choice(21, ['Yes', 'No'], 'Do you have relatives who are currently employed by '
+      + 'Infor or a Koch affiliated company (ex. Georgia-Pacific, INVISTA, Flint Hills Resources, Molex, Guardian '
+      + 'Industries, SRG Global, etc.) or who have pending offers?'), scope: 'all' };
+    expect(answerItemOfCore(relatives, vocab)).not.toBeNull();
+    expect(answerItemOfCore(relatives, vocab)).toMatchObject({ key: relatives.key, shape: 'choice' });
+  });
+});
+
+// 2026-12-09 (the owner's D1 and D1b): an expected salary the core let TailorIT's AI decide carries its pay context.
+describe('a salary question’s pay context (D1)', () => {
+  const PAY = { target: { min: 120_000, max: 150_000, period: 'year' as const, currency: 'USD' },
+    experienceYears: 7.5, posted: { min: 200_000, max: 250_000, period: 'year' as const, currency: 'USD' },
+    requiredYears: 5, keepWithinPosted: true, fieldPeriod: 'year' as const, fieldCurrency: 'USD' };
+  const salary = (pay = PAY, scope: AnswerItem['scope'] = 'all'): AnswerItem => ({ ...text(31, null),
+    question: u('What is your desired salary?'), scope, pay });
+
+  it('sends it with the `all` scope, valid as TailorIT reads it, and never with another scope', () => {
+    const { batches } = answerBatches([salary()], CONTEXT, [], vocab, 3);
+    expect(batches).toHaveLength(1);
+    expect(batches[0]!.body.items[0]).toMatchObject({ key: salary().key, pay: PAY });
+    expect(AutofillAnswerRequestSchema.safeParse(batches[0]!.body).success).toBe(true);
+    expect(batches[0]!.revision).toBe(3);
+    // The standard scope never asks a pay question; any other item of it never carries a pay context.
+    expect(answerItemOfCore(salary(PAY, 'standard'))).toBeNull();
+    expect(answerItemOfCore({ ...text(33), pay: PAY })).not.toHaveProperty('pay');
+    // An item with none sends none.
+    expect(answerItemOfCore({ ...salary(), pay: undefined } as AnswerItem, vocab)).not.toHaveProperty('pay');
+  });
+
+  it('names a batch by the profile’s revision, never by the person’s pay (the review’s R7)', () => {
+    const named = (pay: typeof PAY, revision: number) => batchHash(answerBatches([salary(pay)], CONTEXT, [], vocab,
+      revision).batches[0]!);
+    const first = named(PAY, 3);
+    expect(batchIdentity(answerBatches([salary()], CONTEXT, [], vocab, 3).batches[0]!)).not.toMatch(/120000|150000|7\.5/);
+    // Another target under the same revision is the same name (the revision stands for it); another revision is not.
+    expect(named({ ...PAY, target: { ...PAY.target, min: 130_000 } }, 3)).toBe(first);
+    expect(named(PAY, 4)).not.toBe(first);
+    // The job's posted pay and the person's setting tell batches apart.
+    expect(named({ ...PAY, keepWithinPosted: false }, 3)).not.toBe(first);
+    expect(named({ ...PAY, posted: { ...PAY.posted, min: 210_000 } }, 3)).not.toBe(first);
+  });
+
+  it('takes a prefetched answer only for an item of the same pay context', () => {
+    expect(signatureOf(salary())).not.toBe(signatureOf({ ...salary(), pay: { ...PAY, keepWithinPosted: false } }));
+    expect(signatureOf(salary())).not.toBe(signatureOf({ ...salary(), pay: undefined } as AnswerItem));
+    expect(signatureOf(salary())).toBe(signatureOf({ ...salary(), key: 'lever|main|t32|none|0' as FieldKey }));
   });
 });
 

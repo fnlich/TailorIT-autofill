@@ -111,8 +111,24 @@ function experienceInfo(entry: ExperienceEntry) {
 const yesNo = (value: { kind: 'value'; value: boolean } | { kind: 'decline' } | undefined) =>
   value === undefined ? '' : value.kind === 'decline' ? 'Decline to self-identify' : value.value ? 'Yes' : 'No';
 
-/** The reference's autofill information (getAutofillInfo's `data`), from the profile. */
-export function autofillInfoOf(profile: Profile, countryName: CountryName) {
+/**
+ * The email a job site's account and email gate take (iCIMS's "Enter Your Information", its Create a login): the Sign-up
+ * Information email, else the profile's contact email, as the worker's own sign-in types it (background/sign-in.ts: an
+ * email gate's credential). '' when neither holds one.
+ */
+export function jobSiteEmail(signupEmail: string | null | undefined, profile: Profile): string {
+  return signupEmail?.trim() || profile.contact.email.trim();
+}
+
+/**
+ * The reference's autofill information (getAutofillInfo's `data`), from the profile. 2026-12-09 (password FX1, iCIMS
+ * FX4): with `regenerationEmail`, the job site's email (jobSiteEmail), where the reference's backend put the person's
+ * registration email (its api/autofill-signup-information.ts resolveSignupRegistrationEmail): its iCIMS, ADP,
+ * Brassring, Dayforce, JobDiva, Paycom and SuccessFactors fillers type it into a site's email gate, sign-in or account.
+ * '' where the caller gives none: those fillers then type no email, and iCIMS's never empties one (engine/README.md
+ * "Changes since v4.0").
+ */
+export function autofillInfoOf(profile: Profile, countryName: CountryName, registrationEmail = '') {
   const { identity, contact, address, links, eeo } = profile;
   const country = address?.country === undefined ? '' : countryName(address.country);
   const gender = eeo.gender === undefined ? '' : eeo.gender.kind === 'decline' ? 'Decline to self-identify'
@@ -142,6 +158,7 @@ export function autofillInfoOf(profile: Profile, countryName: CountryName) {
       personal_site: links.website ?? links.portfolio ?? '',
       personal_site_link: links.website ?? links.portfolio ?? '',
     },
+    regenerationEmail: registrationEmail.trim(),
     phoneType: contact.phone?.type === undefined ? '' : contact.phone.type === 'mobile' ? 'Mobile'
       : contact.phone.type === 'home' ? 'Home' : 'Work',
     phoneCountryCode: phoneCountryCodeOf(profile, countryName),

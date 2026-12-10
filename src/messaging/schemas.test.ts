@@ -158,6 +158,20 @@ describe('the answers', () => {
     expect(AuthStatusSchema.safeParse({ ...STATUS, connection: 'revoked', account: null, scopes: [], expiresAt: null }).success).toBe(true);
   });
 
+  // 2026-12-09 (the owner's D8 and D1b): why Submit and Sign-in act as Manual, and whether pay may go to the AI; words,
+  // never a value. An older worker's status, without them, still parses.
+  it('give the holds as reasons from a closed list, and whether pay may go to the AI', () => {
+    const held = { ...STATUS, disclosure: 'changed', holds: { submit: ['disclosure'], signIn: ['disclosure', 'password'] },
+      payToAi: false };
+    expect(AuthStatusSchema.safeParse(held).success).toBe(true);
+    expect(AuthStatusSchema.safeParse({ ...STATUS, holds: { submit: [], signIn: [] }, payToAi: true }).success).toBe(true);
+    for (const holds of [{ submit: ['scope'], signIn: [] }, { submit: [], signIn: ['password', 'password', 'password'] },
+      { submit: [] }, { submit: [], signIn: [], agent: [] }]) {
+      expect(AuthStatusSchema.safeParse({ ...STATUS, holds }).success, JSON.stringify(holds)).toBe(false);
+    }
+    expect(AuthStatusSchema.safeParse({ ...STATUS, payToAi: 'yes' }).success).toBe(false);
+  });
+
   it('carry describe\'s labels capped, three at most', () => {
     const option = (index: number) => ({ index, label: `Option ${index}` });
     expect(FieldDescribeAnswerSchema.safeParse({ options: [option(0), option(4), option(9)] }).success).toBe(true);

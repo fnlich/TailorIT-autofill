@@ -374,6 +374,20 @@ body { margin: 0; background: ${NEUTRAL.canvas}; }
 .tia-disclosure-changed .tia-consent__text p { margin: 0 0 8px; }
 .tia-disclosure-changed__heading { margin: 0; font: 800 15px/1.3 var(--tia-font); }
 .tia-disclosure-changed .tia-button { justify-self: start; }
+/* 2026-12-09 (the owner's D8: "make the 'I understand' for an updated notice unmissable on the Options page"): first on
+   the options page, framed in the warning tone, what waits said in view, I understand as large as the page's buttons. */
+.tia-disclosure-changed--banner { margin: 0 0 16px; padding: 18px 20px; border: 2px solid var(--tia-tone-warning-fg);
+  box-shadow: var(--tia-shadow-card); }
+.tia-disclosure-changed--banner .tia-disclosure-changed__heading { font-size: 18px; }
+.tia-disclosure-changed--banner .tia-disclosure-changed__waits { font-weight: 600; font-size: 14px; }
+.tia-disclosure-changed--banner .tia-button { min-height: 40px; padding: 0 20px; font-size: 15px; }
+/* 2026-12-09 (D8): why a mode chosen Auto acts as Manual (or cannot be chosen here), and its link: in the panel's strip,
+   and as a line under a settings row. */
+.tia-held { margin: 0; }
+.tia-held + .tia-held { margin-top: 6px; }
+.tia-setrow:has(> .tia-setrow__line) { flex-wrap: wrap; }
+.tia-setrow__line { flex-basis: 100%; margin: 0; font-size: 13px; line-height: 1.4; color: var(--tia-tone-warning-fg); }
+.tia-setrow__line .tia-linkbutton { font-size: 13px; }
 /* v3 Phase 5: the skip rules' boxes, the auto-apply agent's status line (the side panel's strip and the options
    page's card) and its one-time confirmation. */
 .tia-agent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }

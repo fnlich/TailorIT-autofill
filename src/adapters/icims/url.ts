@@ -48,7 +48,11 @@ const POSTING_ID = /^\d{1,12}$/;
  *  jr7 ICIMS-7 (ICIMS7-04 (1), snapshot7 icims3): the Assessments step. */
 const APPLICATION_WORDS: ReadonlySet<string> = new Set(['login', 'candidate', 'questions', 'eeo', 'form',
   // ── jr7 ICIMS-7 (ICIMS7-04 (1)) ──
-  'assessment']);
+  'assessment',
+  // 2026-12-10 (iCIMS FX10: "read every iCIMS step word"): the step words the reference's own iCIMS code routes
+  // (engine/src/core/icims-auth.ts, icims-native-page.ts; its final-submission.ts reads Step_basicProfileStep at
+  // candidate or profile), ahead of TailorIT's parseAtsUrl (its ICIMS_PAGES: url-f1.test.ts).
+  'profile', 'question', 'apply', 'resume']);
 /** /job?mode=submit_apply: the posting again after the last step's Submit, with its success message (module header). */
 const SUBMITTED_MODE = 'submit_apply';
 

@@ -31,6 +31,13 @@
  * (Open the panel by itself, Tick every agreement box...); Notifications is a list. The options page's AI help, the
  * agreement kinds, Ask before editing an uploaded resume, Auto-apply and the job postings' switches join them, in groups
  * (Filling, The Panel, Answers And AI, Agreement Boxes, Auto-Apply, TailorIT, Saved Runs), all in the panel's Settings.
+ * 2026-12-09 (the owner's D8: "Every hold of Auto becomes visible (why Submit or Sign-in act as Manual, and how to fix
+ * it); the on-page sidebar still cannot raise autonomy but says so and opens the Options page"): under Submit's and
+ * Sign-in's rows a line says why Auto acts as Manual (AuthStatus.holds: holds.tsx) or why Sign-in's Auto cannot be
+ * chosen now, and in the sidebar on the page that Auto (or a skip rule off) is chosen on the settings page, each with the
+ * link that opens the settings page at what fixes it. AutoFields draws those rows alone, for the options page's card
+ * (`#settings-modes`), where Auto can be chosen. And (settings version 13, the owner's D1) "Keep within the job's
+ * posted salary range", beside the AI answer settings.
  */
 import { useId, useState, type ReactNode } from 'react';
 import { useOnPage } from '../panel/on-page';
@@ -42,6 +49,7 @@ import {
 import type { AuthStatus } from '../../messaging/schemas';
 import { COPY } from '../../shared/copy';
 import { HelpTip } from './HelpTip';
+import { HeldLine, SETTINGS_SECTIONS, SettingsLink, type SettingsSection } from './holds'; // 2026-12-09 (D8)
 import { ModeSwitch, SettingCheck, SettingGroup, SettingSelect } from './setting-rows';
 
 const WORDS = COPY.options.modes;
@@ -61,11 +69,14 @@ export type SignInBlock = 'connection' | 'password' | 'disclosure';
 
 /** Sign-in's Auto may be chosen while connected, a job-site password is saved in this browser (jr6: the coordinator's
  *  reading of the owner's "if password is setted, user can't set signup auto", an owner question) and the disclosure
- *  was acknowledged. */
+ *  was acknowledged. 2026-12-09 (the owner's D1b): the notice Sign-in reads (AuthStatus.holds), so a notice changed
+ *  about pay alone never blocks it; an older worker's status, holding no holds, reads the notice changed as before. */
 export function signInAvailability(status: AuthStatus | null): SignInBlock | null {
   if (status === null || status.connection !== 'connected') return 'connection';
   if (status.signUp !== 'set') return 'password';
-  if (status.disclosure === 'changed') return 'disclosure';
+  if (status.holds !== undefined ? status.holds.signIn.includes('disclosure') : status.disclosure === 'changed') {
+    return 'disclosure';
+  }
   return null;
 }
 
@@ -74,6 +85,13 @@ const SIGN_IN_BLOCKS: Record<SignInBlock, string> = {
   connection: WORDS.signIn.needsConnection,
   password: WORDS.signIn.needsPassword,
   disclosure: WORDS.signIn.needsDisclosure,
+};
+
+/** 2026-12-09 (D8): where a Sign-in block is fixed on the settings page. */
+const SIGN_IN_FIX: Record<SignInBlock, SettingsSection> = {
+  connection: SETTINGS_SECTIONS.connection,
+  password: SETTINGS_SECTIONS.signup,
+  disclosure: SETTINGS_SECTIONS.notice,
 };
 
 /** A mode's words: its name, its help, and each choice's name. */
@@ -102,11 +120,89 @@ const choicesOf = (mode: ShownMode) => {
   return MODE_CHOICES[mode].map((choice) => [choice, words.choices[choice] ?? choice] as const);
 };
 
+/** 2026-12-09 (the owner's D8): what Submit's and Sign-in's rows read beside the settings: why Sign-in's Auto cannot
+ *  be chosen now (`signIn`, null: it can), why a mode acts as Manual whatever is chosen (`holds`: AuthStatus.holds), the
+ *  settings as stored (`stored`, which in the sidebar on the page no choice may go beyond in what the extension does on
+ *  its own), and the settings page's address for the lines' links (`optionsUrl`: '' on that page itself; none, the
+ *  sidebar's own link, else no link). */
+interface AutonomyProps {
+  settings: Settings;
+  disabled: boolean;
+  onChange(next: Settings): void;
+  signIn: SignInBlock | null;
+  holds?: AuthStatus['holds'] | undefined;
+  stored?: Settings | null | undefined;
+  optionsUrl?: string | undefined;
+}
+
+/** Submit's or Sign-in's row, with the line under it (2026-12-09, D8): while it is chosen Auto and acts as Manual, why
+ *  and what fixes it; while Sign-in's Auto cannot be chosen, why and what fixes it; in the sidebar on the page (S7),
+ *  that Auto is chosen on the settings page. */
+function AutonomySwitch({ mode, settings, disabled, onChange, signIn, holds, stored, optionsUrl }: AutonomyProps & {
+  mode: 'submit' | 'signIn' }) {
+  const onPage = useOnPage();
+  const auto = settings.modes[mode] === 'auto';
+  // S7: in the sidebar, Auto stays out of reach where the stored settings do not hold it.
+  const elsewhere = onPage !== null && stored != null && stored.modes[mode] !== 'auto';
+  const block = mode === 'signIn' ? signIn : null;
+  const url = optionsUrl ?? onPage?.settingsUrl;
+  const reasons = holds?.[mode] ?? [];
+  const link = (section: SettingsSection, words: string) => (url === undefined ? null : (
+    <>{' '}<SettingsLink optionsUrl={url} section={section}>{words}</SettingsLink></>
+  ));
+  let line: ReactNode = null;
+  if (auto && reasons.length > 0) {
+    line = <HeldLine held={{ mode, reasons }} optionsUrl={url} className="tia-setrow__line" />;
+  } else if (!auto && block !== null) {
+    line = (
+      <p className="tia-setrow__line" data-blocked={block}>
+        {SIGN_IN_BLOCKS[block]}{link(SIGN_IN_FIX[block], WORDS.held.blockedFix[block])}
+      </p>
+    );
+  } else if (!auto && elsewhere) {
+    line = (
+      <p className="tia-setrow__line" data-held-elsewhere={mode}>
+        {COPY.onPage.raise}{link(SETTINGS_SECTIONS.modes, COPY.onPage.openSettings)}
+      </p>
+    );
+  }
+  return (
+    <ModeSwitch setting={`modes.${mode}`} name={WORDS[mode].name} help={WORDS[mode].help} auto={auto} disabled={disabled}
+      blockedWhy={block !== null ? SIGN_IN_BLOCKS[block] : elsewhere ? COPY.onPage.raise : null}
+      onChange={(on) => onChange({ ...settings, modes: { ...settings.modes, [mode]: on ? 'auto' : 'manual' } })}>
+      {line}
+    </ModeSwitch>
+  );
+}
+
+/** 2026-12-09 (the owner's D8: "Unattended sign-in and account creation follow Sign-in Auto"): the auto-apply agent's
+ *  and the queue's own limit, said while Sign-in acts as Manual (chosen, or held): nobody is there to sign in. */
+function UnattendedSignIn({ settings, holds }: Pick<AutonomyProps, 'settings' | 'holds'>) {
+  const manual = settings.modes.signIn !== 'auto' || (holds?.signIn.length ?? 0) > 0;
+  return manual ? <p className="tia-note tia-setgroup__note" data-unattended-sign-in="">{WORDS.held.unattended}</p> : null;
+}
+
+/** 2026-12-09 (the owner's D8): the options page's card (`#settings-modes`): Submit, Sign-in and the rules that leave a
+ *  job for the person, the choices that let the extension act on its own, which the sidebar on a job page cannot make. */
+export function AutoFields(props: AutonomyProps) {
+  const kept = useOnPage() !== null && props.stored != null ? props.stored.modes.agentSkip : null;
+  return (
+    <div className="tia-modes tia-setrows" data-modes="" data-auto-fields="">
+      <AutonomySwitch mode="submit" {...props} />
+      <AutonomySwitch mode="signIn" {...props} />
+      <SkipRules settings={props.settings} disabled={props.disabled} onChange={props.onChange} kept={kept}
+        optionsUrl={props.optionsUrl} />
+      <UnattendedSignIn settings={props.settings} holds={props.holds} />
+    </div>
+  );
+}
+
 /** Every setting of Autofill Settings in its groups (2026-12-06; module header): each Manual/Auto choice a hand, a
  *  switch and a robot, every other a box, Notifications a list. `onChange` gets the whole settings with the one choice
  *  changed. `signIn`: why Sign-in's Auto cannot be chosen now (null: it can). `stored`: the settings as stored, which (in
- *  the sidebar on the page alone) no choice here may go beyond in what the extension does on its own (the header). */
-export function ModesFields({ settings, disabled, onChange, signIn, stored, extras = {} }: {
+ *  the sidebar on the page alone) no choice here may go beyond in what the extension does on its own (the header).
+ *  2026-12-09 (D8): `holds` and `optionsUrl`, for the lines under Submit and Sign-in (AutonomyProps). */
+export function ModesFields({ settings, disabled, onChange, signIn, stored, extras = {}, holds, optionsUrl }: {
   settings: Settings;
   disabled: boolean;
   onChange(next: Settings): void;
@@ -115,32 +211,31 @@ export function ModesFields({ settings, disabled, onChange, signIn, stored, extr
   signIn: SignInBlock | null;
   stored?: Settings | null;
   extras?: ModesExtras;
+  holds?: AuthStatus['holds'] | undefined;
+  optionsUrl?: string | undefined;
 }) {
   const onPage = useOnPage();
-  /** S7: in the sidebar, Auto stays out of reach where the stored settings do not hold it. */
-  const held = (mode: 'submit' | 'signIn'): string | null =>
-    onPage !== null && stored != null && stored.modes[mode] !== 'auto' ? COPY.onPage.raise : null;
   const { modes, llm } = settings;
   const setModes = (patch: Partial<Modes>) => onChange({ ...settings, modes: { ...modes, ...patch } });
   const setLlm = (patch: Partial<Settings['llm']>) => onChange({ ...settings, llm: { ...llm, ...patch } });
-  const autoSwitch = (mode: 'afterPageTurn' | 'next' | 'submit' | 'signIn', blockedWhy: string | null = null) => (
+  const autoSwitch = (mode: 'afterPageTurn' | 'next') => (
     <ModeSwitch setting={`modes.${mode}`} name={WORDS[mode].name} help={WORDS[mode].help} auto={modes[mode] === 'auto'}
-      disabled={disabled} blockedWhy={blockedWhy} onChange={(auto) => setModes({ [mode]: auto ? 'auto' : 'manual' })} />
+      disabled={disabled} onChange={(auto) => setModes({ [mode]: auto ? 'auto' : 'manual' })} />
   );
   const box = <M extends 'consents' | 'ai' | 'resumeOnPage' | 'recordOwn' | 'keepAnswers' | 'noMatch'>(mode: M,
     on: Modes[M], off: Modes[M]) => (
     <SettingCheck setting={`modes.${mode}`} name={ROWS.checks[mode]} help={WORDS[mode].help} checked={modes[mode] === on}
       disabled={disabled} onChange={(checked) => setModes({ [mode]: checked ? on : off } as Partial<Modes>)} />
   );
-  const signInWhy = signIn !== null ? SIGN_IN_BLOCKS[signIn] : held('signIn');
+  const autonomy: AutonomyProps = { settings, disabled, onChange, signIn, holds, stored, optionsUrl };
   const kept = onPage !== null && stored != null ? stored.modes.agentSkip : null;
   return (
     <div className="tia-modes" data-modes="">
       <SettingGroup title={ROWS.groups.filling} name="filling">
         {autoSwitch('afterPageTurn')}
         {autoSwitch('next')}
-        {autoSwitch('submit', held('submit'))}
-        {autoSwitch('signIn', signInWhy)}
+        <AutonomySwitch mode="submit" {...autonomy} />
+        <AutonomySwitch mode="signIn" {...autonomy} />
         {box('resumeOnPage', 'upload', 'keep')}
         {box('noMatch', 'other', 'leave')}
         {/* v1.5 X: settings version 10's ui.skipUploadEditConfirm, the other way round. */}
@@ -167,6 +262,10 @@ export function ModesFields({ settings, disabled, onChange, signIn, stored, extr
           checked={llm.drafts} disabled={disabled} onChange={(drafts) => setLlm({ drafts })} />
         <SettingCheck setting="llm.answers" name={OPTION_WORDS.ai.answers} help={OPTION_WORDS.ai.answersHelp}
           checked={llm.answers} disabled={disabled} onChange={(answers) => setLlm({ answers })} />
+        {/* 2026-12-09 (the owner's D1, settings version 13): beside the AI answer settings, off by default. */}
+        <SettingCheck setting="salary.withinPostedRange" name={OPTION_WORDS.ai.withinPostedRange}
+          help={OPTION_WORDS.ai.withinPostedRangeHelp} checked={settings.salary.withinPostedRange} disabled={disabled}
+          onChange={(withinPostedRange) => onChange({ ...settings, salary: { ...settings.salary, withinPostedRange } })} />
         <SettingCheck setting="llm.whenForbidden" name={ROWS.checks.whenForbidden}
           help={OPTION_WORDS.ai.whenForbidden['use-aiHelp']} checked={llm.whenForbidden === 'use-ai'} disabled={disabled}
           onChange={(on) => setLlm({ whenForbidden: on ? 'use-ai' : 'profile-only' })} />
@@ -186,7 +285,8 @@ export function ModesFields({ settings, disabled, onChange, signIn, stored, extr
       </SettingGroup>
       <SettingGroup title={ROWS.groups.autoApply} name="auto-apply">
         {extras.autoApply}
-        <SkipRules settings={settings} disabled={disabled} onChange={onChange} kept={kept} />
+        <SkipRules settings={settings} disabled={disabled} onChange={onChange} kept={kept} optionsUrl={optionsUrl} />
+        <UnattendedSignIn settings={settings} holds={holds} />
       </SettingGroup>
       <SettingGroup title={ROWS.groups.tailorit} name="tailorit">
         {box('recordOwn', 'on', 'off')}
@@ -201,12 +301,16 @@ export function ModesFields({ settings, disabled, onChange, signIn, stored, extr
 }
 
 /** The skip rules (v3 Phase 5): one box each, under their line. `kept` (S7, the sidebar on the page): the rules as
- *  stored, none of which may be turned off here. */
-function SkipRules({ settings, disabled, onChange, kept }: { settings: Settings; disabled: boolean;
-  onChange(next: Settings): void; kept: Modes['agentSkip'] | null }) {
+ *  stored, none of which may be turned off here; 2026-12-09 (the owner's D8): a line then says where they are, with
+ *  the link that opens the settings page there (`optionsUrl`, else the sidebar's own). */
+function SkipRules({ settings, disabled, onChange, kept, optionsUrl }: { settings: Settings; disabled: boolean;
+  onChange(next: Settings): void; kept: Modes['agentSkip'] | null; optionsUrl?: string | undefined }) {
   const nameId = useId();
   const tipId = useId();
+  const onPage = useOnPage();
+  const url = optionsUrl ?? onPage?.settingsUrl;
   const words = WORDS.agentSkip;
+  const anyKept = kept !== null && SKIP_RULES.some((rule) => kept[rule]);
   return (
     <div className="tia-setrow tia-setrow--rules" role="group" aria-labelledby={nameId} aria-describedby={tipId}
       data-setting-group="modes.agentSkip">
@@ -224,6 +328,14 @@ function SkipRules({ settings, disabled, onChange, kept }: { settings: Settings;
           <span>{words[rule]}</span>
         </label>
       ))}
+      {anyKept && (
+        <p className="tia-setrow__line" data-held-elsewhere="agentSkip">
+          {COPY.onPage.rulesOff}
+          {url !== undefined && (
+            <>{' '}<SettingsLink optionsUrl={url} section={SETTINGS_SECTIONS.modes}>{COPY.onPage.openSettings}</SettingsLink></>
+          )}
+        </p>
+      )}
     </div>
   );
 }

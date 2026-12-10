@@ -5,7 +5,8 @@ import { ashbyAdapter } from './ashby';
 import { genericAdapter } from './generic';
 import { greenhouseAdapter } from './greenhouse';
 import { icimsAdapter } from './icims';
-import { adaptersFor, applicationOf } from './index';
+import { adaptersFor, applicationOf, identityAdapterOf } from './index';
+import { icimsIdentityAdapter } from './icims/identity';
 import { leverAdapter } from './lever';
 import { oracleAdapter } from './oracle';
 import { addressForTailorIT, siteAdapter } from './site';
@@ -223,3 +224,18 @@ describe("adaptersFor on Oracle's Candidate Experience on a company's own domain
   });
 });
 // ── end v5 p2-detect ──
+
+// ── 2026-12-10 (wave 2 F1: password FX6, the lead's L2) ──
+describe('identityAdapterOf', () => {
+  it('is iCIMS’s own sign-in alone (login.icims.com over https): never a portal, nor UKG’s or Dayforce’s sign-in', () => {
+    expect(identityAdapterOf(new URL('https://login.icims.com/u/login/identifier?state=x'))).toBe(icimsIdentityAdapter);
+    for (const address of ['http://login.icims.com/u/login/identifier', 'https://login.icims.com:8443/u/login',
+      'https://careers-acme.icims.com/jobs/1/x/login', 'https://login.icims.com.evil.example/u/login',
+      'https://signin-us.ultipro.com/x', 'https://dfid.dayforcehcm.com/x']) {
+      expect(identityAdapterOf(new URL(address)), address).toBeNull();
+    }
+    // No application, no form root there.
+    expect(icimsIdentityAdapter.canonicalApplicationUrl(new URL('https://login.icims.com/u/login/identifier'))).toBeNull();
+  });
+});
+// ── end 2026-12-10 ──

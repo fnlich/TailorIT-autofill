@@ -13,7 +13,8 @@
  * value shows the confirm before editing an uploaded resume (migrateSettingsV9, v1.5 X), and every version 10 value
  * takes the sequential auto-apply's defaults (migrateSettingsV10, v1.5 QX), and every version 11 value loses the
  * anonymous counters' opt-in (migrateSettingsV11, 2026-12-06: the counters removed), the counts an install kept
- * (`telemetry:v1`) removed with it; each is stored again.
+ * (`telemetry:v1`) removed with it, and every version 12 value takes "Keep within the job's posted salary range" off
+ * (migrateSettingsV12, 2026-12-09, the owner's D1); each is stored again.
  * Content scripts get only the part they need (panel placement, the modes, the AI switches, the offer to save answers)
  * with frame/hello and run/begin, and again with settings/changed whenever the person saves them (pushSettings: every
  * registered frame with a form, so a run in progress reads the Next mode as it is now: the Phase 5 review, C-S2), each
@@ -26,15 +27,16 @@
 import {
   DEFAULT_SETTINGS, migrateSettings, migrateSettingsV2, migrateSettingsV3, migrateSettingsV4, migrateSettingsV5,
   migrateSettingsV6, migrateSettingsV7, migrateSettingsV8, migrateSettingsV9, migrateSettingsV10, migrateSettingsV11,
-  SETTINGS_VERSION, type Settings,
+  migrateSettingsV12, SETTINGS_VERSION, type Settings,
 } from '../core/types/settings';
+import type { HoldReason } from '../messaging/page-schemas'; // 2026-12-09 (D8)
 import type { StorageArea, WorkerPlatform } from '../platform/types';
 import { log } from '../shared/log';
 import { QUEUE_SUBMIT_PLATFORMS } from '../shared/queue-submit'; // jr7 INT-7
 import { SETTINGS_KEY, SettingsSchema, type ContentSettings } from '../shared/settings';
 import {
   SettingsV1Schema, SettingsV2Schema, SettingsV3Schema, SettingsV4Schema, SettingsV5Schema, SettingsV6Schema,
-  SettingsV7Schema, SettingsV8Schema, SettingsV9Schema, SettingsV10Schema, SettingsV11Schema,
+  SettingsV7Schema, SettingsV8Schema, SettingsV9Schema, SettingsV10Schema, SettingsV11Schema, SettingsV12Schema,
 } from '../shared/settings-stored';
 import { frameTarget, type FrameEntry } from './frames';
 import { createKeyedQueue } from './locks';
@@ -71,7 +73,37 @@ export interface ContentHolds {
   /** jr7 AUTO-7 (AUTO7-01, FIX7PLAN D-4): a queued tab on a platform whose success sign no capture shows read
    *  (queueSubmitIsPersons): Submit stays the person's there, whatever Submit is set to. */
   queueSubmitHeld?: boolean;
+  /** 2026-12-10 (the owner's D8): why Sign-in is held (holdReasonsOf's signIn), told to the frame where the person chose
+   *  Auto (ContentSettings.signInHeld). */
+  signInHeldBy?: readonly HoldReason[];
 }
+
+// ── 2026-12-09 (the owner's D8: "Every hold of Auto becomes visible (why Submit or Sign-in act as Manual, and how to fix
+// it)") ──
+/** Why Submit and Sign-in act as Manual now, whatever the person chose: each mode's reasons, in the order they are
+ *  fixed (the notice first). Empty: the mode acts as chosen. */
+export interface HoldReasons {
+  submit: HoldReason[];
+  signIn: HoldReason[];
+}
+
+/** The holds, from what the worker knows: whether the notice the holds read was acknowledged (`disclosed`: auth.ts
+ *  disclosed, version 19, which a notice about pay alone (20) never takes back: the owner's D1b) and whether a job-site
+ *  password is saved in this browser (`password`: signup-vault.ts). Submit waits for the notice; Sign-in for the notice
+ *  and a password. One rule for what frames are told (index.ts holds, contentHoldsOf) and what the extension's pages
+ *  show (auth.ts AuthStatus.holds). */
+export function holdReasonsOf(facts: { disclosed: boolean; password: boolean }): HoldReasons {
+  const notice: HoldReason[] = facts.disclosed ? [] : ['disclosure'];
+  return { submit: [...notice], signIn: facts.password ? [...notice] : [...notice, 'password'] };
+}
+
+/** The holds as contentSettingsOf reads them: Submit held for any reason of its own, Sign-in for any of its own, and a
+ *  saved password typed (jr6) wherever Sign-in may act. */
+export function contentHoldsOf(reasons: HoldReasons): Pick<ContentHolds, 'holdSubmit' | 'holdSignIn' | 'typeSignIn'> {
+  const holdSignIn = reasons.signIn.length > 0;
+  return { holdSubmit: reasons.submit.length > 0, holdSignIn, typeSignIn: !holdSignIn };
+}
+// ── end 2026-12-09 ──
 
 // ── jr7 AUTO-7 (AUTO7-01, FIX7PLAN D-4 and §8) ──
 /** The platforms whose success sign is seen (src/shared/queue-submit.ts, where INT-7 moved it for the options' copy;
@@ -110,7 +142,13 @@ export function contentSettingsOf(settings: Settings, options: ContentHolds = {}
     // jr6: never where Sign-in is held (no password saved, or the disclosure not acknowledged); the jr6 review (sec-3):
     // never in the auto-apply agent's window, where nobody is there to press what Manual types (its Sign-in on Auto
     // still signs in).
-    typeSignIn: options.typeSignIn === true && options.holdSignIn !== true && !agent };
+    typeSignIn: options.typeSignIn === true && options.holdSignIn !== true && !agent,
+    // 2026-12-10 (the owner's D8: "Every hold of Auto is visible"): Sign-in chosen Auto (or granted it) but held, and
+    // why, so a run that leaves a sign-in or an account section to the person says so (queued tabs and the agent's
+    // window alike: unattended runs sign in as Sign-in Auto says, D8).
+    ...(options.holdSignIn === true && (options.signInHeldBy?.length ?? 0) > 0
+      && (settings.modes.signIn === 'auto' || options.signUp === true)
+      ? { signInHeld: [...(options.signInHeldBy ?? [])] } : {}) };
 }
 
 /** A plain object (not an array): its keys are merged one by one. */
@@ -169,6 +207,18 @@ export function createSettingsStore(local: StorageArea): SettingsStore {
       const parsed = SettingsSchema.safeParse(stored);
       if (parsed.success) {
         cached = withShippedModes(parsed.data);
+        return cached;
+      }
+      // 2026-12-09: version 12 (before the salary choice), whose counts went with its own migration.
+      const v12 = SettingsV12Schema.safeParse(stored);
+      if (v12.success) {
+        cached = migrateSettingsV12(v12.data);
+        try {
+          await local.set({ [SETTINGS_KEY]: cached });
+          log('settings.migrated', { from: 12, to: SETTINGS_VERSION });
+        } catch {
+          log('settings.migrated', { from: 12, to: SETTINGS_VERSION, stored: false });
+        }
         return cached;
       }
       // 2026-12-06: every older version held the anonymous counters' opt-in, and an install that had it on, its counts;

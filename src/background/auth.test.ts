@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { AUTOFILL_API_VERSION } from '../contract/tailorit';
 import { DEFAULT_SETTINGS } from '../core/types/settings';
-import { PAIRING_TTL_MS } from './auth';
+import { DISCLOSURE_KEY } from '../shared/stored';
+import { createAuth, createTokenKeeper, PAIRING_TTL_MS } from './auth';
+import type { ServerClient } from './server-client';
 import {
   connectPageSender,
   contentSender,
@@ -259,8 +261,44 @@ describe('the connection', () => {
         disclosure: 'current',
         // jr6: whether a job-site password is saved in this browser (a word, never the password).
         signUp: 'not-set',
+        // 2026-12-09 (the owner's D8): what holds Submit and Sign-in at Manual now (Sign-in: no password saved), and
+        // (D1b) whether pay may go to the AI.
+        holds: { submit: [], signIn: ['password'] },
+        payToAi: true,
       },
     });
+  });
+
+  // 2026-12-09 (the owner's D1b: "DISCLOSURE_VERSION becomes 20, gated per feature: Submit and Sign-in holds keep
+  // needing only v19 (a notice change about pay must not switch Auto off); pay goes to the AI only once v20 is
+  // accepted"). Undo proof: read DISCLOSURE_VERSION in disclosed() again and the first answer holds Submit.
+  it('gates pay to the AI on notice 20 and everything else on 19, and shows 20 again to a browser that acknowledged 19', async () => {
+    const worker = await startTestWorker({ token: tokenRecord(), disclosure: 19 });
+    const auth = createAuth({ platform: worker.platform, origin: ORIGIN, server: {} as ServerClient,
+      keeper: createTokenKeeper(worker.platform, () => undefined), storageAccess: () => 'restricted' });
+    expect(await worker.deliver({ v: 1, type: 'auth/status' }, pageSender())).toMatchObject({ ok: true,
+      data: { disclosure: 'changed', holds: { submit: [], signIn: ['password'] }, payToAi: false } });
+    expect([await auth.disclosed(), await auth.payToAiAllowed()]).toEqual([true, false]);
+    // Submit on Auto acts as chosen meanwhile.
+    const auto = { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, submit: 'auto' as const } };
+    await worker.deliver({ v: 1, type: 'settings/save', settings: auto }, pageSender('options.html'));
+    const hello = await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, contentSender()) as {
+      data: { settings: { modes: { submit: string } } } };
+    expect(hello.data.settings.modes.submit).toBe('auto');
+    // I understand: pay may go to the AI.
+    expect(await worker.deliver({ v: 1, type: 'auth/acknowledgeDisclosure' }, pageSender())).toMatchObject({ ok: true,
+      data: { disclosure: 'current', holds: { submit: [] }, payToAi: true } });
+    expect([await auth.disclosed(), await auth.payToAiAllowed()]).toEqual([true, true]);
+    expect(await fakeBrowser.storage.local.get(DISCLOSURE_KEY)).toEqual({ [DISCLOSURE_KEY]: { version: 20 } });
+    // 18, or none kept: neither, and the notice holds Submit and Sign-in.
+    for (const version of [18, null]) {
+      if (version === null) await fakeBrowser.storage.local.remove(DISCLOSURE_KEY);
+      else await fakeBrowser.storage.local.set({ [DISCLOSURE_KEY]: { version } });
+      expect([await auth.disclosed(), await auth.payToAiAllowed()], String(version)).toEqual([false, false]);
+      expect(await worker.deliver({ v: 1, type: 'auth/status' }, pageSender())).toMatchObject({ ok: true,
+        data: { disclosure: 'changed', holds: { submit: ['disclosure'], signIn: ['disclosure', 'password'] },
+          payToAi: false } });
+    }
   });
 
   it('says when the disclosure changed since the person connected, and keeps what it governs off until I understand (the v3 Phase 4 review)', async () => {

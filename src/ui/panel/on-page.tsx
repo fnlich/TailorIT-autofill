@@ -4,9 +4,11 @@
  * the options page give none). The sidebar lives in the page's process, where the page's own listeners hear what is
  * typed and a page process taken over could read what is shown, so there:
  * - the profile's sensitive part is neither read nor edited (the worker refuses it from the sidebar too);
- * - I understand on a changed disclosure is chosen in Chrome's side panel;
+ * - I understand on a changed disclosure is chosen on the settings page (2026-12-09, the owner's D8: where it shows
+ *   first; Chrome's side panel before);
  * - a choice that lets the extension act more on its own (Submit or Sign-in to Auto, a skip rule off) is made on the
- *   settings page or in Chrome's side panel;
+ *   settings page or in Chrome's side panel (2026-12-09, D8: said under the row, with a link to the settings page's
+ *   card that makes it);
  * - a résumé or cover letter is previewed in the full-window preview page (v1.4 F: preview.html, which the worker
  *   opens, from either host): no file's bytes reach the page.
  * Each says so and links to Chrome's side panel (sidepanel.html) or the settings page; the sidebar's click gate
@@ -19,7 +21,8 @@ import { COPY } from '../../shared/copy';
 export interface OnPage {
   /** Chrome's side panel (the extension's sidepanel.html). */
   sidePanelUrl: string;
-  /** The settings page at its Modes (the extension's options.html#modes). */
+  /** The settings page (the extension's options.html); a link adds the card's fragment (ui/page/holds.tsx
+   *  SETTINGS_SECTIONS). */
   settingsUrl: string;
 }
 

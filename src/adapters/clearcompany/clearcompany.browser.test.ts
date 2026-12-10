@@ -137,8 +137,10 @@ describe('the account step (vafb-account)', () => {
       settle: { quietMs: 200 } });
     try {
       await runtime.fill({});
-      // The run found the page (its root) and paused as an account's creation: the person's.
-      expect(worker.reports.map((report) => [report.status, report.notices])).toEqual([['auth-needed', [{ code: 'auth' }]]]);
+      // The run found the page (its root) and paused as an account's creation: the person's. 2026-12-10 (the owner's
+      // D8, "every hold of Auto is visible"): its report also says Sign-in is on Manual, and how to change it.
+      expect(worker.reports.map((report) => [report.status, report.notices]))
+        .toEqual([['auth-needed', [{ code: 'sign-in-manual' }, { code: 'auth' }]]]);
       expect(worker.of('plan/request')).toEqual([]);
       expect(changed()).toEqual([]);
     } finally {

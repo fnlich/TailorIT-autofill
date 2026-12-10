@@ -152,8 +152,22 @@ export function createPanelHandlers(deps: PanelDeps) {
         || application.choice === true || application.entry === true || application.entering === true);
       if (deps.engine !== undefined && !message.dryRun && message.signIn !== true && !atEntry) {
         const own = new Set(forms.map((frame) => frame.frameId));
+        // 2026-12-10 (iCIMS FX4): an iCIMS frame the content script reads as the application (its gate, a step, an
+        // IForm leaf its chain keyed) is its content run's whether or not its hello said a form yet (the gate's frame
+        // may speak before its form shows, or after the wrapper reloaded itself): never the engine's own run, whose
+        // iCIMS filler rests at review with nothing pressed. Its form is started as it shows (the grant below).
+        const waiting = all.filter((frame) => !frame.hasForm && frame.platform === 'icims'
+          && frame.applicationKey !== undefined);
+        for (const frame of waiting) own.add(frame.frameId);
         const engine = await deps.engine.fill(message.tabId, own).catch(() => null);
         if (engine !== null) {
+          // iCIMS FX4: the application frame that waits for its form gets it started once it shows (sign-up.ts takeFill),
+          // as Autofill at a page with no form does.
+          const awaited = application !== null && waiting.includes(application) ? application : null;
+          if (awaited !== null) {
+            await deps.signUp?.(message.tabId, { signIn: false, fill: true }, { origin: awaited.origin,
+              applicationKey: awaited.applicationKey, documentId: awaited.documentId });
+          }
           // Every frame that shows a form runs, as the press runs it without the engine: an owned one's steps the engine.
           const reached = forms.length === 0 ? 0 : await sendTo(message.tabId, forms, { v: 1, type: 'run/start',
             dryRun: false });

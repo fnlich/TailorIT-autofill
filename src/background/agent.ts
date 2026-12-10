@@ -241,7 +241,8 @@ export type AgentVerdict =
   | { kind: 'retry' }
   | { kind: 'finish'; state: AutofillAgentFinishedState; reason: AutofillAgentReason | null };
 
-type ReportView = Pick<FrameReport, 'mode' | 'status' | 'pauseReason' | 'notices' | 'buttons' | 'resting'>;
+type ReportView = Pick<FrameReport, 'mode' | 'status' | 'pauseReason' | 'notices' | 'buttons' | 'resting'
+  | 'rechecking'>;
 
 const finish = (state: AutofillAgentFinishedState, reason: AutofillAgentReason | null): AgentVerdict =>
   ({ kind: 'finish', state, reason });
@@ -258,6 +259,8 @@ const WAIT: AgentVerdict = { kind: 'wait' };
  * - a pause: a CAPTCHA or a bot check needs-you captcha, an email code needs-you email_code, a page still busy failed
  *   page_error, anything else (an entry choice, a control that takes only the person's click) needs-you other;
  * - stopped: a form its page hid failed page_error; else needs-you cancelled (the person's Cancel);
+ * - waiting for a Next while the run still reads the step again by itself (FrameReport.rechecking, at most
+ *   RECHECK_WINDOW_MS of its rest: 2026-12-10, wave 2, workday FX6): wait;
  * - at rest (review, or waiting for a Next): a Submit pressed waits for its confirmation; then, in order, the skip
  *   rules' notices (no-AI posting: skipped posting_forbids_ai; then a bot check asked as a question, the audit's S-2
  *   and S-3: needs-you captcha; a required field empty: needs-you required_field_empty;
@@ -301,6 +304,9 @@ export function agentVerdict(report: ReportView, context: { retried: boolean }):
     case 'review':
       return atRest(report, has, context);
     case 'wait-transition':
+      // 2026-12-10 (wave 2, workday FX6): a rest the run still reads again by itself (FrameReport.rechecking: a busy page
+      // settling, Next drawn again, a value Workday commits late) is no rest yet: the run may still press its Next.
+      if (report.resting === true && report.rechecking === true) return WAIT;
       return report.resting === true ? atRest(report, has, context) : WAIT;
     default:
       return WAIT;
@@ -529,6 +535,8 @@ export function createAgent(deps: AgentDeps) {
   let soon: (() => void) | null = null;
   /** The browser session's nonce, once read (storage.session holds it across worker restarts). */
   let heldNonce: string | null = null;
+  /** 2026-12-10 (wave 2 F4; D2): the job's tab the browser was last seen to have frozen, so its stall is logged once. */
+  let frozenTab: number | null = null;
 
   const serial = <T>(task: () => Promise<T>) => queue.run('agent', task);
 
@@ -694,6 +702,8 @@ export function createAgent(deps: AgentDeps) {
     if (run.tabId === null || !(await ofThisSession(run))) return;
     if (!(await deps.windows.tabExists(run.tabId))) return;
     await deps.release(run.tabId).catch(() => undefined);
+    // 2026-12-10 (wave 2 F4; D2): no longer kept from the browser's discarding (open: kept while the job works there).
+    await deps.windows.keep?.(run.tabId, false).catch(() => undefined);
     await deps.windows.closeTab(run.tabId).catch(() => undefined);
   }
 
@@ -712,6 +722,8 @@ export function createAgent(deps: AgentDeps) {
     if (run.tabId === null || !(await ofThisSession(run))) return;
     if (!(await deps.windows.tabExists(run.tabId))) return;
     await deps.release(run.tabId).catch(() => undefined);
+    // 2026-12-10 (wave 2 F4; D2): the person's tab now, which the browser may discard as any other.
+    await deps.windows.keep?.(run.tabId, false).catch(() => undefined);
     if (run.windowId !== null) {
       // v2.0 fix wave (BEH-9): the windows already closed are dropped, so every open one stays in the list.
       const kept: number[] = [];
@@ -847,6 +859,10 @@ export function createAgent(deps: AgentDeps) {
     const placed: AgentRun = { ...run, session: await sessionNonce(), windowId: opened.windowId, tabId: opened.tabId,
       openedAt: now, progressAt: now };
     await saveRun(placed);
+    // 2026-12-10 (wave 2 F4; D2, the owner: "... including background tabs and unfocused windows"; background FX6): the
+    // job's tab is kept from the browser's discarding while the job works there (tabs.update autoDiscardable, no
+    // permission), until the job ends or its tab is left for the person (release, keep).
+    await deps.windows.keep?.(opened.tabId, true).catch(() => undefined);
     const settle = deps.windowSettleMs ?? 0;
     if (settle > 0) await new Promise<void>((done) => void deps.timers.after(settle, done));
     if (!(await deps.windows.navigate(opened.tabId, address))) {
@@ -952,6 +968,13 @@ export function createAgent(deps: AgentDeps) {
       await finishRun({ ...run, tabId: null, windowId: null }, 'needs-you',
         run.pressedAt !== null ? 'timed_out' : 'cancelled');
       return;
+    }
+    // 2026-12-10 (wave 2 F4; D2, background FX6): a tab the browser froze (Energy Saver) runs nothing until it is shown,
+    // and no extension API thaws it without the debugger: the stall is logged, once per freeze; the job's own caps decide.
+    if (deps.windows.frozen !== undefined) {
+      const frozen = await deps.windows.frozen(run.tabId).catch(() => false);
+      if (frozen && frozenTab !== run.tabId) log('agent.frozen');
+      frozenTab = frozen ? run.tabId : null;
     }
     if (now - run.claimedAt >= AGENT_JOB_MAX_MS) {
       await finishRun(run, 'needs-you', 'timed_out');

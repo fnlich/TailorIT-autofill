@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { InstantSchema } from './common';
+import { AUTOFILL_EXPERIENCE_YEARS_MAX, AutofillPayRangeSchema, CountryCodeSchema, InstantSchema } from './common';
 import { WORK_ARRANGEMENTS } from './profile';
 import { AUTOFILL_FILE_KINDS, AUTOFILL_RESUME_KINDS } from './resumes';
 
@@ -353,6 +353,26 @@ export const AutofillLookupResponseSchema = z.object({
       // end v30 CT
       /** Version 9 (v30 FIX-B, REQ-1): the source's credit line the card shows; absent when the source asks none. */
       credit: AutofillJobCreditSchema.optional(),
+      // 2026-12-09 (the owner's decisions D1 and D6; additive within version 10)
+      /**
+       * The posting's pay as TailorIT stores it (`salary` is its display text): its least and most, either missing but
+       * never both, the period it is stated per, and its currency (the posting's own; when its text names none, its
+       * country's, else USD, as TailorIT read it). Null when the posting names no pay. What a salary question's figure
+       * is placed by (an answer item's pay context, `posted`).
+       */
+      pay: AutofillPayRangeSchema.nullable().optional(),
+      /**
+       * The years of experience the job requires: its analysis's general requirement ("5+ years of experience in
+       * backend work" is 5), else the least years its facts name, as TailorIT's job search filters by them; null when
+       * the posting names none.
+       */
+      requiredYears: z.number().int().min(0).max(AUTOFILL_EXPERIENCE_YEARS_MAX).nullable().optional(),
+      /**
+       * The country of the job's first location that names one (ISO 3166-1 alpha-2): a salary's currency is that
+       * country's when neither the profile nor the posting names one (D6). Null when no location names a country.
+       */
+      countryCode: CountryCodeSchema.nullable().optional(),
+      // end 2026-12-09
     })
     .nullable(),
   /** The person's own tracker entry for this posting: the extension warns before a second application. */
@@ -897,13 +917,17 @@ const ICIMS_POSTING_ID = /^\d{1,12}$/;
  * steps after the gate: the Candidate Profile (candidate), the Candidate and Job Specific Questions (questions), EEO
  * (eeo) and an IForm's page (form); jr7 7a (additive within version 6, the owner's snapshot7 of 2026-11-11): the
  * Assessments step after the final IForm (assessment), which the extension reads as the same application (ICIMS7-04).
+ * 2026-12-10 (additive within version 10; the extension's iCIMS fix "read every iCIMS step word"): the other step words
+ * an application's pages end in, as the extension's autofill engine routes them (profile, question, apply and resume),
+ * which the extension now reads as the same application, so that their lookup names the posting too.
  */
-const ICIMS_PAGES: ReadonlySet<string> = new Set(['job', 'login', 'candidate', 'questions', 'eeo', 'form', 'assessment']);
+const ICIMS_PAGES: ReadonlySet<string> = new Set(['job', 'login', 'candidate', 'questions', 'eeo', 'form', 'assessment',
+  'profile', 'question', 'apply', 'resume']);
 
 /**
  * iCIMS (version 5): /jobs/<id>/[<slug>/]job, the posting, and /jobs/<id>/[<slug>/]login, its email gate (the slug is
  * free); version 6: the steps after the gate, /jobs/<id>/[<slug>/]candidate, questions, eeo and form (jr7 7a: and
- * assessment); never "Log back
+ * assessment; 2026-12-10: and profile, question, apply and resume); never "Log back
  * in" (login?loginOnly=1, iCIMS's own sign-in, which names no job) nor any other page under a posting (its referral).
  * The board is the portal's host label (careers-<co>), the id the posting's number; every page reads as the posting
  * (its /jobs/<id>/job), and the query (the wrapper's layout, in_iframe, hashed, a step's eem, code and csrf, the

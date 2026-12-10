@@ -1,0 +1,27 @@
+{
+  "items": [
+    {
+      "key": "lever|main|what-are-your-salary-expectations|none|0",
+      "shape": "text",
+      "kind": "text",
+      "question": "What are your salary expectations?",
+      "hint": "",
+      "section": "",
+      "optionSetHash": null,
+      "options": [],
+      "maxLength": 40,
+      "pay": {
+        "target": {
+          "min": 120000,
+          "max": 150000,
+          "period": "year",
+          "currency": "USD"
+        },
+        "keepWithinPosted": false
+      }
+    }
+  ],
+  "scope": "standard",
+  "jobText": "",
+  "resumeId": null
+}

@@ -19,6 +19,7 @@
  */
 import { applicationOf } from '../../adapters';
 import type { Platform } from '../../core/enums';
+import type { AiForbiddenMode } from '../../core/types/settings';
 import { withResumeSummaries } from '../../core/profile/resume-summaries';
 import { sha256Hex } from '../../core/text/sha256';
 import type { Answer } from '../../messaging/envelope';
@@ -38,7 +39,7 @@ import { createEngineBridge, type EngineFrom, type EngineRunEvent } from './brid
 import { createEngineHandlers, type EngineHandlerDeps, type EngineRunInfo } from './handlers';
 import { engineReport } from './report';
 import { createClientSearch, type SearchDeps } from './search';
-import { autofillInfoOf, type CountryName } from './structured';
+import { autofillInfoOf, jobSiteEmail, type CountryName } from './structured';
 import type { EngineDone, EngineSnapshot } from './wire';
 
 /** A live report goes at most this often per frame (the reports' own limit is four a second). */
@@ -48,9 +49,10 @@ export const STEP_END_KEEP_MS = 5 * 60_000;
 /** At most this many steps' ends are kept at once. */
 const MAX_STEP_ENDS = 50;
 
-/** How a content run's engine step stands (engine/poll's answer). */
+/** How a content run's engine step stands (engine/poll's answer). 2026-12-10 (wave 2, workday FX1): 'moved', the filler
+ *  ended its own fill, nobody asking (its check of the page: Workday's once the bar shows another step), never 'stopped'. */
 export interface EngineStepRead {
-  state: 'filling' | 'done' | 'stopped' | 'failed' | 'gone';
+  state: 'filling' | 'done' | 'stopped' | 'failed' | 'gone' | 'moved';
   /** The labels of the fields whose answer was the AI's guess (page text; never a value). */
   guesses?: string[];
   /** One of them is a legal question. */
@@ -65,8 +67,13 @@ export interface EngineServiceDeps {
   timers: Timers;
   now(): number;
   newId(): string;
-  /** Begins a run for a frame, as run/begin does (run-begin.ts beginRun); its run id. */
-  begin(from: FrameRef & { url: string }, applicationKey: string): Promise<Answer<{ runId: string }>>;
+  /** Begins a run for a frame, as run/begin does (run-begin.ts beginRun); its run id. 2026-12-10 (FIX-1, the privacy
+   *  review's finding 6): `payWithheld`, where what run/begin read of the posting's AI policy (its posting page, TailorIT's
+   *  stored copy) knows nothing, or says it forbids AI while the person fills such postings from the profile only.
+   *  2026-12-10 (the lead, closing the review's note): `noAi`, where that read says the posting forbids AI while the
+   *  person fills such postings from the profile only (engineNoAi): the run's plans ask TailorIT's AI nothing. */
+  begin(from: FrameRef & { url: string }, applicationKey: string):
+    Promise<Answer<{ runId: string; payWithheld?: true; noAi?: true }>>;
   runs: Pick<RunRegistry, 'memo'>;
   profiles: Pick<ProfileCache, 'get'>;
   planner: AnswererDeps['planner'];
@@ -86,6 +93,11 @@ export interface EngineServiceDeps {
   search: SearchDeps;
   /** What the asking frame can search itself (handlers.ts EngineHandlerDeps pageSearch). */
   pageSearch?: EngineHandlerDeps['pageSearch'];
+  /** 2026-12-10 (password FX1, iCIMS FX4; wave 1's handlers.ts registrationEmail): the Sign-up Information email, in
+   *  the clear ('' with none saved), never the password (L3: the engine's fillers never receive it). The fillers' start
+   *  and their getAutofillInfo/getUserProfile carry the job site's email (structured.ts jobSiteEmail: this one, else the
+   *  profile's) as the reference's registration email; absent, '' and they type none. */
+  registrationEmail?(): Promise<string>;
 }
 
 export interface EngineService {
@@ -108,9 +120,11 @@ export interface EngineService {
   /** Whether a content run's engine step fills the frame now. */
   stepping(tabId: number, frameId: number): boolean;
   /** engine/fill: fills the step of the content run `runId` in its frame's document with the reference's filler;
-   *  'unsupported' where none owns the frame (or another engine run holds it). */
+   *  'unsupported' where none owns the frame (or another engine run holds it). 2026-12-10 (wave 2, workday FX8): `step`,
+   *  the step's signature: the same run's fill of another step still held for the frame (its driver still ending it) is
+   *  told to stop and answered 'busy', so the run never polls an older step's fill as this one's. */
   fillStep(from: FrameRef & { documentId: string; url: string }, runId: string,
-    options: { noAi: boolean; applicationKey?: string }): Promise<'started' | 'unsupported'>;
+    options: { noAi: boolean; applicationKey?: string; step?: string }): Promise<'started' | 'unsupported' | 'busy'>;
   /** engine/poll: how that step stands; `stop` ends it first. */
   pollStep(from: FrameRef & { documentId: string }, runId: string, stop: boolean): EngineStepRead;
   forgetTab(tabId: number): Promise<void>;
@@ -125,6 +139,8 @@ interface RunEntry {
   pendingLive: (() => void) | null;
   /** A content run's step (fillStep): its end goes to that run's engine/poll, and that run reports at rest. */
   step: boolean;
+  /** 2026-12-10 (wave 2, workday FX8): the content run's step this fill is for (its signature), where the run named it. */
+  stepKey: string | null;
 }
 
 /** A step's end, kept for its run's engine/poll. */
@@ -141,6 +157,39 @@ const EMPTY: EngineSnapshot = { fields: [], filled: [], missing: [], current: nu
 function hasProgress(snapshot: EngineSnapshot): boolean {
   return snapshot.fields.length > 0 || snapshot.filled.length > 0 || snapshot.missing.length > 0
     || snapshot.sections.length > 0;
+}
+
+/** 2026-12-10 (iCIMS FX4): whether a frame's address is an iCIMS application page (its gate, a step: url.ts, page
+ *  'application'), which the extension's content script runs itself (its steps filled by the engine: engine/attach,
+ *  engine/fill): never one of the engine's own runs, whose iCIMS filler would rest it at review with no Next pressed. */
+export function contentRunsFrame(url: string): boolean {
+  try {
+    const ref = applicationOf(new URL(url));
+    return ref !== null && ref.platform === 'icims' && ref.page === 'application';
+  } catch {
+    return false;
+  }
+}
+
+/** 2026-12-10 (FIX-1, the privacy review's finding 6): whether an engine-own run's plans send no pay context to
+ *  TailorIT's AI: what run/begin read of its posting's AI policy (its posting page, TailorIT's stored copy) knows
+ *  nothing, or says it forbids AI while the person fills such postings from the profile only (llm.whenForbidden). The
+ *  engine's own run reads no posting text itself, so no content run's policy decision stands behind it. */
+export function enginePayWithheld(policy: { postingPage: 'hit' | 'clear' | 'unseen';
+  storedCopy: 'hit' | 'clear' | 'unavailable' }, whenForbidden: AiForbiddenMode): boolean {
+  const known = policy.postingPage !== 'unseen' || policy.storedCopy !== 'unavailable';
+  const forbids = policy.postingPage === 'hit' || policy.storedCopy === 'hit';
+  return !known || (forbids && whenForbidden !== 'use-ai');
+}
+
+/** 2026-12-10 (the lead, closing the privacy review's note on finding 6): whether an engine-own run fills from the
+ *  profile only, asking TailorIT's AI nothing, as a content run does on such a posting (src/core/plan/frame.ts aiOff):
+ *  what run/begin read of its posting says it forbids AI, and the person fills such postings from the profile only
+ *  (llm.whenForbidden). A policy that was not read leaves the AI's answers as they were (only pay is withheld then:
+ *  enginePayWithheld). */
+export function engineNoAi(policy: { postingPage: 'hit' | 'clear' | 'unseen';
+  storedCopy: 'hit' | 'clear' | 'unavailable' }, whenForbidden: AiForbiddenMode): boolean {
+  return (policy.postingPage === 'hit' || policy.storedCopy === 'hit') && whenForbidden !== 'use-ai';
 }
 
 /** The application key of a frame's address: the adapters' own where they parse it, else the address's platform (or
@@ -164,6 +213,9 @@ function stepStateOf(event: { event: 'done'; done: EngineDone } | { event: 'gone
       return 'done';
     case 'cancelled':
       return 'stopped';
+    // 2026-12-10 (wave 2, workday FX1): the filler's own check ended it; the run follows the step, never stops.
+    case 'moved':
+      return 'moved';
     default:
       return 'failed';
   }
@@ -223,7 +275,8 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     if (event.event === 'done') entry.snapshot = event.done.snapshot.fields.length > 0
       || event.done.snapshot.filled.length > 0 ? event.done.snapshot : entry.snapshot;
     const stopped = event.event === 'gone' || event.done.outcome === 'cancelled';
-    log('engine.run-ended', { stopped, failed: event.event === 'done' && event.done.outcome === 'failed' });
+    log('engine.run-ended', { stopped, failed: event.event === 'done' && event.done.outcome === 'failed',
+      moved: event.event === 'done' && event.done.outcome === 'moved' });
     if (entry.step) {
       endStep(entry, stepStateOf(event));
       return;
@@ -265,6 +318,7 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     search: deps.search,
     ...(deps.pageSearch === undefined ? {} : { pageSearch: deps.pageSearch }),
     clientSearch,
+    ...(deps.registrationEmail === undefined ? {} : { registrationEmail: deps.registrationEmail }),
     runOf: (from) => entryOf(from)?.info ?? null,
     answerRules: (run: AnswerRun, rules) => answerRules({ planner: deps.planner, countryName: deps.countryName,
       timers: deps.timers, now: deps.now }, run, rules),
@@ -279,12 +333,19 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       log('engine.run-refused');
       return false;
     }
-    return startRun(frame, begun.data.runId, { step: false, noAi: false, applicationKey });
+    // 2026-12-10 (FIX-1, the privacy review's finding 6): an engine-own run reads no posting text of its own (no content
+    // run's policy decision stands behind it): unless run/begin's read of the posting says the AI may answer, no pay
+    // context goes to TailorIT's AI in its plans.
+    if (begun.data.payWithheld === true) deps.runs.memo(begun.data.runId).payWithheld = true;
+    // 2026-12-10 (the lead): and on a posting that forbids AI while the person fills such postings from the profile only,
+    // nothing at all is asked of the AI (engineNoAi), as a content run's plans do there.
+    return startRun(frame, begun.data.runId, { step: false, noAi: begun.data.noAi === true, applicationKey });
   }
 
-  /** Starts a frame's driver under `runId` (a run the panel's press began, or a content run's step). */
+  /** Starts a frame's driver under `runId` (a run the panel's press began, or a content run's step: `stepKey`, the
+   *  step's signature where the run named it). */
   async function startRun(frame: EngineFrom, runId: string,
-    mode: { step: boolean; noAi: boolean; applicationKey: string }): Promise<boolean> {
+    mode: { step: boolean; noAi: boolean; applicationKey: string; stepKey?: string }): Promise<boolean> {
     const from: FrameRef & { url: string } = { tabId: frame.tabId, frameId: frame.frameId, documentId: frame.documentId,
       url: frame.url };
     const loaded = await deps.profiles.get();
@@ -317,9 +378,14 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       lastLive: 0,
       pendingLive: null,
       step: mode.step,
+      stepKey: mode.stepKey ?? null,
     };
+    // 2026-12-10 (password FX1, iCIMS FX4): the job site's email, the reference's registration email (its iCIMS gate's,
+    // its account steps'): the Sign-up Information email, else the profile's; never a password.
+    const signup = deps.registrationEmail === undefined ? null : await deps.registrationEmail().catch(() => '');
     entries.set(keyOf(frame.tabId, frame.frameId), entry);
-    const autofillInfo = autofillInfoOf(entry.info.answer.profile, deps.countryName);
+    const autofillInfo = autofillInfoOf(entry.info.answer.profile, deps.countryName,
+      signup === null ? '' : jobSiteEmail(signup, entry.info.answer.profile));
     const started = bridge.start(frame, {
       runId,
       // The reference's fillers read the resume's fields unguarded (its runs always had one): with none to attach, an
@@ -354,8 +420,9 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     async fill(tabId, except) {
       const frames = await bridge.claim(tabId);
       if (frames.length === 0) return null;
+      // 2026-12-10 (iCIMS FX4): never an iCIMS application frame (contentRunsFrame), told or not by the panel.
       const starting = frames.filter((frame) => !frame.probe.running && !entries.has(keyOf(tabId, frame.frameId))
-        && except?.has(frame.frameId) !== true);
+        && except?.has(frame.frameId) !== true && !contentRunsFrame(frame.url));
       const results = await Promise.all(starting.map((frame) => startFrame({ ...frame, site: frame.probe.site })));
       return { owned: frames.map((frame) => frame.frameId), started: results.filter(Boolean).length };
     },
@@ -372,9 +439,15 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     async fillStep(from, runId, options) {
       const held = entries.get(keyOf(from.tabId, from.frameId));
       if (held !== undefined) {
+        if (!held.step || held.info.answer.runId !== runId || held.from.documentId !== from.documentId) return 'unsupported';
         // The same step asked again (the run's message sent twice): it fills already.
-        return held.step && held.info.answer.runId === runId && held.from.documentId === from.documentId ? 'started'
-          : 'unsupported';
+        if (options.step === undefined || held.stepKey === null || held.stepKey === options.step) return 'started';
+        // 2026-12-10 (wave 2, workday FX8): an earlier step's fill of this run, still held (its driver still ending it,
+        // after the run gave it up at its cap): told to stop, and the run asks again once it ended; never polled as
+        // this step's (it was judged unfilled and remembered so).
+        bridge.stop(from.tabId, from.frameId, runId);
+        log('engine.step-unsupported', { busy: true });
+        return 'busy';
       }
       stepEnds.delete(runId);
       const frame = await bridge.claimFrame({ tabId: from.tabId, frameId: from.frameId, documentId: from.documentId,
@@ -384,7 +457,8 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
         return 'unsupported';
       }
       const started = await startRun(frame, runId, { step: true, noAi: options.noAi,
-        applicationKey: options.applicationKey ?? engineApplicationKey(frame.url) });
+        applicationKey: options.applicationKey ?? engineApplicationKey(frame.url),
+        ...(options.step === undefined ? {} : { stepKey: options.step }) });
       log('engine.step-started', { started });
       return started ? 'started' : 'unsupported';
     },

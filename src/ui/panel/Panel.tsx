@@ -13,6 +13,8 @@
  *   - a problem that blocks everything (the worker did not answer, a version mismatch, storage the browser would not
  *     restrict, the live link lost or the extension gone), as a strip;
  *   - the disclosure shown again when it changed since the person connected, with I understand;
+ *   - 2026-12-09 (the owner's D8: "Every hold of Auto becomes visible"): Submit or Sign-in chosen Auto that acts as
+ *     Manual now, why, and a link to the settings page's card that fixes it (src/ui/page/holds.tsx);
  *   - the auto-apply agent's status line, while Run auto-apply is on (src/ui/page/agent.tsx);
  *   - the launcher hidden by the person on this site or everywhere: "Show the TailorIT button again";
  *   - what the tab's page holds when no job card says more: a page Autofill does not work on (v3.9.2, E-7: one grey
@@ -103,6 +105,7 @@ import { Brand } from '../brand/Logo';
 import { Icon } from '../brand/Icon';
 import { AgentStatusLine, useAgentStatus } from '../page/agent';
 import { DisclosureChanged } from '../page/disclosure';
+import { HeldStrip, heldModes } from '../page/holds'; // 2026-12-09 (D8)
 import { WorkdayNote } from '../page/workday-note';
 import { HelpTip } from '../page/HelpTip';
 import { request } from '../page/request';
@@ -756,8 +759,11 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
           {/* v3.9.2 (E-5, E-6): the account holds no resume, or its AI use is used up for today: red, first. */}
           {auth.status.connection === 'connected' && <Readiness check={profile} />}
           {auth.status.connection === 'connected' && auth.status.disclosure === 'changed' && (
-            <DisclosureChanged onUnderstand={acknowledge} />
+            <DisclosureChanged status={auth.status} onUnderstand={acknowledge} />
           )}
+          {/* 2026-12-09 (the owner's D8): a mode chosen Auto that acts as Manual, why, and the settings page's card that
+              fixes it (ui/page/holds.tsx). */}
+          <HeldStrip held={heldModes(settings, auth.status)} optionsUrl={settingsUrl} />
           {(agent.status?.on === true || agent.status?.pending === true || agent.status?.paused != null)
             && <AgentStatusLine platform={platform} agent={agent} />}
           {tabId !== null && hidden !== 'none' && (
