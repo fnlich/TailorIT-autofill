@@ -131,6 +131,10 @@ export const QUEUE_RETRY_MS = 30_000;
  *  way (the frame's wait for a late Apply or form; the grant's 30 s to arm and 60 s for the press's next document,
  *  sign-up.ts), so a run that comes is heard first. */
 export const QUEUE_ENTRY_WAIT_MS = 90_000;
+/** 2026-12-10 (TailorIT's API 11, the audit's S1-01): how long after its tab opened a job at a company's own page the
+ *  autofill engine fills (no frame of ours says hello there by itself) gets the panel's Autofill (Automatically), or is
+ *  Opened (the person's): its page loaded meanwhile (the engine's own fillers wait for a late form themselves). */
+export const QUEUE_COMPANY_START_MS = 8_000;
 /** Runs started per job: the first form of its application, once. */
 const WORKING: ReadonlySet<FrameReport['status']> = new Set<FrameReport['status']>(['detect', 'scan-step', 'fill-step',
   'validate', 'advance', 'wait-transition']);
@@ -176,6 +180,11 @@ const ItemSchema = z.strictObject({
   /** 2026-12-10 (wave 2 F4; D2): the tab told kept from the browser's discarding (keepTabs), or null. A run saved
    *  without it reads as null. */
   keptTab: z.number().int().nonnegative().nullable().default(null),
+  /** 2026-12-10 (TailorIT's API 11, the audit's S1-01): a job opened at a company's own page the autofill engine fills
+   *  (agent.ts companyQueueAddressOf): 'due' until QUEUE_COMPANY_START_MS after its tab opened, when the queue gives it
+   *  the panel's Autofill (Automatically) or leaves it Opened, then 'done'; null for every other job. (`company` is the
+   *  employer's name.) A run saved without it reads as null. */
+  companyStart: z.enum(['due', 'done']).nullable().default(null),
 });
 type Item = z.infer<typeof ItemSchema>;
 
@@ -280,6 +289,13 @@ export interface QueueRunnerDeps {
    *  kept while it is open (never in the run's own record), and a job failed posting_closed told with its tab, which
    *  stays the person's. Absent: none. */
   closedRuns?: ClosedRunHooks;
+  /** 2026-12-10 (TailorIT's API 11, the audit's S1-01): a company's own page the autofill engine fills: the address a
+   *  task opens at there (agent.ts companyQueueAddressOf) and the application key of the page its tab shows now where
+   *  the engine fills it (engine/service.ts engineApplicationKey), else null. Absent: no such page is opened. */
+  companyPage?: {
+    addressOf(url: string): { address: string; applicationKey: string } | null;
+    keyOf(tabId: number): Promise<string | null>;
+  };
 }
 
 /** A frame of a queued tab, as its hello registered it. */
@@ -309,7 +325,8 @@ function signatureOf(run: Run): string {
   const items = run.items.map((item) => `${item.status}:${item.reason ?? ''}:${item.tabId ?? ''}:${item.tell === null ? 0 : 1}`
     + `:${item.entryAt === null ? 0 : 1}`
     + `:${item.quietAt === null ? 0 : 1}` // jr6 SHELL-B: a quiet tab's wait, its start and end saved
-    + `:${item.pressedAt === null ? 0 : 1}:${item.note ?? ''}`); // jr7 AUTO-7
+    + `:${item.pressedAt === null ? 0 : 1}:${item.note ?? ''}` // jr7 AUTO-7
+    + `:${item.companyStart ?? ''}`); // 2026-12-10 (API 11, S1-01)
   return [run.phase, run.hold, run.nextAt, run.leftMs, run.opened, run.stoppedBy, ...items].join('|');
 }
 
@@ -507,6 +524,10 @@ export function createQueueRunner(deps: QueueRunnerDeps) {
     if (run.phase === 'running' && run.nextAt !== null) times.push(run.nextAt);
     for (const item of run.items) {
       if (item.status === 'opening' && item.openedAt !== null) times.push(item.openedAt + QUEUE_FORM_WAIT_MS + 100);
+      // 2026-12-10 (API 11, S1-01): a company page's start.
+      if (item.companyStart === 'due' && item.openedAt !== null && isOpen(item)) {
+        times.push(item.openedAt + QUEUE_COMPANY_START_MS + 100);
+      }
       if (item.entryAt !== null && isOpen(item)) times.push(item.entryAt + QUEUE_ENTRY_WAIT_MS + 100); // jr6 apply F4a
       if (item.quietAt !== null && isOpen(item)) times.push(item.quietAt + QUEUE_ENTRY_WAIT_MS + 100); // jr6 SHELL-B
     }
@@ -631,7 +652,11 @@ export function createQueueRunner(deps: QueueRunnerDeps) {
       }
       // jr7 AUTO-7 (AUTO7-01, F4b): the agent's address, else the Queue tab's (the posting or the form of every
       // platform the extension fills, read so it says hello before any redirect; the contract's queueApplicationUrl).
-      const target = agentAddressOf(task.url) ?? queueAddressOf(task.url);
+      // 2026-12-10 (TailorIT's API 11, the audit's S1-01): else a company's own page the autofill engine fills, whose fill
+      // the queue starts itself (sweep: companyStart).
+      const ats = agentAddressOf(task.url) ?? queueAddressOf(task.url);
+      const company = ats === null ? deps.companyPage?.addressOf(task.url) ?? null : null;
+      const target = ats ?? company;
       if (target === null) {
         // No address the extension fills: never opened.
         finish(item, 'failed', { state: 'failed', reason: 'unsupported_site' });
@@ -650,7 +675,7 @@ export function createQueueRunner(deps: QueueRunnerDeps) {
       Object.assign(item, { status: 'opening', tabId, openedAt: deps.now(), heardAt: null, startedAt: null, entryAt: null,
         quietAt: null, // jr6 SHELL-B
         pressedAt: null, note: null, // jr7 AUTO-7
-        reason: null, applicationKey: target.applicationKey,
+        reason: null, applicationKey: target.applicationKey, companyStart: company === null ? null : 'due',
         resumeId: task.resumeId === null ? null : task.resumeId.slice(0, 64) });
       await save(run);
       const settleMs = deps.tabSettleMs ?? 0;
@@ -682,7 +707,13 @@ export function createQueueRunner(deps: QueueRunnerDeps) {
         continue;
       }
       await noteFrozen(item, tabId); // 2026-12-10 (wave 2 F4; D2)
-      if (item.status === 'opening' && item.openedAt !== null && now - item.openedAt >= QUEUE_FORM_WAIT_MS) {
+      if (item.companyStart === 'due' && item.openedAt !== null && now - item.openedAt >= QUEUE_COMPANY_START_MS) {
+        // 2026-12-10 (TailorIT's API 11, the audit's S1-01): a company page's start, once (never page_error below).
+        item.companyStart = 'done';
+        await startCompanyPage(run, item, tabId, now);
+      }
+      if (item.status === 'opening' && item.companyStart === null && item.openedAt !== null
+        && now - item.openedAt >= QUEUE_FORM_WAIT_MS) {
         // jr7 AUTO-7 (AUTO7-05 c; the UltiPro verifier's addition): a tab at the job's platform's own sign-in (its
         // adapter's identityHosts) is never failed page_error: Ready for you, its place kept, and its hellos taken at
         // the job's key once the person signed in.
@@ -734,6 +765,26 @@ export function createQueueRunner(deps: QueueRunnerDeps) {
         }
       }
     }
+  }
+
+  /** 2026-12-10 (TailorIT's API 11; the owner: "some ats platform is like non-auto-apply support platform on server
+   *  (like dover), even if extension support this ats platform. plz fix"; the audit's S1-01): a job opened at a
+   *  company's own page the autofill engine fills, QUEUE_COMPANY_START_MS after its tab opened, is Opened (no frame of
+   *  ours says hello there by itself); with Automatically, while the run is on (running or paused: never after Stop),
+   *  and none started yet (a form's hello may have started it, hello()), its page gets the panel's Autofill once, as the
+   *  person's click there would (the engine fills it; the entry wait then makes it Ready for you if no run reports),
+   *  under the key of the page its tab shows now (the opened address may have led on by itself: a locale, a form). */
+  async function startCompanyPage(run: Run, item: Item, tabId: number, now: number): Promise<void> {
+    if (item.status === 'opening') Object.assign(item, { status: 'opened', heardAt: now });
+    if (item.startedAt !== null || (run.phase !== 'running' && run.phase !== 'paused')) return;
+    if ((await deps.settings()).queue.autofillOnOpen !== 'auto') return;
+    const shown = (await deps.companyPage?.keyOf(tabId).catch(() => null)) ?? null;
+    if (shown !== null) item.applicationKey = shown;
+    if (item.applicationKey === null) return;
+    deps.assign(tabId, item.applicationKey, { jobId: item.jobId, resumeId: item.resumeId });
+    Object.assign(item, { startedAt: now, entryAt: now, status: 'filling', quietAt: null });
+    log('queue.fill-started', { form: false });
+    void deps.fill(tabId).catch(() => undefined);
   }
 
   /** Stops the run (nothing more opens; the open tabs stay the person's, their results still told). */
@@ -886,7 +937,8 @@ export function createQueueRunner(deps: QueueRunnerDeps) {
       company: task.company.slice(0, 200), applicationKey: null, status: 'queued', reason: null, tabId: null,
       openedAt: null, heardAt: null, startedAt: null, entryAt: null, quietAt: null, tell: null, // jr6 SHELL-B
       pressedAt: null, note: null, // jr7 AUTO-7
-      keptTab: null }; // 2026-12-10 (wave 2 F4)
+      keptTab: null, // 2026-12-10 (wave 2 F4)
+      companyStart: null }; // 2026-12-10 (API 11, S1-01)
   }
 
   async function start(): Promise<Answer<QueueStatus>> {

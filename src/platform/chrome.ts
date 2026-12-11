@@ -47,7 +47,7 @@ type RawSender = {
   id?: string;
   url?: string;
   origin?: string;
-  tab?: { id?: number; url?: string; incognito?: boolean };
+  tab?: { id?: number; url?: string; incognito?: boolean; windowId?: number };
   frameId?: number;
   documentId?: string;
   documentLifecycle?: string;
@@ -60,6 +60,7 @@ function toSender(raw: RawSender | undefined): Sender {
     origin: raw?.origin,
     tabId: raw?.tab?.id,
     tabUrl: raw?.tab?.url,
+    windowId: raw?.tab?.windowId,
     frameId: raw?.frameId,
     documentId: raw?.documentId,
     documentLifecycle: raw?.documentLifecycle,
@@ -303,6 +304,11 @@ function registrationOf(raw: { id: string; js?: string[]; matches?: string[]; ex
     persistAcrossSessions: raw.persistAcrossSessions as true, world: (raw.world ?? 'ISOLATED') as 'ISOLATED' };
 }
 
+/** 2026-12-10 (the audit's S6-03): at most this many of a top document's iframes' addresses are read (frameSources),
+ *  each cut to this many characters (the length the engine's bridge asks its driver about: bridge.ts `support`). */
+export const FRAME_SOURCES_MAX = 64;
+export const FRAME_SOURCE_MAX_LENGTH = 4096;
+
 /** v3 Phase 8: the sentinel's registrations and the content script's one injection (chrome.scripting). */
 function sitesScripting(): SitesScripting {
   type Scripting = {
@@ -347,6 +353,20 @@ function sitesScripting(): SitesScripting {
         return results.flatMap((result) => typeof result?.documentId === 'string' && typeof result.result === 'string'
           && typeof result.frameId === 'number' ? [{ frameId: result.frameId, documentId: result.documentId,
             url: result.result }] : []);
+      } catch {
+        return [];
+      }
+    },
+    // 2026-12-10 (the audit's S6-03): the addresses the top document's iframes name, read in the top frame alone (the
+    // function runs on its own source, so its limits come as its arguments).
+    async frameSources(tabId) {
+      try {
+        const [result] = await scripting().executeScript({ target: { tabId, frameIds: [0] },
+          func: (most: number, longest: number) => Array.from(document.querySelectorAll('iframe'),
+            (frame) => frame.src.slice(0, longest)).filter((src) => src !== '').slice(0, most),
+          args: [FRAME_SOURCES_MAX, FRAME_SOURCE_MAX_LENGTH] });
+        return Array.isArray(result?.result)
+          ? result.result.filter((src): src is string => typeof src === 'string').slice(0, FRAME_SOURCES_MAX) : [];
       } catch {
         return [];
       }
@@ -433,6 +453,8 @@ export function createWorkerPlatform(): WorkerPlatform {
         return tab.id ?? null;
       },
       onRemoved: (cb) => browser.tabs.onRemoved.addListener((tabId) => cb(tabId)),
+      // 2026-12-10 (the audit's B-12): the two ids of a tab Chrome replaced with another, nothing else of them.
+      onReplaced: (cb) => browser.tabs.onReplaced.addListener((added, removed) => cb(added, removed)),
       // 2026-12-10 (FIX-1): a tab's id as it opens, nothing else of it.
       onCreated: (cb) => browser.tabs.onCreated.addListener((tab) => {
         if (tab.id !== undefined) cb(tab.id);
@@ -492,6 +514,14 @@ export function createWorkerPlatform(): WorkerPlatform {
           return url !== undefined && test(url);
         } catch {
           return false;
+        }
+      },
+      // The review of 2026-12-11: the tab's own flag, read inside the worker.
+      async incognito(tabId) {
+        try {
+          return (await browser.tabs.get(tabId)).incognito !== false;
+        } catch {
+          return true;
         }
       },
     },

@@ -483,3 +483,177 @@ describe('D1 (wave 2): TailorIT’s AI decides the expected-salary figure, once 
     expect(item).not.toHaveProperty('pay');
   });
 });
+
+// ── The audit of 2026-12-10 (R2-01 to R2-09, R4-01): the expected salary as planned ───────────────────────────────
+
+describe('the audit of 2026-12-10: the expected salary as planned', () => {
+  const allowed = { payToAi: true as const };
+  const TASK = 'task-audit';
+  const answeredWith = (key: FieldSpec['key'], text: string): PlanAi => ({ verdicts: new Map(),
+    classifications: new Map(), answers: new Map([[key as string, { key, kind: 'text', text, basis: 'profile',
+      taskId: TASK } satisfies AnswerVerdict]]) });
+  const posted = (min: number, max: number, period: 'year' | 'day' | null = 'year') => ({ company: 'Acme',
+    pay: { min, max, currency: 'USD', period } });
+  const itemOf = (specs: FieldSpec[], spec: FieldSpec, extra: Partial<PlanInput>) => planOf(specs, extra).ask?.answers
+    ?.find((item) => item.key === spec.key);
+
+  it('R2-01: a question quoting the posting’s range is one figure, TailorIT’s AI’s to decide', () => {
+    const quoting = 'What are your salary expectations for this role? The base salary range for this role is $150,000 '
+      + '- $180,000.';
+    for (const kind of ['text', 'textarea'] as const) {
+      const spec = specOf(quoting, kind);
+      // Without the AI deciding it: the profile's figure, as the person gave it (no "lo-hi").
+      expect(planned([spec], spec, { profile: paid(120_000, 150_000) })).toMatchObject({
+        write: { value: { text: '120000' } }, row: { status: 'verified' } });
+      // With it: asked with its pay context, kept within or not, nothing written meanwhile.
+      for (const keepWithinPosted of [true, false]) {
+        const extra = { ...allowed, profile: paid(120_000, 150_000), posting: posted(150_000, 180_000),
+          keepWithinPosted };
+        expect(itemOf([spec], spec, extra)?.pay, `${kind} ${keepWithinPosted}`).toMatchObject({ keepWithinPosted });
+        expect(planned([spec], spec, extra).write, `${kind} ${keepWithinPosted}`).toBeUndefined();
+      }
+    }
+    const inK = specOf('What are your salary expectations? (The range for this role is $120K - $150K)', 'text');
+    expect(written(planned([inK], inK, { profile: paid(120_000, 150_000) }).write)).toBe('120000');
+    expect(itemOf([inK], inK, { ...allowed, profile: paid(120_000, 150_000), posting: posted(200_000, 250_000),
+      keepWithinPosted: true })?.pay).toMatchObject({ fieldPeriod: 'year', fieldCurrency: 'USD' });
+    const upper = specOf('Desired salary for this upper-level role', 'text');
+    expect(written(planned([upper], upper, { profile: paid(120_000, 150_000) }).write)).toBe('120000');
+  });
+
+  it('R2-02: an increase over current pay is the person’s, never the expected salary', () => {
+    for (const label of ['What percentage increase over your current salary do you expect?',
+      'Expected increase over current salary (%)', 'How much above your current salary do you expect?']) {
+      const spec = specOf(label, 'text', { required: true });
+      const output = planOf([spec], { ...allowed, profile: paid(120_000, 150_000), posting: posted(200_000, 250_000) });
+      expect(fieldOf(output, spec), label).toMatchObject({ write: undefined, row: { needsUserAction: true } });
+      expect(output.ask?.answers ?? [], label).toEqual([]);
+    }
+  });
+
+  it('R2-03, R2-09: a choice of periods, help text in passing and HR keep the profile’s period, or the section’s basis', () => {
+    for (const [label, description] of [['Desired salary (hourly or annual)', ''],
+      ['Desired Salary or Hourly Rate', ''], ['Desired Salary', 'This is a part-time position, 20 hours per week.'],
+      ['Desired Salary', 'Please include your expected base salary. Bonus is paid monthly.'],
+      ['Desired salary (HR Manager)', ''], ['Desired annual salary', 'Our HR team will review your answer.']]) {
+      const spec = specOf(label!, 'text', { description: description! });
+      expect(written(planned([spec], spec, { profile: paid(120_000, 150_000) }).write), `${label} ${description}`)
+        .toBe('120000');
+    }
+    // ADP's pay basis beside the amount: the two agree.
+    const amount = specOf('Desired Salary (hourly or annual)', 'text', { ordinal: 0 });
+    const basis = specOf('Pay basis', 'select', { optionLabels: ['Annually', 'Hourly'], ordinal: 1 });
+    const output = planOf(inOrder([amount, basis]), { profile: paid(120_000, 150_000) });
+    expect(written(fieldOf(output, amount).write)).toBe('120000');
+    expect(written(fieldOf(output, basis).write)).toBe('Annually');
+    // Asked of TailorIT's AI in the profile's period, not an hour's.
+    const hr = specOf('Desired salary', 'text', { description: 'Our HR team will review your answer.' });
+    expect(itemOf([hr], hr, { ...allowed, profile: paid(120_000, 150_000) })?.pay)
+      .toMatchObject({ fieldPeriod: 'year' });
+  });
+
+  it('R2-04: a number box gets one plain figure, from the profile, L1 or the AI', () => {
+    const box = (label: string, format: 'number' | 'integer', description = '') => specOf(label, 'text',
+      { constraints: { format }, description });
+    for (const spec of [box('Expected salary range', 'number'), box('Desired salary (e.g. 120k)', 'number'),
+      box('Desired Salary', 'integer', 'The base salary range for this position is $120k - $150k.')]) {
+      expect(written(planned([spec], spec, { profile: paid(120_000, 150_000) }).write), spec.label).toBe('120000');
+    }
+    // L1's posted minimum.
+    const example = box('Desired salary (e.g. 200k)', 'number');
+    expect(written(planned([example], example, { posting: posted(200_000, 250_000), keepWithinPosted: true,
+      noAi: true }).write)).toBe('200000');
+    // A number box asking a range is one figure: TailorIT's AI decides it.
+    const range = box('Expected salary range', 'number');
+    expect(itemOf([range], range, { ...allowed, profile: paid(120_000, 150_000) })?.pay).toBeDefined();
+    expect(written(planned([range], range, { ...allowed, profile: paid(120_000, 150_000),
+      ai: answeredWith(range.key, '135000') }).write)).toBe('135000');
+  });
+
+  it('R2-05: a target with no maximum keeps the AI’s figure above its minimum, and its band', () => {
+    const desired = specOf('What is your desired salary?', 'text');
+    expect(planned([desired], desired, { ...allowed, profile: paid(120_000), posting: posted(200_000, 250_000),
+      ai: answeredWith(desired.key, '170000') }).write).toMatchObject({ value: { text: '170000' },
+      origin: { provenance: 'llm-answer' } });
+    expect(written(planned([desired], desired, { ...allowed, profile: paid(120_000),
+      ai: answeredWith(desired.key, '90000') }).write)).toBe('120000');
+    const bands = specOf('Desired salary', 'select', { optionLabels: ['$100,000 - $150,000', '$150,000 - $200,000'] });
+    const item = itemOf([bands], bands, { ...allowed, profile: paid(120_000) })!;
+    const option = item.options.find((each) => each.label === '$150,000 - $200,000')!;
+    const ai: PlanAi = { verdicts: new Map(), classifications: new Map(), answers: new Map([[bands.key as string, {
+      key: bands.key, kind: 'choice', optionSetHash: bands.optionSetHash, index: option.index,
+      labelHash: option.labelHash, basis: 'profile', taskId: TASK }]]) };
+    expect(planned([bands], bands, { ...allowed, profile: paid(120_000), ai }).write).toMatchObject({
+      value: { cleanLabel: '$150,000 - $200,000' }, origin: { provenance: 'llm-pick' } });
+  });
+
+  it('R2-06: an hour’s pay is never in thousands, and an answer to a pay context is read in units', () => {
+    const hourly = specOf('Expected hourly rate', 'text',
+      { description: 'Compensation: $50/hr (approx. 104k annually).' });
+    expect(written(planned([hourly], hourly, { profile: paid(120_000, 150_000) }).write)).toBe('57.69');
+    const thousands = specOf('Expected salary (in thousands)', 'text');
+    expect(written(planned([thousands], thousands, { ...allowed, profile: paid(120_000, 150_000),
+      ai: answeredWith(thousands.key, '135000') }).write)).toBe('135');
+  });
+
+  it('R2-07: a day’s posted pay is neither told to TailorIT nor kept within', () => {
+    const desired = specOf('What is your desired salary?', 'text');
+    const extra = { ...allowed, profile: paid(120_000, 150_000), posting: posted(800, 1_000, 'day'),
+      keepWithinPosted: true };
+    expect(itemOf([desired], desired, extra)?.pay).toMatchObject({ posted: null, keepWithinPosted: true });
+    expect(written(planned([desired], desired, { ...extra, ai: answeredWith(desired.key, '140000') }).write))
+      .toBe('140000');
+    // Without the AI: the profile's minimum, as the person gave it.
+    expect(planned([desired], desired, { ...extra, payToAi: false })).toMatchObject({
+      write: { value: { text: '120000' } }, row: { status: 'verified' } });
+  });
+
+  it('a field that asks a day’s pay gets no pay context: the target is never converted into a day’s (after R2-07)', () => {
+    const daily = specOf('Expected daily rate', 'text');
+    for (const extra of [{}, { posting: posted(800, 1_000, 'day'), keepWithinPosted: true }]) {
+      const item = itemOf([daily], daily, { ...allowed, profile: paid(120_000, 150_000), ...extra });
+      expect(item).toMatchObject({ scope: 'all' });
+      expect(item).not.toHaveProperty('pay');
+      // Its words-alone answer is written as TailorIT gave it: no range converts into a day's.
+      expect(written(planned([daily], daily, { ...allowed, profile: paid(120_000, 150_000), ...extra,
+        ai: answeredWith(daily.key, '600') }).write)).toBe('600');
+    }
+  });
+
+  it('R2-08: a question in a currency outside D6’s order is asked by its words alone, and its answer is not bound', () => {
+    const inGermany: Profile = { ...paid(60_000, 75_000, 'year', 'EUR'),
+      address: { ...golden.address, country: 'DE' } };
+    for (const label of ['Desired salary (USD $)', 'Desired salary ($)', 'Desired annual salary in $']) {
+      const spec = specOf(label, 'text');
+      const item = itemOf([spec], spec, { ...allowed, profile: inGermany, posting: { company: 'Acme' } });
+      expect(item, label).toMatchObject({ scope: 'all' });
+      expect(item, label).not.toHaveProperty('pay');
+      expect(planned([spec], spec, { ...allowed, profile: inGermany, posting: { company: 'Acme' },
+        ai: answeredWith(spec.key, '70000') }).write, label).toMatchObject({ value: { text: '70000' },
+        origin: { provenance: 'llm-answer' } });
+    }
+    // Without the AI, a figure in another currency than the one the question writes out is never written.
+    const dollars = specOf('Desired salary (USD $)', 'text');
+    expect(planned([dollars], dollars, { profile: paid(120_000, 150_000, 'year', 'CAD') }).write).toBeUndefined();
+  });
+
+  it('R4-01: a posted pay with no period is read by its size, and TailorIT is told that period', () => {
+    const desired = specOf('What is your desired salary?', 'text');
+    const extra = { ...allowed, profile: paid(120_000, 150_000), posting: posted(25, 30, null),
+      keepWithinPosted: true };
+    expect(itemOf([desired], desired, extra)?.pay).toMatchObject({ posted: { min: 25, max: 30, period: 'hour',
+      currency: 'USD' } });
+    expect(written(planned([desired], desired, { ...extra, ai: answeredWith(desired.key, '120000') }).write))
+      .toBe('62400');
+    expect(written(planned([desired], desired, { ...extra, payToAi: false }).write)).toBe('62400');
+  });
+
+  it('the owner’s example still holds: 120–150K against a posted 200–250K, the AI’s 180000 is 200000 kept within, else 150000', () => {
+    const desired = specOf('What is your desired salary?', 'text');
+    for (const [keepWithinPosted, kept] of [[true, '200000'], [false, '150000']] as const) {
+      expect(written(planned([desired], desired, { ...allowed, profile: paid(120_000, 150_000),
+        posting: posted(200_000, 250_000), keepWithinPosted, ai: answeredWith(desired.key, '180000') }).write))
+        .toBe(kept);
+    }
+  });
+});

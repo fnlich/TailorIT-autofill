@@ -16,6 +16,32 @@
  * answers that were the AI's guesses; the run then judges the step as the page shows it, and reports at rest itself.
  * Each engine/poll carries the filler's progress as it last told it (its Required and Optional fields, its education and
  * employment rows), which the run's report shows as the reference's panel listed it (content/engine-step.ts).
+ *
+ * 2026-12-10 (the audit's S3-02): a filler that fills its next page by itself after the person's Next (ADP's tax-credit
+ * screening, a native questionnaire's saved continuation, Apple's step after its Continue), as the reference's did, has
+ * that fill taken on as the person's run for ENGINE_LINGER_MS after an engine-own run in the frame ended, under After
+ * page turn Auto, and never past their Stop (selfStart: a run begun for it as the press begins one); and the same
+ * site's next document in the tab's top frame gets the driver within that while, its filler made at once (pageLoaded),
+ * so the continuation the filler saved restores itself. 2026-12-10 (the audit's S3-01): a top frame whose filler only
+ * hands the fill to a claimed subframe is not started (topForwardsToChild).
+ *
+ * 2026-12-10 (the audit's review of S3-02):
+ * - (B-1) a fill the worker refuses is never run by the driver (engine/src/driver/self-fill.ts);
+ * - (B-4) an adopted run is begun under the application key of the run it continues, and carries that run's AI policy
+ *   (noAi), its pay withheld and the job its lookup named (Carried): nothing read from the next page's address loosens
+ *   them;
+ * - (B-2) the person's press wins: no fill a filler begins itself is adopted while a press is begun on the tab or a run
+ *   holds the frame, a press's begin waits for a self-start's begin in flight on the frame, and that self-start, seeing
+ *   the press, is declined;
+ * - (B-3) TailorIT's own content run in a frame (its run/begin, engine/attach, its steps: contentRuns) ends the frame's
+ *   linger, and nothing is adopted in its document; a fill adopted there already stops, so the panel's Cancel reaches
+ *   the content run;
+ * - (B-7) the stop count a linger checks is the one taken when its run began;
+ * - (B-6) the next document is given the driver only for a filler that goes on by itself on a new page (the probe's
+ *   `continues`: the native questionnaires'), and (B-12) never in a private tab;
+ * - (B-9) an adopted fill's run is begun on a run/begin budget of its own (begin's `adopted`), never the person's;
+ * - (B-12) a tab Chrome replaced with another (index.ts tabs.onReplaced) is forgotten as a closed one is (forgetTab):
+ *   nothing of it moves to the tab shown in its place.
  */
 import { applicationOf } from '../../adapters';
 import type { Platform } from '../../core/enums';
@@ -31,7 +57,7 @@ import type { LetterDeps } from '../cover-letters';
 import type { ProfileCache } from '../profile-cache';
 import type { ResumeChooser } from '../resume-choice';
 import type { ResumeRoles } from '../resume-roles';
-import type { FrameRef, RunRegistry } from '../runs';
+import type { FrameRef, RunMemo, RunRegistry } from '../runs';
 import type { ServerClient } from '../server-client';
 import type { Timers } from '../timers';
 import { answerRules, type AnswererDeps, type AnswerRun } from './answerer';
@@ -40,10 +66,19 @@ import { createEngineHandlers, type EngineHandlerDeps, type EngineRunInfo } from
 import { engineReport } from './report';
 import { createClientSearch, type SearchDeps } from './search';
 import { autofillInfoOf, jobSiteEmail, type CountryName } from './structured';
-import type { EngineDone, EngineSnapshot } from './wire';
+import type { EngineDone, EngineProbe, EngineRunStart, EngineSnapshot } from './wire';
 
 /** A live report goes at most this often per frame (the reports' own limit is four a second). */
 export const LIVE_REPORT_MS = 750;
+/** 2026-12-10 (the audit's S3-02): how long after an engine-own run ended (its fill done, nobody stopping it) its
+ *  filler's own fill of the next page is taken on as the person's run, under After page turn Auto. ADP's tax-credit
+ *  screening watches ten minutes for its next page (sites/adp-taxcredits/continuation.ts). */
+export const ENGINE_LINGER_MS = 10 * 60_000;
+/** The documents a frame's linger holds at most: its run's, and the pages it was taken on to since. */
+const MAX_LINGER_DOCUMENTS = 8;
+/** The ends of an engine-own run after which its filler's next page may be taken on (never a stop, or a fill that did
+ *  not run). */
+const LINGERING_OUTCOMES: ReadonlySet<string> = new Set(['done', 'moved', 'failed']);
 /** How long a step's end waits for its run's engine/poll. */
 export const STEP_END_KEEP_MS = 5 * 60_000;
 /** At most this many steps' ends are kept at once. */
@@ -71,10 +106,14 @@ export interface EngineServiceDeps {
    *  review's finding 6): `payWithheld`, where what run/begin read of the posting's AI policy (its posting page, TailorIT's
    *  stored copy) knows nothing, or says it forbids AI while the person fills such postings from the profile only.
    *  2026-12-10 (the lead, closing the review's note): `noAi`, where that read says the posting forbids AI while the
-   *  person fills such postings from the profile only (engineNoAi): the run's plans ask TailorIT's AI nothing. */
-  begin(from: FrameRef & { url: string }, applicationKey: string):
+   *  person fills such postings from the profile only (engineNoAi): the run's plans ask TailorIT's AI nothing.
+   *  2026-12-10 (the audit's B-9): `adopted`, a run begun for a fill its filler began itself (selfStart), which run/begin
+   *  counts on the tab's budget for those alone, so a filler's own pages never spend the person's presses'. */
+  begin(from: FrameRef & { url: string }, applicationKey: string, options?: { adopted?: true }):
     Promise<Answer<{ runId: string; payWithheld?: true; noAi?: true }>>;
-  runs: Pick<RunRegistry, 'memo'>;
+  /** The runs' memos. 2026-12-10 (the audit's review, B-4's follow-up): `noteAttached`, the run record's job id, set to
+   *  the job a fill adopted after a run carries from it (selfStart), as its memo's lookup is. Absent: not set. */
+  runs: Pick<RunRegistry, 'memo'> & Partial<Pick<RunRegistry, 'noteAttached'>>;
   profiles: Pick<ProfileCache, 'get'>;
   planner: AnswererDeps['planner'];
   server: Pick<ServerClient, 'resumeFile' | 'coverLetterFile' | 'coverLetterText'>;
@@ -98,6 +137,15 @@ export interface EngineServiceDeps {
    *  and their getAutofillInfo/getUserProfile carry the job site's email (structured.ts jobSiteEmail: this one, else the
    *  profile's) as the reference's registration email; absent, '' and they type none. */
   registrationEmail?(): Promise<string>;
+  /** 2026-12-10 (the audit's S3-02): whether the tab's run may go on by itself in the frame: the person's After page
+   *  turn is Auto there (the settings as they act there), and the tab's newest run is no dry run. Absent: never, and
+   *  no filler's own next page is taken on as the person's run. 2026-12-10 (the audit's review, B-4, B-12):
+   *  `applicationKey`, the application the run goes on with (the run it continues); and no Submit armed lately in the
+   *  tab (engineMayGoOn). */
+  mayGoOn?(from: FrameRef & { url: string }, applicationKey: string): Promise<boolean>;
+  /** 2026-12-10 (the audit's review, B-4): the token keeper's generation (auth.ts): a run's lookup carried to the fill
+   *  adopted after it only while the token it was read with holds. Absent: one token throughout. */
+  generation?(): number;
 }
 
 export interface EngineService {
@@ -127,6 +175,22 @@ export interface EngineService {
     options: { noAi: boolean; applicationKey?: string; step?: string }): Promise<'started' | 'unsupported' | 'busy'>;
   /** engine/poll: how that step stands; `stop` ends it first. */
   pollStep(from: FrameRef & { documentId: string }, runId: string, stop: boolean): EngineStepRead;
+  /** 2026-12-10 (the audit's S3-02): the tab finished loading a page (tabs.onUpdated 'complete'). Within an engine-own
+   *  run's linger in its top frame, the same site's next page there gets the driver, and its filler is made at once
+   *  (`wake`), so the continuation it saved on the page before (a questionnaire's next page) restores itself.
+   *  2026-12-10 (the audit's review, B-6, B-12): only for a filler that goes on by itself on a new page, and never in a
+   *  private tab (`incognito`). */
+  pageLoaded(tabId: number, incognito?: boolean): Promise<void>;
+  /** 2026-12-10 (the audit's review, B-3): TailorIT's own content run begins in the frame (run/begin): the frame's
+   *  linger goes, no fill its filler begins itself is adopted in its document, and a self-start's begin there still
+   *  going on ends first (run/begin's record of the frame replaces the other's). 2026-12-10 (the audit's B-3, the other
+   *  order): a fill adopted in that document already stops, and the frame is no longer the engine's (owns). */
+  contentRuns(from: FrameRef): Promise<void>;
+  /** 2026-12-10 (the audit's S2-01): the page after a Submit, a new document, read for the site's success rules
+   *  (bridge.ts confirm): the matching rule's id, or null. */
+  confirm(frame: FrameRef & { documentId: string; url: string }, site: string, armedHref: string): Promise<string | null>;
+  /** The tab closed, or (2026-12-10, the audit's B-12) Chrome replaced it with another (tabs.onReplaced): its runs,
+   *  lingers, stops and frames go, and nothing of them moves to the tab shown in its place. */
   forgetTab(tabId: number): Promise<void>;
 }
 
@@ -141,6 +205,77 @@ interface RunEntry {
   step: boolean;
   /** 2026-12-10 (wave 2, workday FX8): the content run's step this fill is for (its signature), where the run named it. */
   stepKey: string | null;
+  /** 2026-12-10 (the audit's S3-02): the site its driver named (its linger's), and whether the fill is one its filler
+   *  began itself, adopted (selfStart): reported once its driver says it started (`started`). */
+  site: string | null;
+  self: boolean;
+  started: boolean;
+  /** 2026-12-10 (the audit's review, B-4): the application key the run was begun under. */
+  applicationKey: string;
+  /** 2026-12-10 (the audit's review, B-7): the tab's stop count when the run began. */
+  stops: number;
+  /** 2026-12-10 (the audit's review, B-6): whether its filler goes on by itself on a new page (the probe's
+   *  `continues`). */
+  continues: boolean;
+}
+
+/** 2026-12-10 (the audit's review, B-4): what an engine-own run was begun with, carried to each fill adopted after it,
+ *  never read again from the next page's address: its application key (under which run/begin reads the job chosen for
+ *  it and the posting's AI policy), whether its plans ask TailorIT's AI nothing (noAi) and withhold pay, and its lookup
+ *  (the job it named, the posting TailorIT keeps), within the token it was read with (`generation`). */
+interface Carried {
+  applicationKey: string;
+  noAi: boolean;
+  payWithheld: boolean;
+  lookup: RunMemo['lookup'];
+  generation: number | null;
+}
+
+/** 2026-12-10 (the audit's S3-02): an engine-own run's end in a frame, while its filler's own fill of the next page
+ *  (same site, same origin, a document the worker knows) may be taken on as the person's run. */
+interface Linger {
+  site: string | null;
+  origin: string;
+  until: number;
+  documents: string[];
+  /** 2026-12-10 (the audit's review, B-4, B-6): what the run carries on with, and whether its filler goes on by itself
+   *  on a new page. */
+  carried: Carried;
+  continues: boolean;
+}
+
+const originOf = (url: string): string => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return '';
+  }
+};
+
+/** 2026-12-10 (the audit's S3-01): a GoHire posting's application, drawn in an app.gohire.io/widget/ frame. */
+function isGoHireWidget(url: string): boolean {
+  try {
+    const address = new URL(url);
+    return address.hostname === 'app.gohire.io' && address.pathname.startsWith('/widget/');
+  } catch {
+    return false;
+  }
+}
+
+/** 2026-12-10 (the audit's S3-01): whether a claimed top frame's filler only hands the fill to a claimed subframe that
+ *  fills it itself, its own run then waiting out timers with nothing to fill (the reference's handshake, which the
+ *  worker's own start of every claimed frame replaced): GoHire's posting with its app.gohire.io/widget/ frame
+ *  (sites/gohire/index.ts fillFormInWidgetIframe), JobScore's page with its OFCCP frame, by the filler's own test of the
+ *  frame's address (sites/jobscore/index.ts hasOFCCPIframe). */
+export function topForwardsToChild(top: { frameId: number; probe: Pick<EngineProbe, 'site'> },
+  claimed: ReadonlyArray<{ frameId: number; url: string }>): boolean {
+  if (top.frameId !== 0) return false;
+  const children = claimed.filter((frame) => frame.frameId !== 0);
+  if (top.probe.site === 'gohire') return children.some((frame) => isGoHireWidget(frame.url));
+  if (top.probe.site === 'jobscore') {
+    return children.some((frame) => frame.url.includes('ofccp/form?job_id=') && frame.url.includes('&internal_board='));
+  }
+  return false;
 }
 
 /** A step's end, kept for its run's engine/poll. */
@@ -192,6 +327,14 @@ export function engineNoAi(policy: { postingPage: 'hit' | 'clear' | 'unseen';
   return (policy.postingPage === 'hit' || policy.storedCopy === 'hit') && whenForbidden !== 'use-ai';
 }
 
+/** 2026-12-10 (the audit's S3-02; the audit's review, B-12): whether an engine-own run may go on by itself in a frame
+ *  (its filler's own fill of the next page taken on as the person's run, the next document given the driver): After
+ *  page turn is Auto there, the tab's newest run is no dry run, and no Submit was pressed in the tab within
+ *  SUBMIT_ARM_MS, as a page turn's fill goes on only then (docs/SPEC-AMENDMENTS.md D11). */
+export function engineMayGoOn(state: { afterPageTurn: string; dryRun: boolean; submitArmed: boolean }): boolean {
+  return state.afterPageTurn === 'auto' && !state.dryRun && !state.submitArmed;
+}
+
 /** The application key of a frame's address: the adapters' own where they parse it, else the address's platform (or
  *  `site`) and a hash of its origin and path. */
 export function engineApplicationKey(url: string): string {
@@ -224,6 +367,21 @@ function stepStateOf(event: { event: 'done'; done: EngineDone } | { event: 'gone
 export function createEngineService(deps: EngineServiceDeps): EngineService {
   const entries = new Map<string, RunEntry>();
   const stepEnds = new Map<string, StepEnd>();
+  /** 2026-12-10 (the audit's S3-02): by frame, the engine-own run's end its filler's next page may go on from. */
+  const lingers = new Map<string, Linger>();
+  /** By tab, how often the person stopped the engine there (cancel): what was asked before a stop never goes on. */
+  const stops = new Map<number, number>();
+  const stopsOf = (tabId: number) => stops.get(tabId) ?? 0;
+  /** 2026-12-10 (the audit's review, B-2): by tab, the presses being begun now (the panel's Autofill, the queue's) and
+   *  how many began: no fill a filler begins itself is adopted beside one. */
+  const pressing = new Map<number, number>();
+  const presses = new Map<number, number>();
+  const pressesOf = (tabId: number) => presses.get(tabId) ?? 0;
+  /** 2026-12-10 (the audit's review, B-2, B-3): by frame, a self-start's begin while it goes on, which a press's begin
+   *  and a content run's wait for there (run/begin's record of a frame replaces every other of it). */
+  const selfBegins = new Map<string, Promise<void>>();
+  /** 2026-12-10 (the audit's review, B-3): by frame, the document TailorIT's own content run holds. */
+  const contentHeld = new Map<string, string | undefined>();
   const keyOf = (tabId: number, frameId: number) => `${tabId}:${frameId}`;
   const clientSearch = createClientSearch(deps.now, deps.newId);
 
@@ -263,7 +421,14 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
   function onRun(from: EngineFrom, runId: string, event: EngineRunEvent): void {
     const entry = entryOf(from);
     if (entry === null || entry.info.answer.runId !== runId) return;
-    if (event.event === 'started') return;
+    if (event.event === 'started') {
+      // 2026-12-10 (the audit's S3-02): an adopted fill is the panel's once its driver runs it.
+      if (entry.self && !entry.started) {
+        entry.started = true;
+        put(entry, 'fill-step');
+      }
+      return;
+    }
     if (event.event === 'progress') {
       entry.snapshot = event.snapshot;
       liveSoon(entry);
@@ -281,7 +446,138 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       endStep(entry, stepStateOf(event));
       return;
     }
+    // 2026-12-10 (the audit's S3-02): the filler's own fill of its next page may go on as the person's run a while.
+    if (event.event === 'done' && LINGERING_OUTCOMES.has(event.done.outcome)) void linger(entry).catch(() => undefined);
+    if (entry.self && !entry.started) return;
     put(entry, stopped ? 'stopped' : 'review');
+  }
+
+  /** 2026-12-10 (the audit's S3-02): after an engine-own run's end in a frame, while it may go on (mayGoOn) and with no
+   *  stop of the person's meanwhile, its filler's own fill of the next page (in this document, or the same site's next
+   *  one in the tab's top frame: pageLoaded) is taken on as the person's run until ENGINE_LINGER_MS has passed. */
+  async function linger(entry: RunEntry): Promise<void> {
+    const { tabId, frameId, documentId } = entry.from;
+    const key = keyOf(tabId, frameId);
+    // 2026-12-10 (the audit's review, B-7): a stop of the person's since the run began, its end heard after it; (B-3) a
+    // frame TailorIT's own content run took.
+    if (documentId === undefined || stopsOf(tabId) !== entry.stops || contentHeld.get(key) === documentId) return;
+    // 2026-12-10 (the audit's review, B-4): what the run carries on with, read as it ends (its memo goes with its
+    // record).
+    const memo = deps.runs.memo(entry.info.answer.runId);
+    const carried: Carried = { applicationKey: entry.applicationKey, noAi: entry.info.answer.noAi === true,
+      payWithheld: memo.payWithheld === true, lookup: memo.lookup, generation: deps.generation?.() ?? null };
+    if (deps.mayGoOn === undefined
+      || !(await deps.mayGoOn(entry.from, entry.applicationKey).catch(() => false))) return;
+    if (stopsOf(tabId) !== entry.stops || contentHeld.get(key) === documentId) return;
+    const origin = originOf(entry.from.url);
+    const held = lingers.get(key);
+    const earlier = held !== undefined && held.origin === origin && held.site === entry.site
+      ? held.documents.filter((id) => id !== documentId) : [];
+    lingers.set(key, { site: entry.site, origin, until: deps.now() + ENGINE_LINGER_MS,
+      documents: [...earlier, documentId].slice(-MAX_LINGER_DOCUMENTS), carried, continues: entry.continues });
+  }
+
+  /** The frame's linger while it holds (an expired one goes). */
+  function lingerOf(tabId: number, frameId: number): Linger | null {
+    const key = keyOf(tabId, frameId);
+    const held = lingers.get(key);
+    if (held === undefined) return null;
+    if (deps.now() > held.until) {
+      lingers.delete(key);
+      return null;
+    }
+    // 2026-12-10 (the audit's review, B-4): a lookup read with another token is not kept (runs.ts dropTokenData).
+    if (held.carried.generation !== (deps.generation?.() ?? null)) held.carried.lookup = undefined;
+    return held;
+  }
+
+  /** 2026-12-10 (the audit's S3-02): the person's Stop or Cancel on the tab (or the agent letting it go): nothing the
+   *  engine's runs there began goes on by itself. */
+  function stopLingering(tabId: number): void {
+    stops.set(tabId, stopsOf(tabId) + 1);
+    for (const key of [...lingers.keys()]) if (key.startsWith(`${tabId}:`)) lingers.delete(key);
+  }
+
+  /** 2026-12-10 (the audit's S3-02): a fill a frame's filler began itself while its driver ran none (bridge.ts
+   *  `self-start`). Taken on as the person's run only within the frame's linger, in a document it holds, on its site,
+   *  while the tab may go on (mayGoOn), never on a frame a content run fills (an iCIMS application's), never past a stop:
+   *  a run is begun for it as the panel's press begins one, and its answers, files and reports are that run's. Null
+   *  otherwise: 2026-12-10 (the audit's review, B-1), the fill does not run at all (the driver drops it). */
+  async function selfStart(from: EngineFrom, probe: EngineProbe): Promise<EngineRunStart | null> {
+    const { tabId, frameId, documentId } = from;
+    const key = keyOf(tabId, frameId);
+    const held = lingerOf(tabId, frameId);
+    const url = probe.url || from.url;
+    const refuse = () => {
+      log('engine.self-start-refused');
+      return null;
+    };
+    // 2026-12-10 (the audit's review, B-2, B-3): never beside a press being begun on the tab, a run of the frame,
+    // another self-start's begin there, or TailorIT's own content run in the document.
+    if (held === null || documentId === undefined || !held.documents.includes(documentId)
+      || probe.site !== held.site || !probe.fills || originOf(url) !== held.origin || entries.has(key)
+      || contentRunsFrame(url) || (pressing.get(tabId) ?? 0) > 0 || selfBegins.has(key)
+      || contentHeld.get(key) === documentId) return refuse();
+    const stopped = stopsOf(tabId);
+    const pressed = pressesOf(tabId);
+    // A stop, a press, a run or a content run in the frame since, or the linger gone: the person's (or TailorIT's own
+    // run's) wins, and the fill is declined.
+    const overtaken = () => stopsOf(tabId) !== stopped || pressesOf(tabId) !== pressed || entries.has(key)
+      || lingers.get(key) !== held || contentHeld.get(key) === documentId;
+    const ref: FrameRef & { url: string } = { tabId, frameId, documentId, url };
+    // 2026-12-10 (the audit's review, B-4): the application the run it continues was begun for, and what it carries.
+    const { carried } = held;
+    let ended: () => void = () => undefined;
+    selfBegins.set(key, new Promise<void>((resolve) => {
+      ended = resolve;
+    }));
+    try {
+      if (deps.mayGoOn === undefined || !(await deps.mayGoOn(ref, carried.applicationKey).catch(() => false))
+        || overtaken()) return refuse();
+      // 2026-12-10 (the audit's B-9): on the tab's budget for adopted fills, not the person's presses'.
+      const begun = await deps.begin(ref, carried.applicationKey, { adopted: true });
+      if (!begun.ok || overtaken()) return refuse();
+      const memo = deps.runs.memo(begun.data.runId);
+      if (begun.data.payWithheld === true || carried.payWithheld) memo.payWithheld = true;
+      // The job the run it continues named (chosen in the panel, or its lookup's), unless the person chose one for the
+      // application since; within the token it was read with.
+      if (carried.lookup?.job != null && memo.lookup?.job?.matchedBy !== 'chosen'
+        && carried.generation === (deps.generation?.() ?? null)) {
+        memo.lookup = carried.lookup;
+        // 2026-12-10 (the audit's review, B-4's follow-up): and the run record's job id, which a Submit heard after the
+        // worker was stopped is attributed by (runs.ts noteAttached, M6), as the memo's lookup is while it runs.
+        await deps.runs.noteAttached?.(begun.data.runId, { jobId: carried.lookup.job.id }).catch(() => undefined);
+      }
+      const opened = await openEntry({ ...from, url }, begun.data.runId, { step: false, self: true,
+        noAi: begun.data.noAi === true || carried.noAi, applicationKey: carried.applicationKey, site: probe.site,
+        stops: stopped, continues: probe.continues === true, commit: () => !overtaken() });
+      if (opened === null) return refuse();
+      log('engine.self-started', { top: frameId === 0 });
+      return opened.start;
+    } finally {
+      selfBegins.delete(key);
+      ended();
+    }
+  }
+
+  /** 2026-12-10 (the audit's review, B-3): TailorIT's own content run holds the frame's document (its run/begin, its
+   *  engine/attach, its steps): the frame's linger goes, and no fill its filler begins itself is adopted there.
+   *  2026-12-10 (the audit's B-3, the other order): a fill its filler began itself that was adopted already in that
+   *  document stops there (its driver told to cancel it), and the frame is no longer the engine's: the panel's Cancel
+   *  then reaches the content run in it (panel.ts cancel sends run/cancel to every frame the engine does not own), and
+   *  nothing more of the adopted run is answered or reported (run/begin's record of the frame replaces its record). */
+  function holdForContent(from: FrameRef): void {
+    const key = keyOf(from.tabId, from.frameId);
+    contentHeld.set(key, from.documentId);
+    lingers.delete(key);
+    const adopted = entries.get(key);
+    if (adopted === undefined || adopted.step || !adopted.self || from.documentId === undefined
+      || adopted.from.documentId !== from.documentId) return;
+    entries.delete(key);
+    adopted.pendingLive?.();
+    adopted.pendingLive = null;
+    bridge.stop(from.tabId, from.frameId, adopted.info.answer.runId);
+    log('engine.run-ended', { stopped: true, failed: false, moved: false });
   }
 
   /** Keeps a step's end for its run's engine/poll (the oldest go first, and every one after STEP_END_KEEP_MS). */
@@ -307,6 +603,7 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     timers: deps.timers,
     answer: (name, body, from) => answer(name, body, from),
     onRun,
+    onSelfStart: (from, probe) => selfStart(from, probe),
   });
 
   const answer = createEngineHandlers({
@@ -324,9 +621,17 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       timers: deps.timers, now: deps.now }, run, rules),
   });
 
-  async function startFrame(frame: EngineFrom & { site: string | null }): Promise<boolean> {
+  async function startFrame(frame: EngineFrom & { site: string | null; continues?: boolean }): Promise<boolean> {
     const from: FrameRef & { url: string } = { tabId: frame.tabId, frameId: frame.frameId, documentId: frame.documentId,
       url: frame.url };
+    // 2026-12-10 (the audit's review, B-2): a self-start's begin still going on in the frame ends first: it sees this
+    // press and is declined, and its run/begin's record of the frame never replaces this one's. A run it began before
+    // the press is left to fill the frame.
+    const key = keyOf(frame.tabId, frame.frameId);
+    await selfBegins.get(key);
+    if (entries.has(key)) return false;
+    // 2026-12-10 (the audit's review, B-7): the stops its linger checks, as the run begins.
+    const stops = stopsOf(frame.tabId);
     const applicationKey = engineApplicationKey(frame.url);
     const begun = await deps.begin(from, applicationKey);
     if (!begun.ok) {
@@ -339,19 +644,40 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     if (begun.data.payWithheld === true) deps.runs.memo(begun.data.runId).payWithheld = true;
     // 2026-12-10 (the lead): and on a posting that forbids AI while the person fills such postings from the profile only,
     // nothing at all is asked of the AI (engineNoAi), as a content run's plans do there.
-    return startRun(frame, begun.data.runId, { step: false, noAi: begun.data.noAi === true, applicationKey });
+    return startRun(frame, begun.data.runId, { step: false, noAi: begun.data.noAi === true, applicationKey,
+      site: frame.site, stops, continues: frame.continues === true });
   }
 
   /** Starts a frame's driver under `runId` (a run the panel's press began, or a content run's step: `stepKey`, the
    *  step's signature where the run named it). */
   async function startRun(frame: EngineFrom, runId: string,
-    mode: { step: boolean; noAi: boolean; applicationKey: string; stepKey?: string }): Promise<boolean> {
+    mode: { step: boolean; noAi: boolean; applicationKey: string; stepKey?: string; site?: string | null; stops: number;
+      continues?: boolean }): Promise<boolean> {
+    const opened = await openEntry(frame, runId, mode);
+    if (opened === null) return false;
+    const started = bridge.start(frame, opened.start);
+    if (!started) {
+      entries.delete(keyOf(frame.tabId, frame.frameId));
+      return false;
+    }
+    log('engine.run-started', { top: frame.frameId === 0 });
+    put(opened.entry, 'fill-step');
+    return true;
+  }
+
+  /** The frame's entry under `runId` (held from now on: its answers, files and reports are that run's), and what its
+   *  driver's run starts with; null where the profile cannot be read. 2026-12-10 (the audit's S3-02): `self`, a fill
+   *  its filler began itself, adopted. 2026-12-10 (the audit's review, B-2): `commit`, asked last, right before the
+   *  entry is held: false, and none is (a press overtook the adoption). */
+  async function openEntry(frame: EngineFrom, runId: string, mode: { step: boolean; noAi: boolean; applicationKey: string;
+    stepKey?: string; site?: string | null; self?: boolean; stops: number; continues?: boolean;
+    commit?: () => boolean }): Promise<{ entry: RunEntry; start: EngineRunStart } | null> {
     const from: FrameRef & { url: string } = { tabId: frame.tabId, frameId: frame.frameId, documentId: frame.documentId,
       url: frame.url };
     const loaded = await deps.profiles.get();
     if (!loaded.ok) {
       log('engine.run-refused');
-      return false;
+      return null;
     }
     const memo = deps.runs.memo(runId);
     const job = memo.lookup?.job ?? null;
@@ -379,14 +705,21 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       pendingLive: null,
       step: mode.step,
       stepKey: mode.stepKey ?? null,
+      site: mode.site ?? null,
+      self: mode.self === true,
+      started: false,
+      applicationKey: mode.applicationKey,
+      stops: mode.stops,
+      continues: mode.continues === true,
     };
     // 2026-12-10 (password FX1, iCIMS FX4): the job site's email, the reference's registration email (its iCIMS gate's,
     // its account steps'): the Sign-up Information email, else the profile's; never a password.
     const signup = deps.registrationEmail === undefined ? null : await deps.registrationEmail().catch(() => '');
+    if (mode.commit !== undefined && !mode.commit()) return null;
     entries.set(keyOf(frame.tabId, frame.frameId), entry);
     const autofillInfo = autofillInfoOf(entry.info.answer.profile, deps.countryName,
       signup === null ? '' : jobSiteEmail(signup, entry.info.answer.profile));
-    const started = bridge.start(frame, {
+    return { entry, start: {
       runId,
       // The reference's fillers read the resume's fields unguarded (its runs always had one): with none to attach, an
       // empty one, and its uploads off.
@@ -399,14 +732,7 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       // 2026-12-08: the application the run fills, so the frame keeps one filler for it as the reference kept one for
       // the page (engine/src/driver/keeper.ts createKeeper).
       applicationKey: mode.applicationKey,
-    });
-    if (!started) {
-      entries.delete(keyOf(frame.tabId, frame.frameId));
-      return false;
-    }
-    log('engine.run-started', { top: frame.frameId === 0 });
-    put(entry, 'fill-step');
-    return true;
+    } };
   }
 
   /** The step entry of `runId` in the frame, if it fills now. */
@@ -418,21 +744,45 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
   return {
     accept: (port) => bridge.accept(port),
     async fill(tabId, except) {
-      const frames = await bridge.claim(tabId);
-      if (frames.length === 0) return null;
-      // 2026-12-10 (iCIMS FX4): never an iCIMS application frame (contentRunsFrame), told or not by the panel.
-      const starting = frames.filter((frame) => !frame.probe.running && !entries.has(keyOf(tabId, frame.frameId))
-        && except?.has(frame.frameId) !== true && !contentRunsFrame(frame.url));
-      const results = await Promise.all(starting.map((frame) => startFrame({ ...frame, site: frame.probe.site })));
-      return { owned: frames.map((frame) => frame.frameId), started: results.filter(Boolean).length };
+      // 2026-12-10 (the audit's review, B-2): the person's press wins: while it is begun no fill a filler begins itself
+      // is adopted on the tab, and one being adopted sees it and is declined.
+      presses.set(tabId, pressesOf(tabId) + 1);
+      pressing.set(tabId, (pressing.get(tabId) ?? 0) + 1);
+      try {
+        const frames = await bridge.claim(tabId);
+        if (frames.length === 0) return null;
+        // 2026-12-10 (iCIMS FX4): never an iCIMS application frame (contentRunsFrame), told or not by the panel.
+        // 2026-12-10 (the audit's S3-01): nor a top frame whose filler only hands the fill to a claimed subframe
+        // (topForwardsToChild): the subframe fills itself (here, or its content run), and the top's run would wait out
+        // its handshake's timers.
+        const starting = frames.filter((frame) => !frame.probe.running && !entries.has(keyOf(tabId, frame.frameId))
+          && except?.has(frame.frameId) !== true && !contentRunsFrame(frame.url) && !topForwardsToChild(frame, frames));
+        const results = await Promise.all(starting.map((frame) => startFrame({ ...frame, site: frame.probe.site,
+          continues: frame.probe.continues === true })));
+        return { owned: frames.map((frame) => frame.frameId), started: results.filter(Boolean).length };
+      } finally {
+        const left = (pressing.get(tabId) ?? 1) - 1;
+        if (left > 0) pressing.set(tabId, left);
+        else pressing.delete(tabId);
+      }
+    },
+    async contentRuns(from) {
+      holdForContent(from);
+      await selfBegins.get(keyOf(from.tabId, from.frameId));
     },
     async attach(from) {
+      // 2026-12-10 (the audit's review, B-3): a content run's frame.
+      holdForContent(from);
       const frame = await bridge.claimFrame({ tabId: from.tabId, frameId: from.frameId, documentId: from.documentId,
         url: from.url });
       log('engine.attached', { attached: frame !== null });
       return frame !== null;
     },
-    cancel: (tabId) => bridge.cancel(tabId),
+    cancel: (tabId) => {
+      // 2026-12-10 (the audit's S3-02): and nothing goes on by itself after the person's stop.
+      stopLingering(tabId);
+      return bridge.cancel(tabId);
+    },
     skip: (tabId, frameId) => bridge.skip(tabId, frameId),
     owns: (tabId, frameId) => entries.get(keyOf(tabId, frameId))?.step === false,
     stepping: (tabId, frameId) => entries.get(keyOf(tabId, frameId))?.step === true,
@@ -450,13 +800,15 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
         return 'busy';
       }
       stepEnds.delete(runId);
+      // 2026-12-10 (the audit's review, B-3): a content run's frame.
+      holdForContent(from);
       const frame = await bridge.claimFrame({ tabId: from.tabId, frameId: from.frameId, documentId: from.documentId,
         url: from.url });
       if (frame === null || frame.probe.running || entries.has(keyOf(from.tabId, from.frameId))) {
         log('engine.step-unsupported');
         return 'unsupported';
       }
-      const started = await startRun(frame, runId, { step: true, noAi: options.noAi,
+      const started = await startRun(frame, runId, { step: true, noAi: options.noAi, stops: stopsOf(from.tabId),
         applicationKey: options.applicationKey ?? engineApplicationKey(frame.url),
         ...(options.step === undefined ? {} : { stepKey: options.step }) });
       log('engine.step-started', { started });
@@ -480,9 +832,42 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       stepEnds.delete(runId);
       return end.read;
     },
+    async pageLoaded(tabId, incognito) {
+      // 2026-12-10 (the audit's review, B-12): never in a private tab, as the other automation at a page's load.
+      if (incognito === true) return;
+      const held = lingerOf(tabId, 0);
+      // 2026-12-10 (the audit's review, B-6): only where the run's filler goes on by itself on a new page (the probe's
+      // `continues`: a native questionnaire's saved continuation), so no other site's filler is made on the pages the
+      // person browses after it; (B-2) never while a press is begun there.
+      if (held === null || !held.continues || (pressing.get(tabId) ?? 0) > 0) return;
+      const top = await deps.scripting.topDocument(tabId).catch(() => null);
+      // The same site's next page in the tab's top frame: a document the linger does not hold yet, on its origin, that
+      // no content run fills and no engine run holds.
+      if (top === null || held.documents.includes(top.documentId) || originOf(top.url) !== held.origin
+        || contentRunsFrame(top.url) || entries.has(keyOf(tabId, 0))) return;
+      const stopped = stopsOf(tabId);
+      const from = { tabId, frameId: 0, documentId: top.documentId, url: top.url };
+      if (deps.mayGoOn === undefined
+        || !(await deps.mayGoOn(from, held.carried.applicationKey).catch(() => false))) return;
+      if (stopsOf(tabId) !== stopped || lingerOf(tabId, 0) !== held || held.documents.includes(top.documentId)) return;
+      held.documents = [...held.documents, top.documentId].slice(-MAX_LINGER_DOCUMENTS);
+      const frame = await bridge.claimFrame(from);
+      if (frame === null || frame.probe.site !== held.site || frame.probe.running || frame.probe.continues !== true
+        || stopsOf(tabId) !== stopped || (pressing.get(tabId) ?? 0) > 0) {
+        held.documents = held.documents.filter((id) => id !== top.documentId);
+        return;
+      }
+      log('engine.page-continued');
+      bridge.wake({ tabId, frameId: 0 });
+    },
+    confirm: (frame, site, armedHref) => bridge.confirm(frame, site, armedHref),
     async forgetTab(tabId) {
       for (const key of [...entries.keys()]) if (key.startsWith(`${tabId}:`)) entries.delete(key);
       for (const [runId, end] of stepEnds) if (end.tabId === tabId) stepEnds.delete(runId);
+      for (const key of [...lingers.keys()]) if (key.startsWith(`${tabId}:`)) lingers.delete(key);
+      for (const key of [...contentHeld.keys()]) if (key.startsWith(`${tabId}:`)) contentHeld.delete(key);
+      stops.delete(tabId);
+      presses.delete(tabId);
       await bridge.forgetTab(tabId);
     },
   };

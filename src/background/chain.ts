@@ -55,6 +55,10 @@
  *     the family, the application's key and canonical address, the posting's document and when; no address of the page),
  *     once per press (inheritPair). Never by the page's number, never by its referrer.
  *   - UKGR-3: UKG Ready's applicant session is a top chain page (adapters/chain.ts), keyed by its referrer as above.
+ * - 2026-12-10 (the audit's S1-09): Walmart's email gate and its application (careers.walmart.com/us/en/jobs/
+ *   contact-details and /apply, company pages whose addresses name no job) are top chain pages of the site's family on
+ *   the company page's platform, keyed by their referrer as above: the application takes the R-<n> posting's
+ *   application through the gate, and is named to TailorIT (the card's lookup, the applied report) by that posting.
  * Nothing here logs a key, an address or a hash.
  */
 import { applicationOf } from '../adapters';

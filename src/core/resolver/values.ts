@@ -37,8 +37,8 @@ import { phoneText } from './format';
 import { EMPLOYED_NOW, entryOf, EXPERIENCE_WITH, IN_TIME_ZONE, NOT_COMPLETED, X_LINK, YEARS_IN } from './labelRules';
 import { nameIdText } from './nameId';
 import {
-  currencyOfCountry, currencyOption, expectedPay, isPayPeriod, payAmountOf, payAskOf, payBasisOf, payFrameOf, payText,
-  PERIOD_WORDS, postedRangeIn, roundPay, type PayContext, type PlacedPay,
+  currencyOfCountry, currencyOption, expectedPay, isPayPeriod, payAmountOf, payAskOf, payBasisOf, payBoxAsk, payFrameOf,
+  payText, PERIOD_WORDS, postedRangeIn, roundPay, type PayContext, type PlacedPay,
 } from './pay';
 import { US_TIME_ZONES, ZONE_SPELLINGS, zonesOfState, type UsTimeZone } from './usTimeZones';
 
@@ -561,11 +561,13 @@ function salaryValue(ctx: ValueContext): ValueResult {
       choice: { intended: { kind: 'decline', domain: 'generic' }, domain: 'generic' } });
   }
   const target = salary.value;
-  const ask = payAskOf(spec);
-  if (ask.currencies.size > 0 && !ask.currencies.has(target.currency)) return none('no-profile-value');
-  const period = ask.period ?? ctx.pay?.basis ?? target.period;
+  const asked = payAskOf(spec);
+  if (asked.currencies.size > 0 && !asked.currencies.has(target.currency)) return none('no-profile-value');
+  const period = asked.period ?? ctx.pay?.basis ?? target.period;
   const pay = expectedPay(target, period, ctx.pay ?? {});
   if (!isPayPeriod(period) || pay === null) return none('no-profile-value');
+  // 2026-12-10 (audit, R2-04, R2-06): a number box one plain figure; an hour's or a week's pay never in thousands.
+  const ask = payBoxAsk(asked, period, spec.constraints.format);
   const amount = payAmountOf(pay, ask);
   const text = payText(pay, ask, spec.constraints.format === 'integer');
   const own = !pay.converted && !pay.clamped && ask.scale === 1 && ask.part !== 'range'
@@ -581,7 +583,8 @@ function salaryValue(ctx: ValueContext): ValueResult {
  *  payText), and the number a band list's range matcher reads, in its period and currency. Derived (VALUE_DERIVED:
  *  written, flagged): the profile's expected salary, fitted (salary.fit), where the profile holds one, else the rule's. */
 function payFigureValue(spec: FieldSpec, figure: PlacedPay, profiled: boolean): ValueResult {
-  const ask = payAskOf(spec);
+  // 2026-12-10 (audit, R2-04, R2-06): a number box one plain figure; an hour's or a week's pay never in thousands.
+  const ask = payBoxAsk(payAskOf(spec), figure.period, spec.constraints.format);
   const text = payText({ figure: figure.amount, lo: figure.amount, hi: figure.amount }, { ...ask, part: 'single' },
     spec.constraints.format === 'integer');
   return value({ origin: profiled ? fromProfile('preferences.expectedSalary', 'salary.fit')

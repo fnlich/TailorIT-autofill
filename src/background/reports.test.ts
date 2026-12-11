@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { sha256Hex } from '../core/text/sha256'; // 2026-12-10 (the audit's D6)
 import { DEFAULT_SETTINGS } from '../core/types/settings';
+import { FRAME_SOURCE_MAX_LENGTH, FRAME_SOURCES_MAX } from '../platform/chrome';
 import type { FakePortPeer } from '../platform/fake';
-import { PANEL_SHOWN_LIMIT, REPORT_PUT_LIMIT } from './reports';
+import { SITES_MATCH } from '../shared/hosts';
+import { framelessPage, PANEL_SHOWN_LIMIT, REPORT_PUT_LIMIT } from './reports';
+import { SITES_KEY } from './sites';
 import {
   beginRun, contentSender, frameReport, pageSender, sentToFrames, startTestWorker, tokenRecord, typeOfSent, type TestWorker,
 } from './worker.testkit';
@@ -303,5 +307,158 @@ describe('the side panel on a page the autofill engine supports, no frame of our
     expect(await page(posting.id!)).toMatchObject({ support: 'no-form', posting: true });
     const list = await fakeBrowser.tabs.create({ url: 'https://zenatta.zohorecruit.com/about' });
     expect(await page(list.id!)).toMatchObject({ support: 'none' });
+  });
+
+  // 2026-12-10 (the audit's S6-02): the reference's registry matched these HR domains whole; the extension never
+  // offers its Autofill on an employee HR system's page, and still does on the candidate routes of those domains.
+  it("offers no Autofill on an employee HR system's page, though the reference's registry supports its address", async () => {
+    const worker = await startTestWorker({ token: tokenRecord(), engineSupports: () => true });
+    const page = async (tabId: number) => ((await worker.deliver({ v: 1, type: 'panel/reports', tabId }, pageSender())) as {
+      data?: { page?: unknown } }).data?.page;
+    for (const url of ['https://wd5.myworkday.com/acme/d/home.htmld', 'https://workforcenow.adp.com/theme/index.html',
+      'https://hcm41.sapsf.com/sf/home', 'https://acme.clearcompany.com/app/hr/people',
+      'https://acme.eightfold.ai/careerhub/explore/jobs/1']) {
+      const tab = await fakeBrowser.tabs.create({ url });
+      expect(await page(tab.id!), url).toMatchObject({ support: 'none' });
+      expect(await page(tab.id!), url).not.toHaveProperty('posting');
+    }
+    for (const url of ['https://myjobs.adp.com/acme/cx/job-details?reqId=1',
+      'https://recruiting.adp.com/srccar/public/RTI.home?c=1', 'https://career41.sapsf.com/career?company=acme',
+      'https://acme.bamboohr.com/jobs/view.php?id=1',
+      'https://n12.ultipro.com/ACM1000/JobBoard/abc/OpportunityDetail?opportunityId=1']) {
+      const tab = await fakeBrowser.tabs.create({ url });
+      expect(await page(tab.id!), url).toMatchObject({ support: 'no-form', posting: true });
+    }
+  });
+
+  // 2026-12-10 (the audit's S6-03): a company's own page that frames a form the engine fills inside another page (a
+  // Comeet, Zoho Recruit, JobScore, BrassRing, GoHire or Intuit quiz iframe) showed no Autofill, where the reference
+  // offered it (its top frame read its iframes' addresses: checkSupportStatus, checkSupportIframeSrc).
+  describe("on a company's page that frames a form the engine fills (S6-03)", () => {
+    const COMPANY = 'https://careers.northwind.example/jobs/42';
+    const COMEET = 'https://www.comeet.co/jobs/northwind/12.345/software-engineer/AB.123?iframe=true';
+    /** The addresses the tab's top document's iframes name, as its top frame reads them (frameSources). */
+    let sources: string[] = [];
+    const readsSources = (probe: { args: unknown[] }) => JSON.stringify(probe.args)
+      === JSON.stringify([FRAME_SOURCES_MAX, FRAME_SOURCE_MAX_LENGTH]);
+    async function companyWorker(sitesOn: boolean) {
+      const worker = await startTestWorker({ token: tokenRecord(), engineSupports: () => false,
+        engineSupportsFrame: (url) => url.includes('comeet.co'),
+        before: async (fakes) => {
+          fakes.granted.add(SITES_MATCH);
+          await fakeBrowser.storage.local.set({ [SITES_KEY]: { sites: sitesOn } });
+          fakes.probeAnswer = (probe) => (readsSources(probe) ? sources : undefined);
+        } });
+      const page = async (tabId: number) => ((await worker.deliver({ v: 1, type: 'panel/reports', tabId },
+        pageSender())) as { data?: { page?: unknown } }).data?.page;
+      return { worker, page };
+    }
+
+    it('offers Autofill where an iframe it names holds one, read in its top frame alone', async () => {
+      const { worker, page } = await companyWorker(true);
+      const tab = await fakeBrowser.tabs.create({ url: COMPANY });
+      sources = ['https://www.youtube.com/embed/abc123', COMEET];
+      expect(await page(tab.id!)).toMatchObject({ support: 'no-form', posting: true });
+      const read = worker.fakes.probes.filter(readsSources);
+      expect(read.length).toBeGreaterThan(0);
+      for (const probe of read) expect(probe.target).toEqual({ tabId: tab.id, frameIds: [0] });
+      // An advertisement's iframe, or none: the reload, as before.
+      for (const named of [['https://googleads.g.doubleclick.net/pagead/ads?client=ca-pub-1&output=html'], []]) {
+        sources = named;
+        expect(await page(tab.id!)).toEqual(expect.objectContaining({ support: 'none', reload: true, site: true }));
+        expect(await page(tab.id!)).not.toHaveProperty('posting');
+      }
+    });
+
+    it("never on LinkedIn or an employee HR system's page, nor for a CAPTCHA vendor's, LinkedIn's or HR system's frame",
+      async () => {
+        const { worker, page } = await companyWorker(true);
+        sources = [COMEET];
+        for (const url of ['https://www.linkedin.com/jobs/view/1', 'https://wd5.myworkday.com/acme/d/home.htmld']) {
+          const tab = await fakeBrowser.tabs.create({ url });
+          const before = worker.fakes.probes.length;
+          expect(await page(tab.id!), url).not.toHaveProperty('posting');
+          // Nothing is run there to read its iframes.
+          expect(worker.fakes.probes.slice(before).filter(readsSources), url).toEqual([]);
+        }
+        const company = await fakeBrowser.tabs.create({ url: COMPANY });
+        for (const frame of ['https://www.google.com/recaptcha/api2/anchor?k=6Lc&hl=en#https://www.comeet.co/jobs/1',
+          'https://newassets.hcaptcha.com/captcha/v1/abc/static/hcaptcha.html#host=www.comeet.co',
+          'https://www.linkedin.com/embed/feed/update/urn:li:share:1?ref=www.comeet.co',
+          'https://wd5.myworkday.com/acme/d/home.htmld?from=www.comeet.co']) {
+          sources = [frame];
+          expect(await page(company.id!), frame).toEqual(expect.objectContaining({ support: 'none', reload: true,
+            site: true }));
+          expect(await page(company.id!), frame).not.toHaveProperty('posting');
+        }
+      });
+
+    it('offers nothing more while the career sites do not act', async () => {
+      const { page } = await companyWorker(false);
+      sources = [COMEET];
+      const tab = await fakeBrowser.tabs.create({ url: COMPANY });
+      expect(await page(tab.id!)).toMatchObject({ support: 'none' });
+      expect(await page(tab.id!)).not.toHaveProperty('posting');
+    });
+  });
+});
+
+// 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD, D1-frameless-posting): a posting the engine fills with no frame of
+// ours in the tab says so (PageState.frameless), so the job card reads the tab's top document (job-cards.ts); its key
+// follows the tab's address by a hash of it, never the address, so the panel reads that card again on another page.
+describe('a posting the engine fills with no frame of ours says so, keyed by its address (2026-12-10)', () => {
+  const ZOHO = 'https://zenatta.zohorecruit.com/jobs/Careers/421829000008174004/Bookkeeper?source=CareerSite';
+  const NEXT = 'https://zenatta.zohorecruit.com/jobs/Careers/421829000008174005/Clerk?source=CareerSite';
+  const reader = (worker: TestWorker) => async (tabId: number) => ((await worker.deliver({ v: 1, type: 'panel/reports',
+    tabId }, pageSender())) as { data: { page: Record<string, unknown> } }).data.page;
+
+  it('names the address by the first 8 hex digits of its SHA-256 alone', () => {
+    const none = { support: 'none' as const, platform: null, formKey: null };
+    expect(framelessPage(none, ZOHO)).toEqual({ support: 'no-form', platform: null, posting: true, frameless: true,
+      formKey: `top~${sha256Hex(ZOHO).slice(0, 8)}` });
+    expect(framelessPage(none, null)).toEqual({ support: 'no-form', platform: null, posting: true, frameless: true,
+      formKey: null });
+  });
+
+  it('on an address the engine supports, its key following the address; never where a frame of ours is', async () => {
+    const worker = await startTestWorker({ token: tokenRecord(),
+      engineSupports: (url) => url.startsWith('https://zenatta.zohorecruit.com/jobs/Careers/') });
+    const page = reader(worker);
+    const tab = await fakeBrowser.tabs.create({ url: ZOHO });
+    const first = await page(tab.id!);
+    expect(first).toMatchObject({ support: 'no-form', posting: true, frameless: true,
+      formKey: `top~${sha256Hex(ZOHO).slice(0, 8)}` });
+    expect(JSON.stringify(first)).not.toContain('zohorecruit');
+    expect(await page(tab.id!)).toEqual(first);
+    // The tab's next posting (a load, or a single-page application's move): another key.
+    await fakeBrowser.tabs.update(tab.id!, { url: NEXT });
+    expect(await page(tab.id!)).toMatchObject({ frameless: true, formKey: `top~${sha256Hex(NEXT).slice(0, 8)}` });
+    // A page the engine does not support, and a tab with a frame of ours: neither says so.
+    const about = await fakeBrowser.tabs.create({ url: 'https://zenatta.zohorecruit.com/about' });
+    expect(await page(about.id!)).not.toHaveProperty('frameless');
+    await hello(worker);
+    expect(await page(7)).toMatchObject({ support: 'form' });
+    expect(await page(7)).not.toHaveProperty('frameless');
+  });
+
+  it("on a company's page that frames a form the engine fills (S6-03), and not where it offers a reload", async () => {
+    let sources: string[] = [];
+    const worker = await startTestWorker({ token: tokenRecord(), engineSupports: () => false,
+      engineSupportsFrame: (url) => url.includes('comeet.co'),
+      before: async (fakes) => {
+        fakes.granted.add(SITES_MATCH);
+        await fakeBrowser.storage.local.set({ [SITES_KEY]: { sites: true } });
+        fakes.probeAnswer = (probe) => (JSON.stringify(probe.args) === JSON.stringify([FRAME_SOURCES_MAX,
+          FRAME_SOURCE_MAX_LENGTH]) ? sources : undefined);
+      } });
+    const page = reader(worker);
+    const company = 'https://careers.northwind.example/jobs/42';
+    const tab = await fakeBrowser.tabs.create({ url: company });
+    sources = ['https://www.comeet.co/jobs/northwind/12.345/software-engineer/AB.123?iframe=true'];
+    expect(await page(tab.id!)).toMatchObject({ support: 'no-form', posting: true, frameless: true,
+      formKey: `top~${sha256Hex(company).slice(0, 8)}` });
+    sources = [];
+    expect(await page(tab.id!)).toEqual(expect.objectContaining({ support: 'none', reload: true, site: true }));
+    expect(await page(tab.id!)).not.toHaveProperty('frameless');
   });
 });

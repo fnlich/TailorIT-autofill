@@ -78,8 +78,20 @@
  * takes any lower-case name, and the owner starts from a fresh database. Add job, the agent's and the Queue tab's lists
  * are unchanged. It adds no scope: an extension updated to 10 keeps its connection, and one still speaking 9 gets 409
  * `conflict` on every token request until it is updated.
+ *
+ * 11 (2026-12-10; the owner: "some ats platform is like non-auto-apply support platform on server(like dover), even if
+ * extension support this ats platform. plz fix"): the platforms `dover`, `gem`, `recruitee`, `recruiterflow`,
+ * `teamtailor`, `personio`, `zohorecruit`, `isolvedhire` and `avature`, after `ripplehire` in ATS_KINDS (new values in
+ * the lookup's `ats.kind`, the page's `employer.kind` and a saved answer's `platform` and `scope`), with their addresses
+ * in parseAtsUrl on the hosts the extension's autofill engine fills them on (Zoho Recruit's .com and .eu, isolved Hire's
+ * own domain), and in AUTOFILL_QUEUE_ATS: each was already a board kind TailorIT reads, whose jobs read as no
+ * platform's, so neither TailorIT's Queue nor its "Only auto-apply supported" filter took them, though the extension
+ * fills their pages. No migration: a saved answer's `platform` takes any lower-case name, and a job's stored facts
+ * read again as soon as its address's support changed (job-facts isStale). Add job's and the agent's lists are
+ * unchanged. It adds no scope: an extension updated to 11 keeps its connection, and one still speaking 10 gets 409
+ * `conflict` on every token request until it is updated.
  */
-export const AUTOFILL_API_VERSION = 10;
+export const AUTOFILL_API_VERSION = 11;
 
 /**
  * Sent by the extension on every request, and by the server on every answer to a request that presents a tia_ bearer,

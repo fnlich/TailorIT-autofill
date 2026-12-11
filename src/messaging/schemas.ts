@@ -278,6 +278,8 @@ export type LauncherPrefs = z.infer<typeof LauncherPrefsSchema>;
 /** The longest instruction Edit with AI's box takes (v3 Phase 3b): TailorIT's cap on a draft's `instruction`. */
 export const MAX_EDIT_INSTRUCTION = AUTOFILL_AI_LIMITS.draft.instruction;
 
+/** 2026-12-10 (the audit's S2-01): an engine submission rules' site name (submit/armed engineSite). */
+export const ENGINE_SITE = /^[a-z0-9-]{1,40}$/;
 /** Who pressed a Submit (v3 Phase 4): the person on the page itself (a trusted click on the adapter's Submit), the
  *  person through the panel's Submit application, or Submit mode Auto. */
 export const SUBMIT_PRESSERS = ['page', 'panel', 'auto'] as const;
@@ -552,7 +554,11 @@ const contentMessages = [
      *  resume from its own memory. */
     runId: Id.optional(),
     /** The run's resume upload verified on the form (its row): only then is the resume named to the tracker. */
-    resume: z.literal(true).optional() }),
+    resume: z.literal(true).optional(),
+    /** 2026-12-10 (the audit's S2-01): where the autofill engine owns the frame, the name its submission rules give the
+     *  site (engine/src/driver/navigation.ts submissionSiteNow): the tab's next document after the press is read by
+     *  those rules (background/engine-confirm.ts). A name alone; the engine's driver checks it names a rule. */
+    engineSite: z.string().regex(ENGINE_SITE).optional() }),
   /** v3 Phase 4: the platform's sign that the application was sent (its confirmation page, or its success message in
    *  the form's place), seen in this frame after a Submit was pressed. The worker records Applied in TailorIT only
    *  when this tab armed the same application within SUBMIT_ARM_MS. */
@@ -759,6 +765,11 @@ export const PageStateSchema = z.strictObject({
   site: z.literal(true).optional(),
   /** v3 Phase 3b: no form, but the tab's top frame shows a posting a platform's parser reads: the job card shows. */
   posting: z.literal(true).optional(),
+  /** 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD, D1-frameless-posting): `posting` with no frame of ours in the
+   *  tab, where the autofill engine fills (background/reports.ts: an address the engine supports, or a company's page
+   *  that frames a form it fills). The job card then reads the tab's top document, on the panel's ask alone
+   *  (background/job-cards.ts), and `formKey` names that document's address by a hash, never the address. */
+  frameless: z.literal(true).optional(),
   /** The v3 Phase 4 review: no form, but the tab's top frame shows the platform's page after submitting: the card POST
    *  /applied answered shows, without Autofill. */
   confirmation: z.literal(true).optional(),
@@ -891,6 +902,11 @@ export const WorkerToContentSchema = z.discriminatedUnion('type', [
    *  to the tab the email's link opened (background/runstate-store.ts adopt): this tab's paused run of it ends quietly,
    *  offering nothing, never resuming by itself, storing nothing. The worker's own script alone. */
   z.strictObject({ v, type: z.literal('run/carried'), applicationKey: ApplicationKey }),
+  /** 2026-12-10 (the audit's review, C-2): the worker took the engine's reading of another document of the tab as the
+   *  confirmation of the Submit this document armed for the application (background/engine-confirm.ts): its run is
+   *  done, as after its own submit/detected, and says nothing more of that Submit. The worker's alone, to the arming
+   *  frame and document. */
+  z.strictObject({ v, type: z.literal('submit/taken'), applicationKey: ApplicationKey }),
 ]);
 export type WorkerToContent = z.infer<typeof WorkerToContentSchema>;
 
@@ -909,6 +925,9 @@ export const FrameHelloAnswerSchema = z.strictObject({
   // ── snapshot build 2026-11-06 (core-x, items 7 and 14) ──
   /** A chain page the worker keyed (background/chain.ts): the application key it takes (a hash, never an address). */
   chained: z.strictObject({ applicationKey: z.string().regex(/^[a-z]+:[0-9a-f]{16}$/) }).optional(),
+  /** 2026-12-11: the top frame, naming TailorIT nothing, shows a company page's own posting, which the worker read off
+   *  its address (background/frames.ts ownPostingOfPage): its form-less frame relays the page's job card. */
+  named: z.literal(true).optional(),
 });
 export const RunBeginAnswerSchema = z.strictObject({
   runId: Id,
@@ -1195,6 +1214,7 @@ export const FRAME_ANSWER_SCHEMAS = {
   'edit/confirm': DialogShownAnswerSchema,
   'chain/leafFacts': DoneAnswerSchema, // jr6 SHELL-B
   'run/carried': DoneAnswerSchema, // 2026-12-10 (wave 2 F4)
+  'submit/taken': DoneAnswerSchema, // 2026-12-10 (the audit's review, C-2)
 } as const satisfies Record<WorkerToContent['type'], z.ZodType>;
 
 // ── The resume port ───────────────────────────────────────────────────────────────────────────────────────────────

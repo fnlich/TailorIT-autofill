@@ -13,8 +13,12 @@
  * - .../apply/autofillWithResume and .../apply/useMyLastApplication are the choice's two other ways (never pressed by
  *   the extension: Workday reads the resume on its own server, or copies the last application), read as the posting's
  *   application all the same, under its key: the person's own choice leads to the same form (the v3 Phase 6/7b review,
- *   C1); /userHome (which sends to /login), /details/... (a search page) and /login alone show no posting: none of them
- *   is read;
+ *   C1); /userHome (which sends to /login) and /login alone show no posting: neither is read;
+ * - 2026-12-10 (the audit's D2): /[<locale>/]<site>/details/<slug>_<reqId> (/[<locale>/]recruiting/<tenant>/<site>/
+ *   details/... on myworkdaysite.com), the job a search's list opens (TailorIT's Workday board reads it, the links of
+ *   Workday's search pages), is that posting, under its key: its application URL is the /job/ posting's. Read on the
+ *   page alone, never as a sign-in page's redirect (jr6 B6 below reads none there, as before), and nothing after the
+ *   slug (no capture shows where the view's Apply leads: docs/OWNER-QUESTIONS.md 399);
  * - jr6 B6 (APPLYPLAN E-Workday; snapshot1's verily "Sign In (1)", fixtures/workday/verily-sign-in-verify.html): the
  *   sign-in page Workday sends a person to from an application, /[<locale>/]<site>/login?redirect=<the application's
  *   path, encoded> (/[<locale>/]recruiting/<tenant>/<site>/login on myworkdaysite.com), is that application's page,
@@ -54,14 +58,15 @@ const HOST = /^(?:(?!(?:www|wd\d{1,3})\.)([a-z0-9-]+)\.(?:wd\d{1,3}\.)?myworkday
  *  - [1] a locale (en-US as the capture writes it, en-us, fr, zh-Hans-CN's first two parts: a language of two or three
  *    letters and a region or script of two to four, in any case), one only where a site follows it (a site named "ext"
  *    is no locale): on a tenant's own host before <site>/job/ or <site>/job, or (jr6 B6) before <site>/login ending the
- *    path, decided once (the lookahead holds it, so no reading without it is tried); on myworkdaysite.com before
- *    /recruiting/ (no tenant's own host has a locale there);
+ *    path, or (2026-12-10, D2) before <site>/details/, decided once (the lookahead holds it, so no reading without it
+ *    is tried); on myworkdaysite.com before /recruiting/ (no tenant's own host has a locale there);
  *  - [2] myworkdaysite.com's tenant (/recruiting/<tenant>), then [3] the site: letters, digits, '_' and '-';
  *  - then (jr6 B6) /login and nothing after it, the sign-in page (no [4]); or /job/<location>/[4]<slug>_<reqId>, the
  *    location any non-empty segment, and the page: nothing (or one more '/') or /apply is the posting, /apply/[5] one
  *    of the choice's three ways (applyManually, autofillWithResume, useMyLastApplication) the application; any other way
- *    of applying, or more after it, is no page of ours. */
-const PATH = /^(?:o\/(?=([a-zA-Z]{2,3}(?:-[a-zA-Z\d]{2,4})?\/(?=[^/]*\/(?:job(?:\/|$)|login$)))?)\1|s\/(?:[a-zA-Z]{2,3}(?:-[a-zA-Z\d]{2,4})?\/)?recruiting\/([\w-]+)\/)([\w-]+)\/(?:login|job\/[^/]+\/([^/]+)(?:\/apply(?:\/(applyManually|autofillWithResume|useMyLastApplication))?|\/?))$/;
+ *    of applying, or more after it, is no page of ours; or (2026-12-10, the audit's D2) /details/[6]<slug>_<reqId> and
+ *    nothing after it (or one more '/'), a search's view of the posting. */
+const PATH = /^(?:o\/(?=([a-zA-Z]{2,3}(?:-[a-zA-Z\d]{2,4})?\/(?=[^/]*\/(?:job(?:\/|$)|details\/|login$)))?)\1|s\/(?:[a-zA-Z]{2,3}(?:-[a-zA-Z\d]{2,4})?\/)?recruiting\/([\w-]+)\/)([\w-]+)\/(?:login|job\/[^/]+\/([^/]+)(?:\/apply(?:\/(applyManually|autofillWithResume|useMyLastApplication))?|\/?)|details\/([^/]+)\/?)$/;
 
 /** Whether an address is on a Workday candidate host, over https on the default port and without credentials: its
  *  href starts with https://<hostname>/ only then (a port, a user name or a password comes between the two). */
@@ -77,7 +82,8 @@ export function matchesUrl(url: URL): boolean {
 const NOT_OWN_PATH = /^(?!\/(?!\/))|[\p{Cc}\s\\]|\/(?:\.|%2e){1,2}(?:\/|$)/iu;
 
 /** The posting a candidate host's path shows and which page of it (PATH), or null when it shows none (a search, a
- *  sign-in page that names no application, a choice that is not ours). The key's application URL is
+ *  sign-in page that names no application, a choice that is not ours; 2026-12-10, D2: a search's view of a posting is
+ *  that posting). The key's application URL is
  *  https://<host>[/recruiting/<tenant>]/<site>/job/x/<slug>_<reqId>/apply/applyManually, the host, tenant and site in
  *  lower case and the slug percent-decoded and encoded again the one way (a ',' and its '%2C' are one). jr6 B6 (module
  *  header): a sign-in page whose query (`search`) holds one redirect that reads, on this host, as a posting or an
@@ -87,7 +93,11 @@ function postingOf(host: string, path: string, search?: URLSearchParams): Applic
   const tenant = HOST.exec(host)?.[1];
   const read = PATH.exec((tenant ? 'o' : 's') + path.replace(/\/$/, ''));
   if (read === null) return null;
-  const [, , named, site, posting, way] = read;
+  const [, , named, site, job, way, details] = read;
+  // 2026-12-10 (the audit's D2): a search's view of the posting is read on the page alone (module header): a sign-in
+  // page's redirect (read with no query) that names one names none, as before.
+  if (details !== undefined && !search) return null;
+  const posting = job ?? details;
   const start = `https://${host}${named ? `/recruiting/${named}` : ''}/${site}/job/`.toLowerCase();
   if (posting === undefined) {
     // jr6 B6: the one redirect's path (its query and fragment set aside), of this tenant and site when its application

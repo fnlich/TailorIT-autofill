@@ -226,6 +226,7 @@ function widgetFor(control: Element): WidgetDecl | null {
   const stored = kind === 'combobox' ? storedListOf(control) : null;
   return { kind, opener: control as HTMLElement, activation: [...GREENHOUSE_ACTIVATION], bridge: 'react-select',
     expanded: control, box, busy: BUSY_SIGNS, shownAnswer: answerOf(box, control),
+    ...(kind === 'multiselect' ? { chosenChips: chipsOf(box) } : {}),
     // s2 lists: a stored list, whose react-select draws its whole menu at once (rushdown-country-open: all 244 options).
     ...(stored === null ? {} : { storedList: stored, drawnWhole: true as const }),
     ...(__PROVENANCE__ && { snapshot: GREENHOUSE_WIDGET_SNAPSHOTS[0] }) };
@@ -252,6 +253,22 @@ function answerOf(box: Element, control: Element): (known: readonly string[]) =>
     if (phone) return phoneCountry(shown, text, known);
     return text === '' ? null : text;
   };
+}
+
+/**
+ * The answers a multi-select shows chosen, its chips' words (WidgetDecl.chosenChips). twitch.multi-open-after-two-chips:
+ * <div class="select__value-container select__value-container--is-multi select__value-container--has-value ..."><div
+ * class="select__multi-value ..."><div class="select__multi-value__label ...">Canada</div><div role="button"
+ * class="select__multi-value__remove ..." aria-label="Remove Canada">...; its open list then shows 195 of the 197
+ * countries, without Canada and Mexico. 2026-12-10 (the owner, on Pie Insurance's "How would you describe your gender
+ * identity? (mark all that apply)": "Only should select `Man`(no need `I don't wish to answer`)"): the autofill engine
+ * chose "Man", TailorIT's own fill (the owner's D9) then read the list without it, took the field as empty, and planned
+ * the profile's man among the options left: none, so "I don't wish to answer".
+ */
+function chipsOf(box: Element): () => string[] {
+  return () => Array.from(box.querySelectorAll('.select__multi-value__label'))
+    .map((chip) => visibleText(chip, { singleLine: true, cap: TEXT_CAP_LABEL }))
+    .filter((chip) => chip !== '');
 }
 
 /** A country's name as compared: accents, case, curly apostrophes and "&" folded. */

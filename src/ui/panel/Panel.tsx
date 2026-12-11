@@ -24,7 +24,10 @@
  *   - the job card (JobCard.tsx and job.ts: tile, company, industry, match pill, title, "2 days ago · Austin, TX", the
  *     Applied badge, "Not this job?"), read through the worker (panel/job) only while the tab shows a form or a posting
  *     of ours and the extension is connected; "+ Add this job in one click" (panel/addJob) where TailorIT does not have
- *     the job and can add it;
+ *     the job and can add it (2026-12-10, the audit's G-NO-ADD-UNREADABLE and D6: on every card that says TailorIT
+ *     does not have it, the worker adding what the page shows where TailorIT cannot add it by its link, and on a
+ *     posting the autofill engine fills with no frame of ours, PageState.frameless, whose card the worker reads in the
+ *     tab's top document); what came of it is the card's own line, and the card is read again;
  *   - the main button, big and teal: "Autofill" (panel/fill {dryRun: false}); "Sign up & Autofill" (panel/fill
  *     {dryRun: false, signIn: true}) while the tab's application frame shows an account wall (PageState.wall); and,
  *     while a run waits to go on (paused: a hand-off or a sign-in), the same "Autofill" sends panel/continue. A run

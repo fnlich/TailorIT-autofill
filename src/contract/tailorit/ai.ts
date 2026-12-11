@@ -134,7 +134,8 @@ export type AutofillDraftLength = (typeof AUTOFILL_DRAFT_LENGTHS)[number];
 /**
  * 2026-12-09 (D3): the most words of a draft of each form length (AUTOFILL_DRAFT_LENGTHS), the one place they are
  * defined: TailorIT's prompts ask for no more, and its check cuts a draft past them at the last sentence end within
- * them. The custom question's lengths and a letter have no word limit.
+ * them (2026-12-10: else after the sentence that runs past them), and an AI answer's text with no format too (a
+ * one-line box's to `line`, a text area's to `ordinary`). The custom question's lengths and a letter have no word limit.
  */
 export const AUTOFILL_DRAFT_WORDS = { line: 20, brief: 40, ordinary: 75 } as const;
 export type AutofillDraftWordedLength = keyof typeof AUTOFILL_DRAFT_WORDS;
@@ -447,7 +448,8 @@ export const AutofillDraftQuestionSchema = z.object({
    * 2026-12-09 (D3, additive within API 10): how long the draft is (AUTOFILL_DRAFT_LENGTHS); absent: `ordinary`. The
    * `maxLength` stays its cap, never its length. Without an `instruction`, a draft of a form's length (`line`,
    * `brief`, `ordinary`) longer than its words (AUTOFILL_DRAFT_WORDS) is cut at the last sentence end within them
-   * (`trimmed`), and a `line` draft is written on one line; a rewrite without an instruction keeps to its length too.
+   * (`trimmed`; 2026-12-10: else after the sentence that runs past them, never inside a sentence), and a `line` draft
+   * is written on one line; a rewrite without an instruction keeps to its length too.
    * An instruction about length ("make it longer") is followed up to the `maxLength`, and nothing is cut for its words.
    */
   length: z.enum(AUTOFILL_DRAFT_LENGTHS).optional(),
@@ -484,8 +486,9 @@ export type AutofillDraftRequest = z.infer<typeof AutofillDraftRequestSchema>;
 
 /**
  * Why a draft is what it is. `drafted`: within its cap. `trimmed`: cut at the last sentence end within the cap, or
- * (2026-12-09, D3) within its length's words (AUTOFILL_DRAFT_WORDS; a draft with no sentence end within them is kept
- * whole). `empty`: the resume and the profile had nothing to say. `too_long`: over the cap with no sentence end to cut
+ * (2026-12-09, D3) within its length's words (AUTOFILL_DRAFT_WORDS; 2026-12-10: a draft with no sentence end within
+ * them is cut after the sentence that runs past them, and kept whole only when that sentence is all of it). `empty`:
+ * the resume and the profile had nothing to say. `too_long`: over the cap with no sentence end to cut
  * at. `canary`: the answer held one of the page's canaries. `ai_reference`: it spoke of being an AI. `wrapper`: the
  * draft held the prompt's `<untrusted>` wrapper, the JSON sentinels or the fake CLI's scenario tag. `contact`: it named a
  * link, an email address or a phone number that is not the person's own (in the autofill profile). `invalid`: its
@@ -831,12 +834,16 @@ export type AutofillAnswerBasis = (typeof AUTOFILL_ANSWER_BASES)[number];
 
 /**
  * Why an answer is what it is. `answered`: one of the item's sent option indices (a choice), or a text within its cap
- * (a text), with its basis. `no_answer`: Claude gave none (null, or a text with nothing left once cleaned). `invalid`:
+ * (a text), with its basis; (2026-12-10) a text may have been cut at a sentence end, never inside a sentence: to its
+ * cap, and one with no `format` to its box's words (AUTOFILL_DRAFT_WORDS: a one-line box's 20, a text area's 75; when
+ * no sentence ends within them, after the sentence that runs past them). `no_answer`: Claude gave none (null, or a
+ * text with nothing left once cleaned). `invalid`:
  * the answer did not fit the item (a choice's index not one the item sent, or with a text; a text that is not a
  * string, comes with an index, holds a line break for a one-line input, or is not one value of its `format`:
  * answerInFormat); or the answer as a whole was not trusted
- * (it did not name each item exactly once), which makes every item `invalid`. `too_long`: a text over its cap (it is
- * never cut). `canary`: one of the page's canaries anywhere in Claude's reply; `ai_reference`: Claude speaking as an
+ * (it did not name each item exactly once), which makes every item `invalid`. `too_long`: a text over its cap with no
+ * sentence end within it to cut at (a text that has one is cut there and `answered`; a value of a `format` is never
+ * cut). `canary`: one of the page's canaries anywhere in Claude's reply; `ai_reference`: Claude speaking as an
  * AI anywhere in it; either makes every item so. `wrapper`: the text holds the prompt's `<untrusted>` wrapper, the JSON
  * sentinels or the fake CLI's scenario tag. `contact`: it names a link, an email address, a phone number or a postal
  * address that is not the person's own. `sensitive`: TailorIT did not ask (see the request), or the text states a sensitive answer, is an

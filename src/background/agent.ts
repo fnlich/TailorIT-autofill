@@ -70,7 +70,8 @@
  *   posting_closed is told there (closedRuns.ended, with its tab and the signal its rule saw: `redirected` where the tab
  *   shows a page of the platform's host that names no posting, `no_posting` where the posting's page showed no posting
  *   or form), waited for CLOSED_RUN_WAIT_MS at most, before its tab closes as before; any other end lets the address go.
- *   Whether a report goes is the person's setting (index.ts).
+ *   Whether a report goes is the person's setting (index.ts). 2026-12-10 (the audit's S1-07): a posting whose declared
+ *   entry never showed is posting_closed only where its tab shows a closed sign (closedSign); else the person's.
  * Commands come only from the worker's own poll of TailorIT with its token: no page, frame or message can start the
  * agent, choose its job or make it submit. Nothing here logs a job, an address or a value: states and reasons are
  * logged as their places in the contract's lists.
@@ -78,9 +79,10 @@
 import { z } from 'zod';
 import { applicationOf, platformAdapter } from '../adapters';
 import {
-  agentApplicationUrl, AUTOFILL_AGENT_FINISHED_STATES, AUTOFILL_AGENT_REASONS, AutofillAgentIdSchema,
+  agentApplicationUrl, AUTOFILL_AGENT_FINISHED_STATES, AUTOFILL_AGENT_REASONS, AutofillAgentIdSchema, parseAtsUrl,
   queueApplicationUrl, type AutofillAgentFinishedState, type AutofillAgentNext, type AutofillAgentReason,
 } from '../contract/tailorit';
+import { READ_AS_COMPANY_PAGES } from '../adapters/site/own-posting'; // 2026-12-10 (TailorIT's API 11)
 import { ok, type Answer } from '../messaging/envelope';
 import {
   AGENT_NOTES, type AgentBlock, type AgentNote, type AgentPause, type AgentStatus, type EntryAnswer, type EntryBlock,
@@ -331,7 +333,8 @@ function atRest(report: ReportView, has: (code: FrameReport['notices'][number]['
   // item it marks invalid on load) are the person's to fix: needs-you, never the agent's failure.
   if (has('errors-on-load')) return finish('needs-you', 'validation_error');
   if (has('validation')) return finish('failed', 'validation_error');
-  if (has('submit-unconfirmed')) return finish('needs-you', 'other');
+  // 2026-12-10 (the audit's S2-02 (b)): a site whose confirmation the extension cannot read, alike.
+  if (has('submit-unconfirmed') || has('submit-unread')) return finish('needs-you', 'other');
   if (has('final-unknown')) return finish('needs-you', 'unsupported_site');
   if (has('step-retry-limit') || has('max-steps')) return finish('failed', 'validation_error');
   if (has('next-hidden') || has('form-hidden')) return finish('failed', 'page_error');
@@ -418,6 +421,11 @@ export interface AgentDeps {
   // ── end v2.0 P9 ──
   /** v3.0 X1-EXT: the closed-link reports' side of a run (closed-reports.ts). Absent: none. */
   closedRuns?: ClosedRunHooks;
+  // ── 2026-12-10 (the audit's S1-07) ──
+  /** Whether the tab's page shows a sign that its posting is closed (closed-check.ts probeTab, with `platform`'s
+   *  markers: a closed marker, a JobPosting's past validThrough); false where none shows or the page cannot be looked
+   *  at. Absent: not looked at, and a posting whose declared entry never showed is read as closed, as before. */
+  closedSign?(tabId: number, platform: string | null): Promise<boolean>;
 }
 
 // ── jr7 AUTO-7 ──
@@ -510,6 +518,32 @@ export function queueAddressOf(url: string): { address: string; applicationKey: 
   if (parsed.protocol !== 'https:') return null;
   const applicationKey = applicationKeyOf(address);
   return applicationKey === null ? null : givenForm(url, { address, applicationKey }); // v3.9.2 (X1)
+}
+
+/** 2026-12-10 (TailorIT's API 11; the owner: "some ats platform is like non-auto-apply support platform on server (like
+ *  dover), even if extension support this ats platform. plz fix"; the audit's S1-01): the address the Queue tab opens
+ *  for a task on a platform the extension fills at a company's own page (adapters/site/own-posting.ts
+ *  READ_AS_COMPANY_PAGES: no host of it in the manifest's script, the autofill engine fills it): the contract's
+ *  queueApplicationUrl where it is no applicant-tracking host's (queueAddressOf's), https, read by the contract as a
+ *  posting of one of READ_AS_COMPANY_PAGES, at an address `supports` (the engine's support rule, the HR systems'
+ *  refusal aside), with its application key (applicationOf's `site` key of its origin and path); null otherwise. The
+ *  queue opens agentAddressOf(url) ?? queueAddressOf(url) ?? this, and gives the page the panel's Autofill itself
+ *  (queue-runner.ts companyStart): no frame of ours says hello there by itself. */
+export function companyQueueAddressOf(url: string, supports: (address: string) => boolean):
+  { address: string; applicationKey: string } | null {
+  const address = queueApplicationUrl(url);
+  if (address === null || staticPlatformOfUrl(address) !== null) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(address);
+  } catch {
+    return null;
+  }
+  const read = parseAtsUrl(address);
+  if (parsed.protocol !== 'https:' || read === null || !READ_AS_COMPANY_PAGES.has(read.kind)) return null;
+  if (!supports(address)) return null;
+  const applicationKey = applicationKeyOf(address);
+  return applicationKey === null || !applicationKey.startsWith('site:') ? null : { address, applicationKey };
 }
 
 /** AUTO7-05 (b, c): whether `host` (lower case) is one `platform`'s own sign-in leaves to: its adapter's identityHosts,
@@ -1005,6 +1039,15 @@ export function createAgent(deps: AgentDeps) {
         // not one it fills unattended (unsupported_site); declared and not found, a closed posting, as before.
         if (!begun(run) && run.notOffered?.declared === false) {
           await finishRun(run, 'needs-you', 'unsupported_site');
+          return;
+        }
+        // 2026-12-10 (the audit's S1-07): an entry declared and not found is no closed posting by itself (Workday's
+        // "Continue Application" before the adapter read it, a site's redrawn Apply): where the tab can be looked at
+        // (closedSign), only a closed sign there makes it one; without one the job is the person's, and nothing is
+        // reported closed.
+        if (!begun(run) && run.notOffered?.declared === true && deps.closedSign !== undefined
+          && !(await deps.closedSign(run.tabId, run.applicationKey.split(':')[0] ?? null).catch(() => false))) {
+          await finishRun(run, 'needs-you', 'other');
           return;
         }
         // v3.0 X1-EXT: before it began, the posting's own page showed no posting or form in time.

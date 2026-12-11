@@ -258,6 +258,30 @@ describe("Greenhouse's react-selects, as the adapter declares them", () => {
     expectOurEventsOnly(page.events);
   });
 
+  // 2026-12-10 (the owner, on Pie Insurance's "How would you describe your gender identity? (mark all that apply)": "Only
+  // should select `Man`(no need `I don't wish to answer`)"): the autofill engine chose "Man" before TailorIT's own fill
+  // ever read the list; that fill (the owner's D9) then read it without "Man" (a chosen option leaves the list), took the
+  // field as empty, and planned the profile's man among the options left: none, so "I don't wish to answer" was added.
+  it('reads a chip chosen before the run read the list as chosen, and keeps it among the options its list leaves it out of', async () => {
+    const page = await open();
+    await readWidget(page.target(SKILLS), page.ctx());
+    const chosen = page.target(SKILLS);
+    expect(await fillWidget(chosen, { kind: 'options', indices: [optionOf(chosen, 'TypeScript').index],
+      cleanLabels: ['TypeScript'] }, page.ctx())).toMatchObject({ wrote: true, verification: 'verified' });
+    // Another filler chose it: the run never read the list with it.
+    page.readings.clear();
+    expect(page.target(SKILLS).field.current).toEqual({ kind: 'selected', labels: ['TypeScript'] });
+    await readWidget(page.target(SKILLS), page.ctx());
+    const after = page.target(SKILLS);
+    const labels = after.field.options === 'lazy' ? [] : after.field.options.map((option) => option.label);
+    expect(labels).toContain('TypeScript');
+    expect(labels.filter((label) => label === 'TypeScript')).toHaveLength(1);
+    expect(after.field.current).toEqual({ kind: 'selected', labels: ['TypeScript'] });
+    expect(widgetHolds(after, { kind: 'options', indices: [optionOf(after, 'TypeScript').index],
+      cleanLabels: ['TypeScript'] })).toBe(true);
+    expect(page.log.values[SKILLS]).toEqual(['900400']);
+  });
+
   it("waits through Degree's \"Loading...\" past the empty-list wait, and would give up without the adapter's busy signs", async () => {
     const page = await open({ degreeMs: 1600 });
     expect(await readWidget(page.target('degree--0'), page.ctx())).toMatchObject({ status: 'read',

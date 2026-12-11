@@ -29,14 +29,21 @@
  * yet (sign-up.ts waiting: the frame that pressed may be gone with its document); and why its last press went nowhere
  * Autofill follows (refusal 'elsewhere', beside entryRefused) once that grant ended on another origin. Neither on a
  * page with a form.
+ *
+ * 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD, D1-frameless-posting): a posting the autofill engine fills with no
+ * frame of ours in the tab (an address the engine supports, or a company's page that frames a form it fills) says so
+ * (PageState.frameless), with a key that follows the tab's address (framelessPage), so the job card reads the tab's top
+ * document there (job-cards.ts).
  */
 import { ok, refuse, type Answer } from '../messaging/envelope';
 import { type ContentMessage, type PageState } from '../messaging/schemas';
 import { PanelPortMessageSchema, type PANEL_CHANGES } from '../messaging/page-schemas';
 import type { PortLike, StorageArea, WorkerPlatform } from '../platform/types';
+import { sha256Hex } from '../core/text/sha256'; // 2026-12-10 (the audit's D6)
 import { log } from '../shared/log';
 import { FrameReportSchema, type FrameReport } from '../shared/report';
 import { framesOfTab, pageOfTab } from './frames';
+import { engineMayEnter } from './engine/bridge';
 import { createKeyedQueue, type createRateLimit } from './locks';
 import type { FrameRef, RunRegistry } from './runs';
 import type { SettingsStore } from './settings';
@@ -118,8 +125,22 @@ export interface ReportsDeps {
    *  of), or null. Absent: none. */
   aiNoticeOf?(tabId: number, runIds: readonly string[]): string | null;
   /** The autofill engine: the reference's own support rule, read off a tab's address (engine/src/entries/background.ts
-   *  engineSupportsAddress), and whether the engine fills now. Absent: no engine. */
-  engineSite?: { supports(url: string): boolean; allowed(): Promise<boolean> };
+   *  engineSupportsAddress), and whether the engine fills now. Absent: no engine. 2026-12-10 (the audit's S6-03): and
+   *  its frame rule, read off an address an iframe of a company's page names (engineSupportsFrameAddress), with those
+   *  addresses as the page's top frame reads them (platform scripting.frameSources). */
+  engineSite?: { supports(url: string): boolean; allowed(): Promise<boolean>; framesSupport?(url: string): boolean;
+    frameSources?(tabId: number): Promise<string[]> };
+}
+
+/** 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD, D1-frameless-posting): the page state of a posting the autofill
+ *  engine fills with no frame of ours in the tab: `frameless`, so the job card reads the tab's top document
+ *  (job-cards.ts), and a `formKey` that names the tab's address by the first 8 hex digits of its SHA-256, as frames.ts
+ *  names a frame's TailorIT address (never the address), so the side panel reads the card again, and drops what it
+ *  showed for the last page (an Add's outcome), when the tab shows another page or a single-page application another
+ *  address. Before, such a page's key was null whatever it showed, and it had no card. */
+export function framelessPage(page: PageState, address: string | null): PageState {
+  return { ...page, support: 'no-form', posting: true, frameless: true,
+    formKey: address === null ? null : `top~${sha256Hex(address).slice(0, 8)}` };
 }
 
 /** The reports over storage.session, with no panel watching yet. */
@@ -164,18 +185,46 @@ export function createReports(deps: ReportsDeps): Reports {
     // its checkSupportDomain read it) is one Autofill works on before any frame of ours is there, as the reference
     // offered it on every such page: a posting whose filler presses the site's own Apply first (Zoho Recruit's "I'm
     // interested"), or a form the sentinel has not recognised yet. The panel's Autofill hands it to the engine (panel.ts).
+    // 2026-12-10 (the audit's D6): no frame of ours is there (framelessPage).
     const engine = deps.engineSite;
+    const shown: { url: string | null } = { url: null };
     if (engine !== undefined && deps.tabs.addressPasses !== undefined && await engine.allowed().catch(() => false)
-      && await deps.tabs.addressPasses(tabId, (url) => engine.supports(url)).catch(() => false)) {
-      return { ...page, support: 'no-form', posting: true };
+      && await deps.tabs.addressPasses(tabId, (url) => {
+        shown.url = url;
+        return engine.supports(url);
+      }).catch(() => false)) {
+      return framelessPage(page, shown.url);
     }
     // v3 Phase 8 (the review's B10): while the company career sites act, a company's own https page no frame of ours
     // is on (one opened before they were turned on, or one the sentinel has not recognised) offers a reload.
     if (deps.sitesActive !== undefined && deps.tabs.companySite !== undefined
       && await deps.sitesActive().catch(() => false) && await deps.tabs.companySite(tabId).catch(() => false)) {
+      // 2026-12-10 (the audit's S6-03): one that frames a form the engine fills inside another page (a Comeet, Zoho
+      // Recruit, JobScore, BrassRing, GoHire or Intuit quiz iframe) offers Autofill, as the reference did; the panel's
+      // Autofill hands it to the engine, which enters that frame (panel.ts, bridge.ts claim). 2026-12-10 (the audit's
+      // D1-frameless-posting): no frame of ours is there either (framelessPage).
+      if (await engineFramesFill(tabId, shown)) return framelessPage(page, shown.url);
       return { ...page, reload: true, site: true };
     }
     return page;
+  }
+
+  /** 2026-12-10 (the audit's S6-03): whether a company page's top document names an iframe the engine fills: one at
+   *  an address the engine may enter (bridge.ts engineMayEnter: no CAPTCHA vendor's, no LinkedIn's, no employee HR
+   *  system's) that passes the reference's frame rule (engineSite.framesSupport), on a top page the engine may enter
+   *  too, while the engine fills. The addresses are read in the top frame alone (frameSources) and kept nowhere.
+   *  2026-12-10 (the audit's D6): the tab's address as it was read goes in `shown`, for framelessPage's hash alone. */
+  async function engineFramesFill(tabId: number, shown?: { url: string | null }): Promise<boolean> {
+    const engine = deps.engineSite;
+    const { framesSupport, frameSources } = engine ?? {};
+    if (engine === undefined || framesSupport === undefined || frameSources === undefined
+      || deps.tabs.addressPasses === undefined || !await engine.allowed().catch(() => false)
+      || !await deps.tabs.addressPasses(tabId, (url) => {
+        if (shown !== undefined) shown.url = url;
+        return engineMayEnter(url);
+      }).catch(() => false)) return false;
+    const sources = await frameSources(tabId).catch(() => [] as string[]);
+    return sources.some((source) => engineMayEnter(source) && framesSupport(source));
   }
 
   /** A side panel shows `tabId` now (or nothing): the tab it left and the tab it shows hear of it when that changes

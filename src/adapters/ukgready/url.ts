@@ -25,26 +25,35 @@
  * Only https on the default port, with no credentials, on secure<n>.saashr.com (shared/hosts.ts names the same host);
  * the host is written in lower case. No snapshot shows the page after submitting at its own address (the success
  * screen is drawn in place at the session's), so no address reads as 'confirmation'.
+ * 2026-12-10 (the audit's G-UKGR-ENTERTIME): and on UKG Ready's other host family, secure<n>.entertimeonline.com, the
+ * same pages of the same app (TailorIT's UKG Ready board and posting pattern read it), whose company part is a code
+ * (letters, digits, '_' and '-', kept in its own case: AcmeCo21401) where saashr.com's is a number.
  */
 import type { ApplicationUrl } from '../application-key';
 
-/** UKG Ready's candidate hosts, as src/shared/hosts.ts HOST_PLATFORMS reads them (only secure7 is captured). */
-const HOST = /^secure\d{0,2}\.saashr\.com$/;
-/** The careers page's path, the company's number in it (jr7-saashr-*: /ta/<7 digits>.careers). */
-const PATH = /^\/ta\/(\d{3,10})\.careers$/;
+/** UKG Ready's candidate hosts, as src/shared/hosts.ts HOST_PLATFORMS reads them (only secure7 is captured), and
+ *  (2026-12-10, G-UKGR-ENTERTIME) their family: [1] saashr or entertimeonline. */
+const HOST = /^secure\d{0,2}\.(saashr|entertimeonline)\.com$/;
+/** The careers page's path of each host family, the company's part in it: on saashr.com its number (jr7-saashr-*:
+ *  /ta/<7 digits>.careers); 2026-12-10 (G-UKGR-ENTERTIME) on entertimeonline.com its code, as shared/hosts.ts reads
+ *  it. */
+const PATH: Readonly<Record<string, RegExp>> = { saashr: /^\/ta\/(\d{3,10})\.careers$/,
+  entertimeonline: /^\/ta\/([A-Za-z0-9_-]{1,60})\.careers$/ };
 /** A posting's ShowJob: digits only (jr7-saashr-posting: 9). */
 const JOB = /^\d{1,15}$/;
 
-/** Whether an address is on UKG Ready's candidate host, over https on the default port and without credentials. */
-function plainHost(url: URL): boolean {
+/** The family of UKG Ready's candidate host an address is on, over https on the default port and without credentials
+ *  (2026-12-10, G-UKGR-ENTERTIME: saashr or entertimeonline), else null. */
+function plainHost(url: URL): string | null {
   return url.protocol === 'https:' && url.port === '' && url.username === '' && url.password === ''
-    && HOST.test(url.hostname.toLowerCase());
+    ? HOST.exec(url.hostname.toLowerCase())?.[1] ?? null : null;
 }
 
 /** The posting or the applicant session an address shows (module header), or null on every other page. */
 export function parseUkgReadyUrl(url: URL): ApplicationUrl | null {
-  if (!plainHost(url)) return null;
-  const company = PATH.exec(url.pathname)?.[1];
+  const family = plainHost(url);
+  if (family === null) return null;
+  const company = PATH[family]?.exec(url.pathname)?.[1];
   if (company === undefined) return null;
   const careers = `https://${url.hostname.toLowerCase()}/ta/${company}.careers`;
   const jobs = url.searchParams.getAll('ShowJob');

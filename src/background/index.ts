@@ -16,8 +16,9 @@ import { type ContentMessage } from '../messaging/schemas';
 import { ExternalMessageSchema } from '../messaging/page-schemas';
 import { createWorkerPlatform } from '../platform/chrome';
 import type { PortLike, WorkerPlatform } from '../platform/types';
+import { engineHrRefused } from '../shared/hosts'; // 2026-12-10 (S6-02)
 import { log } from '../shared/log';
-import { AGENT_ALARM, createAgent, identityHostOf, type Agent } from './agent';
+import { AGENT_ALARM, companyQueueAddressOf, createAgent, identityHostOf, type Agent } from './agent';
 import { createQueueRunner, QUEUE_ALARM, type QueueRunner } from './queue-runner'; // v1.5 QX
 import { closeTabOnSubmit, setCloseTabOnSubmit } from './close-tab'; // v2.0 P9
 // v3.0 X1-EXT (autofill API 9): the closed check, its reports and their setting.
@@ -37,11 +38,13 @@ import { createAnswerHandlers } from './row-actions';
 import type { CoreFunctions } from './core';
 import {
   agentFramesOf, cardFrameOf, chainOf, checkedTailoritAddress, claimFrameOf, createFrameSweep, forgetFrames, forgetTab as forgetTabFrames,
-  frameEntry, framesOfTab, frameTarget, navOf, registerFrame, setWall, wallFrameOf, type FrameChain, type FrameEntry,
+  frameEntry, framesOfTab, frameTarget, navOf, ownPostingOfPage, registerFrame, setWall, wallFrameOf, type FrameChain,
+  type FrameEntry,
 } from './frames';
 import { createChains } from './chain';
 import { chainPageOf } from '../adapters/chain'; // jr7 CHAIN-7 (PC7-03)
-import { createJobCards, JOB_RELAY_LIMIT, lookupAddressOf, LOOKUP_ON_LOAD_LIMIT, type JobCards } from './job-cards';
+import { createJobCards, JOB_RELAY_LIMIT, lookupAddressOf, LOOKUP_ON_LOAD_LIMIT, privateTabProbe, type JobCards,
+} from './job-cards';
 import { createLauncherStore, LAUNCHER_LIMIT } from './launcher';
 import { createLearnedListStore, LEARNED_LISTS_LIMIT } from './learned-lists';
 import { storedListsOf } from './stored-lists';
@@ -54,7 +57,7 @@ import { createProfileCache, type ProfileCache } from './profile-cache';
 import { createProfileEditor, PROFILE_EDIT_LIMIT } from './profile-editor';
 import { createTemplatePictures } from './template-pictures'; // 2026-12-06
 import { createSiteRequests, SITE_REQUEST_LIMIT } from './site-requests';
-import { createPageJobs, PAGE_JOB_LIMIT } from './page-jobs'; // 2026-12-06
+import { createDocumentAdd, createPageJobs, PAGE_JOB_LIMIT } from './page-jobs'; // 2026-12-06; 2026-12-10
 import {
   confirmationAfterOf, CONFIRMATION_PAGE_MS, createSubmissions, SUBMIT_ARM_MS, SUBMIT_ARM_PREFIX, SUBMIT_MESSAGE_LIMIT,
   type Submissions,
@@ -91,10 +94,14 @@ import { systemTimers, type Timers } from './timers';
 import { bundledVocab } from './vocab';
 import { createWake } from './wake';
 import { createFrameShown, FRAME_SHOWN_LIMIT } from './frame-shown';
-import { createEngineService, engineNoAi, enginePayWithheld, type EngineService } from './engine/service';
+import {
+  createEngineService, engineApplicationKey, engineMayGoOn, engineNoAi, enginePayWithheld, type EngineService,
+} from './engine/service';
 import { pageSearchOf, type FrameScripting } from './engine/page-search';
 import type { EngineHandlerDeps } from './engine/handlers';
 import { ENGINE_PORT } from './engine/wire';
+import { engineMayEnter } from './engine/bridge'; // 2026-12-10 (the audit's S2-01)
+import { createEngineConfirm, engineTaken } from './engine-confirm'; // 2026-12-10 (the audit's S2-01; its review, C-2)
 import { createCaptureWorkerPlatform, createClosedScripting } from '../platform/chrome';
 import type { CaptureWorkerPlatform } from '../platform/types';
 import { registerCaptureHotkeys } from './capture';
@@ -135,6 +142,10 @@ export interface WorkerOptions {
   /** The reference's own support rule, read off an address (engine/dist/background.js engineSupportsAddress), which
    *  the background entrypoint hands in: a tab no frame of ours is on yet is one Autofill works on where it passes. */
   engineSupports?: (url: string) => boolean;
+  /** 2026-12-10 (the audit's S6-03): the reference's frame rule, read off an address an iframe names
+   *  (engine/dist/background.js engineSupportsFrameAddress), which the background entrypoint hands in: a company's page
+   *  no frame of ours is on that frames such a form is one Autofill works on (reports.ts pageRead). */
+  engineSupportsFrame?: (url: string) => boolean;
 }
 
 /** A country's English name from its ISO 3166-1 alpha-2 code: the vocabulary's, else the browser's own (Intl). */
@@ -302,10 +313,15 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     entryOf: (tabId) => ({ waiting: signUps.waiting(tabId), elsewhere: signUps.elsewhere(tabId) }),
     // v2.0 fix wave (REQ-1): the words of TailorIT's AI's refusal the tab's shown run met.
     aiNoticeOf: (tabId, runIds) => aiNotices.of(tabId, runIds),
-    // The autofill engine: a page the reference supported by its address (reports.ts pageRead).
+    // The autofill engine: a page the reference supported by its address (reports.ts pageRead). 2026-12-10 (S6-02):
+    // never an employee HR system's page (shared/hosts.ts engineHrRefused), where the engine is never injected either.
     ...(options.engineSupports !== undefined && (options.engine ?? options.engineReference !== undefined)
-      ? { engineSite: { supports: options.engineSupports,
-        allowed: async () => !__E2E__ || (await session.get(E2E_ENGINE_KEY).catch(() => undefined)) === true } }
+      ? { engineSite: { supports: (url: string) => options.engineSupports!(url) && !engineHrRefused(url),
+        allowed: async () => !__E2E__ || (await session.get(E2E_ENGINE_KEY).catch(() => undefined)) === true,
+        // 2026-12-10 (the audit's S6-03): a company page's iframes, read in its top frame alone (reports.ts).
+        ...(options.engineSupportsFrame === undefined || platform.scripting.frameSources === undefined ? {}
+          : { framesSupport: options.engineSupportsFrame,
+            frameSources: (tabId: number) => platform.scripting.frameSources!(tabId) }) } }
       : {}) });
   // The launcher's place and hiding per site (v3 Phase 3): storage.local, a hash of the host only.
   const launchers = createLauncherStore(local);
@@ -354,6 +370,9 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
         : signalOf(finding)), via: closed.via, seenAt: isoOf(now()) });
     },
   };
+  // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE): the job card's add from a page, at most PAGE_JOB_LIMIT a minute per
+  // tab; the review of 2026-12-11 (A-6): its count goes with the tab (forgetClosedTab).
+  const documentAddLimit = createRateLimit(PAGE_JOB_LIMIT.count, PAGE_JOB_LIMIT.windowMs, now);
   const jobs = createJobCards({ session, tabs: platform.tabs, server, connected: () => auth.connected(),
     onLoadLimit: createRateLimit(LOOKUP_ON_LOAD_LIMIT.count, LOOKUP_ON_LOAD_LIMIT.windowMs, now),
     generation: () => keeper.generation, now, limit: relayLimit, prefetchForm: (jobId) => knownForms.prefetch(jobId),
@@ -366,7 +385,26 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
       const reportable = !at.privateTab && reported === null && (await auth.disclosed());
       return { ...(seen === null ? {} : { closedSeen: true as const }), ...(reported === null ? {} : { reported }),
         ...(reportable ? { reportable: true as const } : {}) };
-    } });
+    },
+    // 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD): a posting the engine fills with no frame of ours (the page
+    // state's `frameless`, reports.ts): its card and Add read the tab's top document, on the panel's ask alone, at an
+    // address the engine supports (never an employee HR system's page), never in a private tab (job-cards.ts).
+    ...(options.engineSupports !== undefined && (options.engine ?? options.engineReference !== undefined)
+      ? { frameless: { page: async (tabId: number) => (await reports.page(tabId)).frameless === true,
+        shown: async (tabId: number, test: (url: string) => boolean) =>
+          (await platform.tabs.addressPasses?.(tabId, test)) === true,
+        supports: (url: string) => options.engineSupports!(url) && !engineHrRefused(url),
+        topDocument: (tabId: number) => platform.scripting.topDocument(tabId),
+        privateTab: async (tabId: number, documentId: string) => (await createClosedScripting<[]>()
+          .run(tabId, { frameId: 0, documentId }, privateTabProbe, []).catch(() => undefined)) !== false,
+        // The review of 2026-12-11: Chrome's own flag for the tab first, before anything runs in its page.
+        ...(platform.tabs.incognito === undefined ? {}
+          : { tabPrivate: (tabId: number) => platform.tabs.incognito!(tabId) }),
+        appOf: (url: string) => engineApplicationKey(url) } }
+      : {}),
+    // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE): Add on a card whose page TailorIT cannot add by its link, from what
+    // the card's own document shows (page-jobs.ts), at most PAGE_JOB_LIMIT a minute per tab.
+    fromPage: createDocumentAdd({ server, scripting: createClosedScripting(), limit: documentAddLimit }) });
   jobCards = jobs;
   // v3.9.1 (TailorIT's v391 AUTO; auto-add.ts): a job posting the person opens that TailorIT reads from its platform
   // is sent to TailorIT by itself, the setting, the connection's scope and the disclosure deciding.
@@ -540,10 +578,12 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     // v5 p1-panel (S6): the account's address, for the profile check worked out here.
     accountEmail: async () => (await auth.status()).account?.email ?? null,
     limit: createRateLimit(PROFILE_EDIT_LIMIT.count, PROFILE_EDIT_LIMIT.windowMs, now) });
-  // 2026-12-06: "Add this job" on a page Autofill does not work on: what the page shows, read on the person's click.
+  // 2026-12-06: "Add this job" on a page Autofill does not work on: what the page shows, read on the person's click;
+  // the review of 2026-12-11 (A-6): its count per tab goes with the tab (forgetClosedTab).
+  const pageJobLimit = createRateLimit(PAGE_JOB_LIMIT.count, PAGE_JOB_LIMIT.windowMs, now);
   const pageJobs = createPageJobs({ server, scripting: createClosedScripting(),
     topDocument: (tabId) => platform.scripting.topDocument(tabId), connected: () => auth.connected(),
-    limit: createRateLimit(PAGE_JOB_LIMIT.count, PAGE_JOB_LIMIT.windowMs, now) });
+    limit: pageJobLimit });
   const siteRequests = createSiteRequests({ server, tabs: platform.tabs, connected: () => auth.connected(),
     limit: createRateLimit(SITE_REQUEST_LIMIT.count, SITE_REQUEST_LIMIT.windowMs, now) });
   // v3 Phase 4: a Submit pressed, its confirmation, and the tracker told.
@@ -571,7 +611,10 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     frameOf: (tabId, frameId) => frameEntry(session, tabId, frameId),
     claimFrame: async (tabId) => claimFrameOf(await framesOfTab(session, tabId)),
     // jr7 AUTO-7 (AUTO7-06): the platform's own reading of its page after submitting, on the armed page's origin alone.
-    confirmationAfter: (platform, armed, here) => confirmationAfterOf(platform, armed, here) });
+    confirmationAfter: (platform, armed, here) => confirmationAfterOf(platform, armed, here),
+    // 2026-12-10 (the audit's review, C-1): the documents the tab shows as an engine arm is pressed (its baseline).
+    documentsOf: async (tabId) => (platform.scripting.frames === undefined ? []
+      : (await platform.scripting.frames(tabId)).map(({ frameId, documentId }) => ({ frameId, documentId }))) });
   submissions = submitted;
   /** The resume a fill of the tab would attach, for the side panel's preview (v3 Phase 3b): the person's choice, else
    *  the card's; read from the account's list, for its file kind and name. None while the tab applies without one. */
@@ -692,8 +735,14 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     identityHost: (on, host) => identityHostOf(on, host),
     // v2.0 P9 (A20): "Close the application tab when it's submitted".
     closeTab: () => closeTabOnSubmit(local),
+    // 2026-12-10 (the audit's S1-07): a posting whose declared entry did not show is closed only by a sign in its tab.
+    closedSign: async (tabId, on) => (await closedChecks.probeTab(tabId, on)) !== null,
     closedRuns }); // v3.0 X1-EXT
   agentRef = agent;
+  /** 2026-12-10 (TailorIT's API 11): a page the autofill engine fills by its address: the reference's support rule,
+   *  never an employee HR system's page, and one the engine may enter (bridge.ts engineMayEnter). */
+  const engineFillsPage = (url: string) => options.engineSupports !== undefined && options.engineSupports(url)
+    && !engineHrRefused(url) && engineMayEnter(url);
   // v1.5 QX: the sequential auto-apply (queue-runner.ts). Its alarm's listener is registered below, with the others.
   const queueRunner = createQueueRunner({ server, session, tabs: platform.queueTabs, alarms: platform.alarms, timers,
     // v2.0 fix wave (BEH-4): the run's open jobs outlive the browser session in storage.local, under its nonce.
@@ -719,6 +768,16 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     identityHost: (on, host) => identityHostOf(on, host),
     // v2.0 P9 (A20): "Close the application tab when it's submitted".
     closeTab: () => closeTabOnSubmit(local),
+    // 2026-12-10 (TailorIT's API 11, the audit's S1-01): a company's own page the autofill engine fills: opened at the
+    // contract's address, its fill started by the queue (agent.ts companyQueueAddressOf, queue-runner.ts companyStart).
+    ...(options.engineSupports !== undefined && (options.engine ?? options.engineReference !== undefined)
+      ? { companyPage: {
+        addressOf: (url: string) => companyQueueAddressOf(url, engineFillsPage),
+        keyOf: async (tabId: number) => {
+          const top = await platform.scripting.topDocument(tabId).catch(() => null);
+          return top !== null && engineFillsPage(top.url) ? engineApplicationKey(top.url) : null;
+        } } }
+      : {}),
     closedRuns }); // v3.0 X1-EXT
   queueRef = queueRunner;
   /** The e2e build only: a test event in storage.session (e2e:events), never an address; one write at a time, so two
@@ -844,10 +903,12 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     timers,
     now,
     newId: () => toBase64Url(platform.randomBytes(16)),
-    begin: async (from, applicationKey) => {
+    // 2026-12-10 (the audit's B-9): a fill its filler began itself, adopted, on the tab's budget for those alone.
+    begin: async (from, applicationKey, options) => {
       const begun = await beginRun({ ...beginDeps, settings: { ...settings,
         content: () => contentSettingsFor(from.tabId, applicationKey, from.documentId, originOf(from.url)) } },
-        { v: 1, type: 'run/begin', applicationKey, trigger: 'panel', dryRun: false }, from);
+        { v: 1, type: 'run/begin', applicationKey, trigger: 'panel', dryRun: false }, from,
+        { adopted: options?.adopted === true });
       if (!begun.ok) return begun;
       // 2026-12-10 (FIX-1, the privacy review's finding 6): the pay context only where the posting's AI policy is read
       // and lets the AI answer (engine/service.ts enginePayWithheld).
@@ -877,6 +938,54 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
       const held = await signupVault.status();
       return held.set && held.email !== null ? held.email : '';
     },
+    // 2026-12-10 (the audit's S3-02): a filler's own fill of its next page goes on as the person's run only under After
+    // page turn Auto, as the settings act in the frame's tab (the agent's: Auto), and never after a dry run's press there.
+    // 2026-12-10 (the audit's review, B-4, B-12): the settings of the application the run goes on with (the run it
+    // continues), and never within SUBMIT_ARM_MS of a Submit pressed in the tab (D11).
+    mayGoOn: async (from, applicationKey) => engineMayGoOn({
+      dryRun: latestReport(await reports.ofTab(from.tabId))?.mode === 'dry-run',
+      submitArmed: await submitArmedInTab(from.tabId),
+      afterPageTurn: (await contentSettingsFor(from.tabId, applicationKey, from.documentId, originOf(from.url)))
+        .modes.afterPageTurn }),
+    // 2026-12-10 (the audit's review, B-4): a run's lookup carried to the fill adopted after it, within one token.
+    generation: () => keeper.generation,
+  });
+  // 2026-12-10 (the audit's S2-01 = S5-02): a Submit armed where the engine owned the frame, whose page after submitting
+  // loads as a new document of the tab: read by the engine's success rules (engine-confirm.ts), taken as its
+  // confirmation page (submissions.ts engineConfirmed).
+  const engineConfirm = createEngineConfirm({
+    waiting: (tabId) => submitted.engineWaiting(tabId),
+    frames: async (tabId) => {
+      const listed = platform.scripting.frames === undefined ? null : await platform.scripting.frames(tabId);
+      if (listed !== null) return listed;
+      const top = await platform.scripting.topDocument(tabId);
+      return top === null ? [] : [{ frameId: 0, ...top }];
+    },
+    mayEnter: engineMayEnter,
+    // 2026-12-10 (the audit's review, C-1): when the document began (its time origin), read in the isolated world.
+    startedAt: async (tabId, frame) => {
+      const at = await frameScripting.run(tabId, { frameId: frame.frameId, documentId: frame.documentId },
+        () => performance.timeOrigin, []);
+      return typeof at === 'number' ? at : null;
+    },
+    confirm: async (frame, site, armedHref) => engineService === null ? null
+      : engineService.confirm(frame, site, armedHref),
+    confirmed: (applicationKey, from, ruleId) => submitted.engineConfirmed(applicationKey, from, ruleId),
+    // 2026-12-10 (the audit's review, C-2): the run hears it: the arming document (submit/taken), else its RunState.
+    taken: (tabId, arm) => engineTaken(tabId, arm, { runStates, now,
+      done: (applicationKey) => accepts.done(applicationKey, now()),
+      tell: async (toTab, target, applicationKey) => {
+        try {
+          const answer = await platform.tabs.sendToFrame(toTab, { v: 1, type: 'submit/taken', applicationKey }, target);
+          return (answer as { ok?: unknown } | null | undefined)?.ok === true;
+        } catch {
+          log('frame.unreachable');
+          return false;
+        }
+      } }),
+    allowed: async () => engineOn && engineService !== null && await engineAllowed(),
+    // 2026-12-10 (the audit's review, C-5): a document whose read found nothing is read once more, a moment later.
+    after: (ms, run) => timers.after(ms, run),
   });
   const ownId = platform.runtime.id;
   const ownPagesPrefix = platform.runtime.getURL('/');
@@ -939,6 +1048,17 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   async function submitArmedLately(tabId: number, applicationKey: string): Promise<boolean> {
     const arm = (await session.get(`${SUBMIT_ARM_PREFIX}${tabId}|${applicationKey}`)) as { at?: unknown } | undefined;
     return typeof arm?.at === 'number' && now() - arm.at >= 0 && now() - arm.at <= SUBMIT_ARM_MS;
+  }
+
+  /** 2026-12-10 (the audit's review, B-12): whether a Submit was pressed in the tab, for any application, within
+   *  SUBMIT_ARM_MS (its arms, submissions.ts): the engine's own runs then go on by themselves no more
+   *  (engineMayGoOn). */
+  async function submitArmedInTab(tabId: number): Promise<boolean> {
+    const arms = await session.getMany(`${SUBMIT_ARM_PREFIX}${tabId}|`);
+    return Object.values(arms).some((arm) => {
+      const at = (arm as { at?: unknown } | undefined)?.at;
+      return typeof at === 'number' && now() - at >= 0 && now() - at <= SUBMIT_ARM_MS;
+    });
   }
 
   /** Whether a frame may speak for this application (its key's platform is the frame host's). */
@@ -1124,8 +1244,12 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
           // its runs can begin.
           if (from.incognito === true) await runStates.markPrivate(from.tabId);
           // jr7 AUTO-7 (ICIMS7-11, D-6): the address a Jibe page names for TailorIT, checked here against its own.
-          const tailoritUrl = message.tailoritAddress === undefined || from.frameId !== 0 ? null
-            : checkedTailoritAddress(from.url, message.tailoritAddress);
+          // 2026-12-11: a form-less top frame that names none, a company page's own posting, read here (frames.ts
+          // ownPostingOfPage), as its site adapter named it before; its answer says so (`named`).
+          const ownRead = message.tailoritAddress === undefined && !message.hasForm;
+          const tailoritUrl = from.frameId !== 0 ? null : ownRead ? ownPostingOfPage(from.url)
+            : message.tailoritAddress === undefined ? null : checkedTailoritAddress(from.url, message.tailoritAddress);
+          const named = ownRead && tailoritUrl !== null;
           if (message.tailoritAddress !== undefined && tailoritUrl === null) log('tailorit.address-refused');
           const { previous, entry } = await lockTab(from.tabId, async () => {
             const held = await frameEntry(session, from.tabId, from.frameId);
@@ -1298,6 +1422,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
             settings: await contentSettingsFor(from.tabId, entry.applicationKey, from.documentId, entry.origin),
             launcher: await launchers.prefsFor(from.url),
             ...(from.frameId === 0 && reports.sideShows(from.tabId) ? { side: true as const } : {}),
+            ...(named ? { named: true as const } : {}), // 2026-12-11
             ...(entry.chained === true && entry.applicationKey !== undefined
               ? { chained: { applicationKey: entry.applicationKey } } : {}) });
         },
@@ -1310,6 +1435,9 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
             return refuse('bad_message');
           }
           if (task !== null) jobs.assign(from.tabId, message.applicationKey, task.jobId, task.resumeId);
+          // 2026-12-10 (the audit's review, B-3): TailorIT's own run holds the frame: no fill the engine's filler there
+          // begins itself is adopted, and one being adopted ends first (run/begin's record of the frame is this one's).
+          await engineService?.contentRuns({ tabId: from.tabId, frameId: from.frameId, documentId: from.documentId });
           const begun = await beginRun({ ...beginDeps, settings: { ...settings,
             content: () => contentSettingsFor(from.tabId, message.applicationKey, from.documentId, originOf(from.url)) } },
             message,
@@ -1979,6 +2107,11 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   platform.tabs.onLoaded?.((tabId, shown, incognito) => {
     void agent.loaded(tabId, shown).catch(() => undefined);
     if (incognito !== true) void injectIntoJobTab(tabId).catch(() => undefined); // 2026-12-10 (wave 2 F4)
+    // 2026-12-10 (the audit's S3-02): within an engine-own run's linger, the same site's next page in that tab; (the
+    // audit's review, B-12) never a private tab's.
+    void engineService?.pageLoaded(tabId, incognito === true).catch(() => undefined);
+    // 2026-12-10 (the audit's S2-01): the page after a Submit the engine's rules read, a new document of the tab.
+    void engineConfirm.loaded(tabId, incognito).catch(() => undefined);
   });
 
   /**
@@ -2019,8 +2152,20 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     void runStates.tabOpened(tabId).catch(() => undefined);
   });
 
-  platform.tabs.onRemoved((tabId) => {
+  // 2026-12-10 (the audit's B-12): a tab Chrome replaced with another (tabs.onReplaced: a prerendered page shown in its
+  // place, under a new tab id): the engine's state of the tab it replaced goes, as when that tab closes (its reads of a
+  // Submit's next page too), and none of it moves to the new one, so no fill a filler begins in the page shown there is
+  // taken on by itself. 2026-12-11 (the review of B-12): and everything else the worker keeps for that tab goes too, as
+  // for a closed tab (Chrome sends no onRemoved for the id it retired): its frames, reports, runs and limits, and the
+  // agent's and the Queue's run there ends as at a closed tab instead of waiting on an id that is gone.
+  platform.tabs.onReplaced?.((_addedTabId, removedTabId) => forgetClosedTab(removedTabId));
+
+  platform.tabs.onRemoved((tabId) => forgetClosedTab(tabId));
+
+  /** Everything the worker keeps for a tab that closed (or that Chrome replaced with another, B-12). */
+  function forgetClosedTab(tabId: number): void {
     void engineService?.forgetTab(tabId).catch(() => undefined);
+    engineConfirm.forgetTab(tabId); // 2026-12-10 (the audit's S2-01)
     void agent.tabRemoved(tabId).catch(() => undefined);
     void queueRunner.tabRemoved(tabId).catch(() => undefined); // v1.5 QX
     signUps.end(tabId);
@@ -2036,6 +2181,8 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     entryLimit.forget(`${tabId}/`); // jr6 apply F3a
     askLimit.forget(`${tabId}/`);
     letterLimit.forget(`${tabId}/`);
+    pageJobLimit.forget(`${tabId}/`); // the review of 2026-12-11 (A-6)
+    documentAddLimit.forget(`${tabId}/`);
     jobs.forgetTab(tabId);
     closedChecks.forgetTab(tabId); // v3.0 X1-EXT
     sites.forgetTab(tabId);
@@ -2050,7 +2197,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
       runs.forgetTab(tabId),
       runStates.forgetTab(tabId),
     ]).catch(() => undefined);
-  });
+  }
 
   // Development builds only: the snapshot hotkeys (capture.ts). The test is a compile-time constant, so a production
   // bundle drops this branch, and capture.ts with it; scripts/check-build.mjs fails a build that still holds them.

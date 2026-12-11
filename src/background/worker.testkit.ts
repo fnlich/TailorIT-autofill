@@ -426,6 +426,9 @@ export interface TestWorkerOptions {
   /** The autofill engine's support rule read off an address (engine/dist/background.js engineSupportsAddress); with
    *  it the engine is on. Absent by default: no engine. */
   engineSupports?: (url: string) => boolean;
+  /** 2026-12-10 (the audit's S6-03): its frame rule read off an iframe's address (engineSupportsFrameAddress), beside
+   *  engineSupports. Absent by default. */
+  engineSupportsFrame?: (url: string) => boolean;
 }
 
 /** Resets the fake browser, installs the hand fakes and starts the real worker over them. */
@@ -488,7 +491,8 @@ async function launch(
   };
   const state = startWorker({ platform, core, timers, origin: options.origin ?? ORIGIN, lookupOnLoad: options.lookupOnLoad === true,
     closedCheck: options.closedCheck === true, autoAdd: options.autoAdd === true,
-    ...(options.engineSupports === undefined ? {} : { engine: true, engineSupports: options.engineSupports }) });
+    ...(options.engineSupports === undefined ? {} : { engine: true, engineSupports: options.engineSupports }),
+    ...(options.engineSupportsFrame === undefined ? {} : { engineSupportsFrame: options.engineSupportsFrame }) });
   if (options.awaitStartUp !== false) await state.ready;
   const answerOf = (event: { trigger(...args: never[]): unknown }, message: unknown, sender: RawSender) =>
     new Promise<unknown>((resolve) => {

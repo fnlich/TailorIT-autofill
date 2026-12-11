@@ -66,6 +66,9 @@ export const NOTICE_CODES = ['tripwire', 'policy', 'policy-unreadable', 'attenti
   // no confirmation followed within SUBMIT_CONFIRM_MS.
   'submit-held-required', 'submit-held-no-ai', 'submit-held-guess', 'submit-held-captcha', 'submit-held-check',
   'submit-unconfirmed',
+  // 2026-12-10 (the audit's S2-02 (b)): no confirmation came, on a site whose success the extension cannot read: the
+  // page is to be checked (never "submit again").
+  'submit-unread',
   // The Phase 7a review: Submit mode Auto held the Submit for an attention check left for the person.
   'submit-held-attention', 'submit-held-entries',
   // The v3 Phase 4 review: the page refused a Submit pressed (its errors, its failure message; `count` of them), and

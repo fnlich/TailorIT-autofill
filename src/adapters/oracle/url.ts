@@ -51,7 +51,9 @@ export const ORACLE_REFUSED_DOMAINS: readonly string[] = ['oraclecloud.com', 'or
   'ultipro.ca',
   'paycomonline.net', 'careerplug.com', 'google.com', 'recaptcha.net', 'hcaptcha.com', 'cloudflare.com', 'arkoselabs.com',
   'funcaptcha.com', 'captcha-delivery.com', 'protechts.net', 'geetest.com', 'saashr.com', 'jobdiva.com', 'eightfold.ai',
-  'jibeapply.com'];
+  'jibeapply.com',
+  // 2026-12-10 (the audit's G-UKGR-ENTERTIME): UKG Ready's other HR domain, as src/shared/hosts.ts adds it.
+  'entertimeonline.com'];
 const ORACLE_DOMAINS = new RegExp(`(?:^|\\.)(?:${ORACLE_REFUSED_DOMAINS.map((domain) => domain.replace(/\./g, '\\.'))
   .join('|')})$`);
 

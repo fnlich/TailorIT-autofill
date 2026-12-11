@@ -168,6 +168,8 @@ export interface WidgetTarget {
   readonly busy?: readonly string[];
   /** The option it shows chosen when its own text does not name it (WidgetDecl.shownAnswer). */
   readonly shownAnswer?: (known: readonly string[]) => string | null;
+  /** A multiselect's chosen answers as its chips show them, where its open list leaves them out (WidgetDecl.chosenChips). */
+  readonly chosenChips?: () => readonly string[];
   /** The page hides the rest of the form while its list is open (WidgetDecl.hidesFormWhileOpen). */
   readonly hidesFormWhileOpen?: boolean;
   /** The part of an option that is its label (WidgetDecl.optionLabel). */

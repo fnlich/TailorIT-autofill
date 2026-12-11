@@ -460,3 +460,20 @@ The owner's decisions of 2026-12-09 (docs/SPEC-AMENDMENTS.md §39): TailorIT's A
 ### The tests that check the copy
 - `test/contract.test.ts`: the copy unedited against its record, API version 10, every valid example parsed and every invalid one refused for exactly one reason.
 - The requests the extension builds are parsed with the contract's own schemas in its tests: each draft's length (`background/ai-drafts.test.ts`), the custom question's (`background/ask.test.ts`), the pay context in an `all` batch alone (`background/ai-answers.test.ts`, `background/planner.test.ts`).
+
+## 2026-12-11 (API 11; the extension pulled TailorIT `v3.9.4` `07f1ad2`)
+The owner: "some ats platform is like non-auto-apply support platform on server(like dover), even if extension support this ats platform. plz fix". `npm run contract:pull -- F:\Develop\TailorIT` at `07f1ad2` (18 files, 492 examples; the extension contract 6 files, 19 examples), which `src/contract/tailorit/SOURCE.json` names (apiVersion 11, zod 4.6.7). docs/ARCHITECTURE.md "TailorIT's API 11, the Queue on company pages, and a company page's own posting" has the extension's side.
+
+### What 11 changed
+- **`ATS_KINDS` and `ATS_NAMES`** (`lookup.ts`) add nine platforms after RippleHire: dover, gem, recruitee, recruiterflow, teamtailor (its North America hosts, `<company>.na.teamtailor.com`, too), personio, zohorecruit (.com and .eu), isolvedhire and avature. `parseAtsUrl` reads their postings on the hosts the autofill engine fills them on; none is addable. Each is in `AUTOFILL_QUEUE_ATS` too: the Queue opens each at its posting, Personio at its form (`/job/<id>/apply`). The extension reads all nine as company pages (no adapter of its own), so they left `PLATFORMS_AHEAD_OF_CONTRACT`.
+- **More addresses read** (within 11, no new kind): Workday's view of a posting from a search's list (`/details/<slug>_<id>`) and `/job/<slug>_<id>` without a location, as the located posting (the Queue opens only a located one); Paycor's `JobIntroduction`, `SubmitQuestionnaire` and `SubmitVevraaForm` pages, as its posting. `src/adapters/url.test.ts` now holds both to the strict comparison (the same platform, board and job id as the extension's readers), where before each row listed why TailorIT read none.
+- **The Queue's address** (`agent.ts`): never a Workday posting without its location, and never a UKG Ready posting on `entertimeonline.com` (read for the lookup alone).
+- **The extension contract's posting patterns**: 59 patterns of 51 kinds (Teamtailor's `.na` region, SmartRecruiters' one-click application, CareerPlug's partner domains).
+- **The words of `too_long` and the answer route**: an answer over its cap is cut at a sentence end and stays `answered`, `too_long` only when no sentence ends within it; an AI answer's text with no `format` also keeps to its box's words (a one-line box's 20, a text area's 75). No schema field changed.
+- No route or scope changed. TailorIT answers only the exact version (`X-TailorIT-Autofill-Api`), so an extension still speaking 10 gets 409 and the two ship together.
+
+### The tests that check the copy
+- `test/contract.test.ts`: the copy unedited, API version 11, `PLATFORMS_AHEAD_OF_CONTRACT` `['site', 'jibe']`, `ATS_KINDS` ending with API 7's four, API 10's eleven and API 11's nine.
+- `test/mock-server.test.ts`: `MOCK_API_VERSION` 11.
+- `src/adapters/api11-address.test.ts`: each platform's posting named by the contract's canonical address, its form-less hello a posting's, and none addable by a posting API (the card's Add sends the page).
+- `src/adapters/url.test.ts`: the Workday `/details/` and Paycor rows held to TailorIT's reading, and `ATS_KINDS` after Eightfold.

@@ -18,6 +18,9 @@
  *   the adapter see it at different moments (Workday's watch waits for the new step's body to draw, SmartRecruiters'
  *   polls every 800 ms and counts a page whose errors showed after Next as a turn), so one Next read as two steps and
  *   the step was filled again.
+ * - 2026-12-10 (the audit's S2-01): the name its submission rules give the site (engineSubmissionSite), which the
+ *   extension's arm of a Submit carries, so the tab's next document after it is read by those rules too; and (S2-02 (b))
+ *   whether those rules read the site's success in its pages at all (engineReadsSuccess).
  * Where the reference names nothing (no target, no rule), the adapter's own hook answers as before. The driver shares
  * the content script's isolated world, so it is read synchronously; nothing here crosses to the page or the worker. A
  * frame the engine does not own reads the adapter untouched.
@@ -46,6 +49,9 @@ interface EngineNav {
   paginated(): unknown;
   turns(): unknown;
   onTurn(listener: () => void): unknown;
+  /** 2026-12-10 (S2-01, S2-02 (b)): optional, so a driver without them still offers the rest. */
+  site?(): unknown;
+  readsSuccess?(): unknown;
 }
 
 const NAV_METHODS = ['target', 'press', 'signs', 'routeConfirms', 'errors', 'paginated', 'turns', 'onTurn'] as const;
@@ -72,6 +78,25 @@ export function engineNav(): EngineNav | null {
     claimRead = { driver, href, fills: owned };
   }
   return claimRead.fills ? nav as EngineNav : null;
+}
+
+/** 2026-12-10 (the audit's S2-01): the name the engine's submission rules give the site of the frame its driver owns
+ *  (engine/src/driver/navigation.ts submissionSiteNow), or null: no driver owns the frame, or its rules name none. */
+export function engineSubmissionSite(): string | null {
+  const nav = engineNav();
+  if (nav === null || typeof nav.site !== 'function') return null;
+  const site = call(() => nav.site!(), null as unknown);
+  return typeof site === 'string' && /^[a-z0-9-]{1,40}$/.test(site) ? site : null;
+}
+
+/** 2026-12-10 (the audit's S2-02 (b)): whether the engine's rules read the site's success in the frame's pages (a rule
+ *  with an element or an address: engine/src/driver/navigation.ts submissionReadsSuccess); null where no driver owns
+ *  the frame or it does not say. */
+export function engineReadsSuccess(): boolean | null {
+  const nav = engineNav();
+  if (nav === null || typeof nav.readsSuccess !== 'function') return null;
+  const reads = call(() => nav.readsSuccess!(), null as unknown);
+  return typeof reads === 'boolean' ? reads : null;
 }
 
 /** The reference's target now: undefined where it names none (the adapter's own hooks answer). */

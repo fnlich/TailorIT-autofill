@@ -28,9 +28,22 @@
  * The honeypot hp_7f2b (div.apply-field-extra, aria-hidden, off-screen) is never a field. Not in any snapshot: the
  * posting's own page and its Apply, the empty résumé opener, custom questions, the address suggestions, a shown error
  * and the shown confirmation.
+ * 2026-12-10 (the audit's S1-03): the posting's entry (code.entryControl), read from the reference's own rule
+ * (refer-source contents/sites/breezy/entry-preflow.js findApplicationEntryLink), no capture of a posting yet
+ * (OWNER-QUESTIONS item 399): on /p/<id>-<slug>, a link a person sees to this posting's own form, /p/<id>-<slug>/apply
+ * on its host, that stays in this tab (no target, or _self), downloads nothing and is not aria-disabled, outside every
+ * form. Its press is the entry door's (press.ts pressEntry), and the worker's entry grant starts the /apply document's
+ * form. The reference took such a link while they all named one address (its `applyUrls.size === 1`): every link it
+ * counted is this posting's /apply, so a posting that draws its Apply twice (above and below its text) is one entry,
+ * the first pressed.
  */
 import type { AtsConfig } from '../configured/types';
+import { applicationLinkOf } from '../entry';
 import { parseBreezyUrl } from './url';
+
+/** S1-03: a link that stays in this tab, downloads nothing and is not disabled (the reference's entry filter). */
+const SAME_TAB_APPLY = ['a[href]:not([target])', 'a[href][target=""]', 'a[href][target="_self" i]']
+  .map((css) => `${css}:not([download]):not([aria-disabled="true"])`).join(', ');
 
 /** The fixture cases the rules were read from (fixtures/breezy/<case>.html). */
 export const BREEZY_SNAPSHOTS = ['concurrent-form'] as const;
@@ -94,5 +107,7 @@ export const BREEZY_CONFIG: AtsConfig = {
       if (control.closest('div.desired-salary') === null || control.localName !== 'select') return null;
       return control.getAttribute('name') === 'salaryCurrency' ? 'currency' : 'period';
     },
+    // 2026-12-10 (S1-03; the module header): on the posting, the Apply a person sees, to this posting's own form.
+    entryControl: (doc) => applicationLinkOf(doc, parseBreezyUrl, SAME_TAB_APPLY),
   },
 };

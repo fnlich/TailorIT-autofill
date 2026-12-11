@@ -20,7 +20,9 @@ import { applicationOf } from '../adapters';
 import { hrefHash } from '../adapters/chain';
 import type { ChainStepFacts } from '../adapters/types';
 import { CHAIN_FACTS_PREFIX, CHAIN_MS, CHAIN_PAIR_PREFIX, PAIR_MS } from './chain';
-import { contentSender, goldens, startTestWorker, tokenRecord, typeOfSent, type TestWorker } from './worker.testkit';
+import { SITES_MATCH } from '../shared/hosts'; // 2026-12-10 (S1-09)
+import { SITES_KEY } from './sites'; // 2026-12-10 (S1-09)
+import { contentSender, goldens, pageSender, startTestWorker, tokenRecord, typeOfSent, type TestWorker } from './worker.testkit';
 import type { TabMessage } from '../platform/fake';
 
 let logs: MockInstance;
@@ -419,5 +421,73 @@ describe('jr7 CHAIN-7 UKGR-3: UKG Ready’s applicant session takes its posting�
     worker.clock.now += CHAIN_MS + 1;
     expect((await hello(worker, top(UKG_SESSION, 'doc-session-4'), { chain: { from: hrefHash(UKG_POSTING) } }))
       .data?.chained).toBeUndefined();
+  });
+});
+
+// ── 2026-12-10 (the audit's S1-09): Walmart's email gate and application, a company page's chain pages ──
+const WM_POSTING = 'https://careers.walmart.com/us/en/jobs/R-1075582';
+const WM_OTHER_POSTING = 'https://careers.walmart.com/us/en/jobs/R-2222222';
+const WM_GATE = 'https://careers.walmart.com/us/en/jobs/contact-details?from=/us/en/jobs/apply&lang=en&country=us&ti_id=TOKEN123';
+const WM_APPLY = 'https://careers.walmart.com/us/en/jobs/apply';
+const WM_LOOKUP = 'POST /api/autofill/lookup';
+
+/** A connected worker with the career sites on (Walmart's pages are a company's, the sentinel's career-site). */
+async function walmartWorker(): Promise<TestWorker> {
+  return startTestWorker({ token: tokenRecord(), before: async (fakes) => {
+    fakes.granted.add(SITES_MATCH);
+    await fakeBrowser.storage.local.set({ [SITES_KEY]: { sites: true } });
+  } });
+}
+
+/** One Walmart document of the tab's top frame: recognised by the sentinel (CAREER_SITES), then its form-less hello. */
+async function walmartPage(worker: TestWorker, url: string, documentId: string, extra: Record<string, unknown> = {},
+  tabId = TAB): Promise<Answer> {
+  expect(await worker.deliver({ v: 1, type: 'page/recognised', reason: 'career-site' }, top(url, documentId, tabId)))
+    .toMatchObject({ ok: true });
+  return hello(worker, top(url, documentId, tabId), { hasForm: false, ...extra });
+}
+
+describe('2026-12-10 (S1-09): Walmart’s email gate and application take the posting they came from', () => {
+  it('keys the gate and then the application by the R-<n> posting, and names the posting to TailorIT', async () => {
+    const worker = await walmartWorker();
+    const posting = keyOf(WM_POSTING);
+    expect(posting).toMatch(/^site:/);
+    // Without the chain every application would be the one address /us/en/jobs/apply.
+    expect(keyOf(WM_APPLY)).not.toBe(posting);
+    await walmartPage(worker, WM_POSTING, 'doc-posting');
+    const gate = await walmartPage(worker, WM_GATE, 'doc-gate', { chain: { from: hrefHash(WM_POSTING) } });
+    expect(gate.data?.chained).toEqual({ applicationKey: posting });
+    const apply = await walmartPage(worker, WM_APPLY, 'doc-apply', { hasForm: true, chain: { from: hrefHash(WM_GATE) } });
+    expect(apply.data?.chained).toEqual({ applicationKey: posting });
+    // The application's lookup (the panel's card, relayed by its frame) names the posting, never the application's
+    // address nor the gate's token.
+    worker.tailorit.reply(WM_LOOKUP, { json: goldens.lookup });
+    worker.fakes.frameAnswers = async (sent: TabMessage) => {
+      if (typeOfSent(sent) === 'frame/ping') return { ok: true, data: { pong: true } };
+      if (typeOfSent(sent) !== 'job/refresh') return { ok: true, data: {} };
+      return worker.deliver({ v: 1, type: 'job/lookup' }, top(WM_APPLY, 'doc-apply'));
+    };
+    expect(await worker.deliver({ v: 1, type: 'panel/job', tabId: TAB }, pageSender())).toMatchObject({ ok: true });
+    const urls = worker.tailorit.requests.filter((request) => `${request.method} ${request.path}` === WM_LOOKUP)
+      .map((request) => (JSON.parse(request.body ?? '{}') as { url?: string }).url);
+    expect(urls.at(-1)).toBe(WM_POSTING);
+    expect(JSON.stringify(worker.tailorit.requests.map((request) => [request.url, request.body]))).not.toMatch(/TOKEN123/);
+  });
+
+  it('refuses a referrer the tab never showed, another tab’s posting and a stale one', async () => {
+    const worker = await walmartWorker();
+    // A posting the tab never showed.
+    await walmartPage(worker, WM_OTHER_POSTING, 'doc-other');
+    expect((await walmartPage(worker, WM_GATE, 'doc-gate', { chain: { from: hrefHash(WM_POSTING) } })).data?.chained)
+      .toBeUndefined();
+    // The posting shown in another tab.
+    await walmartPage(worker, WM_POSTING, 'doc-posting-8', {}, OTHER_TAB);
+    expect((await walmartPage(worker, WM_GATE, 'doc-gate-2', { chain: { from: hrefHash(WM_POSTING) } })).data?.chained)
+      .toBeUndefined();
+    // Shown in this tab, but longer ago than CHAIN_MS.
+    await walmartPage(worker, WM_POSTING, 'doc-posting');
+    worker.clock.now += CHAIN_MS + 1;
+    expect((await walmartPage(worker, WM_GATE, 'doc-gate-3', { chain: { from: hrefHash(WM_POSTING) } })).data?.chained)
+      .toBeUndefined();
   });
 });

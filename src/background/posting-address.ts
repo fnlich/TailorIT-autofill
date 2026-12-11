@@ -13,8 +13,15 @@
  *   with a company code that is not a number), names a SmartRecruiters posting whose uuid's first group is all digits by
  *   that group, and names a Dayforce posting by its en-US guest application whatever its locale.
  * - A page no pattern names is named for Add as before v3.9.1 (tailoritAddressOf); none is reported by itself.
+ * - 2026-12-10 (the audit's D7, D4): the card's Add also takes a page whose own address no pattern names but whose
+ *   TailorIT address does (addPostingOf): Taleo's sign-in that carries the job's apply link, an iCIMS posting's
+ *   /profile, an Oracle /jobs/preview/<id>, UKG Pro's account page that carries the opportunity, Avature's and isolved
+ *   Hire's application steps once TailorIT's patterns name them, or whose TailorIT address the contract reads with a
+ *   first canonical address a pattern names (SmartRecruiters' one-click /oneclick-ui/company/<co>/job/<id>, named
+ *   /<co>/<id>). Add sends that cut address, never the page's own.
  */
 import { tailoritAddressOf } from '../adapters/tailorit-address';
+import { parseAtsUrl } from '../contract/tailorit';
 import { postingPatternAddress, postingPatternOf, type PostingPattern } from '../contract/tailorit-extension';
 
 /** A posting the patterns name: the pattern, and the page's address cut to it. */
@@ -31,8 +38,19 @@ export function postingAddressOf(url: string): PatternPosting | null {
   return address === null ? null : { address, pattern };
 }
 
-/** The address the card's Add names a page by: the pattern's on a match (postingAddressOf), else tailoritAddressOf's,
- *  as before v3.9.1. */
+/** 2026-12-10 (the audit's D7, D4): the posting the card's Add names a page by: the page's own address on a pattern's
+ *  match (postingAddressOf), else its TailorIT address (tailoritAddressOf) on one, else the contract's first canonical
+ *  address of that TailorIT address (parseAtsUrl) on one; null when none names a posting. */
+export function addPostingOf(url: string): PatternPosting | null {
+  const own = postingAddressOf(url);
+  if (own !== null) return own;
+  const named = tailoritAddressOf(url);
+  const first = parseAtsUrl(named)?.canonical[0];
+  return postingAddressOf(named) ?? (first === undefined ? null : postingAddressOf(first));
+}
+
+/** The address the card's Add names a page by: the posting addPostingOf names (2026-12-10, the audit's D7: before, the
+ *  page's own address's alone, postingAddressOf), else tailoritAddressOf's, as before v3.9.1. */
 export function addAddressOf(url: string): string {
-  return postingAddressOf(url)?.address ?? tailoritAddressOf(url);
+  return addPostingOf(url)?.address ?? tailoritAddressOf(url);
 }

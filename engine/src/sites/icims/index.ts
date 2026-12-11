@@ -325,7 +325,6 @@ export class Icims extends BaseFiller {
     });
     const baseCancel = this.cancel;
     this.cancel = async () => {
-      this.authAutofillCancelled = true;
       this.stopValidationProgress?.();
       this.stopValidationProgress = null;
       this.stopSignatureProgress?.();
@@ -336,22 +335,7 @@ export class Icims extends BaseFiller {
       this.stopSsnProgress = null;
       this.stopCredentialProgress?.();
       this.stopCredentialProgress = null;
-      this.continueAutofillContext = null;
-      await sendToBackground({
-        name: "icimsTabContinuation",
-        body: {
-          action: "cancel"
-        }
-      }).catch(() => null);
-      await sendToBackground({
-        name: "icimsAuthContinuation",
-        body: {
-          action: "cancel"
-        }
-      }).catch(() => null);
-      try {
-        clearIcimsJobDetailAutofill(window.sessionStorage);
-      } catch {}
+      await this.dropContinuation();
       await baseCancel();
       this.executionOwner?.cancel();
     };
@@ -388,6 +372,31 @@ export class Icims extends BaseFiller {
       }),
       cancel: cancelIcimsProxySubmission
     });
+  }
+  /**
+   * 2026-12-10 (the audit's review, B-1): the reference's cancel without its fill's stop and its progress watches,
+   * which the driver calls where the worker did not take iCIMS's own fill on as the person's run, or the person stopped
+   * the run that armed it: the step continuation its Continue saves and the sign-in one go (in the worker too), the job
+   * detail's continuation goes from the page's session storage, and the sign-in page fills nothing more by itself.
+   */
+  async dropContinuation() {
+    this.authAutofillCancelled = true;
+    this.continueAutofillContext = null;
+    await sendToBackground({
+      name: "icimsTabContinuation",
+      body: {
+        action: "cancel"
+      }
+    }).catch(() => null);
+    await sendToBackground({
+      name: "icimsAuthContinuation",
+      body: {
+        action: "cancel"
+      }
+    }).catch(() => null);
+    try {
+      clearIcimsJobDetailAutofill(window.sessionStorage);
+    } catch {}
   }
   async saveTabContinuation() {
     if (!this.continueAutofillContext) return;

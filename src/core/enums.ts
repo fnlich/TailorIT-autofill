@@ -37,6 +37,12 @@ export const PLATFORMS = ['greenhouse', 'lever', 'ashby', 'workday', 'workable',
   'trakstar', 'polymer', 'kula', 'gohire', 'jobscore', 'manatal', 'freshteam', 'catsone', 'hiringthing', 'comeet',
   'ripplehire',
   // ── end 2026-12-06 SYNC ──
+  // ── 2026-12-10 (TailorIT's API 11; the owner: "some ats platform is like non-auto-apply support platform on server
+  // (like dover), even if extension support this ats platform"): the platforms whose postings TailorIT now reads and
+  // whose pages the reference's site fillers fill (Dover, Gem, Recruitee, Recruiterflow, Teamtailor, Personio, Zoho
+  // Recruit, isolved Hire, Avature), in its ATS_KINDS order: company pages too, as the SYNC block's. ──
+  'dover', 'gem', 'recruitee', 'recruiterflow', 'teamtailor', 'personio', 'zohorecruit', 'isolvedhire', 'avature',
+  // ── end 2026-12-10 ──
 ] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
@@ -52,6 +58,8 @@ export const PLATFORMS_AHEAD_OF_CONTRACT: readonly Platform[] = ['site',
   // and Eightfold, so they left this list. `jibe` stays for good: TailorIT keeps a Jibe job as the iCIMS job its Apply
   // leads to (FIX7PLAN §5 D-6).
   'jibe'];
+// 2026-12-11: TailorIT's API 11 (its v3.9.4 line, 07f1ad2, pulled) lists Dover, Gem, Recruitee, Recruiterflow,
+// Teamtailor, Personio, Zoho Recruit, isolved Hire and Avature, so they left this list.
 
 /** The spec's field kinds plus one 'checkbox' (a lone box: consent, "I currently work here"). Equals TailorIT's list. */
 export const FIELD_KINDS = ['text', 'textarea', 'select', 'radio', 'checkbox', 'checkbox-group', 'combobox',

@@ -276,6 +276,16 @@ export class RunFailure extends Error {
   }
 }
 
+/** 2026-12-10 (the audit of 2026-12-10, R1-01): the person's Stop (run/cancel, run/carried, site/stop) came while the run's
+ *  first run/begin was refused for its rate (iCIMS FX6's wait, or before it): the run ends stopped, never failed
+ *  (execute, stoppedBeforeStep). */
+class StoppedAtBegin extends Error {
+  constructor() {
+    super('the run was stopped before run/begin answered');
+    this.name = 'StoppedAtBegin';
+  }
+}
+
 /** Where a run rests or how it ended: 'review' (the person's turn at review), 'waiting' (for the person's Next), a
  *  pause, stopped, failed, or aborted. */
 export const RUN_ENDS = ['review', 'waiting', 'stopped', 'paused', 'error', 'aborted'] as const;
@@ -549,7 +559,8 @@ export const LEFT_REFRESH_MS = 150;
 const STEP_NOTICE_CODES: readonly NoticeCode[] = ['attention-check', 'needs-click', 'deferred-fields', 'validation',
   'page-busy', 'auth', 'captcha', 'step-retry-limit', 'final-unknown', 'max-steps', 'next-hidden', 'captcha-next',
   'submit-held-required', 'submit-held-no-ai', 'submit-held-guess', 'submit-held-captcha', 'submit-held-check',
-  'submit-held-attention', 'submit-held-entries', 'submit-unconfirmed', 'submit-errors', 'submit-auto-unchecked',
+  'submit-held-attention', 'submit-held-entries', 'submit-unconfirmed', 'submit-unread', 'submit-errors',
+  'submit-auto-unchecked',
   'sign-in-auto', 'sign-in-unavailable', 'sign-in-failed', 'bot-check', 'account-left', 'errors-on-load',
   // 2026-12-10 (the owner's D8): a sign-in or the form's account section left to the person, and why.
   'sign-in-manual', 'sign-in-held-disclosure', 'sign-in-held-password',
@@ -642,8 +653,9 @@ const TYPED_INPUTS: ReadonlySet<string> = new Set(['text', 'email', 'tel', 'url'
 /** 2026-12-10 (iCIMS FX6; L4): a run/begin the worker refused for its rate (six a minute a tab: background/run-begin.ts
  *  RUN_BEGIN_LIMIT, which iCIMS's document-per-step flow can spend: a gate in two documents, a Continue after its
  *  sign-in, the profile and its résumé parse's reload) is begun again after the wait the worker names, capped at
- *  BEGIN_RATE_WAIT_CAP_MS, at most BEGIN_RATE_RETRIES times; then the run fails as before (its report and its review
- *  say so). */
+ *  BEGIN_RATE_WAIT_CAP_MS, at most BEGIN_RATE_RETRIES times; then the run fails as before (its launcher and, for a fresh
+ *  run, its stored review say so; no report, which needs the id run/begin never gave). The person's Stop meanwhile ends
+ *  it stopped (StoppedAtBegin). */
 export const BEGIN_RATE_RETRIES = 2;
 export const BEGIN_RATE_WAIT_CAP_MS = 60_000;
 
@@ -2228,6 +2240,10 @@ export class FillRun {
       this.alive();
       if (!this.stopRequested) return this.begin();
     }
+    // 2026-12-10 (the audit's R1-01): the run's first run/begin, refused for its rate while the person stopped the run
+    // (during the wait or before it), ends the run stopped (StoppedAtBegin), never failed. A run/begin again on
+    // 'expired' (renew: the run has its id) fails as before.
+    if (answer.error === 'rate_limited' && this.stopRequested && this.id === null) throw new StoppedAtBegin();
     throw new RunFailure(answer.error);
   }
 
@@ -4737,7 +4753,7 @@ export class FillRun {
   /** A Submit was pressed by this run: the runtime arms it, and the report says it waits for its confirmation. */
   private submitWasPressed(by: 'panel' | 'auto', before?: PressSnapshot | null): void {
     this.submitPending = true;
-    this.notices.forget(['submit-unconfirmed', 'submit-errors']);
+    this.notices.forget(['submit-unconfirmed', 'submit-unread', 'submit-errors']);
     if (this.id !== null) this.env.submitPressed?.(by, this.id, before);
     this.rowsChanged();
   }
@@ -4749,7 +4765,7 @@ export class FillRun {
     this.submitPending = false;
     // A sign seen after the wait said to check the page (the audit's m10: still watched, quietly, up to the arm's
     // life) settles it: the report no longer says the Submit went unconfirmed.
-    this.notices.forget(['submit-unconfirmed', 'submit-errors']);
+    this.notices.forget(['submit-unconfirmed', 'submit-unread', 'submit-errors']);
     if (this.watchingNow) {
       this.confirmed.abort();
       return;
@@ -4768,8 +4784,10 @@ export class FillRun {
   }
 
   /** No confirmation came within the runtime's wait after a Submit this run pressed: the review says to check the page
-   *  (submit-unconfirmed), and the panel's Submit is offered again. */
-  submitUnconfirmed(): void {
+   *  (submit-unconfirmed), and the panel's Submit is offered again. 2026-12-10 (the audit's S2-02 (b)): `unread`, the
+   *  site's success can only be read from a sign the extension cannot read (runtime.ts successUnread): the review says
+   *  to check whether the application went through (submit-unread), never to submit again. */
+  submitUnconfirmed(unread = false): void {
     if (!this.submitPending) return;
     // jr7 ENGINE-7 E2 item 3 (FIX7PLAN §6.2, jr7-O1 part 3): the run rests at an email-code or CAPTCHA pause its own
     // Submit brought (Oracle's "Verify your email"): the pause is what the page waits on, and the report says nothing
@@ -4782,7 +4800,7 @@ export class FillRun {
       this.rowsChanged();
       return;
     }
-    this.notices.add('submit-unconfirmed');
+    this.notices.add(unread ? 'submit-unread' : 'submit-unconfirmed');
     this.rowsChanged();
   }
 
@@ -4797,7 +4815,7 @@ export class FillRun {
   submitRefused(count: number): void {
     const waited = this.submitPending;
     this.submitPending = false;
-    this.notices.forget(['submit-unconfirmed']);
+    this.notices.forget(['submit-unconfirmed', 'submit-unread']);
     // v5 (PLAN decision 9): a Submit the page refused for its unticked check (its CAPTCHA-required error, or any refusal
     // while the box is unticked) is the check's: a CAPTCHA pause, never submit-errors (refusedForCheck).
     if (!this.refusedForCheck('refused')) {
@@ -4913,6 +4931,24 @@ export class FillRun {
     }
   }
 
+  /**
+   * A run stopped before its machine started: its form hidden (S1), or the person's Stop while its first run/begin was
+   * refused for its rate (StoppedAtBegin). 2026-12-10 (FIX-1, the run-flow review's finding 3): a fresh run's RunState,
+   * stored at detect (iCIMS FX9), is stored stopped, so no load resumes a run that never reached a step by itself; a
+   * resumed run's stays as it was. The report says the run stopped, where run/begin gave the run its id (report() names
+   * the run by it); the launcher offers Autofill again.
+   */
+  private async stoppedBeforeStep(): Promise<void> {
+    if (this.request.from === undefined && this.machine !== null && this.machine.status === 'detect') {
+      this.machine = reduceRun(this.machine, { type: 'USER_STOPPED' }, this.ctx()).state;
+      await this.persist();
+    }
+    this.reportStatus = 'stopped';
+    if (this.id !== null) await this.report();
+    this.launcher({ state: 'idle', action: 'fill' });
+    this.end('stopped');
+  }
+
   private async execute(): Promise<void> {
     const { env } = this;
     const { page } = env;
@@ -4943,17 +4979,7 @@ export class FillRun {
         if (!shown) {
           log('content.form-hidden');
           this.notices.add('form-hidden');
-          // Before the machine starts: the report says the run stopped. 2026-12-10 (FIX-1, the run-flow review's
-          // finding 3): a fresh run's RunState, stored at detect (iCIMS FX9), is stored stopped, so no load resumes a
-          // run that never reached a step by itself; a resumed run's stays as it was.
-          if (this.request.from === undefined && this.machine !== null && this.machine.status === 'detect') {
-            this.machine = reduceRun(this.machine, { type: 'USER_STOPPED' }, this.ctx()).state;
-            await this.persist();
-          }
-          this.reportStatus = 'stopped';
-          await this.report();
-          this.launcher({ state: 'idle', action: 'fill' });
-          this.end('stopped');
+          await this.stoppedBeforeStep();
           return;
         }
       }
@@ -4981,6 +5007,20 @@ export class FillRun {
     } catch (failure) {
       if (failure instanceof Invalidated || failure instanceof RunAborted || this.controller.signal.aborted) {
         this.end('aborted');
+        return;
+      }
+      if (failure instanceof StoppedAtBegin) {
+        // 2026-12-10 (the audit's R1-01): stopped as a hidden form's run is. Nothing here may throw out of execute,
+        // whose run would then never end (runtime.ts refuses every later start in the document while it has not).
+        try {
+          await this.stoppedBeforeStep();
+        } catch {
+          // The worker is unreachable, or the run was aborted meanwhile.
+          if (this.ended === null) {
+            this.launcher({ state: 'idle', action: 'fill' });
+            this.end(this.controller.signal.aborted ? 'aborted' : 'stopped');
+          }
+        }
         return;
       }
       const code: ErrorCode = failure instanceof RunFailure ? failure.code : 'internal';

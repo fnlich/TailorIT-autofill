@@ -264,6 +264,9 @@ export interface FakeWorkerOptions {
   editPlan?(plan: PlanOutput, specs: readonly FieldSpec[]): PlanOutput;
   /** Answers for these message types, used up in order before the default ones. */
   script?: Partial<Record<ContentMessage['type'], unknown[]>>;
+  /** 2026-12-11: whether the worker's answer to a hello says it read the page's own posting (FrameHelloAnswer `named`),
+   *  asked as each hello comes. */
+  named?(): boolean;
   resume?: FakeResume;
   connected?: boolean;
   /** Called when a message arrives, before it is answered. */
@@ -464,7 +467,8 @@ export function createFakeWorker(options: FakeWorkerOptions = {}): FakeWorker {
     if (script !== undefined) return script;
     switch (message.type) {
       case 'frame/hello':
-        return { ok: true, data: { frameId: 0, connected: options.connected ?? true, settings } };
+        return { ok: true, data: { frameId: 0, connected: options.connected ?? true, settings,
+          ...(options.named?.() === true ? { named: true } : {}) } }; // 2026-12-11
       case 'run/begin': {
         if (options.connected === false) return { ok: false, error: 'not_connected' };
         const runId = `run-${nextRun++}`;

@@ -242,6 +242,29 @@ describe('iCIMS FX6: run/begin refused for its rate (six a minute a tab)', () =>
     expect(worker.of('run/begin')).toHaveLength(3);
     expect(valueOf(fixture.doc, 'PersonProfileFields.FirstName')).toBe('');
   }, 60_000);
+
+  // 2026-12-10 (the audit of 2026-12-10, R1-01): the person's Stop during the wait is a stop, not a failure.
+  it('a Stop during the wait ends the run stopped: no error launcher, no RunState stored at review', async () => {
+    const worker = workerHolding(null, { script: { 'run/begin': [{ ok: false, error: 'rate_limited',
+      retryAfterSeconds: 30 }] } as FakeWorkerOptions['script'] });
+    const fixture = await page('jr6-sentinel-basic-info.frame-1.html', BASIC_ADDRESS);
+    const runtime = await runtimeIn(fixture, BASIC_ADDRESS, worker);
+    const ended = runtime.fill();
+    await vi.waitFor(() => expect(worker.of('run/begin')).toHaveLength(1), { timeout: 10_000 });
+    await deadline(200);
+    // FX9's RunState, stored at detect before the run/begin.
+    expect(worker.runStates.map((state) => state.status)).toEqual(['detect']);
+    void worker.platform.deliver({ v: 1, type: 'run/cancel' });
+    expect(await ended).toBe('stopped');
+    expect(runtime.run?.ended).toBe('stopped');
+    expect(worker.of('run/begin')).toHaveLength(1);
+    expect(runtime.ui!.launcher.view.state).toBe('idle');
+    // Stored stopped, as a hidden form's run is (FIX-1): no load offers Continue for it.
+    expect(worker.runStates.map((state) => state.status)).toEqual(['detect', 'stopped']);
+    // No report: run/begin never gave the run its id.
+    expect(worker.reports).toEqual([]);
+    expect(valueOf(fixture.doc, 'PersonProfileFields.FirstName')).toBe('');
+  }, 60_000);
 });
 
 describe('iCIMS FX9: a fresh run’s RunState stored before its run/begin', () => {

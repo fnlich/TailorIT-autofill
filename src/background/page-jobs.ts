@@ -13,9 +13,19 @@
  *   https (TailorIT's rule: 'unsupported').
  * - At most PAGE_JOB_LIMIT a minute per tab; what TailorIT answered says 'added' (new to it) or 'saved' (it had the
  *   job), or why not (job-cards.ts addOutcomeOf).
+ * - 2026-12-10 (the audit's G-NO-ADD-UNREADABLE, D6): the job card's own Add, on a card that says TailorIT does not
+ *   have the job and cannot add it by its link (job-cards.ts canAdd), is this add too (createDocumentAdd), read in the
+ *   card's own document (the card frame's, or a frameless page's top document) and sent with that document's address
+ *   as every lookup names it (2026-12-11, the review's A-4: before, the address as it is), so TailorIT keeps the
+ *   address the card looks the job up by; job-cards.ts keeps its answer's lookup as the card. Never from a private
+ *   tab (job-cards.ts asks first). Its own PAGE_JOB_LIMIT per tab.
  * No log line names the page, the job or its text: flags and statuses.
  */
-import { AUTOFILL_FROM_PAGE_LIMITS, AUTOFILL_LOOKUP_URL_MAX, cutAtWord, type AutofillFromPageRequest } from '../contract/tailorit';
+import {
+  AUTOFILL_FROM_PAGE_LIMITS, AUTOFILL_LOOKUP_URL_MAX, cutAtWord, type AutofillFromPageRequest,
+  type AutofillLookupResponse, // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE)
+} from '../contract/tailorit';
+import { tailoritAddressOf } from '../adapters/tailorit-address'; // 2026-12-11 (the review of 2026-12-11, A-4)
 import { ok, type Answer } from '../messaging/envelope';
 import { ADD_JOB_OUTCOMES } from '../messaging/page-schemas';
 import type { AddJobOutcome, PageMessage } from '../messaging/schemas';
@@ -149,6 +159,39 @@ export function fromPageRequestOf(url: string, page: PageJob): AutofillFromPageR
 
 type AddFromPage = Extract<PageMessage, { type: 'panel/addFromPage' }>;
 
+/** What an add from a page gave: its outcome, and the lookup TailorIT answered with the job (null: none). */
+export interface PageJobSent {
+  outcome: AddJobOutcome;
+  lookup: AutofillLookupResponse | null;
+}
+
+/** Reads the job one document of the tab shows (jobPageProbe, run there) and sends it with `url`, that document's
+ *  address (module header): 'unsupported' for an address that is not https or too long, 'unreadable' for a page that
+ *  names no title, company or text, else what TailorIT answered. */
+async function sendPageJob(deps: Pick<PageJobsDeps, 'server' | 'scripting'>, tabId: number,
+  target: { frameId: number; documentId?: string }, url: string): Promise<PageJobSent> {
+  let address: URL;
+  try {
+    address = new URL(url);
+  } catch {
+    return { outcome: 'unreadable', lookup: null };
+  }
+  if (address.protocol !== 'https:' || url.length > AUTOFILL_LOOKUP_URL_MAX) {
+    return { outcome: 'unsupported', lookup: null };
+  }
+  if (deps.server.addFromPage === undefined) return { outcome: 'unavailable', lookup: null };
+  const limits = AUTOFILL_FROM_PAGE_LIMITS;
+  const raw = await deps.scripting.run(tabId, target, jobPageProbe,
+    [{ title: limits.title, company: limits.company, location: limits.location, description: limits.description }])
+    .catch(() => null);
+  const page = pageJobOf(raw);
+  const request = page === null ? null : fromPageRequestOf(url, page);
+  if (request === null) return { outcome: 'unreadable', lookup: null };
+  const sent = await deps.server.addFromPage(request);
+  if (!sent.ok) return { outcome: addOutcomeOf(sent), lookup: null };
+  return { outcome: sent.value.created ? 'added' : 'saved', lookup: sent.value.lookup ?? null };
+}
+
 /** panel/addFromPage's handler (module header). */
 export function createPageJobs(deps: PageJobsDeps) {
   return async function addFromPage({ tabId }: AddFromPage): Promise<Answer<{ outcome: AddJobOutcome }>> {
@@ -161,22 +204,25 @@ export function createPageJobs(deps: PageJobsDeps) {
     if (deps.server.addFromPage === undefined) return answer('unavailable');
     const top = await deps.topDocument(tabId).catch(() => null);
     if (top === null) return answer('unreadable');
-    let address: URL;
-    try {
-      address = new URL(top.url);
-    } catch {
-      return answer('unreadable');
-    }
-    if (address.protocol !== 'https:' || top.url.length > AUTOFILL_LOOKUP_URL_MAX) return answer('unsupported');
-    const limits = AUTOFILL_FROM_PAGE_LIMITS;
-    const raw = await deps.scripting.run(tabId, { frameId: 0, documentId: top.documentId }, jobPageProbe,
-      [{ title: limits.title, company: limits.company, location: limits.location, description: limits.description }])
-      .catch(() => null);
-    const page = pageJobOf(raw);
-    const request = page === null ? null : fromPageRequestOf(top.url, page);
-    if (request === null) return answer('unreadable');
-    const sent = await deps.server.addFromPage(request);
-    if (sent.ok) return answer(sent.value.created ? 'added' : 'saved');
-    return answer(addOutcomeOf(sent));
+    return answer((await sendPageJob(deps, tabId, { frameId: 0, documentId: top.documentId }, top.url)).outcome);
+  };
+}
+
+/** 2026-12-10 (the audit's G-NO-ADD-UNREADABLE, D6): what the job card's add from a page needs (module header). */
+export type DocumentAddDeps = Pick<PageJobsDeps, 'server' | 'scripting' | 'limit'>;
+
+/** 2026-12-10 (the audit's G-NO-ADD-UNREADABLE, D6): the job card's add from what one document of the tab shows, with
+ *  that document's address (module header). The card decides where (never a private tab) and keeps the lookup.
+ *  2026-12-11 (the review of 2026-12-11, A-4): the address as every lookup names the document to TailorIT
+ *  (tailorit-address.ts tailoritAddressOf, server-client.ts lookup), so TailorIT keeps the address the card's lookup
+ *  names, and never a query token or session of the page (UKG Ready's ActiveSessionId, SuccessFactors' _s.crb, a
+ *  company page's query); Add this job above sends the page's address as it is, as its contract says. */
+export function createDocumentAdd(deps: DocumentAddDeps) {
+  return async function addFromDocument(tabId: number, target: { frameId: number; documentId?: string },
+    url: string): Promise<PageJobSent> {
+    const sent = deps.limit.take(`${tabId}/`) !== null ? { outcome: 'rate-limited' as const, lookup: null }
+      : await sendPageJob(deps, tabId, target, tailoritAddressOf(url));
+    log('job.from-page', { outcome: ADD_JOB_OUTCOMES.indexOf(sent.outcome) });
+    return sent;
   };
 }

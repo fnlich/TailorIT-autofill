@@ -1,7 +1,9 @@
 {
-  "comment": "Placeholder options: never matched, never counted in an option-set hash. Keys drop punctuation, so '-- Select --' is 'select'; an option whose key is empty is a placeholder too.",
+  "comment": "Placeholder options: never matched, never counted in an option-set hash. Keys drop punctuation, so '-- Select --' is 'select'; an option whose key is empty is a placeholder too. 2026-12-10 (the audit's S6-05): every phrase of the earlier extension's own option filter is here too (engine/src/constants/core.ts DEFAULT_AUTOFILL_OPTION_FILTER_CONFIG: 'Select option', 'Please choose a option', 'yesno' ...).",
   "phrases": [
     "", "Select", "Select one", "Select an option", "Select an answer", "Select your answer", "Select one option",
+    "Select option", "Select a option", "Please select option", "Please select a option", "Choose option",
+    "Choose a option", "Please choose option", "Please choose a option", "yesno",
     "Please select", "Please select one", "Please select an option", "Please select an answer", "Choose", "Choose one",
     "Choose an option", "Choose an answer", "Please choose", "Please choose one", "Please choose an option", "Pick one",
     "Pick an option", "Make a selection", "Please make a selection", "Start typing", "Start typing to search",

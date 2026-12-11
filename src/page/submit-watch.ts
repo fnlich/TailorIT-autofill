@@ -18,22 +18,43 @@
  *   as Jobright does), and for this posting's new application (successFactorsApplyOf) wraps the callback the page gave
  *   it, which it still calls with what DWR gave, telling the sign when that result says the application was taken
  *   (successFactorsApplied).
+ * - 2026-12-10 (the audit's S2-02 (a)): BrassRing's Talent Gateway (dom/submit-net-protocol.ts module header): its
+ *   final request's own body (a copy, as Oracle's), and its answer's page, at most BRASSRING_BODY_MAX characters, parsed
+ *   by the page's own DOMParser into a document that runs nothing and loads nothing, of which the one hidden
+ *   input#pagemetadata's value alone is read (brassringMetadataOf), then dropped. The audit's review, C-8: an answer is
+ *   read only where its request's own body lets a sign follow (signFollows): BrassRing's only for the request whose
+ *   body said Submit, not for every step of its questionnaire; fetch's copy of any other is dropped unread.
  * - It never throws into the page: every reading of ours is guarded, and the page's own calls run whatever happens.
  * The page can see the wrappers (fetch is no longer native code) and so tell the extension is installed, as Jobright's
  * own wrappers let it; and it can forge the event, which the isolated world weighs as it weighs a drawn success message
  * (dom/submit-net-protocol.ts module header). It holds no data and no state but the wrappers.
  */
 import {
-  encodeNetSign, netRequestOf, netSignOf, oracleActionOf, readsAnswerBody, readsRequestBody, SUBMIT_NET_EVENT,
-  successFactorsApplied, successFactorsApplyOf, successFactorsJobOf, type NetPlatform, type NetRequest, type NetSign,
+  BRASSRING_BODY_MAX, encodeNetSign, netRequestOf, netSignOf, readsAnswerBody, readsRequestBody, requestFactOf,
+  signFollows, SUBMIT_NET_EVENT, successFactorsApplied, successFactorsApplyOf, successFactorsJobOf, type NetRequest,
+  type NetRequestFact, type NetSign, type NetWatched,
 } from '../dom/submit-net-protocol';
 
 /** A request awaiting its answer: what it is, the method it was sent with (its answer's address is read again against
- *  them: a redirect elsewhere is no sign), and the one fact its own body said (Oracle's action). */
+ *  them: a redirect elsewhere is no sign), and the one fact its own body said (Oracle's action, BrassRing's Submit). */
 interface Pending {
   request: NetRequest;
   method: string;
-  action: 'CREATE' | 'CONFIRM' | null;
+  action: NetRequestFact;
+}
+
+/** 2026-12-10 (the audit's S2-02 (a)): the value of the one hidden input#pagemetadata of the page BrassRing answered
+ *  with (the reference's parseBrassringSubmissionResponse), parsed by the page's own DOMParser (a document that runs
+ *  no script and loads nothing); undefined for a text too long, no such input, or more than one. */
+function brassringMetadataOf(view: Window & typeof globalThis, text: unknown): string | undefined {
+  if (typeof text !== 'string' || text.length > BRASSRING_BODY_MAX || typeof view.DOMParser !== 'function') return undefined;
+  try {
+    const inputs = new view.DOMParser().parseFromString(text, 'text/html').querySelectorAll('input#pagemetadata');
+    const input = inputs.length === 1 ? inputs[0]! : null;
+    return input !== null && input.getAttribute('type') === 'hidden' ? input.getAttribute('value') ?? undefined : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** How often, and how many times, the SuccessFactors proxy is looked for (every 250 ms for a minute). */
@@ -42,7 +63,7 @@ const PROXY_LOOKS = 240;
 
 /** Installs the watcher on a window for a platform; answers its removal (the tests remove it). `pageHref`: the page's
  *  own address, which a request must share an origin with (the window's own, read at each request; tests pass theirs). */
-export function installSubmitWatch(view: Window & typeof globalThis, platform: NetPlatform,
+export function installSubmitWatch(view: Window & typeof globalThis, platform: NetWatched,
   pageHref: () => string = () => String(view.location.href)): () => void {
   const doc = view.document;
   const tell = (sign: NetSign | null) => {
@@ -75,8 +96,8 @@ export function installSubmitWatch(view: Window & typeof globalThis, platform: N
       const [input, init] = args;
       const asRequest = input instanceof view.Request ? input : null;
       request = requestOf(init?.method ?? asRequest?.method ?? 'GET', asRequest?.url ?? (input instanceof URL ? input.href : input));
-      // Oracle's action is in the body the page sends: its string, or a copy of its Request's, taken before the page's
-      // own fetch reads it.
+      // Oracle's action (and BrassRing's Submit) is in the body the page sends: its string, or a copy of its Request's,
+      // taken before the page's own fetch reads it.
       if (request !== null && readsRequestBody(request)) {
         const body = init?.body;
         if (typeof body === 'string') sent = Promise.resolve(body);
@@ -91,11 +112,16 @@ export function installSubmitWatch(view: Window & typeof globalThis, platform: N
       const page = pageHref();
       answer.then((response) => {
         // A copy of the answer, taken before the page's own handlers read it; its body read for the one fact only.
-        const got = readsAnswerBody(seen) && !response.redirected
-          ? response.clone().text().catch(() => undefined) : Promise.resolve(undefined);
-        return Promise.all([sent, got]).then(([body, text]) => tell(netSignOf(seen, { status: response.status,
-          redirected: response.redirected, answer: text,
-          action: readsRequestBody(seen) ? oracleActionOf(page, body) : null, pageHref: page })));
+        const copy = readsAnswerBody(seen) && !response.redirected ? response.clone() : null;
+        return sent.then((body) => {
+          const action = readsRequestBody(seen) ? requestFactOf(seen, page, body) : null;
+          // 2026-12-10 (the audit's review, C-8): where the request's own body lets no sign follow (a step of
+          // BrassRing's questionnaire before its Submit), the copy is dropped unread.
+          if (!signFollows(seen, action)) return copy?.body?.cancel();
+          return Promise.resolve(copy?.text()).catch(() => undefined).then((text) => tell(netSignOf(seen, {
+            status: response.status, redirected: response.redirected,
+            answer: seen === 'brassring-submit' ? brassringMetadataOf(view, text) : text, action, pageHref: page })));
+        });
       }).catch(() => undefined);
     }
     return answer;
@@ -118,14 +144,18 @@ export function installSubmitWatch(view: Window & typeof globalThis, platform: N
       pending.delete(this);
       try {
         const page = pageHref();
-        if (readsRequestBody(waiting.request)) waiting.action = oracleActionOf(page, args[0]);
-        this.addEventListener('loadend', () => {
+        if (readsRequestBody(waiting.request)) waiting.action = requestFactOf(waiting.request, page, args[0]);
+        // 2026-12-10 (the audit's review, C-8): nothing waits on an answer no sign can follow (as fetch's).
+        if (signFollows(waiting.request, waiting.action)) this.addEventListener('loadend', () => {
           try {
             // Its answer's own address read again: a request redirected elsewhere is no sign.
             if (requestOf(waiting.method, this.responseURL) !== waiting.request) return;
             const kind = this.responseType;
+            // The answer's body only where the sign needs it (ClearCompany's is never touched).
+            const text = () => (kind === '' || kind === 'text' ? this.responseText : undefined);
             const answer = !readsAnswerBody(waiting.request) ? undefined
-              : kind === 'json' ? this.response as unknown : kind === '' || kind === 'text' ? this.responseText : undefined;
+              : waiting.request === 'brassring-submit' ? brassringMetadataOf(view, text())
+                : kind === 'json' ? this.response as unknown : text();
             tell(netSignOf(waiting.request, { status: this.status, redirected: false, answer, action: waiting.action,
               pageHref: page }));
           } catch {

@@ -121,11 +121,11 @@ describe("the copy of TailorIT's contract (src/contract/tailorit)", () => {
     }
   });
 
-  it('names API version 10 and the zod this extension pins, as SOURCE.json does', () => {
+  it('names API version 11 and the zod this extension pins, as SOURCE.json does', () => {
     const zod = (createRequire(import.meta.url)('zod/package.json') as { version: string }).version;
-    // 2026-12-06 SYNC: TailorIT 91a2832's API 10 (eleven platforms); v3.0 X1-EXT: v30-ct's API 9 (the closed-link
-    // reports); v2.0 P9's was 8.
-    expect(record.apiVersion).toBe(10);
+    // 2026-12-11: TailorIT 07f1ad2's API 11 (nine more platforms); 2026-12-06 SYNC: TailorIT 91a2832's API 10 (eleven
+    // platforms); v3.0 X1-EXT: v30-ct's API 9 (the closed-link reports); v2.0 P9's was 8.
+    expect(record.apiVersion).toBe(11);
     expect(AUTOFILL_API_VERSION).toBe(record.apiVersion);
     expect(zod).toBe('4.6.7');
     expect(record.zod).toBe(zod);
@@ -239,12 +239,15 @@ describe('the value lists the two sides share', () => {
     // jr7: the snapshot7 platforms were ahead until TailorIT's API 7 (TAILORIT-7 7b, pulled by INT-7 round 2), which
     // lists UKG Ready, Paycom, JobDiva and Eightfold; site and jibe stay (TailorIT keeps a Jibe job as the iCIMS job its
     // Apply leads to: FIX7PLAN §5 D-6).
+    // 2026-12-11 (TailorIT's API 11, pulled): its nine platforms, ahead of the contract until the pull, are listed.
+    const API11 = ['dover', 'gem', 'recruitee', 'recruiterflow', 'teamtailor', 'personio', 'zohorecruit', 'isolvedhire',
+      'avature'];
     expect(PLATFORMS_AHEAD_OF_CONTRACT).toEqual(['site', 'jibe']);
     // 2026-12-06 SYNC: TailorIT's API 10 lists eleven more after Eightfold; the extension appends them after Jibe.
     const API10 = ['trakstar', 'polymer', 'kula', 'gohire', 'jobscore', 'manatal', 'freshteam', 'catsone', 'hiringthing',
       'comeet', 'ripplehire'];
-    expect(ATS_KINDS.slice(-15)).toEqual(['ukgready', 'paycom', 'jobdiva', 'eightfold', ...API10]);
-    expect(PLATFORMS.slice(-16)).toEqual(['ukgready', 'paycom', 'jobdiva', 'eightfold', 'jibe', ...API10]);
+    expect(ATS_KINDS.slice(-24)).toEqual(['ukgready', 'paycom', 'jobdiva', 'eightfold', ...API10, ...API11]);
+    expect(PLATFORMS.slice(-25)).toEqual(['ukgready', 'paycom', 'jobdiva', 'eightfold', 'jibe', ...API10, ...API11]);
     // Each ATS's name, as TailorIT's pages write it (its ATS_NAMES, version 7), is the one the panel and the report show.
     expect(ATS_KINDS.filter((kind) => ATS_NAMES[kind] !== COPY.platforms[kind])).toEqual([]);
     expect(CONTRACT_DEGREE_LEVELS).toEqual(DEGREE_LEVELS);

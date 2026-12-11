@@ -130,6 +130,95 @@ describe('jr6 E-Workday: the choice offers Apply Manually and nothing else (reso
   }, 30_000);
 });
 
+/** The document read as served at `href` (a fixture's frame has no address of its own: about:srcdoc), so the entry
+ *  compares the links' addresses with the page's own. */
+const servedAt = (doc: Document, href: string): Document => new Proxy(doc, { get(target, property) {
+  if (property === 'location') return { href };
+  if (property === 'baseURI') return href;
+  const value = Reflect.get(target, property, target) as unknown;
+  return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+} });
+
+// 2026-12-10 (the audit's S1-07): no capture shows the state yet (OWNER-QUESTIONS item 399), so resolvetech's posting
+// has its Apply drawn as the reference's own Workday rules read it (refer-source remote-rules/sites/myworkday.json:
+// JD_APPLY_BUTTON_CSS [data-automation-id=continueButton][role=button], CONTINUE_APPLICATION_BUTTON_TEXT_PATTERN
+// ^Continue Application$).
+describe('2026-12-10 (S1-07): a posting whose application is begun offers its Continue Application', () => {
+  it('offers the visible Continue Application of this posting, never another\'s, and run/start presses it alone',
+    async () => {
+      const { fixture, clicks } = await served(resolvetechHtml, RESOLVETECH);
+      const button = fixture.doc.querySelector<HTMLElement>('[data-automation-id="adventureButton"]')!;
+      button.setAttribute('data-automation-id', 'continueButton');
+      button.setAttribute('href', `${RESOLVETECH}/apply/applyManually`);
+      button.textContent = 'Continue Application';
+      const at = servedAt(fixture.doc, RESOLVETECH);
+      expect(workdayAdapter.entryControl!(at)).toBe(button);
+      // Pressed by the entry door alone, never by a run.
+      expect(workdayAdapter.neverPress!(fixture.doc.body)).toContain(button);
+      expect(workdayAdapter.entryNeverPressed).toBe(true);
+      // Drawn as a button with no address (the reference's [role=button]), or as Workday's adventureButton: the same.
+      button.removeAttribute('href');
+      expect(workdayAdapter.entryControl!(at)).toBe(button);
+      button.setAttribute('data-automation-id', 'adventureButton');
+      expect(workdayAdapter.entryControl!(at)).toBe(button);
+      button.setAttribute('data-automation-id', 'continueButton');
+      // Other words, another posting's application, a page read as the application, a dialog's: none.
+      button.textContent = 'Continue';
+      expect(workdayAdapter.entryControl!(at)).toBeNull();
+      button.textContent = 'Continue Application';
+      button.setAttribute('href', 'https://resolvetech.wd1.myworkdayjobs.com/RTS/job/Remote---TX/Other-Job_R9999/apply');
+      expect(workdayAdapter.entryControl!(at)).toBeNull();
+      button.setAttribute('href', `${RESOLVETECH}/apply/applyManually`);
+      expect(workdayAdapter.entryControl!(servedAt(fixture.doc, `${RESOLVETECH}/apply/applyManually`))).toBeNull();
+      const dialog = fixture.doc.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      button.replaceWith(dialog);
+      dialog.append(button);
+      expect(workdayAdapter.entryControl!(at)).toBeNull();
+      dialog.replaceWith(button);
+      expect(workdayAdapter.entryControl!(at)).toBe(button);
+      // 2026-12-10 (the audit's review, D-5): offered only at the posting's own address, which a fixture's frame has
+      // not (about:srcdoc) and which the runtime's document cannot be given here (servedAt's stand-in is no node), so
+      // the runtime's press of it is not shown; the entry door presses it as it presses Apply (pressEntry).
+      expect(clicks).toEqual([]);
+    }, 45_000);
+});
+
+// 2026-12-10 (the audit's review, D-5): a page whose own address reads as no posting (a candidate's home, a page the
+// parser does not know, a fixture's frame) offered its Continue Application, which reopens an application nothing
+// names, and run/start pressed it.
+describe("2026-12-10 (the audit's review, D-5): Continue Application at the posting's own address alone", () => {
+  it('offers none on a page whose address reads as no posting, and run/start presses nothing there', async () => {
+    const { fixture, clicks } = await served(resolvetechHtml, RESOLVETECH);
+    const button = fixture.doc.querySelector<HTMLElement>('[data-automation-id="adventureButton"]')!;
+    button.setAttribute('data-automation-id', 'continueButton');
+    button.removeAttribute('href');
+    button.textContent = 'Continue Application';
+    expect(workdayAdapter.entryControl!(servedAt(fixture.doc, RESOLVETECH))).toBe(button);
+    // A candidate's home, the site's own page, another host's page, and the fixture's own address (about:srcdoc): none,
+    // with the button's address or without.
+    const elsewhere = ['https://resolvetech.wd1.myworkdayjobs.com/en-US/RTS/userHome',
+      'https://resolvetech.wd1.myworkdayjobs.com/RTS', 'https://careers.example.com/jobs/1120'];
+    for (const href of ['', `${RESOLVETECH}/apply/applyManually`]) {
+      if (href === '') button.removeAttribute('href');
+      else button.setAttribute('href', href);
+      for (const address of elsewhere) {
+        expect(workdayAdapter.entryControl!(servedAt(fixture.doc, address)), address).toBeNull();
+      }
+      expect(fixture.doc.location.href).toBe('about:srcdoc');
+      expect(workdayAdapter.entryControl!(fixture.doc)).toBeNull();
+    }
+    // The runtime, on the fixture's own document, tells the worker no entry, and run/start presses nothing.
+    button.removeAttribute('href');
+    const { worker } = await runtimeOn(fixture, RESOLVETECH);
+    await deadline(1_500);
+    await worker.platform.deliver({ v: 1, type: 'run/start', dryRun: false });
+    await deadline(3_000);
+    expect(worker.of('frame/wall').filter((wall) => (wall as { entry?: boolean }).entry === true)).toEqual([]);
+    expect(clicks).toEqual([]);
+  }, 45_000);
+});
+
 describe('jr6 B6: verily’s sign-in page at its /login?redirect= address', () => {
   it('reads as the application its redirect names, says hello and tells the worker the sign-in wall', async () => {
     const page = applicationOf(new URL(VERILY_LOGIN));

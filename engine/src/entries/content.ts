@@ -17,10 +17,12 @@ import { alive, listen, onReconnect, post } from "../platform/runtime";
 import { createKeeper } from "../driver/keeper";
 import { driverWait, fillEnd } from "../driver/fill-end";
 import { createNavigation } from "../driver/navigation";
+import { confirmSubmission } from "../driver/confirm";
+import { DRIVER_KEY } from "../driver/presence";
+import { createSelfFills } from "../driver/self-fill";
 import { quietPatternChecks } from "../driver/validity";
 import { PROGRESS_EVERY_MS, ENTER_WAIT_MS, ENTER_POLL_MS, ENTER_LOAD_MS, ENTER_FIND_MS, ENTRIES } from "../constants/entries";
 import { GET_AUTOFILL_INSTANCE_KEY } from "../constants/fill/session";
-const DRIVER_KEY = Symbol.for('tailorit-autofill.engine');
 /** The `enter` waiting for its control now, or null: a `cancel` (the panel's Cancel) ends the wait, and the control is
  *  then never pressed. */
 let entering = null;
@@ -81,6 +83,35 @@ function startDriver() {
   // Chrome's "Pattern attribute value ... is not a valid regular expression" is never the extension's.
   quietPatternChecks(globalThis);
   const factory = factoryModule && (factoryModule as any).default ? (factoryModule as any).default : factoryModule;
+  /** 2026-12-10 (the audit's review, B-6): whether the frame's site filler goes on by itself on a new page. */
+  const continuesOnNextPage = () => {
+    try {
+      return typeof factory.continuesOnNextPage === 'function' && factory.continuesOnNextPage() === true;
+    } catch {
+      return false;
+    }
+  };
+  let run = null;
+  // 2026-12-10 (the audit's S3-02): a fill the filler begins itself while no run goes on is asked of the worker, and run
+  // as the run it adopts it as (driver/self-fill.ts).
+  const selfFills = createSelfFills({
+    post,
+    busy: () => run !== null,
+    probe: () => probe(),
+    adopt: (filler, message, fill) => runFill(filler, message, controller => fill(controller.signal, () => !controller.signal.aborted), true),
+    decline: runId => post({
+      kind: 'event',
+      event: 'done',
+      runId,
+      data: {
+        outcome: 'not-supported',
+        snapshot: emptySnapshot()
+      }
+    }),
+    // 2026-12-10 (the audit's review, B-1): refused or not answered, the fill never runs, and what its filler armed to
+    // fill its next page by itself goes with it.
+    drop: filler => dropContinuation(filler)
+  });
   // One filler for the application's life in the document (driver/keeper.ts), made only where one fills the frame.
   const keeper = createKeeper(() => {
     if (!frameFills()) return null;
@@ -88,11 +119,11 @@ function startDriver() {
     if (made) {
       if (initialJobId) made.currentJobId = initialJobId;
       setAutofillInstance(made);
+      selfFills.hear(made);
     }
     return made;
   });
   const getInstance = keeper.get;
-  let run = null;
   globalThis[GET_AUTOFILL_INSTANCE_KEY] = getInstance;
   function probe() {
     let site = null;
@@ -108,7 +139,9 @@ function startDriver() {
       top: isTop(),
       fills: !!site && frameFills(),
       url: window.location.href.slice(0, 4096),
-      running: !!run
+      running: !!run,
+      // 2026-12-10 (the audit's review, B-6): its filler goes on by itself on a new page (the worker's wake is for it).
+      continues: !!site && continuesOnNextPage()
     };
   }
   listen(message => {
@@ -133,7 +166,29 @@ function startDriver() {
     } else if (message.cmd === 'start') start(message);else if (message.cmd === 'cancel') {
       if (entering !== null) entering.cancelled = true;
       cancel(message.runId);
-    } else if (message.cmd === 'skip') skip(message.runId);
+    } else if (message.cmd === 'skip') skip(message.runId);else if (message.cmd === 'adopt') selfFills.answered(message);else if (message.cmd === 'wake') {
+      // 2026-12-10 (the audit's S3-02): the worker took the person's run on to this page; the frame's filler is made now,
+      // as the reference made it at the page's load, and restores the continuation it saved on the page before.
+      // 2026-12-10 (the audit's review, B-6): only a filler that goes on by itself on a new page: no other site's
+      // filler does its page-load work (a style, a page watch) on a page the person never pressed on.
+      try {
+        if (continuesOnNextPage()) keeper.get();
+      } catch (error) {
+        console.warn('[tia-engine] wake failed', error);
+      }
+    } else if (message.cmd === 'confirm') {
+      // 2026-12-10 (the audit's S2-01): this document is the tab's next page after a Submit the extension armed on the
+      // site `site` at `armedHref`: read for the site's success rules (driver/confirm.ts), answered with a rule's id alone.
+      const answer = ruleId => post({
+        kind: 'event',
+        event: 'confirm',
+        ref: message.ref,
+        data: {
+          ruleId
+        }
+      });
+      void confirmSubmission(document, message.site, message.armedHref).then(answer, () => answer(null));
+    }
   });
   // The worker learns of this frame at once (its port is open), so it can ask without waiting; and again on every new
   // port after the browser stopped the worker.
@@ -176,6 +231,15 @@ function startDriver() {
       });
       return;
     }
+    await runFill(filler, message, controller => filler.fillForm(false, controller.signal, () => !controller.signal.aborted));
+  }
+  /** Runs `fill` as the run `message.runId` (a `start`, or a fill its filler began itself, adopted: `own`), with what the
+   *  message puts on the filler: its progress while it fills, then its end. Resolves the fill's result; an adopted
+   *  fill's throw is the filler's own again once its end is said. */
+  async function runFill(filler, message, fill, own = false) {
+    const {
+      runId
+    } = message;
     // The person's autofill information, where the reference's in-page app kept it (store/autofill-info.ts and
     // store/profile.ts), for the fillers that read those stores rather than ask.
     if (message.autofillInfo && typeof message.autofillInfo === 'object') primeStores(message.autofillInfo);
@@ -221,8 +285,9 @@ function startDriver() {
     let outcome = 'done';
     let result = null;
     let detail = '';
+    let thrown = null;
     try {
-      result = await filler.fillForm(false, controller.signal, () => !controller.signal.aborted);
+      result = await fill(controller);
       if (controller.signal.aborted) outcome = 'cancelled';
     } catch (error) {
       // 2026-12-10 (wave 2): a filler that ended its own fill, nobody asking (Workday's step check once the page shows
@@ -232,6 +297,9 @@ function startDriver() {
         detail = String(error && error.message ? error.message : error).slice(0, 300);
         console.error('[tia-engine] fill failed', error);
       }
+      thrown = {
+        error
+      };
     } finally {
       clearInterval(timer);
     }
@@ -248,12 +316,22 @@ function startDriver() {
         snapshot
       }
     });
+    if (own && thrown !== null) throw thrown.error;
+    return result;
   }
   function cancel(runId) {
-    if (!run || runId && run.runId !== runId) return;
+    // 2026-12-10 (the audit's review, B-1): the worker's cancel with no fill going on here (the run ended, or none was
+    // this frame's: the person's Stop or Cancel on the tab, the agent letting it go) drops what the filler armed to
+    // fill its next page by itself, so nothing that run began goes on after it. Another run's stop is not this one's.
+    if (!run) {
+      dropContinuation(keeper.current());
+      return;
+    }
+    if (runId && run.runId !== runId) return;
     run.controller.abort();
     try {
       const instance = keeper.current();
+      // The filler's own cancel, which drops its armed continuation too (the sites' `cancel`).
       if (instance && typeof instance.cancel === 'function') instance.cancel();else if (instance && typeof instance.cancelAutoFill === 'function') instance.cancelAutoFill();
     } catch (error) {
       console.warn('[tia-engine] cancel failed', error);
@@ -277,6 +355,8 @@ function startDriver() {
     probe,
     fills: frameFills,
     nav: navigation,
+    // 2026-12-10 (the audit's S3-02): whether no fill runs now (driver/presence.ts driverIdle).
+    idle: () => run === null,
     version: 1,
     announce: () => post({
       kind: 'event',
@@ -422,6 +502,21 @@ function support(urls) {
       return false;
     }
   });
+}
+/**
+ * 2026-12-10 (the audit's review, B-1): what a filler armed to fill its next page by itself goes (its
+ * `dropContinuation`: a questionnaire's saved continuation and its Next listener, ADP's screening watch, Apple's
+ * Continue listener, iCIMS's step and sign-in continuations), nothing of a fill going on stopped. Fillers with none
+ * have nothing to drop.
+ */
+function dropContinuation(filler) {
+  try {
+    if (filler && typeof filler.dropContinuation === 'function') {
+      void Promise.resolve(filler.dropContinuation()).catch(error => console.warn('[tia-engine] drop failed', error));
+    }
+  } catch (error) {
+    console.warn('[tia-engine] drop failed', error);
+  }
 }
 function emptySnapshot() {
   return {

@@ -21,7 +21,10 @@
  *   address it opens. Both are never pressed by a run (entryNeverPressed); the choice's other ways, "Autofill with
  *   Resume" (Workday reads the resume on its own server) and "Use My Last Application", and its "Apply with LinkedIn"
  *   frame and Close are never pressed at all (the addresses they open are read as the posting's application all the
- *   same: url.ts, the person's own choice).
+ *   same: url.ts, the person's own choice). 2026-12-10 (the audit's S1-07): a third state, from the reference's own
+ *   rules: on a posting whose application the person has begun, "Continue Application" (continueButton, or
+ *   adventureButton, as a button) in the Apply's place, pressed by the entry door alone (continueApplication), and
+ *   only at the posting's own address (2026-12-10, the audit's review, D-5).
  * - authState: the choice showing is 'entry-choice' (a person's own choice; the agent's entry presses Apply Manually
  *   there: content/press.ts); in [data-automation-id=signInContent], the Forgot Password view (its resetPasswordButton)
  *   is 'forgot-password', the person's alone (nothing is typed into its email box: its button sends a reset email), the
@@ -159,9 +162,43 @@ function entryControl(doc: Document): HTMLElement | null {
   // <a href=".../job/<location>/<slug>_<reqId>/apply" role="button" ... data-automation-id="adventureButton">Apply</a>
   const apply = shown(Array.from(doc.querySelectorAll<HTMLElement>('a[data-automation-id="adventureButton"][href]'))
     .filter((link) => link.closest('[role="dialog"]') === null));
-  return apply !== null && same(apply, 'posting') && /\/apply\/?$/.test(new URL(apply.getAttribute('href') ?? '',
-    doc.baseURI).pathname) ? apply : null;
+  if (apply !== null && same(apply, 'posting') && /\/apply\/?$/.test(new URL(apply.getAttribute('href') ?? '',
+    doc.baseURI).pathname)) return apply;
+  return continueApplication(doc, here);
 }
+
+// ── 2026-12-10 (the audit's S1-07) ──
+/** The posting's own button while the person's application of it is begun already (the reference's
+ *  JD_APPLY_BUTTON_CSS, refer-source remote-rules/sites/myworkday.json): Workday's continueButton, or its
+ *  adventureButton, as a button. */
+const CONTINUE_CSS = '[data-automation-id="continueButton"][role="button"], '
+  + '[data-automation-id="adventureButton"][role="button"]';
+/** Its words (the reference's CONTINUE_APPLICATION_BUTTON_TEXT_PATTERN, ^Continue Application$). */
+const CONTINUE_WORDS = 'Continue Application';
+
+/**
+ * The entry's third state (the reference's detectJdContinueApplicationPage and JD_CONTINUE_APPLICATION_STEPS): on a
+ * posting whose application the person has begun (a session still signed in, a retry of a job an earlier run began),
+ * Workday shows "Continue Application" where its Apply was, and its press reopens that application. The visible
+ * continueButton or adventureButton whose words are exactly those, outside every dialog, on a page whose own address
+ * reads as the posting; where it is a link, only when its address opens this posting's own page or application, as the
+ * other two states are read. No capture shows it yet (OWNER-QUESTIONS item 399).
+ *
+ * 2026-12-10 (the audit's review, D-5): a page whose address reads as no posting (a candidate's home, a page of
+ * Workday's the parser does not know, a fixture's srcdoc frame) offered its Continue Application too, with nothing to
+ * say which application it reopens; it offers none now. Apply and Apply Manually still compare nothing there, as their
+ * links' own addresses say what they open.
+ */
+function continueApplication(doc: Document, here: ReturnType<typeof hereOf>): HTMLElement | null {
+  if (here === null || here.page !== 'posting') return null;
+  const button = shown(Array.from(doc.querySelectorAll<HTMLElement>(CONTINUE_CSS))
+    .filter((el) => el.closest('[role="dialog"]') === null
+      && (el.textContent ?? '').replace(/\s+/g, ' ').trim() === CONTINUE_WORDS));
+  if (button === null || !button.hasAttribute('href')) return button;
+  const target = linkOf(button, doc);
+  return target !== null && target.applicationUrl === here.applicationUrl ? button : null;
+}
+// ── end 2026-12-10 (S1-07) ──
 
 /** The account view's form: fixtures/workday/workday-sign-in.html's <form data-automation-id="signInFormo"> (no
  *  method, no action). */
@@ -352,6 +389,8 @@ function accountNoticeKind(el: Element): AccountErrorKind | null {
 /** The automation ids of the controls never pressed (module header). */
 const NEVER_PRESSED_IDS =['utilityButtonSignIn', 'utilityMenuButton', 'utilityButtonBarLanguageMenu', 'hammyMenuIcon',
   'toggle-all-jobs', 'similarJobsCard', 'readMore', 'socialIcon', 'privacyLink', 'logoLink', 'adventureButton',
+  // 2026-12-10 (S1-07): the posting's Continue Application, pressed by the entry door alone (entryNeverPressed).
+  'continueButton',
   'autofillWithResume', 'applyManually', 'useMyLastApplication', 'applyWithLinkedIn', 'closeButton',
   'AppleSignInButton', 'GoogleSignInButton', 'backToJobPosting', 'createAccountLink', 'signInLink', 'forgotPasswordLink',
   'resetPasswordButton'];

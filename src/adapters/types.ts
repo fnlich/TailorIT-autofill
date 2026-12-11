@@ -59,6 +59,13 @@ export interface WidgetDecl {
   /** The option a widget shows chosen when its own text does not name it (a flag and "+1" for "Canada +1"): one of
    *  `known`, else a label the page does not offer, else null when it shows none. */
   shownAnswer?: (known: readonly string[]) => string | null;
+  /** 2026-12-10 (the owner, on a Greenhouse form's "How would you describe your gender identity? (mark all that
+   *  apply)", which ended with "Man" and "I don't wish to answer": "Only should select `Man`"): a multiselect's chosen
+   *  answers, each chip's own words, where its open list leaves out the options chosen (react-select's multi). Each is
+   *  chosen, and one of the field's options, whatever its list shows: otherwise a chip chosen before the run read the
+   *  list (the autofill engine's) is no known option, the field reads empty, and its answer is planned again among the
+   *  options left. */
+  chosenChips?: () => readonly string[];
   /** A 'radio' widget's members, in option order, for a group of toggle buttons standard ARIA does not make one
    *  (Ashby's Yes/No: two buttons with aria-pressed in a div beside a hidden checkbox). Each is pressed with click()
    *  and read back by its aria-pressed or aria-checked, as an ARIA group's members are. */

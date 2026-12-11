@@ -1,6 +1,6 @@
 import { isAtsSubmissionConfirmationUrl, matchesTaleoCwsV2Submission, HUBSPOT_SUBMISSION_RECEIPT_PATH } from "../core/ats-submission";
 import { BRASSRING_FINAL_SUBMIT_SELECTOR } from "../core/brassring-submission-network";
-import { MPHASIS_SUBMIT_SELECTOR, MPHASIS_RECEIPT_RULE } from "../core/mphasis-ripplehire-submission";
+import { MPHASIS_SUBMIT_SELECTOR, MPHASIS_RECEIPT_RULE, MPHASIS_THANK_YOU_ROUTE_RULE, matchesMphasisThankYouRoute } from "../core/mphasis-ripplehire-submission";
 import { ICIMS_FINAL_SUBMIT_SELECTOR, ICIMS_APPLICATION_SUBMIT_TEXT, ICIMS_KIMLEY_HORN_RECEIPT_RULE, ICIMS_KIMLEY_HORN_RECEIPT_SELECTOR, ICIMS_KIMLEY_HORN_RECEIPT_TEXT, isIcimsKimleyHornReceiptUrl } from "../core/icims-submission-attribution";
 import { SUCCESSFACTORS_FINAL_SUBMIT_SELECTOR } from "../core/successfactors-submission-network";
 import { SITE_ALIASES } from "../constants/sites/shared";
@@ -735,6 +735,11 @@ export const ATS_SUBMISSION_RULES = {
     success: [{
       id: MPHASIS_RECEIPT_RULE,
       networkOnly: true
+    }, {
+      // 2026-12-10 (the audit's S2-03): Mphasis's thank-you route after the press, the address alone
+      // (core/mphasis-ripplehire-submission.ts matchesMphasisThankYouRoute).
+      id: MPHASIS_THANK_YOU_ROUTE_RULE,
+      route: (currentUrl, submitUrl) => matchesMphasisThankYouRoute(submitUrl.href, currentUrl.href)
     }, {
       id: "ripplehire-confirmation",
       selector: "#features .msg-text-1.g-color.text-center",

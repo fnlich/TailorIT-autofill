@@ -17,6 +17,7 @@
 import { applicationOf } from '../adapters';
 import { matchesSiteUrl } from '../adapters/site'; // v3.9 X2
 import { boardPostingAddress } from '../adapters/site/board-posting'; // v3.9 X2
+import { ownPostingAddress, patternPostingAddress } from '../adapters/site/own-posting'; // 2026-12-10
 import { parseAtsUrl } from '../contract/tailorit';
 import type { Platform } from '../core/enums';
 import { sha256Hex } from '../core/text/sha256'; // v3.9 FIX-EXT (ext-M1)
@@ -116,7 +117,7 @@ export function checkedTailoritAddress(pageUrl: string, candidate: string): stri
   } catch {
     return null;
   }
-  // v3.9 X2: a company's own page names its embedded board's posting.
+  // v3.9 X2: a company's own page names its embedded board's posting (its own posting is read here, ownPostingOfPage).
   if (platformOfUrl(page.href) === null && matchesSiteUrl(page)) return boardPostingAddress(named.href);
   if (platformOfUrl(page.href) !== 'jibe') return null;
   if (named.protocol !== 'https:' || named.username !== '' || named.password !== '' || named.search !== ''
@@ -128,6 +129,22 @@ export function checkedTailoritAddress(pageUrl: string, candidate: string): stri
   return id !== null && id === jobOf(named) ? named.href : null;
 }
 // ── end jr7 AUTO-7 ──
+
+/** 2026-12-11 (the content script's budget): a company page's own posting (adapters/site/own-posting.ts
+ *  ownPostingAddress: one of a platform TailorIT reads whose pages are company pages to the extension), read here off
+ *  the top frame's own address as Chrome gives it, for a hello that names TailorIT nothing (frame/hello's
+ *  tailoritAddress): only on a page no applicant-tracking adapter matches and the site adapter does. Before, the site
+ *  adapter named it in the hello, which put TailorIT's whole address reader (contract parseAtsUrl, about 25 KB) in every
+ *  content script. The hello's answer says so (`named`), so the content script relays the page's job card. */
+export function ownPostingOfPage(pageUrl: string): string | null {
+  let page: URL;
+  try {
+    page = new URL(pageUrl);
+  } catch {
+    return null;
+  }
+  return platformOfUrl(page.href) === null && matchesSiteUrl(page) ? ownPostingAddress(page.href) : null;
+}
 
 /** The application a chain gave a frame's document (background/chain.ts): its key, its canonical address and the frame
  *  that framed it (a subframe's). */
@@ -324,14 +341,25 @@ export async function framesOfTab(session: StorageArea, tabId: number): Promise<
  *  Rippling's, Breezy's, Pinpoint's, UltiPro's and SmartRecruiters' postings). A posting TailorIT's parseAtsUrl does
  *  not read (a platform ahead of its contract) is no card frame here: the card reads through its form frame. v3.9 X2:
  *  and a company's own page naming the posting of the board it embeds (`tailoritUrl`, as checkedTailoritAddress took
- *  it), so its card and Add read that posting until the board's own frame shows its form (formFrameOf comes first). */
+ *  it), so its card and Add read that posting until the board's own frame shows its form (formFrameOf comes first).
+ *  2026-12-10 (the audit's G-POSTING-FLAG, G-POST-OVERVIEW and D2): a posting whose own address TailorIT's parseAtsUrl
+ *  does not read is one too where it reads the posting's application (its parser's applicationUrl, the address the
+ *  card's lookup names it by: tailoritAddressOf): Paycor's JobIntroduction, Pinpoint's postings in another locale or
+ *  none, HiBob's and ClearCompany's own posting pages, Workday's view of a posting from a search's list. 2026-12-10
+ *  (the audit's D7-zoho-in-applicantpro): and a company page naming nothing whose own address TailorIT's posting
+ *  patterns name as Zoho Recruit's or iSolved Hire's (adapters/site/own-posting.ts patternPostingAddress): its
+ *  parseAtsUrl reads none on zohorecruit.in, .com.au and applicantpro.com. */
 export function postingAddress(url: string, tailoritUrl?: string): boolean {
   try {
     const ref = applicationOf(new URL(url));
-    // v3.9 X2: a company page's embedded board posting.
-    if (ref?.platform === 'site') return tailoritUrl !== undefined && parseAtsUrl(tailoritUrl) !== null;
+    // v3.9 X2: a company page's embedded board posting; 2026-12-10 (D7), or, naming none, its own by the patterns.
+    if (ref?.platform === 'site') {
+      return tailoritUrl === undefined ? patternPostingAddress(url) !== null : parseAtsUrl(tailoritUrl) !== null;
+    }
     // jr7 AUTO-7 (ICIMS7-11, D-6): a Jibe posting is TailorIT's by the iCIMS address the worker checked for it.
-    return ref !== null && ref.page === 'posting' && parseAtsUrl(tailoritUrl ?? url) !== null;
+    // 2026-12-10 (G-POSTING-FLAG): naming none, by its application where TailorIT reads not the page's own address.
+    return ref !== null && ref.page === 'posting' && (parseAtsUrl(tailoritUrl ?? url) !== null
+      || (tailoritUrl === undefined && parseAtsUrl(ref.applicationUrl) !== null));
   } catch {
     return false;
   }

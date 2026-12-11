@@ -13,7 +13,6 @@ import { resolveCurrentJobId } from "../../utils/current-job-id";
 import { formatFieldLabelForDisplay } from "../../utils/field-label";
 import { extractSkillList } from "../../utils/skill-list";
 import { requestStreamedGptResults, AutofillStreamRequestError } from "./autofill-stream-client";
-import { readAutofillStreamEnabled } from "./autofill-stream-config";
 import { MONTH_ABBREVIATIONS, REQUEST_OMITTED_RULE_KEYS, SPECIAL_CHARACTERS_REGEX, NO_RESUME_FOUND_ERROR, EDUCATION_TITLE_KEYS, EDUCATION_SUBTITLE_KEYS, EMPLOYMENT_TITLE_KEYS, EMPLOYMENT_SUBTITLE_KEYS, TEXT_INPUT_TYPE_REGEX } from "../../constants/fill/methods";
 function serializeRuleForRequest(rule) {
   const serializedRule = omit(rule, ...REQUEST_OMITTED_RULE_KEYS);
@@ -226,10 +225,11 @@ export async function requestAutofillResults(params, options: Record<string, any
     });
   };
   try {
-    let isStreamEnabled = false;
-    if (typeof globalThis.chrome?.runtime?.connect === "function") isStreamEnabled = await readAutofillStreamEnabled(() => sendToBackground({
-      name: "getAutofillConfig"
-    }), signal);
+    // 2026-12-10 (TailorIT, engine/README.md "Changes since v4.0"; the audit's S6-04): never streamed. The worker serves
+    // no stream (its port refuses getGptResultsStream, and its getAutofillConfig says autofillStreamEnabled: false), and
+    // the reference's read of that answer (readAutofillStreamEnabled) took streaming as on when the answer came after
+    // 1 s or failed, which lost a whole batch's answers as a server error.
+    const isStreamEnabled = false;
     if (signal?.aborted) throw new CancelledError();
     response = isStreamEnabled ? await requestStreamedGptResults(params, {
       ...options,

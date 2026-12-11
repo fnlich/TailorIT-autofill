@@ -395,11 +395,23 @@ const PAY_TOPIC = /\b(?:compensation|salary|salaries|pay|payroll)\s+(?:planning|
 /** Current, previous or historical pay, the time word qualifying the pay itself. */
 const PAST_PAY = /\b(?:current|currently|previous|prior|last|present|most\s+recent|existing|former)\s+(?:\w+\s+){0,2}?(?:salary|salaries|compensation|pay|wages?|remuneration|ctc|earnings|income|base)\b|\b(?:salary|pay|compensation)\s+history\b|\bhow\s+much\s+(?:do|did)\s+you\s+(?:currently\s+)?(?:make|earn)\b/;
 /** 2026-12-09 (D13: "Current-salary questions stay unanswered unless they actually ask for the expectation"): current
- *  pay as the premise of a question ("Given your current salary, …", "How much above your current salary …"), not what
- *  it asks. */
-const CURRENT_PAY_PREMISE = /\b(?:given|based\s+on|considering|in\s+light\s+of|taking\s+into\s+account|compared\s+(?:to|with)|relative\s+to|beyond|above|over)\s+(?:(?:your|the|my)\s+)?(?:current|currently|previous|prior|last|present|most\s+recent|existing|former)\s+(?:\w+\s+){0,2}?(?:salary|salaries|compensation|pay|wages?|remuneration|ctc|earnings|income|base)\b/g;
+ *  pay as the premise of a question ("Given your current salary, …"), not what it asks. 2026-12-10 (audit, R2-02): not
+ *  "above", "over" or "beyond" current pay, which ask for a difference ("How much above your current salary do you
+ *  expect?"): the extension never holds current pay, so no expected figure answers those. */
+const CURRENT_PAY_PREMISE = /\b(?:given|based\s+on|considering|in\s+light\s+of|taking\s+into\s+account|compared\s+(?:to|with)|relative\s+to)\s+(?:(?:your|the|my)\s+)?(?:current|currently|previous|prior|last|present|most\s+recent|existing|former)\s+(?:\w+\s+){0,2}?(?:salary|salaries|compensation|pay|wages?|remuneration|ctc|earnings|income|base)\b/g;
 /** D13: what an expectation is asked with ("salary expectations", "expected", "desired", "looking for"). */
 const PAY_EXPECTED = /\b(?:expect\w*|desired?|target|requested|requirements?|looking\s+for|seeking)\b/;
+/** 2026-12-10 (audit, R2-02): an increase over current pay asked for, in an amount or a share ("What percentage
+ *  increase do you expect compared to your current salary?", "the hike you expect"): no expected salary answers it. */
+const PAY_INCREASE = /\b(?:increase|increment|hike|raise|rise|bump|jump|percent|percentage|per\s+cent|difference|premium)\b|\bhow\s+much\s+(?:more|higher|above|over)\b/;
+/** 2026-12-10 (the audit's review, A9): a rise that is no pay's ("the rise in cost of living"), set aside before
+ *  PAY_INCREASE is read. */
+const NOT_PAYS_RISE = /\b(?:rise|rising|increases?|increasing|growth|jump|hike)\s+(?:in\s+|of\s+)?(?:the\s+)?(?:cost\s+of\s+living|living\s+costs?|inflation|prices?|rents?|demand|interest\s+rates?)\b/g;
+/** 2026-12-10 (the audit's review, A5, A9): a change in pay or a bonus asked for, whether or not current pay is named
+ *  ("What is your expected salary hike?", "Expected salary increase (%)", "What is your expected bonus as a percentage
+ *  of salary?"): no expected salary answers it. The increase is of pay, never a word in passing ("the rise in cost of
+ *  living"). */
+const PAY_CHANGE = /\b(?:hike|increment|raise|appraisal)\b|\b(?:salary|pay|compensation|ctc|wages?|income|package)\s+(?:increase|rise|bump|jump|growth|difference|change)\b|\b(?:increase|rise|bump|jump|growth|difference|change|premium)\s+(?:in|on|of|over|from|above)\s+(?:(?:your|the|my)\s+)?(?:current\s+|present\s+|existing\s+|previous\s+|last\s+|base\s+)?(?:salary|pay|compensation|ctc|wages?|income|package)\b|\b(?:percent(?:age)?|per\s+cent)\s+(?:\w+\s+){0,2}?(?:increase|more|higher|above|over|raise|hike)\b|\bhow\s+much\s+(?:more|higher|above|over)\b|\b(?:expected|desired|target|anticipated)\s+(?:\w+\s+)?bonus\b|\bbonus\s+(?:\w+\s+){0,3}?(?:percent(?:age)?|expect\w*|target)\b/;
 
 /** Whether normalized text asks for current, previous or historical pay (PAST_PAY), the person's to give. D13: never a
  *  question that asks for the expectation with current pay only as its premise ("Given your current salary, what are
@@ -408,7 +420,10 @@ const PAY_EXPECTED = /\b(?:expect\w*|desired?|target|requested|requirements?|loo
 function asksPastPay(text: string): boolean {
   if (!PAST_PAY.test(text)) return false;
   const rest = text.replace(CURRENT_PAY_PREMISE, ' ');
-  return rest === text || PAST_PAY.test(rest) || !PAY_EXPECTED.test(rest);
+  // 2026-12-10 (audit, R2-02): an increase over current pay asked for stays the person's (PAY_INCREASE; the audit's
+  // review, A9: never a rise that is no pay's, "the rise in cost of living").
+  return rest === text || PAST_PAY.test(rest) || !PAY_EXPECTED.test(rest)
+    || PAY_INCREASE.test(rest.replace(NOT_PAYS_RISE, ' '));
 }
 /** Expected-pay wordings §8.3's rule misses. An hourly or day rate is not among them: the value is a yearly figure. */
 const PAY_EXPECTATION = /\bpay\s+range\b|\bbase\s+pay\b|\b(?:desired|expected|target|requested)\s+(?:(?:annual|yearly|base|total)\s+)*(?:pay|compensation|salary)\b|\btotal\s+compensation\b/;
@@ -1109,8 +1124,11 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // jr7 RULES-7 (ADP7-8): or an hourly or daily rate asked so (PAY_RATE_EXPECTATION).
   // 2026-12-09 (D13): current pay as an expectation's premise is no current pay asked (asksPastPay).
   'label.salary': { also: new RegExp(`${PAY_EXPECTATION.source}|${PAY_RATE_EXPECTATION.source}`), unless: PAY_TOPIC,
-    category: (c) => (asksPastPay(c.label) ? 'unknown' : 'salary.expected'),
-    needsUser: (c) => (asksPastPay(c.label) ? 'current-pay' : null) },
+    // 2026-12-10 (the audit's review, A5): a change in pay or a bonus asked for is no expected salary either: a raise
+    // or a hike is over current pay, the person's to give; a bonus is left to the AI's words (PAY_CHANGE).
+    category: (c) => (asksPastPay(c.label) || PAY_CHANGE.test(c.label) ? 'unknown' : 'salary.expected'),
+    needsUser: (c) => (asksPastPay(c.label) || (PAY_CHANGE.test(c.label) && !/\bbonus\b/.test(c.label))
+      ? 'current-pay' : null) },
   // jr6 RULES R3 (ADP-8, WD-27): "how soon can you start", "when could you start" (START_WHEN).
   // jr7 RULES-7 R2 (RBP7-15): "Date Available" (DATE_AVAILABLE).
   'label.availability': { also: new RegExp(`${START_WHEN.source}|${DATE_AVAILABLE.source}`),

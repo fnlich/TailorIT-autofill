@@ -139,9 +139,10 @@ export const AUTOFILL_AGENT_URL_MAX = 2048;
  * posting, the form or the page after submitting. Version 7: Jobvite, the application, …/job/<id>/apply (its consent
  * gate and steps at that address); Workday, the posting's own page without its locale (its Apply, then Apply
  * Manually), only when its location and posting segments are ones TailorIT puts into an address of its own
- * (addablePosting's check); SmartRecruiters, the posting, https://jobs.smartrecruiters.com/<Company>/<number> (its "I'm
- * interested" opens the one-click application), never a one-click application's own address. Read with parseAtsUrl, so
- * the extension and TailorIT agree: the answer reads as itself again.
+ * (addablePosting's check; 2026-12-10, the audit's static-a:D2: and it names its location); SmartRecruiters, the
+ * posting, https://jobs.smartrecruiters.com/<Company>/<number> (its "I'm interested" opens the one-click application),
+ * never a one-click application's own address. Read with parseAtsUrl, so the extension and TailorIT agree: the answer
+ * reads as itself again.
  */
 export function agentApplicationUrl(url: string): string | null {
   const read = url.length <= AUTOFILL_AGENT_URL_MAX ? parseAtsUrl(url) : null;
@@ -177,8 +178,9 @@ function formAddress(posting: ParsedAtsUrl): string | null {
     case 'workday':
       // Version 7: the posting (its first canonical address, without its locale), only when its location and posting
       // segments are ones TailorIT puts into an address of its own (addablePosting's check: no dot segment, no encoded
-      // '/'), so both runs open the same address.
-      return addablePosting(posting) !== null ? (canonical[0] ?? null) : null;
+      // '/'), so both runs open the same address. 2026-12-10 (the audit's static-a:D2): never a posting read without
+      // its location (its /details/ page), on which the extension's workday/url.ts reads no form.
+      return addablePosting(posting)?.workday?.location ? (canonical[0] ?? null) : null;
     case 'smartrecruiters':
       // Version 7: the posting by its number; a one-click application's own address names no posting to open.
       return canonical[0] !== undefined && !canonical[0].includes('/oneclick-ui/') ? canonical[0] : null;
@@ -205,7 +207,10 @@ export function agentCanApply(url: string): boolean {
  * application from its posting to its page after submitting, Eightfold by one key, Paycom and UKG Ready by the
  * extension's chain from the posting the tab opened). Where the extension reads no success sign in a capture after
  * Submit (Dayforce, Taleo, SuccessFactors, Breezy HR, CareerPlug, Paycor, HiBob, Paylocity, ClearCompany), the Queue tab
- * leaves Submit to the person whatever Submit is set to (the extension's QUEUE_SUBMIT_PLATFORMS).
+ * leaves Submit to the person whatever Submit is set to (the extension's QUEUE_SUBMIT_PLATFORMS). Version 11
+ * (2026-12-10): the platforms TailorIT reads as job boards whose postings the extension's autofill engine fills as
+ * company pages (Dover, Gem, Recruitee, Recruiterflow, Teamtailor, Personio, Zoho Recruit, isolved Hire and Avature),
+ * on the hosts it fills them on (parseAtsUrl reads no other).
  */
 export const AUTOFILL_QUEUE_ATS = [
   'greenhouse',
@@ -249,6 +254,17 @@ export const AUTOFILL_QUEUE_ATS = [
   'hiringthing',
   'comeet',
   'ripplehire',
+  // Version 11 (2026-12-10; the owner: "some ats platform is like non-auto-apply support platform on server(like
+  // dover), even if extension support this ats platform. plz fix"): each at its posting, but Personio at its form.
+  'dover',
+  'gem',
+  'recruitee',
+  'recruiterflow',
+  'teamtailor',
+  'personio',
+  'zohorecruit',
+  'isolvedhire',
+  'avature',
 ] as const satisfies readonly AtsKind[];
 
 /**
@@ -264,7 +280,9 @@ export const AUTOFILL_QUEUE_ATS = [
  * Rippling's form; version 7: Eightfold's /careers/apply?pid=<id>; Taleo, SuccessFactors, Breezy HR, CareerPlug,
  * Paycor, HiBob, Paylocity and ClearCompany as parseAtsUrl names them first; version 10: the posting of Trakstar Hire,
  * Polymer, Kula, GoHire, JobScore, Manatal, Freshteam, CATS, HiringThing, Comeet and RippleHire, the last on its
- * candidate page's #detail/job/<id>). The answer reads as itself again, at most AUTOFILL_AGENT_URL_MAX characters.
+ * candidate page's #detail/job/<id>; version 11: the posting of Dover, Gem, Recruitee, Recruiterflow, Teamtailor, Zoho
+ * Recruit, isolved Hire and Avature, and Personio's form, /job/<id>/apply, which its posting's own Apply leads to).
+ * The answer reads as itself again, at most AUTOFILL_AGENT_URL_MAX characters.
  */
 export function queueApplicationUrl(url: string): string | null {
   const agent = agentApplicationUrl(url);
@@ -273,6 +291,9 @@ export function queueApplicationUrl(url: string): string | null {
   const address = read ? queueFormAddress(read) : null;
   return address !== null && address.length <= AUTOFILL_AGENT_URL_MAX ? address : null;
 }
+
+/** 2026-12-10 (the audit's static-b:G-UKGR-ENTERTIME): a UKG Ready posting's address on entertimeonline.com. */
+const UKGREADY_ENTERTIME = /^https:\/\/secure\d{0,2}\.entertimeonline\.com\//;
 
 /** The address the Queue tab opens on a platform it alone takes (queueApplicationUrl); null on any other. */
 function queueFormAddress({ kind, canonical }: ParsedAtsUrl): string | null {
@@ -288,9 +309,15 @@ function queueFormAddress({ kind, canonical }: ParsedAtsUrl): string | null {
       // [step 1 of the guest application, the posting]: the posting, whose Apply leads to the choice.
       return canonical[1] ?? null;
     case 'ukgready':
+      // 2026-12-10 (the audit's static-b:G-UKGR-ENTERTIME): never on entertimeonline.com, read for the lookup and the
+      // tracker alone (the extension fills UKG Ready on saashr.com, the host family it reads).
+      if (UKGREADY_ENTERTIME.test(canonical[0] ?? '')) return null;
       // Version 7, UKGR-V3: [the posting by ShowJob, the same with its ein_id when the address names one]: the latter
       // when there is one (the employer's id, public), else the former.
       return canonical.find((address) => address.includes('&ein_id=')) ?? canonical[0] ?? null;
+    case 'personio':
+      // Version 11: [the posting, its form]: the form, which the posting's own Apply leads to.
+      return canonical[1] ?? null;
     default:
       return canonical[0] ?? null;
   }

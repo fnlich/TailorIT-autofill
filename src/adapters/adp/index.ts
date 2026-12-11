@@ -738,7 +738,14 @@ function widgetFor(control: Element): WidgetDecl | null {
         const shown = box.querySelector('.MDFSelectBox__single-value');
         const text = shown === null ? '' : textOf(shown);
         return text === '' ? null : text;
-      }, ...(__PROVENANCE__ && { snapshot: 'fixtures/adp/self-id.html' }) };
+      },
+      // 2026-12-10 (the owner's Greenhouse gender multi-select, given "Man" and then "I don't wish to answer": see
+      // greenhouse/index.ts chipsOf): a multi-select's chips, react-select's as Greenhouse's (jr6-questions-filled:
+      // <div class="MDFSelectBox__multi-value ..."><div class="MDFSelectBox__multi-value__label ...">(the answer)</div>
+      // <div role="button" class="MDFSelectBox__multi-value__remove ..." ...>), whose open list leaves them out.
+      ...(kind === 'multiselect' ? { chosenChips: () => Array.from(box.querySelectorAll(
+        '.MDFSelectBox__multi-value__label')).map(textOf).filter((chip) => chip !== '') } : {}),
+      ...(__PROVENANCE__ && { snapshot: 'fixtures/adp/self-id.html' }) };
   }
   if (control.matches(REFERRAL_OPTIONS)) {
     // adp-2: <wfn-radio-button class="addition-Info-radio-type addition-Info-rd-referral-yes hydrated" id="yes"

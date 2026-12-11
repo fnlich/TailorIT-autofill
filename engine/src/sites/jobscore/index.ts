@@ -14,7 +14,7 @@ import { formatAnswer } from "./answers";
 import { orderJobScoreContactRules, getJobScoreLocationRetryRules, applyJobScoreLocationFallbacks } from "./contact-rule-order";
 import { partitionJobScoreContactRules, runJobScoreCountryPrefill, prefillJobScoreCountry, waitForJobScoreStateProvinceControl } from "./country";
 import { preFillForm, fillCoverLetterField, fillInputTextField, fillSelectField, fillCheckboxField, fillRadioGroupFiled, resetFilledElementsForNewRun, clickSeeButton, cleanRules, hasJobScoreAttachedResume, isResumeOnlyPage, getResumeOnlyPageRequiredFields, addEducationFormElements, normalizeWorkExperienceRecords, addEmploymentFormElements, restoreResumeProgressAfterRulesUpdate, orderWorkExperienceByDom, normalizeEducationRecords, syncResumeFilledProgress, removeResume, uploadResume } from "./operations";
-import { consumeJobScoreImportedResume, getJobScoreResumeEntry, openJobScoreResumeFlow } from "./resume-flow";
+import { consumeJobScoreImportedResume, getJobScoreResumeEntry } from "./resume-flow";
 import { extractRules, extractIframeFormRules, extractEmploymentRules as extractEmploymentRulesFromRules, extractEducationRules as extractEducationRulesFromRules, getFormSnapshot } from "./rules";
 import * as rulesModule from "./rules";
 export class JobScore extends BaseFiller {
@@ -240,14 +240,17 @@ export class JobScore extends BaseFiller {
     await this.initializeFillForm();
     resetFilledElementsForNewRun();
     const resumeEntry = (!this.disableUploadResume && !importedResume && !hasJobScoreAttachedResume() && getJobScoreResumeEntry()) as any;
+    // 2026-12-10 (the audit's S1-04, S4-02, S7-01): a page whose résumé section offers only JobScore's import link. The
+    // reference opened the import in a new tab brought to the front (openJobScoreResumeFlow), where its helper app
+    // uploaded the résumé and went on with the application in that tab, this one left unfilled. Nothing drives such a
+    // tab here, and none may be brought forward (the owner's D2): the fill waited 120 s and failed, the résumé never
+    // attached. The résumé is the person's now (Resume/CV missed), and the rest of the form is filled.
     if (resumeEntry) {
-      await openJobScoreResumeFlow(resumeEntry.href, this.resumeInfo);
       this.progressTracker.updateFieldRequiredStatus({
         label: "Resume/CV",
         required: true
       });
-      this.progressTracker.updateFilledProgress("Resume/CV");
-      return this.finalizeFillForm();
+      this.progressTracker.updateMissedProgress("Resume/CV");
     }
     const initialRules = await this.extractAndPrepareFormRules();
     if (isResumeOnlyPage()) {
@@ -261,7 +264,7 @@ export class JobScore extends BaseFiller {
         required: true
       });
       this.progressTracker.updateFilledProgress("Resume/CV");
-    } else await this.handleResumeUpload();
+    } else if (!resumeEntry) await this.handleResumeUpload();
     const answersResult = await this.fetchFormAnswers(initialRules, fromAgent);
     if (typeof answersResult === "string") return answersResult;
     if (this.answer.education && Array.isArray(this.answer.education)) await addEducationFormElements(this.answer.education);

@@ -79,6 +79,9 @@ const NOTICES = {
   'submit-held-attention': 'Submit is on Auto, but a question checks something only you can answer (an attention check, or a phrase the posting asked for), so the Submit is yours. Answer it, then submit.',
   'submit-held-entries': 'Submit is on Auto, but entries from your profile (education or experience) are still to add here, so the Submit is yours. Add them, then submit.',
   'submit-unconfirmed': "Submit was pressed, but the page didn't confirm the application. Check the page for errors, then submit again.",
+  // 2026-12-10 (the audit's S2-02 (b)): a site whose confirmation the extension cannot read. A draft for the owner's
+  // review; it never says to submit again (a second application).
+  'submit-unread': "Submit was pressed, but I can't read this site's confirmation. Check the page to see whether your application went through.",
   // The v3 Phase 4 review: the page refused a Submit (its errors, its failure message), and Submit mode Auto submitted
   // a posting whose AI rule couldn't be read. Drafts for the owner's review.
   'submit-errors': "Submit was pressed, but the page didn't accept the application: it shows what to fix. Fix it, then submit again.",
@@ -392,6 +395,17 @@ const PLATFORM_NAMES = {
   comeet: 'Comeet',
   ripplehire: 'RippleHire',
   // ── end 2026-12-06 SYNC ──
+  // ── 2026-12-10 (TailorIT's API 11): the nine platforms' names, as its ATS_NAMES writes them ──
+  dover: 'Dover',
+  gem: 'Gem',
+  recruitee: 'Recruitee',
+  recruiterflow: 'Recruiterflow',
+  teamtailor: 'Teamtailor',
+  personio: 'Personio',
+  zohorecruit: 'Zoho Recruit',
+  isolvedhire: 'isolved Hire',
+  avature: 'Avature',
+  // ── end 2026-12-10 ──
 } as const satisfies Record<Platform, string>;
 
 

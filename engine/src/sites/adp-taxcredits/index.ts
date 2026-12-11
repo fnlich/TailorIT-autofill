@@ -16,7 +16,7 @@ export class AdpTaxCredits extends BaseFiller {
     this.comboQuestionSettleDelayMs = 800;
     const baseCancel = this.cancel;
     this.cancel = async () => {
-      this.stopContinuation?.();
+      this.dropContinuation();
       this.stopProgress?.();
       await baseCancel();
     };
@@ -26,6 +26,13 @@ export class AdpTaxCredits extends BaseFiller {
     }, {
       once: true
     });
+  }
+  /** 2026-12-10 (the audit's review, B-1): the screening's watch for its next page stops (the driver's call where the
+   *  worker did not take the screening's own fill on as the person's run, or the person stopped the run that armed it),
+   *  so its next Continue fills nothing by itself. */
+  dropContinuation() {
+    this.stopContinuation?.();
+    this.stopContinuation = null;
   }
   getSiteName() {
     return "adpTaxCredits";

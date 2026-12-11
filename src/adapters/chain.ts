@@ -39,6 +39,13 @@
  *   (arc-onesolutions frames its IForms from oneblood.icims.com) declares the forms frame's origin
  *   (Adapter.chainChildOrigins); declaredChildOrigin says which declared origins the worker may take: an https origin
  *   whose /forms page is a chain subframe page of the portal's platform.
+ * 2026-12-10 (the audit's S1-09; the reference's contents/sites/walmart/job-id.js, which recovered the job from the
+ * referrer for the same reason): Walmart's careers site (careers.walmart.com, a company page: shared/hosts.ts
+ * CAREER_SITES), whose posting /[<country>/<lang>/]jobs/R-<n> names its job, while its email gate
+ * (/jobs/contact-details?from=/us/en/jobs/apply...) and its own application (/jobs/apply, or /jobs/application) name
+ * none: every Walmart application read as the one address /us/en/jobs/apply. The gate and the application are top
+ * chain pages of the site's family (walmart:careers.walmart.com) on the company page's platform (`site`), keyed by the
+ * browser's referrer as SmartRecruiters' one-click page is: the application takes the posting's through the gate.
  */
 import type { Platform } from '../core/enums';
 import { sha256Hex } from '../core/text/sha256';
@@ -72,9 +79,12 @@ const ICIMS_PREFIX = `(?:${[/us-careers|uscareers|internationalcareers|corporate
 const ICIMS_PORTAL = new RegExp(`^${ICIMS_PREFIX}-([a-z0-9-]+)\\.icims\\.com$`);
 const ICIMS_FORMS = new RegExp(`^(?!(?:www|api|login|internal-|${ICIMS_PREFIX}-))([a-z0-9-]+)\\.icims\\.com$`);
 // ── jr7 CHAIN-7 (module header): UKG Ready's and Paycom's addresses, as src/shared/hosts.ts registers them ──
-/** UKG Ready's candidate host (secure<n>.saashr.com) and its careers page's path, the company's number in it. */
-const UKGR_HOST = /^secure\d{0,2}\.saashr\.com$/;
-const UKGR_PATH = /^\/ta\/(\d{3,10})\.careers$/;
+/** UKG Ready's candidate host (secure<n>.saashr.com; 2026-12-10, the audit's G-UKGR-ENTERTIME: or
+ *  secure<n>.entertimeonline.com, [1] its family) and its careers page's path in each family, the company's part in it
+ *  (saashr.com's number, entertimeonline.com's code: ukgready/url.ts). */
+const UKGR_HOST = /^secure\d{0,2}\.(saashr|entertimeonline)\.com$/;
+const UKGR_PATH: Readonly<Record<string, RegExp>> = { saashr: /^\/ta\/(\d{3,10})\.careers$/,
+  entertimeonline: /^\/ta\/([A-Za-z0-9_-]{1,60})\.careers$/ };
 /** A posting's ShowJob: digits only. */
 const UKGR_JOB = /^\d{1,15}$/;
 /** Paycom's candidate host and its portal's paths, the client key in them. */
@@ -87,8 +97,9 @@ const PAYCOM_ROUTE = /^#\/applications\/\d+(?:[/?].*)?$/;
  *  digits) or the applicant session (an ActiveSessionId, no ShowJob); null for any other address. Reads no session
  *  value: only whether one is there. */
 function ukgReadyPage(url: URL, host: string, path: string): { family: string; page: 'posting' | 'session' } | null {
-  if (!UKGR_HOST.test(host)) return null;
-  const company = UKGR_PATH.exec(path);
+  const domain = UKGR_HOST.exec(host)?.[1];
+  if (domain === undefined) return null;
+  const company = UKGR_PATH[domain]?.exec(path) ?? null;
   if (company === null) return null;
   const family = `ukgready:${host}:${company[1]}`;
   const job = url.searchParams.getAll('ShowJob');
@@ -113,6 +124,22 @@ function trimmed(path: string): string {
 }
 // ── end jr7 CHAIN-7 ──
 
+// ── 2026-12-10 (the audit's S1-09; module header) ──
+/** Walmart's careers host, and its job pages' paths (shared/hosts.ts CAREER_SITES reads the same): the posting R-<n>,
+ *  the email gate, the application. */
+const WALMART_HOST = 'careers.walmart.com';
+const WALMART_PATH = /^\/(?:[a-z]{2}\/[a-z]{2}\/)?jobs\/(?:(R-\d{1,12})|contact-details|apply|application)$/i;
+
+/** Walmart's family (walmart:careers.walmart.com) and which of its pages an address shows: the posting (R-<n>) or a
+ *  step that names no job (its email gate, its application); null for any other address. */
+function walmartPage(host: string, path: string): { family: string; page: 'posting' | 'step' } | null {
+  if (host !== WALMART_HOST) return null;
+  const parts = WALMART_PATH.exec(path);
+  if (parts === null) return null;
+  return { family: `walmart:${host}`, page: parts[1] === undefined ? 'step' : 'posting' };
+}
+// ── end 2026-12-10 (S1-09) ──
+
 /** An https address on the default port, with no credentials. */
 function plain(url: URL): boolean {
   return url.protocol === 'https:' && url.port === '' && url.username === '' && url.password === '';
@@ -135,7 +162,8 @@ export function chainFamilyOf(url: URL): string | null {
     return company === null ? null : `smartrecruiters:${company}`;
   }
   const path = trimmed(url.pathname); // jr7 CHAIN-7
-  const own = ukgReadyPage(url, host, path) ?? paycomPage(url, host, path); // jr7 CHAIN-7: UKG Ready's, Paycom's
+  const own = ukgReadyPage(url, host, path) ?? paycomPage(url, host, path) // jr7 CHAIN-7: UKG Ready's, Paycom's
+    ?? walmartPage(host, path); // 2026-12-10 (S1-09): Walmart's
   if (own !== null) return own.family; // jr7 CHAIN-7
   const portal = ICIMS_PORTAL.exec(host);
   if (portal !== null) return `icims:${portal[1]}`;
@@ -173,6 +201,9 @@ export function chainPageOf(url: URL): ChainPage | null {
     return paycom.page === 'application' ? { platform: 'paycom', role: 'top', family: paycom.family, pair: true } : null;
   }
   // ── end jr7 CHAIN-7 ──
+  // 2026-12-10 (S1-09): Walmart's email gate and application, a company page's (module header).
+  const walmart = walmartPage(host, path);
+  if (walmart !== null && walmart.page === 'step') return { platform: 'site', role: 'top', family: walmart.family };
   return null;
 }
 

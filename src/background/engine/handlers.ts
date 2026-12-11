@@ -1,7 +1,8 @@
 /*
  * The reference's background messages (engine/README.md), answered for the engine's frames (bridge.ts `answer`):
- * - the reference's own handlers that need nothing but the browser (a script in the page's world, a frame read, a tab
- *   opened) run as they were (engine/dist/background.js handleReferenceMessage);
+ * - the reference's own handlers that need nothing but the browser (a script in the page's world, a frame read) run as
+ *   they were (engine/dist/background.js handleReferenceMessage), but none opens a tab (2026-12-10, the audit's review,
+ *   D-1: Dayforce's policy links are refused, and the engine leaves the agreement box for the person);
  * - everything its handlers asked its backend is answered from TailorIT through the worker's own client, at the
  *   extension's TailorIT origin (never the reference's): the autofill information and each fill's answers (the person's
  *   profile, answerer.ts), the resume and cover letter files, the searches (search.ts);
@@ -77,6 +78,54 @@ function dataUrl(bytes: Uint8Array, kind: string | null): string {
   return `data:${MIME[kind ?? 'pdf'] ?? MIME.pdf};base64,${toBase64(bytes)}`;
 }
 
+/**
+ * 2026-12-10 (the audit's S6-05): the placeholder options the reference's background took out of every fill's rules
+ * before its backend read them (its api/autoFill.js, through engine/src/core/autofill-options.ts
+ * sanitizeAutofillRequestOptions, which the engine holds but never calls), as its default filter lists them
+ * (engine/src/constants/core.ts DEFAULT_AUTOFILL_OPTION_FILTER_CONFIG.excludedValues; handlers.test.ts holds the two
+ * alike). A select whose only option is "Select option" is asked as having none, so the planner searches its answer.
+ */
+export const PLACEHOLDER_OPTIONS: ReadonlySet<string> = new Set(['', 'select', 'select one', 'select option',
+  'select an option', 'select a option', 'please select', 'please select one', 'please select option',
+  'please select an option', 'please select a option', 'choose', 'choose one', 'choose option', 'choose an option',
+  'choose a option', 'please choose', 'please choose one', 'please choose option', 'please choose an option',
+  'please choose a option', 'yesno']);
+
+/** An option as the reference's filter read it (autofill-options.ts normalizeOptionValue): its edge dashes, dots and
+ *  spaces cut, its spaces one, in lower case. */
+function optionKey(option: string): string {
+  return option.normalize('NFKC').trim().replace(/^[\s\-–—.]+|[\s\-–—.]+$/g, '').replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+/** The reference's withCheckboxTitleOption, which its filter ran on each rule it cleaned: a checkbox rule with no
+ *  options, or only blank ones, offers its label (as engine/src/utils/field-label.ts formatFieldLabelForDisplay shows
+ *  it) as its one option. */
+function withTitleOption(rule: Record<string, unknown>): Record<string, unknown> {
+  if (rule.type !== 'checkbox' || typeof rule.label !== 'string') return rule;
+  const label = rule.label.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').replace(/(?:\s*\*)+\s*$/g, '').trim();
+  const options = rule.options;
+  const blank = options === undefined || options === null || (Array.isArray(options)
+    && options.every((option) => typeof option === 'string' && option.trim() === ''));
+  return label !== '' && blank ? { ...rule, options: [label] } : rule;
+}
+
+/** A rule as the reference's filter sent it (autofill-options.ts sanitizeFieldOptions): its placeholder options out,
+ *  and its child rules' (an education or employment rule's `options`) the same way. */
+export function withoutPlaceholderOptions(rule: unknown): unknown {
+  if (rule === null || typeof rule !== 'object' || Array.isArray(rule)) return rule;
+  const fields = rule as Record<string, unknown>;
+  return withTitleOption(Array.isArray(fields.options) ? { ...fields, options: fields.options
+    .filter((option: unknown) => typeof option !== 'string' || !PLACEHOLDER_OPTIONS.has(optionKey(option)))
+    .map(withoutPlaceholderOptions) } : fields);
+}
+
+/** The reference's iCIMS step continuation (engine/src/background/icims-tab-continuation.ts), which its filler arms as
+ *  Continue is pressed and the next document's filler resumes. */
+const ICIMS_TAB_CONTINUATION = 'icimsTabContinuation';
+/** The frames whose run the worker remembers (the last ones heard), for the continuation's guard. */
+const REMEMBERED_FRAMES = 200;
+
 export function createEngineHandlers(deps: EngineHandlerDeps) {
   /** The profile now, with each role's summary from the resume the asking frame's run attaches (2026-12-07). */
   async function profileNow(from: EngineFrom): Promise<Profile | null> {
@@ -123,8 +172,9 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
       const run = deps.runOf(from);
       if (run === null) return { data: { HTTP_STATUS: HTTP.forbidden } };
       const params = record(body.params);
-      const rules = Array.isArray(params.elements) ? params.elements.filter((rule): rule is EngineRule =>
-        rule !== null && typeof rule === 'object') : [];
+      // 2026-12-10 (S6-05): without the placeholder options, as the reference's background sent them.
+      const rules = Array.isArray(params.elements) ? params.elements.map(withoutPlaceholderOptions)
+        .filter((rule): rule is EngineRule => rule !== null && typeof rule === 'object') : [];
       try {
         return { data: await deps.answerRules(run.answer, rules) };
       } catch (error) {
@@ -133,8 +183,14 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
       }
     },
     async getAutofillConfig() {
-      // The reference's streamed answers need its backend's stream: off, so every fill asks getGptResults.
+      // The reference's streamed answers need its backend's stream: off, so every fill asks getGptResults (and since
+      // 2026-12-10 the engine never streams whatever this says: engine/src/fill/methods/answer.ts).
       return { autofillStreamEnabled: false };
+    },
+    async getSiteRules() {
+      // 2026-12-10 (the audit's S6-06): the reference's remote site rules are left out (engine/README.md "Deliberately
+      // left out"): its built-in rules are the ones a filler reads. Answered as its backend with none would.
+      return null;
     },
     async getSiteToken(body) {
       return body.includeStatus === true ? { token: ENGINE_SITE_TOKEN } : ENGINE_SITE_TOKEN;
@@ -183,15 +239,69 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     },
   };
 
+  /** The run each frame's document was last heard in (by tab and frame), the latest last. */
+  const lastRuns = new Map<string, { documentId: string | undefined; runId: string }>();
+  /** The run that armed each tab's iCIMS continuation (null: none known), by tab. */
+  const continuationRuns = new Map<number, string | null>();
+
+  /** The run of the asking frame's document: its run now, else the one it was last heard in (a Continue pressed after
+   *  its step's fill ended). */
+  function runIdOf(from: EngineFrom): string | null {
+    const key = `${from.tabId}:${from.frameId}`;
+    const now = deps.runOf(from)?.answer.runId;
+    if (now !== undefined) {
+      lastRuns.delete(key);
+      lastRuns.set(key, { documentId: from.documentId, runId: now });
+      const oldest = lastRuns.keys().next();
+      if (lastRuns.size > REMEMBERED_FRAMES && !oldest.done) lastRuns.delete(oldest.value);
+      return now;
+    }
+    const last = lastRuns.get(key);
+    return last !== undefined && last.documentId === from.documentId ? last.runId : null;
+  }
+
+  /** The sender the reference's handlers read (2026-12-10, S4-05: as Chrome's MessageSender gave it to them): the tab
+   *  with its window and its top address (the frame's where Chrome said none), the frame, its document and address.
+   *  The bundle adds the extension's id (handleReferenceMessage). */
+  function senderOf(from: EngineFrom) {
+    return { tab: { id: from.tabId, ...(from.windowId === undefined ? {} : { windowId: from.windowId }),
+      url: from.tabUrl ?? from.url }, frameId: from.frameId, documentId: from.documentId, url: from.url };
+  }
+
+  /**
+   * The reference's iCIMS continuation, with one guard (2026-12-10, the audit's S4-06): a continuation is resumed only
+   * by the run that armed it. The reference also forgot one at the person's own navigation (a reload, back or forward,
+   * an address typed: its webNavigation.onCommitted, which the engine's stand-in never fires) and at a fresh Autofill;
+   * here one armed by an earlier run, or before the worker started, is never resumed alongside the run's own fill of the
+   * step (since tab.url is the tab's top address, S4-05, a packet's peek could otherwise pass), and is forgotten. Each
+   * document begins its own run (run/begin), so only a step drawn in the arming document resumes, as the reference's own
+   * checks let it; a new document's step is the run's own fill's, as before S4-05.
+   */
+  async function tabContinuation(rawBody: unknown, from: EngineFrom,
+    reference: NonNullable<EngineHandlerDeps['reference']>) {
+    const action = record(rawBody).action;
+    const runId = runIdOf(from);
+    const sender = senderOf(from);
+    if ((action === 'peek' || action === 'consume') && (runId === null || continuationRuns.get(from.tabId) !== runId)) {
+      continuationRuns.delete(from.tabId);
+      await reference(ICIMS_TAB_CONTINUATION, { action: 'cancel' }, sender).catch(() => undefined);
+      return { handled: true as const, data: { success: false, reason: 'no-intent' } };
+    }
+    const answered = await reference(ICIMS_TAB_CONTINUATION, rawBody, sender);
+    const success = answered.handled && record(answered.data).success === true;
+    if (action === 'arm' && success) continuationRuns.set(from.tabId, runId);
+    if (action === 'cancel' || (action === 'consume' && success)) continuationRuns.delete(from.tabId);
+    return answered;
+  }
+
   return async function answer(name: string, rawBody: unknown, from: EngineFrom): Promise<unknown> {
     const body = record(rawBody);
+    runIdOf(from);
     const own = handlers[name];
     if (own !== undefined) return own(body, from);
     if (deps.reference !== undefined) {
-      // The bundle adds the extension's id (handleReferenceMessage).
-      const sender = { tab: { id: from.tabId, url: from.url }, frameId: from.frameId, documentId: from.documentId,
-        url: from.url };
-      const answered = await deps.reference(name, rawBody, sender);
+      const answered = name === ICIMS_TAB_CONTINUATION ? await tabContinuation(rawBody, from, deps.reference)
+        : await deps.reference(name, rawBody, senderOf(from));
       if (answered.handled) return answered.data;
     }
     if (ACKNOWLEDGED.has(name)) return { success: true };

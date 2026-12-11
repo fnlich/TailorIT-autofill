@@ -81,5 +81,7 @@ export const siteAdapter: Adapter = {
   isFinalStep: () => 'unknown',
   quirks: { formLateMs: SITE_FORM_LATE_MS },
   // v3.9 X2: the embedded board's posting the page names (the worker checks it again: checkedTailoritAddress).
-  tailoritAddress: embeddedBoardPostingOf,
+  // 2026-12-11: the page's own posting on a platform TailorIT reads there is the worker's to read off the page's
+  // address (background/frames.ts ownPostingOfPage), so this bundle holds no reader of TailorIT's addresses.
+  tailoritAddress: (doc, here) => embeddedBoardPostingOf(doc, here),
 };

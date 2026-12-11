@@ -120,6 +120,9 @@ export const ATS_MATCHES = [
   // UKG Ready (UKGR-2): a company's careers page, /ta/<company>.careers (its postings ?ShowJob=, its application session
   // ?ActiveSessionId=), never /ta/<company>.login or .home, the employee system's.
   'https://*.saashr.com/ta/*.careers*',
+  // 2026-12-10 (the audit's G-UKGR-ENTERTIME): and on UKG Ready's other host family, entertimeonline.com, alike (its
+  // posting page holds nothing the company career sites' sentinel could recognise).
+  'https://*.entertimeonline.com/ta/*.careers*',
   // Paycom (PC7-02): the candidate portal under its client key, never /v4/ee/ (employees) or /v4/cl/ (clients).
   'https://www.paycomonline.net/v4/ats/web.php/portal/*',
   // JobDiva (JDEF-12, the jdef audit §6.1): its candidate portal, /portal/ (Jobright's pattern).
@@ -212,7 +215,9 @@ const HOST_PLATFORMS: readonly HostPlatform[] = [
   // v5 p2-detect: /recruiting/ in lower case too (Jobright's site list and its page after submitting).
   { host: /^recruiting\.paylocity\.com$/, platform: 'paylocity', paths: ['/Recruiting/', '/recruiting/'] },
   { host: /^www\.dice\.com$/, platform: 'dice', paths: ['/job-applications/'] },
-  { host: /^(?!cc-)[a-z0-9-]+\.clearcompany\.com$/, platform: 'clearcompany', paths: ['/careers/'] },
+  // 2026-12-11: never its own hosts that name no company, as TailorIT's contract refuses them (CLEARCOMPANY_HOST).
+  { host: /^(?!cc-)(?!(?:www|app|api|help|support|blog|static|cdn|assets|login|apply|careers-api|careers-content)\.)[a-z0-9-]+\.clearcompany\.com$/,
+    platform: 'clearcompany', paths: ['/careers/'] },
   { host: /^workforcenow\.adp\.com$/, platform: 'adp',
     paths: ['/mascsr/default/mdf/recruitment/', '/mascsr/applicant/mdf/recruitment/'] },
   { host: /^[a-z0-9-]+\.bamboohr\.com$/, platform: 'bamboohr', paths: ['/careers/'] },
@@ -231,6 +236,11 @@ const UNBRIDGED_HOST_PLATFORMS: readonly HostPlatform[] = [
   // UKG Ready (UKGR-2, corrected): secure<n>.saashr.com (secure7 in snapshot7), its careers page alone, the company part
   // the one shape seen (digits); any other path (.login, .home, a company part of another shape) is no platform's.
   { host: /^secure\d{0,2}\.saashr\.com$/, platform: 'ukgready', pathPattern: /^\/ta\/\d{3,10}\.careers$/ },
+  // 2026-12-10 (the audit's G-UKGR-ENTERTIME): UKG Ready's other host family, secure<n>.entertimeonline.com (TailorIT's
+  // UKG Ready board and posting pattern read it; no capture of ours), its careers page alone, the company part in the
+  // board's shape (letters, digits, '_' and '-', a code such as AcmeCo21401); any other path is no platform's.
+  { host: /^secure\d{0,2}\.entertimeonline\.com$/, platform: 'ukgready',
+    pathPattern: /^\/ta\/[A-Za-z0-9_-]{1,60}\.careers$/ },
   // Paycom (PC7-02): a posting, /jobs/<n>, or the application, /applications, under the 32-hex client key; any other
   // portal path (a career page's job list) is no platform's.
   { host: /^www\.paycomonline\.net$/, platform: 'paycom',
@@ -298,7 +308,9 @@ export const ORACLE_REFUSED_DOMAINS: readonly string[] = ['oraclecloud.com', 'or
   // jr7 ENGINE-7 E0 (FIX7PLAN §3.2 item 3): the snapshot7 HR domains (HR_HOST_MATCHES), and Jibe's, iCIMS's candidate
   // front: an ATS vendor's domain, never an employer's own. So no host of UNBRIDGED_HOST_PLATFORMS is read as Oracle's
   // own domain, and bridgePlatformOfUrl reads none of them as any platform's.
-  'saashr.com', 'jobdiva.com', 'eightfold.ai', 'jibeapply.com'];
+  'saashr.com', 'jobdiva.com', 'eightfold.ai', 'jibeapply.com',
+  // 2026-12-10 (the audit's G-UKGR-ENTERTIME): UKG Ready's other HR domain (HR_HOST_MATCHES).
+  'entertimeonline.com'];
 // ── end v5 p2-detect ──
 
 /** A match pattern's path as Chrome reads it: each `*` any run of characters, the rest as written, from the start. */
@@ -507,6 +519,9 @@ export const HR_HOST_MATCHES = ['https://*.oraclecloud.com/*', 'https://*.mywork
   // Paycom's www.paycomonline.net is here already (PC7-02). Their candidate paths stay static ATS matches. ──
   'https://*.saashr.com/*', 'https://*.jobdiva.com/*', 'https://*.eightfold.ai/*',
   // ── end jr7 ENGINE-7 E0 ──
+  // 2026-12-10 (the audit's G-UKGR-ENTERTIME): UKG Ready's other employee system (entertimeonline.com's
+  // /ta/<company>.login and .home), by its whole domain as saashr.com; its careers path stays a static ATS match.
+  'https://*.entertimeonline.com/*',
 ] as const;
 
 /** The HR_HOST_MATCHES written for one host (no `*.`): that host alone, never one under it. */
@@ -524,7 +539,9 @@ export function isHrHost(host: string): boolean {
     // The P2 review (security 2)
     'ultipro.ca',
     // jr7 ENGINE-7 E0 (FIX7PLAN §3.2 item 3)
-    'saashr.com', 'jobdiva.com', 'eightfold.ai'])
+    'saashr.com', 'jobdiva.com', 'eightfold.ai',
+    // 2026-12-10 (the audit's G-UKGR-ENTERTIME)
+    'entertimeonline.com'])
     || HR_HOSTS_EXACT.includes(host.toLowerCase().replace(/\.+$/, ''));
 }
 
@@ -542,6 +559,59 @@ export function isCompanySiteUrl(url: string): boolean {
   return parsed.protocol === 'https:' && !onAtsMatch(parsed.href) && !isLinkedInHost(parsed.hostname)
     && !isHrHost(parsed.hostname) && !isCaptchaVendorUrl(parsed);
 }
+
+// ── 2026-12-10 (the audit's S6-02): the autofill engine kept off the employee HR systems ──
+/** The candidate routes on an employee HR system's domain where the autofill engine still runs though no static match
+ *  names a platform there: each one the reference's site registry supports (engine/src/constants/core.ts, read by
+ *  engineSupportsAddress) and each a page for candidates, never for employees. Read on the host and on the path, query
+ *  and fragment (ADP MyJobs' sign-in is its `#view=login`). */
+const ENGINE_HR_CANDIDATE_ROUTES: readonly { host: RegExp; route: RegExp }[] = [
+  // ADP MyJobs: a company's candidate experience (/<company>/cx...) and its sign-in view (the reference's adpMyJobsLogin).
+  { host: /^myjobs\.adp\.com$/, route: /^\/[^/?#]+(?:\/cx(?:[/?#]|$)|\/?(?:\?[^#]*)?#view=login(?:&|$))/ },
+  // ADP Recruiting: its public career center.
+  { host: /^recruiting\.adp\.com$/, route: /^\/srccar\/public\// },
+  // ADP's tax-credit questionnaire, a step of an application.
+  { host: /^tcs\.adp\.com$/, route: /^\/txcs-ui\/(?:taxcredits|screening)\/?(?:[?#]|$)/ },
+  // SuccessFactors' career sites on sapsf.com and sapsf.eu: the whole career<n> host, as on successfactors.com.
+  { host: /^career\d{0,3}\.sapsf\.(?:com|eu)$/, route: /^\// },
+  // BambooHR's job board, /jobs (its /careers/ is a static match).
+  { host: /^[a-z0-9-]+\.bamboohr\.com$/, route: /^\/jobs(?:[/?#]|$)/ },
+  // A UKG Pro job board on an employer's <n>.ultipro.com or .ca host (recruiting.ultipro.com is a static match).
+  { host: /^[a-z0-9-]+\.ultipro\.(?:com|ca)$/, route: ULTIPRO_BOARD_PATH },
+  // Eightfold's careers on every eightfold.ai host, app.eightfold.ai/careers?domain= among them (never /careerhub/).
+  { host: /^(?:[a-z0-9-]+\.)*eightfold\.ai$/, route: /^\/careers(?:[/?#]|$)/ },
+  // JobDiva's candidate portal on every jobdiva.com host.
+  { host: /^(?:[a-z0-9-]+\.)*jobdiva\.com$/, route: /^\/portal\// },
+  // Paycom's candidate portal, under any client key.
+  { host: /^www\.paycomonline\.net$/, route: /^\/v4\/ats\/web\.php\/portal\// },
+  // Dayforce's candidate identity host (the Dayforce adapter's identityHosts): its sign-in and its account creation.
+  { host: /^dfid\.dayforcehcm\.com$/, route: /^\/globalidentity\/account\/(?:login|register)\/?(?:[?#]|$)/ },
+  // Oracle's Candidate Experience on every Oracle cloud host.
+  { host: /(?:^|\.)oracle(?:gov)?cloud\.com$/, route: /^\/hcmUI\/CandidateExperience\// },
+];
+/** SuccessFactors' ATS domains, whose hosts other than its career sites (career<n>: HOST_PLATFORMS) are its employee
+ *  suite (performancemanager<n> and the rest), no platform's, as an HR system's are. */
+const SUCCESSFACTORS_DOMAIN = /(?:^|\.)successfactors\.(?:com|eu)$/;
+
+/** Whether the autofill engine is refused at `url` as an employee HR system's page: an HR host (isHrHost) or one of
+ *  SuccessFactors' other than its career sites, at an address no static match names a platform of
+ *  (staticPlatformOfUrl) and on none of ENGINE_HR_CANDIDATE_ROUTES. The engine's Autofill offer (background/index.ts
+ *  engineSite) and its injection (background/engine/bridge.ts engineMayEnter) both read it, so the principle above
+ *  holds for the engine too: a system where a person works for their employer never gets it. */
+export function engineHrRefused(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  if (!isHrHost(host) && !SUCCESSFACTORS_DOMAIN.test(host)) return false;
+  if (staticPlatformOfUrl(parsed.href) !== null) return false;
+  const route = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  return !ENGINE_HR_CANDIDATE_ROUTES.some((each) => each.host.test(host) && each.route.test(route));
+}
+// ── end 2026-12-10 (S6-02) ──
 
 /** A company's own careers site, read by its host and the paths of its postings and application pages (the read-only
  *  capture of 2026-11-04): a recognition signal for the sentinel only, never a match. Tesla's (Akamai answered 403)

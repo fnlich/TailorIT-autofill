@@ -561,6 +561,16 @@
       "address": "https://acme-robotics.careerplug.com/jobs/4821008"
     },
     {
+      "url": "https://smith-agency.sfagentjobs.com/jobs/4821009/apps/new?jr_id=0a1b2c3d4e5f60718293a4b5",
+      "kind": "careerplug",
+      "address": "https://smith-agency.sfagentjobs.com/jobs/4821009/apps/new"
+    },
+    {
+      "url": "https://smith-agency.careerplug.com/jobs/4821009",
+      "kind": "careerplug",
+      "address": "https://smith-agency.careerplug.com/jobs/4821009"
+    },
+    {
       "url": "https://acme-robotics.applytojob.com/apply/Ab3De5Gh7K/Senior-Robotics-Engineer?jr_id=0a1b2c3d4e5f60718293a4b5",
       "kind": "jazzhr",
       "address": "https://acme-robotics.applytojob.com/apply/Ab3De5Gh7K/Senior-Robotics-Engineer"

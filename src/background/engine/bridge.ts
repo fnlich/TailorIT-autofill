@@ -17,14 +17,21 @@
  *   and the site draws it on its own control's press (Comeet's "Apply for this job" draws the application's iframe:
  *   the driver's ENTRIES), the driver presses that control and waits for the application. The frames are then read
  *   until the frame it drew is there (ENGINE_ENTER_FRAMES_MS), so it is claimed with the others.
+ * - 2026-12-10 (the audit's S3-02): a fill a frame's filler begins itself while its driver runs none (`self-start`: its
+ *   next page after the person's Next) is answered `adopt`, with the run the service adopts it as (service.ts
+ *   selfStart), whose Cancel and Skip then reach it, or with none; `wake` has a frame's driver make its filler at once,
+ *   as the reference made it at the page's load.
+ * - 2026-12-10 (the audit's S2-01 = S5-02): the page after a Submit the extension armed, loaded as a new document of the
+ *   same origin (engine-confirm.ts), is injected and asked `confirm` (confirm): the driver reads it for the site's success
+ *   rules against the armed address and answers a rule's id alone.
  */
 import type { PortLike, SitesScripting, StorageArea } from '../../platform/types';
-import { isCaptchaVendorUrl, isLinkedInHost } from '../../shared/hosts';
+import { engineHrRefused, isCaptchaVendorUrl, isLinkedInHost } from '../../shared/hosts';
 import { log } from '../../shared/log';
 import type { Timers } from '../timers';
 import {
-  ENGINE_FILE, EngineMessageSchema, type EngineCommand, type EngineDone, type EngineEnter, type EngineProbe,
-  type EngineSnapshot,
+  ENGINE_FILE, EngineMessageSchema, type EngineCommand, type EngineConfirm, type EngineDone, type EngineEnter,
+  type EngineProbe, type EngineRunStart, type EngineSnapshot,
 } from './wire';
 
 /** Where an engine message came from: one document of one frame of a tab. */
@@ -33,6 +40,10 @@ export interface EngineFrom {
   frameId: number;
   documentId: string | undefined;
   url: string;
+  /** 2026-12-10 (the audit's S4-05): the tab's window and its top address as Chrome gave them with the frame's port
+   *  (`sender.tab`), which the reference's handlers read off their sender (handlers.ts). Absent where Chrome said none. */
+  windowId?: number;
+  tabUrl?: string;
 }
 
 /** A frame the engine holds, with what its driver said of it last. */
@@ -55,6 +66,10 @@ export interface EngineBridgeDeps {
   answer(name: string, body: unknown, from: EngineFrom): Promise<unknown>;
   /** A frame's run moved (started, progress, done) or its port went while it ran. */
   onRun(from: EngineFrom, runId: string, event: EngineRunEvent): void;
+  /** 2026-12-10 (the audit's S3-02): a frame's filler began a fill of its own while its driver ran none; the run it is
+   *  adopted as (service.ts selfStart), or null: refused, and (2026-12-10, the audit's review, B-1) the driver runs
+   *  nothing of the fill. Absent: every one refused. */
+  onSelfStart?(from: EngineFrom, probe: EngineProbe): Promise<EngineRunStart | null>;
 }
 
 export interface EngineBridge {
@@ -68,7 +83,11 @@ export interface EngineBridge {
   /** Starts a frame's run; false when its port is gone. */
   start(frame: Pick<EngineFrom, 'tabId' | 'frameId'>, command: Omit<Extract<EngineCommand, { cmd: 'start' }>, 'kind' | 'cmd'>):
     boolean;
-  /** Stops every engine run of the tab; how many frames were told. */
+  /** 2026-12-10 (the audit's S3-02): tells a frame's driver to make its filler now (`wake`); false when its port is
+   *  gone. */
+  wake(frame: Pick<EngineFrom, 'tabId' | 'frameId'>): boolean;
+  /** Stops every engine run of the tab; how many frames were told. 2026-12-10 (the audit's review, B-1): the tab's
+   *  other frames drop what their filler armed to fill its next page by itself (uncounted). */
   cancel(tabId: number): number;
   /** Skips the field the frame's run is on; false when it runs nothing. */
   skip(tabId: number, frameId: number): boolean;
@@ -76,6 +95,11 @@ export interface EngineBridge {
   stop(tabId: number, frameId: number, runId: string): boolean;
   /** The runs of the tab going on now, by frame. */
   running(tabId: number): Array<{ frameId: number; runId: string }>;
+  /** 2026-12-10 (the audit's S2-01): injects the engine into one frame's document (unless it answers there already) and
+   *  asks it to read the page as the one after the Submit armed on `site` (the reference's submission rules' name) at
+   *  `armedHref`: the id of the success rule that matched, else null (none matched, the site's errors showed, the frame
+   *  may not be entered, or its driver did not answer in ENGINE_CONFIRM_MS). */
+  confirm(frame: EngineFrom & { documentId: string }, site: string, armedHref: string): Promise<string | null>;
   /** The tab closed: its frames and records go. */
   forgetTab(tabId: number): Promise<void>;
 }
@@ -92,6 +116,9 @@ export const ENGINE_ENTER_MS = 28_000;
  *  often. */
 export const ENGINE_ENTER_FRAMES_MS = 5_000;
 export const ENGINE_ENTER_POLL_MS = 250;
+/** 2026-12-10 (the audit's S2-01): how long a driver may take to answer `confirm` (engine/src/constants/driver.ts
+ *  CONFIRM_WATCH_MS, its own watch of the page, and the answer's way back). */
+export const ENGINE_CONFIRM_MS = 15_000;
 /** At most this many of a tab's frames are injected besides its top frame. */
 export const MAX_ENGINE_SUBFRAMES = 8;
 
@@ -114,12 +141,14 @@ const REFERENCE_EXCLUDED = /(?:^|\.)(?:cloudflare\.com|protechts\.net|ns1p\.net|
 /** Whether the engine may be injected into a frame at `url`: a web page that is no CAPTCHA or anti-bot vendor's frame
  *  (no script of the extension runs there: shared/hosts.ts CAPTCHA_VENDOR_MATCHES), not LinkedIn's (where the extension
  *  runs nothing), and none the reference kept its own script out of. The reference's frame rule matches a frame's whole
- *  address as text, so a vendor's widget whose address names the ATS page would match it. */
+ *  address as text, so a vendor's widget whose address names the ATS page would match it. 2026-12-10 (S6-02): nor an
+ *  employee HR system's page (shared/hosts.ts engineHrRefused), its candidate routes aside. */
 export function engineMayEnter(url: string): boolean {
   if (!isWeb(url)) return false;
   try {
     const address = new URL(url);
-    return !isCaptchaVendorUrl(address) && !isLinkedInHost(address.hostname) && !REFERENCE_EXCLUDED.test(address.hostname);
+    return !isCaptchaVendorUrl(address) && !isLinkedInHost(address.hostname) && !REFERENCE_EXCLUDED.test(address.hostname)
+      && !engineHrRefused(address.href);
   } catch {
     return false;
   }
@@ -132,6 +161,8 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
   const entering = new Set<Connection>();
   /** Documents the worker injected, by frame key: the document id it injected into. */
   const injected = new Map<string, string>();
+  /** 2026-12-10 (the audit's review, C-7): the injections under way, by `<frame key>|<document id>` (ensure). */
+  const ensuring = new Map<string, Promise<Connection | null>>();
   /** Whoever waits for a frame's `ready`, by frame key. */
   const readyWaiters = new Map<string, Array<(connection: Connection | null) => void>>();
   /** Whoever waits for an answer to `probe` or `support`, by ref. */
@@ -213,6 +244,27 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
     }
   }
 
+  /** 2026-12-10 (the audit's S3-02): answers a frame's `self-start` with `adopt`: the run the service adopts its fill
+   *  as, which the frame's Cancel and Skip then reach, or none. An adoption its frame can no longer hear ends at once. */
+  async function selfStart(connection: Connection, ref: number, probe: EngineProbe): Promise<void> {
+    let adopted: EngineRunStart | null = null;
+    try {
+      adopted = connection.runId === null ? await deps.onSelfStart?.(connection.from, probe) ?? null : null;
+    } catch {
+      adopted = null;
+    }
+    if (adopted === null || connection.runId !== null) {
+      if (adopted !== null) deps.onRun(connection.from, adopted.runId, { event: 'gone' });
+      post(connection, { kind: 'cmd', cmd: 'adopt', ref, runId: null });
+      return;
+    }
+    connection.runId = adopted.runId;
+    if (!post(connection, { kind: 'cmd', cmd: 'adopt', ref, ...adopted })) {
+      connection.runId = null;
+      deps.onRun(connection.from, adopted.runId, { event: 'gone' });
+    }
+  }
+
   function listen(port: PortLike, from: EngineFrom): void {
     const key = keyOf(from.tabId, from.frameId);
     const earlier = connections.get(key);
@@ -248,6 +300,7 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
           return;
         case 'support':
         case 'enter':
+        case 'confirm':
           askWaiters.get(message.ref)?.(message.data);
           return;
         case 'started':
@@ -261,6 +314,10 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
           if (connection.runId === message.runId) connection.runId = null;
           deps.onRun(connection.from, message.runId, { event: 'done', done: message.data });
           return;
+        case 'self-start':
+          connection.probe = message.data;
+          void selfStart(connection, message.ref, message.data);
+          return;
       }
     });
     port.onDisconnect(() => {
@@ -272,11 +329,24 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
     post(connection, { kind: 'hello' });
   }
 
-  /** Injects the engine into one document unless it already answers there; resolves its connection or null. */
-  async function ensure(tabId: number, frameId: number, documentId: string): Promise<Connection | null> {
+  /** Injects the engine into one document unless it already answers there; resolves its connection or null.
+   *  2026-12-10 (the audit's review, C-7): once at a time per document: a call while its injection is under way waits
+   *  for that one (ensuring), never injecting the engine there again. */
+  function ensure(tabId: number, frameId: number, documentId: string): Promise<Connection | null> {
     const key = keyOf(tabId, frameId);
     const held = connections.get(key);
-    if (held !== undefined && held.from.documentId === documentId) return held;
+    if (held !== undefined && held.from.documentId === documentId) return Promise.resolve(held);
+    const pending = ensuring.get(`${key}|${documentId}`);
+    if (pending !== undefined) return pending;
+    const run = injectInto(tabId, frameId, documentId).finally(() => {
+      if (ensuring.get(`${key}|${documentId}`) === run) ensuring.delete(`${key}|${documentId}`);
+    });
+    ensuring.set(`${key}|${documentId}`, run);
+    return run;
+  }
+
+  async function injectInto(tabId: number, frameId: number, documentId: string): Promise<Connection | null> {
+    const key = keyOf(tabId, frameId);
     await markInjected(tabId, frameId, documentId);
     const ready = waitReady(key, ENGINE_READY_MS);
     try {
@@ -340,8 +410,15 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
         port.disconnect();
         return;
       }
+      // 2026-12-10 (the audit's review, D-7): the tab's window and top address are read here once, at the port's
+      // connect, never again for each message, so a top page that changes its address in place leaves the old one.
+      // None of the reference's handlers can act wrongly on it: the window's one reader opens a tab no run reaches
+      // (JobScore's import; Dayforce's policy tabs are refused), and the top address's readers refuse on a stale one or
+      // compare it with itself (handlers.test.ts "is read for its window and top address only by the handlers checked
+      // for a stale one").
       const from: EngineFrom = { tabId: sender.tabId, frameId: sender.frameId, documentId: sender.documentId,
-        url: sender.url };
+        url: sender.url, ...(typeof sender.windowId === 'number' ? { windowId: sender.windowId } : {}),
+        ...(typeof sender.tabUrl === 'string' && isWeb(sender.tabUrl) ? { tabUrl: sender.tabUrl } : {}) };
       // Messages posted before the injection record is read are not lost: the port is heard at once, and closed if
       // the document turns out to be one the worker never injected.
       const early: unknown[] = [];
@@ -404,12 +481,24 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
       return post(connection, { kind: 'cmd', cmd: 'start', ...command });
     },
 
+    wake(frame) {
+      const connection = connections.get(keyOf(frame.tabId, frame.frameId));
+      return connection !== undefined && post(connection, { kind: 'cmd', cmd: 'wake' });
+    },
+
     cancel(tabId) {
       let told = 0;
       for (const connection of ofTab(tabId)) {
         if (connection.runId !== null) {
           if (post(connection, { kind: 'cmd', cmd: 'cancel', runId: connection.runId })) told += 1;
-        } else if (entering.has(connection) && post(connection, { kind: 'cmd', cmd: 'cancel' })) told += 1;
+        } else if (entering.has(connection)) {
+          if (post(connection, { kind: 'cmd', cmd: 'cancel' })) told += 1;
+        } else {
+          // 2026-12-10 (the audit's review, B-1): a frame with no run now drops what its filler armed to fill its next
+          // page by itself (the driver's cancel with no fill going on): nothing a run there began goes on after the
+          // stop. Not counted: no run was told.
+          post(connection, { kind: 'cmd', cmd: 'cancel' });
+        }
       }
       return told;
     },
@@ -429,6 +518,15 @@ export function createEngineBridge(deps: EngineBridgeDeps): EngineBridge {
     running(tabId) {
       return ofTab(tabId).flatMap((connection) => connection.runId === null ? []
         : [{ frameId: connection.from.frameId, runId: connection.runId }]);
+    },
+
+    async confirm(frame, site, armedHref) {
+      if (!engineMayEnter(frame.url)) return null;
+      const connection = await ensure(frame.tabId, frame.frameId, frame.documentId);
+      if (connection === null) return null;
+      const answer = await ask<EngineConfirm>(connection, (ref) => ({ kind: 'cmd', cmd: 'confirm', ref,
+        site: site.slice(0, 80), armedHref: armedHref.slice(0, 4096) }), ENGINE_CONFIRM_MS);
+      return answer?.ruleId ?? null;
     },
 
     async forgetTab(tabId) {

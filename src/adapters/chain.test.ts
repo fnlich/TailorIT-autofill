@@ -324,3 +324,42 @@ describe('jr7 CHAIN-7: UKG Ready’s session, Paycom’s application and iCIMS�
   });
 });
 // ── end jr7 CHAIN-7 ──
+
+// ── 2026-12-10 (the audit's S1-09) ──
+describe('2026-12-10 (S1-09): Walmart’s email gate and application continue the posting the tab showed (adapters/chain.ts)', () => {
+  const WALMART = 'https://careers.walmart.com/us/en/jobs';
+  const FAMILY = 'walmart:careers.walmart.com';
+
+  it('names the posting, the email gate and the application one family; the gate and the application top chain pages', () => {
+    for (const href of [`${WALMART}/R-1075582`, `${WALMART}/R-1075582/`, `${WALMART}/contact-details?from=%2Fus%2Fen%2Fjobs`
+      + '%2Fapply&lang=en&country=us', `${WALMART}/apply`, `${WALMART}/apply/`, `${WALMART}/application`,
+    'https://careers.walmart.com/jobs/apply']) {
+      expect(chainFamilyOf(u(href)), href).toBe(FAMILY);
+    }
+    for (const href of [`${WALMART}/contact-details?from=%2Fus%2Fen%2Fjobs%2Fapply&lang=en&country=us`, `${WALMART}/apply`,
+      `${WALMART}/application`, 'https://careers.walmart.com/jobs/apply']) {
+      expect(chainPageOf(u(href)), href).toEqual({ platform: 'site', role: 'top', family: FAMILY });
+    }
+    // The posting names its job: it is the chain's start, never a chain page.
+    expect(chainPageOf(u(`${WALMART}/R-1075582`))).toBeNull();
+  });
+
+  it('reads no other address as one: another page of the site, another host, http, credentials, a port', () => {
+    for (const href of [`${WALMART}`, `${WALMART}/search?q=engineer`, `${WALMART}/R-1075582/apply`, `${WALMART}/apply/step2`,
+      'https://careers.walmart.com/us/en/benefits', 'https://www.walmart.com/us/en/jobs/apply',
+      'https://careers.walmart.com.example/us/en/jobs/apply', 'http://careers.walmart.com/us/en/jobs/apply',
+      'https://user:pw@careers.walmart.com/us/en/jobs/apply', 'https://careers.walmart.com:8443/us/en/jobs/apply']) {
+      expect(chainPageOf(u(href)), href).toBeNull();
+    }
+    expect(chainFamilyOf(u('https://www.walmart.com/us/en/jobs/R-1075582'))).toBeNull();
+    expect(pairPostingFamilyOf(u(`${WALMART}/R-1075582`))).toBeNull();
+  });
+
+  it('names the posting by its own address, and the gate and the application unchained by their origin and path alone', () => {
+    expect(tailoritAddressOf(`${WALMART}/R-1075582?utm_source=x`)).toBe(`${WALMART}/R-1075582`);
+    expect(tailoritAddressOf(`${WALMART}/contact-details?from=%2Fus%2Fen%2Fjobs%2Fapply&lang=en&country=us&ti_id=`
+      + '0123456789abcdef01234567')).toBe(`${WALMART}/contact-details`);
+    expect(tailoritAddressOf(`${WALMART}/apply`)).toBe(`${WALMART}/apply`);
+  });
+});
+// ── end 2026-12-10 (S1-09) ──

@@ -344,6 +344,8 @@ describe('agentVerdict: what a report of the agent’s run means', () => {
     expect(verdict({ status: 'wait-transition', resting: true, notices: notices('captcha-next') }))
       .toEqual(finish('needs-you', 'captcha'));
     expect(verdict({ notices: notices('submit-unconfirmed') })).toEqual(finish('needs-you', 'other'));
+    // 2026-12-10 (the audit's S2-02 (b)): a site whose confirmation the extension cannot read, alike.
+    expect(verdict({ notices: notices('submit-unread') })).toEqual(finish('needs-you', 'other'));
     expect(verdict({ notices: notices('final-unknown') })).toEqual(finish('needs-you', 'unsupported_site'));
     expect(verdict({ notices: notices('step-retry-limit') })).toEqual(finish('failed', 'validation_error'));
     expect(verdict({ notices: notices('max-steps') })).toEqual(finish('failed', 'validation_error'));
@@ -1686,6 +1688,67 @@ describe('jr7 AUTO-7: the agent', () => {
         ? { state: 'failed', reason: 'posting_closed', aiGuesses: 0, submitPressed: false }
         : { state: 'needs-you', reason: 'unsupported_site', aiGuesses: 0, submitPressed: false } }]);
     }
+  });
+
+  // 2026-12-10 (the audit's S1-07): Workday's "Continue Application" before its entry state was read, or a site's
+  // redrawn Apply, is no closed posting: only a closed sign in the tab makes a declared and missing entry one.
+  it('S1-07: a declared entry not found is a closed posting only where the tab shows a closed sign', async () => {
+    for (const sign of [false, true]) {
+      const h = harness({ tasks: [task(1)] });
+      const heard: Array<{ kind: 'opened' | 'ended'; key: string; detail: unknown }> = [];
+      h.deps.closedRuns = {
+        async opened(key) {
+          heard.push({ kind: 'opened', key, detail: null });
+        },
+        async ended(key, closed) {
+          heard.push({ kind: 'ended', key, detail: closed });
+        },
+      };
+      const looked: Array<[number, string | null]> = [];
+      h.deps.closedSign = async (tabId, platform) => {
+        looked.push([tabId, platform]);
+        return sign;
+      };
+      h.entry.answer = { outcome: 'not-offered', declared: true };
+      await on(h);
+      const { tabId, key } = await running(h);
+      await h.agent.hello(tabId, posting(key, 'doc-1'));
+      h.clock.now += AGENT_FORM_WAIT_MS;
+      await h.agent.tick();
+      expect(looked, String(sign)).toEqual([[tabId, 'greenhouse']]);
+      expect(h.results, String(sign)).toEqual([{ id: ID(1), body: sign
+        ? { state: 'failed', reason: 'posting_closed', aiGuesses: 0, submitPressed: false }
+        : { state: 'needs-you', reason: 'other', aiGuesses: 0, submitPressed: false } }]);
+      // Only a closed posting is told to the closed-link reports with its tab; the other end lets its address go.
+      expect(heard.filter((each) => each.kind === 'ended'), String(sign)).toEqual([{ kind: 'ended', key: `agent:${ID(1)}`,
+        detail: sign ? { tabId, signal: 'no_posting', via: 'agent', platform: 'greenhouse' } : null }]);
+    }
+    // A look that fails is no closed sign; an entry no adapter declares is never looked for one.
+    const failed = harness({ tasks: [task(1)] });
+    failed.deps.closedSign = async () => {
+      throw new Error('the tab cannot be read');
+    };
+    failed.entry.answer = { outcome: 'not-offered', declared: true };
+    await on(failed);
+    const first = await running(failed);
+    await failed.agent.hello(first.tabId, posting(first.key, 'doc-1'));
+    failed.clock.now += AGENT_FORM_WAIT_MS;
+    await failed.agent.tick();
+    expect(failed.results.at(-1)?.body).toMatchObject({ state: 'needs-you', reason: 'other' });
+    const undeclared = harness({ tasks: [task(1)] });
+    let looks = 0;
+    undeclared.deps.closedSign = async () => {
+      looks += 1;
+      return true;
+    };
+    undeclared.entry.answer = { outcome: 'not-offered', declared: false };
+    await on(undeclared);
+    const second = await running(undeclared);
+    await undeclared.agent.hello(second.tabId, posting(second.key, 'doc-1'));
+    undeclared.clock.now += AGENT_FORM_WAIT_MS;
+    await undeclared.agent.tick();
+    expect(undeclared.results.at(-1)?.body).toMatchObject({ state: 'needs-you', reason: 'unsupported_site' });
+    expect(looks).toBe(0);
   });
 
   it('AUTO7-10: the form’s wait counts from the entry’s press and the latest hello, not the window’s opening', async () => {

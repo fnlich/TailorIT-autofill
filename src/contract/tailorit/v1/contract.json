@@ -1,9 +1,9 @@
 {
-  "apiVersion": 10,
+  "apiVersion": 11,
   "zod": "4.6.7",
   "files": {
-    "agent.ts": "b1a91e9a5df857e4b1d78b143a4ba1ad056a4c91d0d363ed5ec879f9df9d45eb",
-    "ai.ts": "8879fc7253a0d1be91f20e09d6b60a49d3bc755a98f543fee20db42de8c3ba12",
+    "agent.ts": "38557f9bb5b9d90ef4b025b8ee15fb8fc97de32913537ed64f1c0e04f79e77ad",
+    "ai.ts": "8c1f059ba1e6e9814982d7573efdc217ba92ae70b440b84f47c859c650c39154",
     "answers.ts": "e0d87c386f62dd0d9a8d40eed6a879cd5a9c1e36dfeb9502b5bf4a1deb443607",
     "closed.ts": "7e74eb2aed8205e52f9b088f80eab4e2323bccc16ae2d65f5c3941126bbb47e4",
     "common.ts": "05673a39eb8502311c6d64af95e32fdec21705500734ca11cc843055c4d34935",
@@ -12,14 +12,14 @@
     "credentials.ts": "447f5662174deb4a35ea9ccb0d5481a3e19df57e4e34ac03bdfc7aec483f47b4",
     "forms.ts": "6ad2fc38d6d9b6bde9714c52a1deb7e4403d7f6ec31f821ae7170d9a651d10f3",
     "index.ts": "86cab394a8793ebd0f760d842347b29e2d7eed9fea531b91d8286f7619ed0cad",
-    "lookup.ts": "55c82e3d83ba377601f7352a3098310a8901a662078c9fba0021512cef0a3ce2",
+    "lookup.ts": "e2fc0d0d5e150e7831ae0b2a970e73343beeeea2d323ed9fb6a0c45e1ce73061",
     "profile.ts": "fe77af28b23cf240d54d9a09083ba843ca26ce49083583bf8295a17e2a39e44a",
     "registry.ts": "db68ba400ff3c4f3a439385f8694ec5ce1dc0c19801da27f60e3372097168432",
     "resumes.ts": "1505b849fa46a4461e0f5d121c954f01041834cde900924b6367df0cadee7f39",
     "sites.ts": "8277ea2ad73f9b4253f89c460af91c4635d3aee2b6f29b94024e5482e3abf3ef",
     "tailor.ts": "d1dbd11c6717a0da6ab4090b5cd14c353ea5e8a91cccfc8bbdd3c54a5f3491cc",
     "tracker.ts": "eedd57d9587aa6766d17e68fec1e6ab5af12d42dc10893ee25877169930d880c",
-    "version.ts": "66f89f6c4cb0bd9c8768c0234a748066c46264c95b90af162979ed944f75bd67"
+    "version.ts": "f5d3b43dbc9a1249ba24a7d812ef9d2cd5f920fdb464bc47463127bad8c8eb37"
   },
   "fixtures": {
     "AutofillAddJobRequest/invalid/empty-url.json": "f1928aa6e8d457480cd6177764fdc943720b90340a16dfd718c2c541471fd8bb",
@@ -10750,7 +10750,16 @@
                     "catsone",
                     "hiringthing",
                     "comeet",
-                    "ripplehire"
+                    "ripplehire",
+                    "dover",
+                    "gem",
+                    "recruitee",
+                    "recruiterflow",
+                    "teamtailor",
+                    "personio",
+                    "zohorecruit",
+                    "isolvedhire",
+                    "avature"
                   ]
                 },
                 "board": {
@@ -11239,7 +11248,16 @@
                         "catsone",
                         "hiringthing",
                         "comeet",
-                        "ripplehire"
+                        "ripplehire",
+                        "dover",
+                        "gem",
+                        "recruitee",
+                        "recruiterflow",
+                        "teamtailor",
+                        "personio",
+                        "zohorecruit",
+                        "isolvedhire",
+                        "avature"
                       ]
                     },
                     "board": {
@@ -11382,7 +11400,16 @@
                         "catsone",
                         "hiringthing",
                         "comeet",
-                        "ripplehire"
+                        "ripplehire",
+                        "dover",
+                        "gem",
+                        "recruitee",
+                        "recruiterflow",
+                        "teamtailor",
+                        "personio",
+                        "zohorecruit",
+                        "isolvedhire",
+                        "avature"
                       ]
                     },
                     "board": {
@@ -11871,7 +11898,16 @@
                             "catsone",
                             "hiringthing",
                             "comeet",
-                            "ripplehire"
+                            "ripplehire",
+                            "dover",
+                            "gem",
+                            "recruitee",
+                            "recruiterflow",
+                            "teamtailor",
+                            "personio",
+                            "zohorecruit",
+                            "isolvedhire",
+                            "avature"
                           ]
                         },
                         "board": {
@@ -12440,7 +12476,16 @@
             "catsone",
             "hiringthing",
             "comeet",
-            "ripplehire"
+            "ripplehire",
+            "dover",
+            "gem",
+            "recruitee",
+            "recruiterflow",
+            "teamtailor",
+            "personio",
+            "zohorecruit",
+            "isolvedhire",
+            "avature"
           ]
         },
         "items": {
@@ -13567,7 +13612,16 @@
             "catsone",
             "hiringthing",
             "comeet",
-            "ripplehire"
+            "ripplehire",
+            "dover",
+            "gem",
+            "recruitee",
+            "recruiterflow",
+            "teamtailor",
+            "personio",
+            "zohorecruit",
+            "isolvedhire",
+            "avature"
           ]
         }
       },
@@ -15871,7 +15925,7 @@
             {
               "type": "string",
               "maxLength": 250,
-              "pattern": "^(?:greenhouse|lever|ashby|workday|workable|icims|taleo|successfactors|oracle|jobvite|jazzhr|bamboohr|rippling|breezy|careerplug|pinpoint|paycor|hibob|ultipro|dayforce|paylocity|dice|clearcompany|adp|smartrecruiters|ukgready|paycom|jobdiva|eightfold|trakstar|polymer|kula|gohire|jobscore|manatal|freshteam|catsone|hiringthing|comeet|ripplehire):\\S{1,200}$"
+              "pattern": "^(?:greenhouse|lever|ashby|workday|workable|icims|taleo|successfactors|oracle|jobvite|jazzhr|bamboohr|rippling|breezy|careerplug|pinpoint|paycor|hibob|ultipro|dayforce|paylocity|dice|clearcompany|adp|smartrecruiters|ukgready|paycom|jobdiva|eightfold|trakstar|polymer|kula|gohire|jobscore|manatal|freshteam|catsone|hiringthing|comeet|ripplehire|dover|gem|recruitee|recruiterflow|teamtailor|personio|zohorecruit|isolvedhire|avature):\\S{1,200}$"
             }
           ]
         },
@@ -15939,7 +15993,16 @@
                 "catsone",
                 "hiringthing",
                 "comeet",
-                "ripplehire"
+                "ripplehire",
+                "dover",
+                "gem",
+                "recruitee",
+                "recruiterflow",
+                "teamtailor",
+                "personio",
+                "zohorecruit",
+                "isolvedhire",
+                "avature"
               ]
             },
             {
@@ -16076,7 +16139,7 @@
                   {
                     "type": "string",
                     "maxLength": 250,
-                    "pattern": "^(?:greenhouse|lever|ashby|workday|workable|icims|taleo|successfactors|oracle|jobvite|jazzhr|bamboohr|rippling|breezy|careerplug|pinpoint|paycor|hibob|ultipro|dayforce|paylocity|dice|clearcompany|adp|smartrecruiters|ukgready|paycom|jobdiva|eightfold|trakstar|polymer|kula|gohire|jobscore|manatal|freshteam|catsone|hiringthing|comeet|ripplehire):\\S{1,200}$"
+                    "pattern": "^(?:greenhouse|lever|ashby|workday|workable|icims|taleo|successfactors|oracle|jobvite|jazzhr|bamboohr|rippling|breezy|careerplug|pinpoint|paycor|hibob|ultipro|dayforce|paylocity|dice|clearcompany|adp|smartrecruiters|ukgready|paycom|jobdiva|eightfold|trakstar|polymer|kula|gohire|jobscore|manatal|freshteam|catsone|hiringthing|comeet|ripplehire|dover|gem|recruitee|recruiterflow|teamtailor|personio|zohorecruit|isolvedhire|avature):\\S{1,200}$"
                   }
                 ]
               },
@@ -16144,7 +16207,16 @@
                       "catsone",
                       "hiringthing",
                       "comeet",
-                      "ripplehire"
+                      "ripplehire",
+                      "dover",
+                      "gem",
+                      "recruitee",
+                      "recruiterflow",
+                      "teamtailor",
+                      "personio",
+                      "zohorecruit",
+                      "isolvedhire",
+                      "avature"
                     ]
                   },
                   {
@@ -16290,7 +16362,7 @@
             {
               "type": "string",
               "maxLength": 250,
-              "pattern": "^(?:greenhouse|lever|ashby|workday|workable|icims|taleo|successfactors|oracle|jobvite|jazzhr|bamboohr|rippling|breezy|careerplug|pinpoint|paycor|hibob|ultipro|dayforce|paylocity|dice|clearcompany|adp|smartrecruiters|ukgready|paycom|jobdiva|eightfold|trakstar|polymer|kula|gohire|jobscore|manatal|freshteam|catsone|hiringthing|comeet|ripplehire):\\S{1,200}$"
+              "pattern": "^(?:greenhouse|lever|ashby|workday|workable|icims|taleo|successfactors|oracle|jobvite|jazzhr|bamboohr|rippling|breezy|careerplug|pinpoint|paycor|hibob|ultipro|dayforce|paylocity|dice|clearcompany|adp|smartrecruiters|ukgready|paycom|jobdiva|eightfold|trakstar|polymer|kula|gohire|jobscore|manatal|freshteam|catsone|hiringthing|comeet|ripplehire|dover|gem|recruitee|recruiterflow|teamtailor|personio|zohorecruit|isolvedhire|avature):\\S{1,200}$"
             }
           ]
         },
@@ -16358,7 +16430,16 @@
                 "catsone",
                 "hiringthing",
                 "comeet",
-                "ripplehire"
+                "ripplehire",
+                "dover",
+                "gem",
+                "recruitee",
+                "recruiterflow",
+                "teamtailor",
+                "personio",
+                "zohorecruit",
+                "isolvedhire",
+                "avature"
               ]
             },
             {
@@ -18577,7 +18658,16 @@
                         "catsone",
                         "hiringthing",
                         "comeet",
-                        "ripplehire"
+                        "ripplehire",
+                        "dover",
+                        "gem",
+                        "recruitee",
+                        "recruiterflow",
+                        "teamtailor",
+                        "personio",
+                        "zohorecruit",
+                        "isolvedhire",
+                        "avature"
                       ]
                     },
                     "board": {
@@ -19066,7 +19156,16 @@
                             "catsone",
                             "hiringthing",
                             "comeet",
-                            "ripplehire"
+                            "ripplehire",
+                            "dover",
+                            "gem",
+                            "recruitee",
+                            "recruiterflow",
+                            "teamtailor",
+                            "personio",
+                            "zohorecruit",
+                            "isolvedhire",
+                            "avature"
                           ]
                         },
                         "board": {

@@ -74,8 +74,8 @@ import {
 } from './interact';
 import { findKnown, learnable, learnedLabels, type LearnList } from './known';
 import {
-  chosenLabels, drawnView, memberLabel, readList, revealOption, shownIdentity, withChosenKept, type ListRead,
-  type ReadOption,
+  chosenLabels, drawnView, memberLabel, readList, revealOption, shownIdentity, withChipsKept, withChosenKept,
+  type ListRead, type ReadOption,
 } from './options';
 
 /** What writing a widget needs besides the field and the value. */
@@ -114,8 +114,11 @@ export function keepReading(readings: Map<BaseKey, WidgetReading> | undefined, b
   const several = multiselectable || widget.kind === 'multiselect';
   const before = several && earlier?.kind === 'options' ? earlier.options : null;
   const chosen = before === null ? [] : chosenLabels(widget, before.map((option) => option.label));
+  // 2026-12-10: and each answer its chips show chosen (withChipsKept), where its list leaves them out and the run never
+  // read them in it (one the autofill engine chose).
+  const kept = withChosenKept(before, fresh, chosen);
   const reading: WidgetReading = { kind: 'options', multiselectable, complete,
-    options: withChosenKept(before, fresh, chosen) };
+    options: several ? withChipsKept(kept, widget) : kept };
   readings?.set(baseKey, reading);
   return reading;
 }

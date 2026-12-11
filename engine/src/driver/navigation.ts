@@ -44,6 +44,7 @@ import * as _navigationState from "../navigation/navigation-state";
 import * as _isolvedNavigation from "../navigation/isolved-navigation";
 import * as _icimsNavigation from "../navigation/icims-navigation";
 import * as _inlineAuth from "../sites/isolved/inline-auth";
+import { MPHASIS_THANK_YOU_ROUTE_RULE } from "../constants/core";
 
 // -- verbatim: components/NextPageButton/index.js, its module-level helpers (its click telemetry and button text left out) --
 import { AMAZON_ACTIVE_FORM_SELECTOR, AMAZON_NAV_BUTTON_SELECTOR, SUCCESSFACTORS_NEXT_BUTTON_SELECTOR, SUCCESSFACTORS_SUBMIT_BUTTON_SELECTOR, SUCCESSFACTORS_NAV_BUTTON_SELECTOR } from "../constants/driver";
@@ -882,8 +883,38 @@ export function pressNavigationTarget(type, element) {
 
 let armed = null;
 
+/** 2026-12-10 (the audit's review, C-4): the document's history as the Navigation API lists it (`nav`: the frame's
+ *  window.navigation): the ids of its entries, and the current one's; null where it offers none. */
+export function historyOf(nav) {
+  try {
+    if (!nav || typeof nav.entries !== 'function' || !nav.currentEntry || typeof nav.currentEntry.id !== 'string') {
+      return null;
+    }
+    return {
+      ids: nav.entries().map(entry => entry && entry.id).filter(id => typeof id === 'string'),
+      current: nav.currentEntry.id
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** C-4: whether the success rule `ruleId`, read by the document's address alone, counts for the Submit pressed when the
+ *  document's history was `atPress` (historyOf then), its history being `now`. Never once the document went Back or
+ *  Forward to another of its pages there at the press: an older page's route (an earlier application's thank-you) is
+ *  never this Submit's. Mphasis's thank-you route, which names no job of its own (the reference tied it to the
+ *  network receipt's emplRefrlSeq, which the extension does not read), only on a page of the document made since the
+ *  press (pushed or replaced then), which its history must say. */
+export function routeCountsAfterPress(ruleId, atPress, now) {
+  const known = !!atPress && !!now;
+  if (known && now.current !== atPress.current && atPress.ids.includes(now.current)) return false;
+  if (ruleId === MPHASIS_THANK_YOU_ROUTE_RULE) return known && !atPress.ids.includes(now.current);
+  return true;
+}
+
 /** Arms the reference's watch of a Submit pressed now (watchSubmission): the page's address and the completion matches
- *  already shown (its baseline), which no later reading counts again. */
+ *  already shown (its baseline), which no later reading counts again. 2026-12-10 (the audit's review, C-4): and the
+ *  document's history then (historyOf). */
 export function armSubmission() {
   const site = submissionSiteNow();
   if (!site) {
@@ -902,7 +933,8 @@ export function armSubmission() {
   armed = {
     site,
     href,
-    baseline
+    baseline,
+    history: historyOf((window as any).navigation)
   };
   return true;
 }
@@ -924,10 +956,22 @@ export function submissionSigns() {
 }
 
 /** Whether the document's own address, moved on from `armedHref` (the page that pressed Submit), is the page after
- *  submitting by one of the reference's success rules that read the address alone. */
+ *  submitting by one of the reference's success rules that read the address alone. 2026-12-10 (the audit's review,
+ *  C-4): on a page of the document's history the press led to (routeCountsAfterPress). */
 export function submissionRouteConfirms(armedHref) {
   if (!armed || armed.href !== armedHref) return false;
-  return newMatches().some(match => !match.node);
+  const now = historyOf((window as any).navigation);
+  return newMatches().some(match => !match.node && routeCountsAfterPress(match.ruleId, armed.history, now));
+}
+
+/** 2026-12-10 (the audit's S2-02 (b)): whether the reference's rules read the site's success in its pages (a rule with
+ *  an element or an address of its own), not only from its network (networkOnly: BrassRing's receipt), nor not at all
+ *  (no rule of the site's). The extension's run then never tells the person to submit again when nothing it can read
+ *  came (src/content/runtime.ts successUnread). `site`: the frame's (submissionSiteNow), unless named. */
+export function submissionReadsSuccess(site = submissionSiteNow()) {
+  const rules = _atsSubmissionRules.ATS_SUBMISSION_RULES;
+  const rule = site && Object.prototype.hasOwnProperty.call(rules, site) ? rules[site] : null;
+  return !!rule && (rule.success || []).some(success => !success.networkOnly);
 }
 
 /** The site's submission errors a person can see now, with words (ATS_SUBMISSION_RULES[site].errors). */
@@ -1026,6 +1070,12 @@ export function createNavigation() {
   return {
     target: navigationTarget,
     press: pressNavigationTarget,
+    /** 2026-12-10 (the audit's S2-01): the reference's submission rules' name for the site (submissionSiteForTarget), or
+     *  null: carried with the extension's arm of a Submit, so the page after it, a new document, is read by its rules
+     *  (driver/confirm.ts). */
+    site: submissionSiteNow,
+    /** 2026-12-10 (S2-02 (b)): submissionReadsSuccess, for the frame's site alone. */
+    readsSuccess: () => submissionReadsSuccess(),
     signs: submissionSigns,
     routeConfirms: submissionRouteConfirms,
     errors: submissionErrors,

@@ -29,6 +29,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MatchPattern } from 'wxt/utils/match-patterns';
 import { CAPTURE_MARKER } from '../src/background/capture';
 import { ATS_MATCHES, HR_HOST_MATCHES, isCompanySiteUrl, isHrHost, onAtsMatch, SUBMIT_WATCH_MATCHES } from '../src/shared/hosts';
+// 2026-12-10 (the audit's S2-02 (a)): BrassRing's candidate hosts, where the watcher reads its network receipt.
+import { BRASSRING_WATCH_MATCHES } from '../src/dom/submit-net-protocol';
 import { TEMPLATE_PICTURE_MAX_BYTES, TEMPLATE_PICTURE_SIZE, TEMPLATE_PICTURES } from '../src/shared/template-pictures';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -86,8 +88,8 @@ function manifest(origin: string): Record<string, unknown> {
     web_accessible_resources: [{ resources: ['preview.html'], matches: ['https://*/*', 'http://*/*'], use_dynamic_url: true }],
     content_scripts: [{ matches: [...ATS_MATCHES], all_frames: true, run_at: 'document_idle', js: ['content-scripts/content.js'] },
       { ...BRIDGE_SCRIPT, matches: [...ATS_MATCHES] },
-      // v5 p2-detect: the page-world submit watcher.
-      { ...WATCH_SCRIPT, matches: [...SUBMIT_WATCH_MATCHES] }],
+      // v5 p2-detect: the page-world submit watcher (2026-12-10, S2-02 (a): and BrassRing's candidate hosts).
+      { ...WATCH_SCRIPT, matches: [...SUBMIT_WATCH_MATCHES, ...BRASSRING_WATCH_MATCHES] }],
   };
 }
 
@@ -116,11 +118,11 @@ const BRIDGE_SCRIPT = { all_frames: true, run_at: 'document_start', js: ['conten
 const WATCH_SCRIPT = { all_frames: true, run_at: 'document_start', js: ['content-scripts/submit-watch.js'], world: 'MAIN' };
 /** v5 p2-detect: a watcher bundle as the real one behaves: it wraps fetch and XMLHttpRequest's open and send at a
  *  Workday, ClearCompany or Oracle posting or form and (the P2 review, M3) their candidate apps' job lists
- *  (check-build's own addresses), SuccessFactors' applyJob proxy at a career site's form, and nothing elsewhere; it
- *  reads no body and tells nothing. */
+ *  (check-build's own addresses), (2026-12-10, S2-02 (a)) BrassRing's app on its candidate hosts, SuccessFactors'
+ *  applyJob proxy at a career site's form, and nothing elsewhere; it reads no body and tells nothing. */
 const WATCH_AT = 'var h=String(document.location&&document.location.href||"");'
   + 'if(/myworkdayjobs(?:-impl)?\\.com\\/|\\/recruiting\\/acme\\/External|\\/careers\\/jobs'
-  + '|\\/hcmUI\\/CandidateExperience\\//.test(h))';
+  + '|\\/hcmUI\\/CandidateExperience\\/|\\/\\/(?:krb-)?sjobs\\.brassring\\.com\\/TGnewUI\\//.test(h))';
 /** The P2 review (M3): the watcher before it, installing at a posting or its form alone (the bridge's decision). */
 const WATCH_AT_FORMS = 'var h=String(document.location&&document.location.href||"");'
   + 'if(/myworkdayjobs(?:-impl)?\\.com\\/|\\/job\\/Remote\\/Engineer_JR-1|\\/careers\\/jobs\\/[0-9a-f-]+\\/apply'
@@ -145,7 +147,9 @@ function project(change: (write: (path: string, text: string | Uint8Array) => vo
     writeFileSync(join(root, path), text);
   };
   for (const path of ['scripts/check-build.mjs', 'scripts/proc.mjs', 'scripts/tailorit-origin.mjs', 'src/shared/hosts.ts',
-    'src/shared/sidebar.ts', 'src/shared/template-pictures.ts', 'keys/manifest-key.txt', 'scripts/provenance-values.json']) {
+    'src/shared/sidebar.ts', 'src/shared/template-pictures.ts', 'keys/manifest-key.txt', 'scripts/provenance-values.json',
+    // 2026-12-10 (the audit's S2-02 (a)): BrassRing's watcher matches.
+    'src/dom/submit-net-protocol.ts']) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     copyFileSync(join(ROOT, path), join(root, path));
   }
@@ -220,7 +224,7 @@ describe("check-build's development-only assertions", () => {
     const clean = checkBuild(project((write) => write(`${BUILDS.chrome}/content-script.js`,
       'var r={from:"2020-01",to:"2021-02"},m={from:e.frameId,chain:{from:"0123456789abcdef"}};')));
     expect(clean.output).not.toContain('rule provenance');
-  });
+  }, 30_000); // 2026-12-11: four runs of the script, as the file's other many-build cases (a loaded machine takes over 5 s).
 
   // jr7 review A-4: the guard compares with the exact list of the sources' provenance (scripts/provenance-values.json,
   // test/provenance.test.ts), whatever a value's shape, and reads `snapshot` and `snapshots` keys as well as `from`.
@@ -321,8 +325,9 @@ const bridgeScript = (changed: Record<string, unknown>) => (changed.content_scri
 const watchScript = (changed: Record<string, unknown>) => (changed.content_scripts as Array<Record<string, unknown>>)[2]!;
 
 /** A script just past the content script's budget (scripts/check-build.mjs's CONTENT_SCRIPT_BUDGET, 1 MiB again since
- *  v5 p1-shell; 2026-12-10, waves 1 and 2 of the fixes of 2026-12-09/10: 1 MiB and 48 KiB). */
-const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 48 * 1024;
+ *  v5 p1-shell; 2026-12-10, waves 1 and 2 of the fixes of 2026-12-09/10: 1 MiB and 48 KiB; 2026-12-11, the audit of
+ *  2026-12-10 and its fixes: 1 MiB and 56 KiB). */
+const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 56 * 1024;
 const OVER_BUDGET = `var big="${'a'.repeat(CONTENT_SCRIPT_BUDGET)}";`;
 
 describe("check-build's manifest and bundle assertions", () => {
@@ -518,12 +523,12 @@ describe("check-build's three content scripts: ours, the page-world bridge and (
     }
   }, 30_000);
 
-  it('fail a submit watcher over its 30 KiB budget, or one that reads a body, adds a global or a listener, or wraps elsewise (v5 p2-detect)', () => {
+  it('fail a submit watcher over its 32 KiB budget, or one that reads a body, adds a global or a listener, or wraps elsewise (v5 p2-detect)', () => {
     const big = checkBuild(project((write) => {
-      for (const dir of Object.values(BUILDS)) write(`${dir}/content-scripts/submit-watch.js`, `var big="${'a'.repeat(30 * 1024)}";`);
+      for (const dir of Object.values(BUILDS)) write(`${dir}/content-scripts/submit-watch.js`, `var big="${'a'.repeat(32 * 1024)}";`);
     }));
     expect(big.output).toContain('.output/chrome-mv3: the submit watcher is');
-    expect(big.output).toContain('over the 30720-byte budget');
+    expect(big.output).toContain('over the 32768-byte budget');
     expect(big.status).toBe(1);
 
     const installs = 'https://acme.wd5.myworkdayjobs.com/en-US/External/job/Remote/Engineer_JR-1/apply/applyManually';

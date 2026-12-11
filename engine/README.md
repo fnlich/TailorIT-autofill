@@ -137,14 +137,26 @@ changes that need no page, `test/engine-hidden-waits.test.ts` the waits of a hid
 `src/adapters/adp/engine-wfn.browser.test.ts` the ADP Workforce Now ones that read a page. The changes are grouped by the
 module they are in: a later change goes under its module's group, or in a group of its own before the worker's side.
 
-What a fill asks the worker (`fill/methods/answer.ts serializeRuleForRequest`):
+What a fill asks the worker (`fill/methods/answer.ts`):
 
 - 2026-12-09 (the owner's decision on AI answers: "Never more characters than the box allows"; "a one-line box at most 20
   words"): the request's copy of a rule keeps its text box's own `maxlength` (`maxLength`, as an input or a text area
   sets it), which the copy dropped with `$input`, and says when the box takes lines (`inputType: "textarea"`: a text area,
   or a rich text editor; a group of radio buttons still says `"radio"`). The worker plans such a rule as a text area
   with that limit (`src/background/engine/answerer.ts`), so an AI answer or draft is never longer than the box takes,
-  and a one-line box is answered on one line. Test: engine-fixes "keeps a text box's own maxlength".
+  and a one-line box is answered on one line. 2026-12-10 (the audit's R3-01): the worker plans a text or number rule
+  as a text area only where its question, read as a one-line box, is an open one (a free-text question, or one the
+  rules do not know); a profile or legal question asked in a text area ("Name of current employer", "Are you legally
+  authorized to work in the United States?") is planned as the one-line box it was before 2026-12-09, so the profile
+  answers it, its `maxLength` kept and, the box being a text area, its lines too (`answerer.ts asksOpenly`, `oneLine`;
+  answerer.test.ts "a text area's question"). Test: engine-fixes "keeps a text box's own maxlength".
+- 2026-12-10 (the audit's S6-04): `requestAutofillResults` never asks the streamed answers (`getGptResultsStream`, a
+  port to the worker): every fill asks `getGptResults`. The reference streamed where its `getAutofillConfig` said so,
+  and also where that read failed or took over a second (`autofill-stream-config.ts readAutofillStreamEnabled`, which it
+  no longer calls); the worker serves no stream (it answers `autofillStreamEnabled: false`), so a slow or failed read
+  (a worker waking up) ended the fill's answers in an error. Test: engine-fixes "asks getGptResults for every fill, never
+  the stream, however late or failed the config answer" (a config answered after 1.5 s, and one that fails, both lead to
+  `getGptResults`, and no port is opened).
 
 ADP Workforce Now (`sites/adp-workforcenow`), 2026-12-09, the owner: "currency type is not applied automatically on adp
 ... fix it too", and the decision on pay ("Pay basis (Annually/Hourly): the profile's period, else the posting's, else
@@ -298,6 +310,281 @@ the step (its signature), so a fill of the same run's step before, still held fo
 it after the run gave it up at its cap), is told to stop and answered `busy`, never polled as the new step's
 (`service.ts fillStep`).
 
+What the reference's background did that the engine's did not, 2026-12-10 (the audit of 2026-12-10, its gaps against
+the reference; no new permission):
+
+`background/handlers`, `background`:
+
+- `resolveCapturedMetaCareersLocation.ts` (S4-01) is bundled and registered (`entries/background.ts`): Meta Careers'
+  filler asked it for the "Current location" and nothing answered, so the field was left empty on every run. It takes
+  and reads the frame's capture of Meta's own city search (`prepareMetaCareersLocationCapture`, the typeahead POST to
+  `/ajax/typeahead/global_cities.php`) as the reference's did, from the capture session held in the same bundle. Where
+  the reference then handed that search to its backend (`fetchResolveAutofillOperation`), which made it again with the
+  page's cookies and chose a city, the asking frame makes it again itself, in its main world, only to the page's own
+  origin, with the captured form and headers and the page's cookies (`meta-careers-location-resolve.ts
+  replayMetaCareersLocationSearchInMainWorld`, `META_CAREERS_LOCATION_REPLAY_TIMEOUT_MS`, `..._MAX_BYTES`: its answer
+  read through its stream, its bytes counted as they come, and the read cancelled once they pass the cap; 2026-12-10,
+  the audit's review, D-6: it was read whole first, its size then counted in UTF-16 units), and the worker reads the
+  cities of Meta's answer (`readMetaCareersCityOptions`: its `for (;;);` prefix cut, each entry's text) and chooses the
+  place searched (`chooseMetaCareersCity`: the one that reads the same; else, of those named as its city, one that
+  names its state or its country too and no other state or country, the one naming most of them; a place of its city
+  alone takes the one city of that name Meta answered; else none). Each part is compared without case, accents, dots or
+  apostrophes, a state's code as its name ("IL" as Illinois: `constants/general.ts STATE_MAP`), a city's or a country's
+  other name as its own (`META_CAREERS_CITY_ALIASES`: Bangalore for Bengaluru, matched through its state Karnataka;
+  `META_CAREERS_COUNTRY_ALIASES`: UK, USA). 2026-12-10 (the audit's review, D-2): it took a city of the same name in
+  another state or country ("Springfield, Missouri" for "Springfield, Illinois, United States"), else Meta's first
+  answer. It answers `SELECT_OPTIONS` with that city, `RETURN_EMPTY` where Meta named none of the place (the field is
+  left for the person), `RETRYABLE_FAILURE` where no capture or no answer came, as the reference's backend answered;
+  the filler then presses that city in Meta's list. Tests: engine-bundle "resolves Meta Careers' current location from
+  the search its page made, made again in that frame"; engine-fixes "chooses Meta Careers' current location from a
+  global_cities.php answer, its for (;;); prefix and all", "chooses no city of Meta's answer that is another place than
+  the person's, leaving the field to the person", "answers the captured search with the city chosen, as the
+  reference's backend answered, and says when it failed". Not checked on a live page: the
+  shape of Meta's answer (an entry's `text`, `title`, `name` or `label`, in its `payload`) is read from the reference's
+  capture code, as no recording of it is kept.
+
+`platform`:
+
+- `chrome-background.ts getAllFrames` (S4-03) names each child frame's parent where it can be known: each frame also
+  answers its ancestors' origins (`location.ancestorOrigins`), and its parent is the one frame one level up whose own
+  ancestors are the rest and whose origin is the first; where none or more than one is (frames alike, an origin Chrome
+  hides), frame 0, as it said for every child frame before. An iCIMS packet an employer's page embeds through iCIMS's
+  job frame thus finds its application (`getIcimsAutofillApplication`), where it found none and the iCIMS filler
+  filled nothing there; the iCIMS continuation's frame checks read the same parents. Test: engine-bundle "finds an
+  employer-embedded iCIMS packet's application, its parent read from its ancestors' origins".
+
+A filler's own fill of its next page, and JobScore's résumé import, 2026-12-10 (the same audit: S3-02, and S1-04 =
+S4-02 = S7-01):
+
+`driver`, `entries`, `sites/native-questionnaire`:
+
+- `driver/self-fill.ts createSelfFills` (S3-02), which `entries/content.ts` puts on every filler it makes (the keeper's
+  `make`): a filler's `fillForm` called while the driver runs no fill (ADP's tax-credit screening after the person's
+  Next, Walton's and Apple's next step, a native questionnaire's continuation) first asks the worker whether it goes on
+  with the person's run (`self-start`, with the frame's probe; `SELF_START_WAIT_MS`). Adopted (`adopt`, with what a
+  `start` gives), it runs as that run (`entries/content.ts runFill`, which `start` shares): its progress and end are
+  reported, the tab's Cancel and Skip reach it, and its `getGptResults` is answered. Answered too late, or after a fill
+  of the driver's own began meanwhile (the person's press), it does not run, and a run opened for it ends
+  (`not-supported`). The reference's helper app let such a fill run at any time and its background answered it; here
+  nothing answered once the press's run ended, so ADP's next page had only its SSN typed. `wake` has the driver make
+  its filler at once (`keeper.get()`), on a page the worker gives the driver to by itself (below), where the filler's
+  constructor resumes what it began on the page before. Tests: engine-driver "posts self-start for a fill the driver
+  did not start, and runs it as the run the worker adopts it as", "passes the driver's own fill, and a fill begun inside
+  one, through untouched", "is the driver's own handling of every filler it makes (entries/content.ts)".
+- Refused, or not answered within `SELF_START_WAIT_MS` (2026-12-10, the audit's review, B-1), such a fill runs nothing
+  at all: before, it went on with no run behind it (no report, no Stop reaching it), under After page turn Manual and
+  after a Stop too, and JobCredits typed the person's Social Security number before its answers were refused. The driver
+  then drops what the filler armed to fill its next page by itself (`drop`: the filler's `dropContinuation`), so the
+  next Next asks nothing again; a second fill of its own begun while one is asked about runs nothing either. The
+  driver's `cancel` with no fill going on (the worker's cancel reaches every frame of the tab: the person's Stop or
+  Cancel after the run ended, the agent letting the tab go) drops the same, and each filler's own `cancel` (a run's
+  stop) does too: the questionnaires' saved continuation, its in-page watch and its Next's arming
+  (`continuationActive`); ADP's tax-credit watch for its next page; Apple's Continue listener; iCIMS's step and sign-in
+  continuations (in the worker too) and its job detail's. Tests: engine-driver "drops a fill the worker refuses: nothing
+  of it runs, and its filler's armed continuation goes", "drops a fill nothing can be asked about (no port), and one
+  begun while another is asked about", "drops a fill not answered within SELF_START_WAIT_MS, and ends the worker's run
+  answered too late, or overtaken by the driver's own fill", "has every filler that fills its next page by itself drop
+  what it armed for it (dropContinuation)"; `src/content/engine-self-start.browser.test.ts` (the engine's own
+  JobCredits filler, its continuation going on by itself: refused or unanswered, its Social Security number boxes stay
+  empty and nothing is asked of the worker; Apple's Continue listener dropped on a refusal or a Stop).
+- `wake` makes only a filler that goes on by itself on a new page (2026-12-10, the audit's review, B-6:
+  `NativeQuestionnaire.continuesOnNextPage`, read through `fill/crawler/factory.ts continuesOnNextPage`; the probe's
+  `continues` says it to the worker), so no other site's filler does its page-load work (Phenom's layout style,
+  GoHire's page watch, iCIMS's continuations) on pages the person browses after a run. Test: engine-self-start "has
+  only the questionnaires go on by themselves on a new page".
+- `sites/native-questionnaire/readiness.ts isSidebarReady` (S3-02): ready once the frame's driver is there and runs no
+  fill (`driver/presence.ts driverIdle`). The reference waited for its sidebar (`#tailorit-helper-plugin` >
+  `#tailorit-helper-root`) and for the listener-ready mark its start hook set (`markAutofillListenerReady`); neither
+  exists here, so `restoreContinuation` waited its 120 s and dropped every continuation. A fill of the driver's own
+  begun meanwhile clears the continuation (`restoring`), so the page is never filled twice. Test: engine-driver "is
+  ready once the driver is there and runs no fill of its own, never on the reference's sidebar".
+
+`sites/jobscore`, `background/handlers`:
+
+- `sites/jobscore/index.ts doFillForm` (S1-04, S7-01): a page whose résumé section offers only JobScore's import link
+  (`getJobScoreResumeEntry`) no longer opens the import (`openJobScoreResumeFlow`): the résumé is a required field
+  marked missed, the person's, and the rest of the form is filled at once. The reference opened the import in a new tab
+  in front, where its helper app uploaded the résumé and went on with the application in that tab, leaving this one
+  unfilled. Here nothing drives that tab (`observeJobScoreResumeFlow` has no caller), the owner's D2 brings no tab
+  forward, and the extension's run, the agent and the queue follow the tab they began in: the fill waited 120 s and
+  failed, the résumé never attached, the tab left open. The import is not done in the application's own tab either.
+  Test: engine-fixes "leaves the résumé to the person where JobScore offers only its import, and fills the rest at
+  once".
+- `jobscoreResumeFlow.ts` (S4-02), should anything still begin the import: its tab opens in the background (`active:
+  false`), in the window of the tab that opened it (the sender's `windowId`, else the opener's), and closes when the
+  opener cancels the flow (`closeTab`). The reference opened it in front, in the window last focused, and never closed
+  it. Test: engine-fixes "opens JobScore's import tab in the background, in its opener's window, and closes it with its
+  flow". No run reaches that open (2026-12-10, the audit's review, D-1): only the page bundle's `resume-flow.ts` asks
+  for it (`openJobScoreResumeFlow`, `observeJobScoreResumeFlow`), nothing calls either, and the built page bundle holds
+  no message of its name; the worker answers the handler only for the engine's own ports. Test: engine-bundle "asks
+  the worker for no JobScore import tab".
+
+On the worker's side, for the same audit: a fill's rules lose their placeholder options before the planner reads them
+(S6-05: `handlers.ts getGptResults`, `withoutPlaceholderOptions`, the reference's `sanitizeAutofillRequestOptions` with
+its default list, `PLACEHOLDER_OPTIONS`; a checkbox left with no option offers its label, as the reference's
+`withCheckboxTitleOption` did), so a select whose only option is "Select option" is asked as having none and the
+planner's own placeholder list holds every phrase of the reference's (`vocab/curated/placeholders.json`); the sender
+the reference's handlers read is the tab with its window and its top address, as Chrome's was (S4-05: `bridge.ts`
+`EngineFrom.windowId`, `tabUrl`, from the port's sender; `handlers.ts senderOf`), but Dayforce's policy links are
+not opened with it: `openDayforcePolicyTab` refuses every open (2026-12-10, the audit's review, D-1), as it did before
+S4-05 for want of a window, since a fill never opens a tab or crosses to another site by itself, and the Dayforce filler
+leaves the account's agreement box for the person (it opened Dayforce's privacy and terms pages on www.dayforce.com
+in two new tabs and then ticked the box). The window and the top address are the port's, read once at its connect and
+not for each message (the audit's review, D-7): of the handlers that read them, the window's one reader opens a tab no
+run reaches (JobScore's import), and the top address's readers (`getCurrentTabUrl`, Oracle's empty-timeline recovery,
+iCIMS's two continuations) refuse on a stale one or compare it with itself, as `handlers.test.ts` "is read for its
+window and top address only by the handlers checked for a stale one" keeps them. The reference's iCIMS continuation is
+resumed only by the run that armed it (S4-06: `handlers.ts tabContinuation`; the reference also forgot one at the
+person's own navigation, which the stand-in never reports), so one armed earlier is never resumed beside the run's own
+fill now that a packet frame's peek sees the tab's iCIMS address; and `getSiteRules` answers null (S6-06, below).
+Tests: `src/background/engine/handlers.test.ts` "a fill's rules, as the reference's background sent them (S6-05)",
+"the reference's handlers' sender (S4-05)", "the reference's iCIMS continuation (S4-06)";
+`src/background/engine/bridge.test.ts` "says where a request came from with the tab's window and top address, as Chrome
+gave them with the port"; engine-bundle "refuses to open Dayforce's policy links, with or without the tab's window",
+"asks the worker for no JobScore import tab".
+
+On the worker's side, for S3-02 and S3-01 (`src/background/engine/service.ts`, `bridge.ts`): after an engine-own run
+(the panel's press) ends in a frame as `done`, `moved` or `failed`, while the tab may go on by itself (`mayGoOn`,
+`engineMayGoOn`: After page turn Auto as the settings act there for the run's application, the tab's newest run no dry
+run, and, since the audit's review (B-12), no Submit armed in the tab within `SUBMIT_ARM_MS`, as a page turn's fill
+goes on only then) and with no Stop or Cancel on the tab since the run began (B-7: `RunEntry.stops`, so a Stop heard
+before the run's own end leaves no while), the frame lingers for `ENGINE_LINGER_MS` (10 minutes, ADP's own watch for
+its next page). A `self-start` from a document the linger holds, of its site and origin, on no frame a content run
+fills (an iCIMS application's) and with no run there now, is answered with a run begun as the press begins one
+(`selfStart`), whose answers, files and reports are that run's, reported to the panel once its driver says it
+started; any other is refused, and the fill does not run (B-1, above). Since the audit's review:
+- (B-4) the run is begun under the application key of the run it goes on from (the linger's `Carried`), so run/begin
+  reads the job chosen for that application and the posting's AI policy under it, and it carries that run's `noAi`,
+  `payWithheld` and lookup (the job and posting it named; within one token, `generation`), never loosened by what the
+  next page's own address reads: a posting that forbids AI, filled from the profile only, gets no AI on its next pages
+  either. A stricter read of the next page stands, and a job the person chose for the application since is theirs.
+  2026-12-10 (B-4's follow-up): the run record's job id follows the carried lookup too (`runs.noteAttached`), so a
+  Submit heard after the worker was stopped is the carried job's; the panel's job card and the job's known questions
+  on that page are still what run/begin read of the next page's own address.
+- (B-2) the person's press wins: no self-start is adopted while a press is begun on the tab (`pressing`) or a run holds
+  the frame; a press's begin waits for a self-start's begin in flight on the frame (`selfBegins`), which then sees the
+  press and is declined (`openEntry`'s `commit`, asked right before the entry is held), as run/begin's `runs.create`
+  replaces every other run record of the frame.
+- (B-3) TailorIT's own content run in a frame (its `run/begin`: `contentRuns`, which also waits for a self-start's begin
+  in flight there; its `engine/attach`; its steps) ends the frame's linger, and nothing is adopted in its document.
+  2026-12-10 (the audit's B-3, the other order): a fill adopted in that document already stops there (`holdForContent`:
+  its driver told to cancel it, its entry gone), so the frame is no longer the engine's (`owns`), the panel's Cancel
+  sends the content run its `run/cancel`, and nothing more of the adopted run is answered or reported.
+- (B-9, 2026-12-10) an adopted fill's run is begun on a run/begin budget of its own (`EngineServiceDeps.begin`'s
+  `adopted`; `src/background/run-begin.ts runBeginKey`: `<tab>/self` beside the person's `<tab>/`, both forgotten with
+  the tab), so a filler's own pages never leave the person's press `rate_limited` (`RUN_BEGIN_LIMIT`, six a minute).
+- (B-12, 2026-12-10) a tab Chrome replaced with another (`tabs.onReplaced`: `src/platform/types.ts`, `chrome.ts`,
+  `src/background/index.ts`) is forgotten as a closed one is (`forgetTab`, and its reads of a Submit's next page:
+  `engine-confirm.ts forgetTab`); nothing of it moves to the tab shown in its place. 2026-12-11: and everything else
+  the worker keeps for that tab goes as at a closed tab (`index.ts forgetClosedTab`: Chrome sends no `onRemoved` for
+  the id it retired).
+Within the same while, the same site's next document in the tab's top frame (on the run's origin, read as the tab
+loads: `pageLoaded`) is given the driver (`claimFrame`: its injection recorded, so its port is accepted) and told to
+`wake`, so a filler's continuation kept in the page's session storage resumes there: only where the run's filler goes
+on by itself on a new page (B-6, the probe's `continues`), never while a press is begun there, and never in a private
+tab (B-12). A dry run's press begins no engine-own run, so nothing lingers from it. Lingers and stops are kept in the
+worker's memory only (B-8): a worker Chrome stopped holds none, and nothing is adopted. Tests:
+`src/background/engine/service.test.ts` "the engine service: a filler's own fill of its next page" (since the review:
+"has the page run nothing of a fill refused under Manual, after a Stop, past the while", "carries the run's AI policy,
+pay withheld, job and application to the fill it adopts after it", "keeps the next page's own read where it is
+stricter, a job the person chose since, and no lookup of another token", "declines a self-start a press overtakes while
+it is begun, the press beginning after it", "refuses a self-start while a press is begun on the tab", "adopts nothing
+in a frame TailorIT's own content run holds, and its begin waits for one being adopted", "stops a fill adopted in the
+document TailorIT's own content run begins in, so the panel's Cancel reaches both" (B-3, the other order), "begins the
+fills it adopts on a run/begin budget of their own, so the person's press is never rate_limited by them" (B-9), "leaves
+no while after a run the person stopped before its end was heard", "gives no next page the driver for a filler that
+does not go on by itself, nor in a private tab", "goes on by itself only under After page turn Auto, after no dry run,
+and no Submit within SUBMIT_ARM_MS"); `tab-replaced.test.ts` "forgets the tab replaced as a closed one, and gives the
+tab shown in its place nothing of it" (B-12); `bridge.test.ts` "answers a frame's self-start with the run the service
+adopts it as, which the tab's Cancel then reaches" (its run-less frames hear the Cancel too, uncounted), "refuses a
+self-start with no run where the service refuses it, or has no way to adopt one", "wakes a frame's driver, its filler
+made at once; never one it holds no port of", "tells the top frame of a Cancel while it waits to enter, and only then
+counts it". And the
+panel's press starts no claimed top frame whose filler only hands the fill to a claimed subframe (S3-01,
+`topForwardsToChild`: GoHire's posting with its app.gohire.io/widget/ frame, JobScore's page with its OFCCP frame); its
+run waited out the reference's handshake timers with nothing to fill. Test: service.test "the engine service: a top
+frame that hands its fill to a subframe".
+
+The confirmation of a Submit, 2026-12-10 (the audit of 2026-12-10, its gaps against the reference: S2-01 = S5-02,
+S2-02 (b), S2-03):
+
+`driver`, `entries`:
+
+- `driver/confirm.ts confirmSubmission` (S2-01 = S5-02), run by the driver's new command `confirm` (`entries/content.ts`,
+  answered by an event `confirm` with `{ ruleId }` alone): in the document a tab loaded after a Submit the engine's
+  rules armed, it reads the site's success rules against the armed address (`findCompletionMatches`, as the
+  reference's `resumeAtsSubmission` did in the document its `ats-job-applied-click` carried the submission to; Jacobs'
+  page after submitting by its address, `/en_US/careers/Success` for the review's own `jobId`: `JACOBS_URL_CONFIRM_RULE`,
+  the reference's address confirm without its `ti_id` condition), at once, at `CONFIRM_READ_DELAYS_MS` and as the page
+  changes (a MutationObserver), for `CONFIRM_WATCH_MS` (10 s), and answers the first matching rule's id. It answers
+  none while the site's submission errors show (`ATS_SUBMISSION_RULES[site].errors`; 2026-12-10, the audit's review,
+  C-11: errors new since the document's first reading began, below), for a name with no rules (C-12: nor for
+  SuccessFactors), or for an armed address that is none. The reference carried its armed submission across documents
+  in its background; the driver's own watch (`signs`, `routeConfirms`) reads only the document that armed it, so a
+  confirmation that loaded as a new document (a company's career page, Taleo Business Edition, JobScore, CATS,
+  HiringThing, Gusto, Jacobs) was never read. Tests: `src/content/engine-nav.browser.test.ts` "the page after a
+  Submit, a new document, read by the engine's rules (driver/confirm.ts, S2-01)": "answers the site's success rule that
+  matches, drawn at once or later", "confirms Jacobs' page after submitting by its address, for the review's own job
+  alone", "answers nothing for another page, a name no rule has, an address that is none, or while the site's errors
+  show"; its values (and S2-03's rule id) in `constants/driver.ts` and `constants/core.ts`: engine-fixes "defines the
+  constant values added since v4.0 in constants/, as they were, and nowhere else".
+- `driver/navigation.ts createNavigation` gives the extension's run two more reads: `site` (S2-01: the name the
+  submission rules give the frame's site, `submissionSiteNow`), which the content script's arm carries to the worker,
+  and `readsSuccess` (S2-02 (b): `submissionReadsSuccess`, whether that site has a success rule that reads its pages,
+  an element or an address, rather than its network alone or none: BrassRing's, Oracle's and HRMDirect's rules are the
+  network's alone, Teamtailor's and UltiPro's name none), which tells the run's wait after a Submit that nothing seen
+  is nothing the extension could read (`src/content/runtime.ts successUnread`): the panel then says to check the page,
+  never to submit again (`submit-unread`). Tests: engine-nav.browser.test "the site the engine's rules name, and whether
+  they read a success in the page", "whether the engine's rules read a site's success in its pages (navigation.ts
+  submissionReadsSuccess, S2-02 (b))"; `src/content/submit-unread.browser.test.ts`.
+
+`sites`, `core`:
+
+- `sites/ats-submission-rules.ts` RippleHire's success gains `MPHASIS_THANK_YOU_ROUTE_RULE` (S2-03,
+  `core/mphasis-ripplehire-submission.ts matchesMphasisThankYouRoute`), a rule of the address alone: on
+  `mphasis.ripplehire.com/candidate/`, the address's hash moved from the armed `#apply/job/<n>` to `#thankyou/id/<m>`,
+  the rest of the address unchanged, is a success. The reference read Mphasis's submission from its network receipt
+  (`MPHASIS_RECEIPT_RULE`, network-only, and `matchesMphasisReceiptRoute`, which also asks the receipt's `ti_id` and
+  token), which nothing here reads; the route alone is the same move the page makes. Tests: engine-nav.browser.test
+  "Mphasis's thank-you route on RippleHire, its success by address alone (S2-03)".
+
+On the worker's side (S2-01): the content script's arm names the engine's site where the engine owned the frame
+(`submit/armed`'s `engineSite`; `src/background/submissions.ts` keeps the armed address in the worker's memory alone,
+beside the arm). When the tab's next document of the armed origin, in its top frame or in a frame of that origin within
+it (JobScore's OFCCP frame), has loaded within the confirmation window (`CONFIRMATION_PAGE_MS`),
+`src/background/engine-confirm.ts` asks the engine there (`bridge.ts confirm`: injected through the bridge, where
+`engineMayEnter` allows it, each document once), and a rule's id it answers is taken as the page after submitting by
+the path every confirmation takes (`submissions.ts engineConfirmed`, then `take`: Applied, the popup, the agent and the
+Queue). Tests: `src/background/engine-confirm.test.ts`; `src/background/submissions.test.ts` "a Submit armed where the
+engine owned the frame: its page after submitting, a new document (S2-01)"; `src/background/engine/bridge.test.ts`
+"injects one document and asks it to read the page after a Submit: the rule's id it answers, nothing else", "answers
+null for no match, an answer of another shape, a frame the engine may not enter, or no answer in time".
+
+Since the audit's review of 2026-12-10 (C-1, C-2, C-4, C-5, C-7, C-11, C-12) the worker reads more narrowly
+(`engine-confirm.ts`, `submissions.ts`): an arm names the engine's site only on a company's own page (C-2 (b): a `site:`
+application key); only the tab's newest press is read (C-1, `engineWaiting`: a press supersedes every earlier one of the
+tab, as the reference's one pending submission per tab did), within `CONFIRMATION_PAGE_MS`, or `SUBMIT_ARM_MS` after a
+hand-over (`pageWindowOf`); never a document the tab showed at the press (its baseline: `documentsOf`, the frames listed
+at `submit/armed`, their ids kept in memory alone), nor one that began more than `ENGINE_PRESS_SLACK_MS` before it
+(`startedAt`, its `performance.timeOrigin`); a document whose reading found nothing is read once more (C-5,
+`MAX_DOCUMENT_READS`, at the tab's next load or `ENGINE_REREAD_MS` later); at most `MAX_ENGINE_SUBFRAMES` subframes and
+`MAX_CONFIRM_DOCUMENTS` documents of one press (C-7); and a rule taken tells the arming document (C-2, `engineTaken`:
+`submit/taken`, so its run is done and never says to submit again), else marks the application's RunState stored for the
+tab submitted. In the driver: (C-4) `driver/navigation.ts` records the document's history at the press (`historyOf`, the
+Navigation API's entry ids, in `armSubmission`), and a success read by the address alone counts only on a page the press
+led to (`routeCountsAfterPress`: never one the person went Back or Forward to; Mphasis's thank-you route, which names no
+job, only on a page of the document made since the press); `driver/confirm.ts` never takes Mphasis's route in a new
+document (a page loaded again or restored); (C-11) the site's errors end a reading only where they are new since the
+document's first reading began (`errorsAtFirstRead`: an element not shown then, or its words changed), as the
+reference's watch counted them (`baselineErrorTexts`), except on iCIMS, where any error shown ends it, as the
+reference's resumed watch had it there; and (C-12) SuccessFactors' sent page is never taken in a new document
+(`isRuleSite`): the reference took it only with its DOM receipt bound to the posting armed
+(`readSuccessFactorsDomReceipt`, the company and job read from the arming page), which the worker's arm does not carry.
+Tests: `src/background/engine-confirm.test.ts`; engine-nav.browser.test "reads on past an error shown as the read began,
+and is ended by one shown, or reworded, after it (C-11)", "ends a read of the document again at an error that ended its
+first, and on iCIMS at any error shown (C-11)", "never takes SuccessFactors' sent page in a new document, its message
+and its button there (C-12)", and the C-4 tests of "Mphasis's thank-you route on RippleHire".
+
 ## Changing the engine
 
 The engine is ordinary source now: change the module, run `npx tsc -p engine/tsconfig.json` and the tests. The rules
@@ -394,7 +681,11 @@ the person's Next and Submit modes, the agent's skips, and the TailorIT agent an
 3. Panel presses only: frames the engine owns that show no form to the content script (an ATS form the reference fills
    inside an iframe, found with the reference's own rule: `checkSupportDomain`, `checkSupportIframeSrc`,
    `shouldSkipAutofillIframeSrc`) are filled by the engine on its own (`service.ts fill`). For each, the worker begins a
-   run exactly as `run/begin` does. Not at a page whose application frame shows only a way in.
+   run exactly as `run/begin` does. Not at a page whose application frame shows only a way in, nor a top frame whose
+   filler only hands the fill to such a frame (2026-12-10: GoHire's, JobScore's OFCCP). Under After page turn Auto, a
+   fill such a frame's filler begins by itself on its next page within a while after the run ended is taken on as a
+   run of its own the same way, under that run's application, job and AI rules (2026-12-10, "Changes since v4.0": the
+   audit's S3-02 and its review); one the worker does not take on runs nothing.
 4. Panel presses only, before 3: the worker asks the top frame's driver to `enter` (`ENGINE_ENTER_MS`). Where the
    page's site (`getTargetName`) is in `ENTRIES` (`entries/content.ts`) and no run is going on, the driver waits for
    that site's own control to be drawn (`ENTER_FIND_MS`; a Cancel meanwhile ends the wait, unpressed) and presses it
@@ -445,8 +736,10 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
      the page's own `AutocompleteService`; and a search on the page's own origin whose worker request failed
      (SmartRecruiters' City), same-origin with the page's cookies.
    - the reference's browser-only handlers (main-world React/Workday/Ashby helpers, Oracle and iCIMS readers, the
-     Greenhouse custom board's job metadata): run unchanged from `dist/background.js`, with the sender Chrome gave them
-     (the frame's tab, frame, document and address, and this extension's id, which some of them check). Chrome runs a
+     Greenhouse custom board's job metadata; since 2026-12-10 Meta Careers' location, whose city search the asking
+     frame makes again: "Changes since v4.0"): run unchanged from `dist/background.js`, with the sender Chrome gave them
+     (the frame's tab with its window and top address, frame, document and address, and this extension's id, which
+     some of them check). Chrome runs a
      main-world function's own source in the page, so `dist/background.js` is built without esbuild's `keepNames`
      (2026-12-07): its `__name(...)` calls are undefined in the page, and each such helper threw before it ran.
    - telemetry, credits and attribution: answered as a success that changes nothing.
@@ -520,7 +813,16 @@ Each step of a run whose frame the engine owns is filled by the reference's fill
 The side panel offers **Autofill** on a tab no frame of the extension is on yet where the reference supported the
 address alone (`engineSupportsAddress` in `entries/background.ts`: its site registry's domains, patterns and constrained
 routes, never a confirmation page or a domain it fills only inside another page's frame), so a filler that presses the
-site's own Apply (Zoho Recruit's "I'm interested") runs as the reference's did.
+site's own Apply (Zoho Recruit's "I'm interested") runs as the reference's did. 2026-12-10 (the audit's S6-03): and,
+while the company career sites act, on a company's own https page whose top document names an iframe the reference
+filled inside another page (`engineSupportsFrameAddress`: its frame rule, `core/utils.ts checkSupportIframeSrc` and not
+`shouldSkipAutofillIframeSrc`; a Comeet, Zoho Recruit, JobScore, BrassRing, GoHire or Intuit quiz form), one the engine
+may enter (`src/background/engine/bridge.ts engineMayEnter`: no CAPTCHA vendor's, LinkedIn's or employee HR system's),
+as the reference's top frame offered it (its `checkSupportStatus` read its iframes' addresses). The addresses are read
+as the reference read them, by one function in the page's top frame alone (`src/platform/chrome.ts frameSources`):
+nothing runs in the iframes until the person's Autofill, which the engine fills as before (`bridge.ts claim`). Tests:
+`src/background/reports.test.ts` "on a company's page that frames a form the engine fills (S6-03)"; engine-bundle
+"reads the reference's frame rule off an iframe's address".
 
 ## Next, Submit and the confirmation
 
@@ -533,7 +835,7 @@ adapter's own hooks answer as before.
 | the step's Next, Submit, and whether the step is the last | its helper button's target (`NextPageButton getNavigationTarget`: `continue` on a step that is not the last, `submit` on the last), else the site's submission rule's button (`ATS_SUBMISSION_RULES[site].button`) |
 | how to press it | its per-site click (`clickNavigationTarget`, the iCIMS continue request with its page-change checks), only after the press's own door allowed it (`src/dom/fillers/not-submit.ts`: the step machine's Next, the Submit exception) |
 | whether the page changed to a new step | its own page watch (`core/pagenation.ts OBSERVER_LIST`), heard by the wait for the next step (a reason to look again). Its page changes are the step's signature only where the adapter has no signature of its own (2026-12-07: counted beside the adapter's signature, one Next was two steps, because the two see it at different moments: Workday's watch waits for the new step's body, and SmartRecruiters' polls every 800 ms and counts a page whose errors showed after Next) |
-| whether a Submit went through | its success rules (`findCompletionMatches`, new since the press) as success signs, and its address-only rules as the page after submitting |
+| whether a Submit went through | its success rules (`findCompletionMatches`, new since the press) as success signs, and its address-only rules as the page after submitting; in a new document the tab loads after the Submit (2026-12-10, S2-01), the same rules against the armed address, read by the driver's `confirm` the worker asks there (`driver/confirm.ts`) |
 | what went wrong after a Submit | its submission errors, added to the step's errors |
 
 Nothing here decides whether to press: Submit mode, Next mode, CAPTCHA and the required fields left stay the run's.
@@ -548,7 +850,7 @@ All backend traffic goes to the extension's configured TailorIT origin. Nothing 
 | `platform/messaging.ts` | `@plasmohq/messaging` | `sendToBackground` posts on that port. |
 | `platform/storage.ts` | `@plasmohq/storage` | The extension refuses content scripts any `chrome.storage` access, so in a page the engine keeps its state in memory for the page's lifetime. The worker side uses `chrome.storage` under a `tia-engine:` prefix. |
 | `platform/chrome-content.ts` | every `chrome` in the page bundle | 2026-12-08 (the owner, from Chrome's Errors page: "Uncaught Error: Extension context invalidated.", engine.js, on Rippling and Greenhouse): what the reference leaves in a page (its Submit tracking, field progress, storage watchers, version reads) calls Chrome's APIs after the extension is reloaded, updated or removed, and each call throws. Through this `chrome`, once `runtime.id` is gone, a call does nothing and answers `undefined`, a property read that throws answers `undefined`, and a promise an API answered never settles if it fails because the extension went. While the extension is there every call, answer and error is Chrome's own. Only code that names `chrome` goes through it (`globalThis.chrome` does not, and the entries' and `runtime.ts`'s checks read that). |
-| `platform/chrome-background.ts` | `chrome.webNavigation` (background only) | The manifest holds no `webNavigation` permission, so frames are read with `chrome.scripting.executeScript`. |
+| `platform/chrome-background.ts` | `chrome.webNavigation` (background only) | The manifest holds no `webNavigation` permission, so frames are read with `chrome.scripting.executeScript`. Each frame's parent is read from its ancestors' origins (`location.ancestorOrigins`), frame 0 where that names no single frame (2026-12-10, "Changes since v4.0"); its `onCommitted` never fires. |
 | `fill/session.ts` | `contents/index.js` | The reference's in-page app entry; the driver in `entries/content.ts` replaces it. |
 | `platform/react-stub.ts`, `platform/ahooks-stub.ts`, `platform/textarea-generate-button.ts` | the reference's React UI | The engine draws no UI; the extension's panel does. |
 | `api/env-resolver.ts` | `api/env-resolver.js` | The reference's backend address becomes a reserved name that never resolves (`engine.invalid`), so a direct call fails at once. |
@@ -561,10 +863,32 @@ All backend traffic goes to the extension's configured TailorIT origin. Nothing 
 - The reference's final-submit helpers (`submitIcimsPacketLeaf`, the iCIMS sidebar submit through its background). The
   extension submits only through its own gates, pressing the target the reference names.
 - The reference's targets that sign in or create an account. The extension's own Sign-in handles those pages.
-- A confirmation that loads in a new document. The reference's in-page watch cannot see it; the extension's own address
-  rules (`confirmationAfter`) still judge it.
+- The reference's network receipts where no page-world watcher of the extension's runs: HRMDirect's, Mphasis's on
+  RippleHire (its thank-you route is read instead), and Oracle's on an employer's own domain before the content script
+  found its form. A confirmation that loads in a new document is no longer left out (2026-12-10, the audit's S2-01 =
+  S5-02): this list said the extension's own address rules (`confirmationAfter`) still judge it, which holds only for
+  the platforms the extension reads by address, never for a company's career page or Taleo Business Edition; the worker
+  now asks the engine's rules in that document ("Changes since v4.0", "The confirmation of a Submit").
 - Its click telemetry and job-tracking messages (`markAtsJobApplied`). The run reports the result to TailorIT itself.
-- Its streamed answers (`getGptResultsStream`). `getAutofillConfig` answers `autofillStreamEnabled: false`, so every
+- Its streamed answers (`getGptResultsStream`). `getAutofillConfig` answers `autofillStreamEnabled: false`, and since
+  2026-12-10 the engine never streams whatever it reads (`fill/methods/answer.ts requestAutofillResults`), so every
   fill uses `getGptResults`.
 - Its credits, payments and A/B calls. TailorIT has none of these, so they answer null or an empty
   success.
+- Its remote site rules (the selector rules its backend could send, `/dd/autofill/site-rules`, merged key by key over
+  the built-in ones for ADP Recruiting, ADP Workforce Now, Ashby, Greenhouse, Lever and Workday; `getSiteRules`,
+  `refreshSiteRules` and their 15-minute refresh), their kill switch (`siteRulesKillSwitch`) and their A/B arm
+  (`autofill_site_rules`), 2026-12-10, the audit's S6-06. The extension takes no remote selector rules
+  (docs/SPEC-AMENDMENTS.md "What still binds"; its "Not adopted": remote site rules and kill switch, A/B tests). The
+  engine reads the built-in rules alone, the same JSON with the same per-key fallback (`core/site-rules/builtin.ts`,
+  `constants/site-rules/`), as the reference did on its off arm: its gate reads `chrome.storage.local` in the page,
+  which the extension closes to pages, so it reads off (`fill/shared/site-rules-enabled.ts`) and no rule is asked for.
+  Should one be asked, `getSiteRules` answers null (`src/background/engine/handlers.ts`), as a backend with none, and
+  is not logged as unanswered.
+- An SSN written in the profile's free-text note, 2026-12-10, the audit's S7-03. The reference's ADP Tax Credits (WOTC)
+  and JobCredits fillers, and iCIMS's SSN groups, filled an SSN box (and its Confirm SSN) from an explicit "SSN: ..."
+  line in its Autofill Information's "Anything else" (`additionalApplicationInfo`, which came with `getAutofillInfo`:
+  `fill/shared/explicit-ssn.ts readExplicitSsn`, kept as it was). The autofill information the worker builds carries no
+  such note (`src/background/engine/structured.ts autofillInfoOf`), so those fillers find none, and the planner hands an
+  SSN box to the person: a national ID is never filled nor sent to the AI (docs/PRIVACY.md; docs/SPEC-AMENDMENTS.md,
+  "The forms on every platform"). An unattended run stops there for the person.

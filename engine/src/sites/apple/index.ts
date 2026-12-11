@@ -37,6 +37,21 @@ export class Apple extends BaseFiller {
     this.lastCoverLetterStatus = null;
     this.currentRunCountryCommitted = false;
     this.bindCoverLetterStatusObserver();
+    // 2026-12-10 (the audit's review, B-1): the person's Stop also drops the Continue listener the run bound.
+    const baseCancel = this.cancel;
+    this.cancel = async () => {
+      this.dropContinuation();
+      await baseCancel();
+    };
+  }
+  /** 2026-12-10 (the audit's review, B-1): the listener that fills the next step after Apple's own Continue goes (the
+   *  driver's call where the worker did not take that fill on as the person's run, or the person stopped the run that
+   *  bound it); the person's next run binds it again (doFillForm). */
+  dropContinuation() {
+    if (this.continueRefillCaptureHandler) {
+      document.removeEventListener("click", this.continueRefillCaptureHandler, true);
+    }
+    this.continueRefillCaptureHandler = null;
   }
   getFieldHandlers() {
     return {

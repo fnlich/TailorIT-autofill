@@ -14,7 +14,7 @@ interface GeneratedPostingPattern {
   readonly fragment?: string;
 }
 
-/** 58 patterns of 51 board kinds, in the registry's order. */
+/** 59 patterns of 51 board kinds, in the registry's order. */
 export const POSTING_PATTERNS: readonly GeneratedPostingPattern[] = [
   {"kind":"greenhouse","host":"^(?:job-)?boards(?:\\.eu)?\\.greenhouse\\.io$","path":"^/[^/]+/jobs/\\d+/?$"},
   {"kind":"greenhouse","host":"^(?:job-)?boards(?:\\.eu)?\\.greenhouse\\.io$","path":"^/embed/job_app/?$","need":["for","token"],"keep":["for","token"]},
@@ -29,7 +29,7 @@ export const POSTING_PATTERNS: readonly GeneratedPostingPattern[] = [
   {"kind":"gem","host":"^jobs\\.gem\\.com$","path":"^/[^/]+/[a-z0-9_-]{6,200}/?$"},
   {"kind":"pinpoint","host":"^(?!(?:www|app|api|apply|help|support|docs|blog|status|login|developers|static|cdn)\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.pinpointhq\\.com$","path":"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?postings/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:/applications/new)?/?$"},
   {"kind":"rippling","host":"^ats\\.rippling\\.com$","path":"^/(?:[a-z]{2,3}(?:-[a-z0-9]{2,4})?/)?[^/]+/jobs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:/apply)?/?$"},
-  {"kind":"teamtailor","host":"^(?!(?:www|app|api|support|status|cdn|static|help|blog|docs|developer|developers|partner|partners|assets|images|login|mail|marketplace|go|info)\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.teamtailor\\.com$","path":"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?jobs/\\d+(?:-[^/]*)?/?$"},
+  {"kind":"teamtailor","host":"^(?!(?:www|app|api|support|status|cdn|static|help|blog|docs|developer|developers|partner|partners|assets|images|login|mail|marketplace|go|info)\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.na)?\\.teamtailor\\.com$","path":"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?jobs/\\d+(?:-[^/]*)?/?$"},
   {"kind":"oracle","host":"^[a-z0-9-]+\\.fa(?:(?:\\.[a-z0-9-]+)?\\.oraclecloud|\\.ocs\\.oraclegovcloud)\\.com$","path":"^/hcmUI/CandidateExperience/[^/]+/sites/[^/]+/(?:job|requisitions/preview)/\\d+(?:/|$)"},
   {"kind":"adp","host":"^workforcenow\\.adp\\.com$","path":"^/mascsr/(?:default|applicant)/mdf/recruitment/(?:recruitment|postLogin)\\.html$","need":["cid","jobId"],"keep":["cid","jobId","ccId"]},
   {"kind":"zoho_recruit","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.zohorecruit\\.(?:com|eu|in|com\\.au)$","path":"^/jobs/[^/]+/\\d{6,25}(?:/[^/]+)?/?$"},
@@ -37,6 +37,7 @@ export const POSTING_PATTERNS: readonly GeneratedPostingPattern[] = [
   {"kind":"recruiterflow","host":"^(?:www\\.)?recruiterflow\\.com$","path":"^/[^/]+/jobs/\\d+/?$"},
   {"kind":"dayforce","host":"^jobs\\.dayforcehcm\\.com$","path":"^/(?:[a-z]{2,3}-[a-z]{2}/)?[^/]+/[^/]+/jobs/\\d+(?:/|$)"},
   {"kind":"smartrecruiters","host":"^jobs\\.smartrecruiters\\.com$","path":"^/(?:oneclick-ui|external-referrals)/company/[^/]+/publication/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:/screening)?/?$"},
+  {"kind":"smartrecruiters","host":"^jobs\\.smartrecruiters\\.com$","path":"^/oneclick-ui/company/[^/]+/job/(?:\\d{6,20}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:/screening)?/?$"},
   {"kind":"smartrecruiters","host":"^jobs\\.smartrecruiters\\.com$","path":"^/[^/]+/(?:\\d{6,20}(?:-[^/]*)?|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?$"},
   {"kind":"jobvite","host":"^jobs\\.jobvite\\.com$","path":"^/[^/]+/job/[a-z0-9]{4,}(?:/apply)?/?$"},
   {"kind":"taleo","host":"^(?!(?:www|tbe)\\.)[a-z0-9-]+\\.taleo\\.net$","path":"^/careersection/[^/]+/(?:jobdetail\\.ftl|jobapply\\.ftl|flow\\.jsf|application\\.jss)$","need":["job"],"keep":["job"]},
@@ -46,7 +47,7 @@ export const POSTING_PATTERNS: readonly GeneratedPostingPattern[] = [
   {"kind":"ukg","host":"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.rec\\.pro\\.ukg\\.net|recruiting2?\\.ultipro\\.com|recruiting\\.ultipro\\.ca)$","path":"^/[^/]+/JobBoard/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/Opportunity(?:Detail|Apply)/?$","need":["opportunityId"],"keep":["opportunityId"]},
   {"kind":"successfactors","host":"^career\\d{0,3}\\.successfactors\\.(?:com|eu)$","path":"^/career/?$","need":["career_job_req_id"],"keep":["career_ns","company","career_company","career_job_req_id"]},
   {"kind":"workable_jobs","host":"^jobs\\.workable\\.com$","path":"^/view/[^/]+(?:/[^/]+)?/?$"},
-  {"kind":"careerplug","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.careerplug\\.com$","path":"^/jobs/\\d+(?:/apps/new)?/?$"},
+  {"kind":"careerplug","host":"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.careerplug\\.com|(?!www\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.(?:sfagentjobs|sfagentcareers|apscareerportal)\\.com)$","path":"^/jobs/\\d+(?:/apps/new)?/?$"},
   {"kind":"jazzhr","host":"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.applytojob\\.com$","path":"^/apply/[a-z0-9]{10}/[^/]+/?$"},
   {"kind":"dover","host":"^app\\.dover\\.com$","path":"^/apply/[^/]+/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"},
   {"kind":"dover","host":"^(?!(?:app|staging|www)\\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.dover\\.com$","path":"^/(?:apply/)?[^/]+/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"},

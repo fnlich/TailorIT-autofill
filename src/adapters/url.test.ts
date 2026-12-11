@@ -188,9 +188,6 @@ const P2_AFTER = "the page after submitting (v5 p2-detect, Jobright's record of 
 /** Why JazzHR's page after submitting is read where TailorIT's parseAtsUrl reads none. */
 const P2_JAZZ = "JazzHR's page after submitting (v5 p2-detect, Jobright's record of it), which names its posting but no "
   + 'slug: TailorIT reads postings, and the worker matches the page to the Submit armed on that posting';
-/** Why another spelling of a posting or of its application is read where TailorIT's parseAtsUrl reads none. */
-const P2_SPELLING = "another page of a posting Jobright's site registry reads (v5 p2-detect, the owner's word of "
-  + '2026-11-08): TailorIT is asked by its canonical address (tailoritAddressOf), which it reads';
 /** Why a Pinpoint posting in another locale, or none, is read where TailorIT's parseAtsUrl reads none. */
 const P2_LOCALE = "a Pinpoint posting in another locale or none (v5 p2-detect, Jobright's site list): TailorIT is asked "
   + 'by its /en/ canonical address (tailoritAddressOf), which it reads';
@@ -202,6 +199,11 @@ const P2_AHEAD = "a host TailorIT's parseAtsUrl does not read yet (v5 p2-detect,
 const B6_LOGIN = "Workday's sign-in page whose redirect names an application (jr6 B6, APPLYPLAN E-Workday): the extension "
   + "reads it as that application's page, under its key, so the sign-in wall is told there; TailorIT's parseAtsUrl reads "
   + 'postings and reads none there, and is asked by the canonical …/apply/applyManually (tailoritAddressOf), which it reads';
+/** 2026-12-10 (the audit's G-POST-OVERVIEW): why a HiBob or ClearCompany posting's own page is read where TailorIT's
+ *  parseAtsUrl reads none. */
+const POST_OVERVIEW = "a posting's own page, the link TailorIT's board stores for the job (2026-12-10, the audit's "
+  + "G-POST-OVERVIEW): the extension reads it as the posting of its application; TailorIT's parseAtsUrl reads the "
+  + "application's address alone, and is asked by it (tailoritAddressOf), which it reads";
 /** v5 p2-detect: the addresses whose posting the extension reads and TailorIT's contract does not, from the address
  *  the extension asks it with either (P2_AHEAD). None since TailorIT 642b6d1 (2026-12-06): its parseAtsUrl reads
  *  SmartRecruiters' one-click application opened by its job, Workday's implementation hosts, CareerPlug's partner
@@ -373,6 +375,14 @@ const ROWS: Row[] = [
   { url: 'https://wd1.myworkdaysite.com/en-US/recruiting/snapchat/snap/job/Los-Angeles-California/Ad-Product-Quality-Analyst-I_R0047453-1',
     ours: phase6('workday', 'snapchat', 'R0047453-1', 'posting', null,
       'https://wd1.myworkdaysite.com/recruiting/snapchat/snap/job/x/Ad-Product-Quality-Analyst-I_R0047453-1/apply/applyManually'), },
+  // 2026-12-10 (the audit's D2): Workday's view of a posting from a search's list (the audit's address, and
+  // myworkdaysite.com's alike), under the /job/ posting's key. TailorIT's API 11 reads it too (2026-12-11, pulled).
+  { url: 'https://aep.wd1.myworkdayjobs.com/en-US/aepcareersite/details/Infrastructure-Engineer-Lead---Cloud-AI_R19366',
+    ours: phase6('workday', 'aep', 'R19366', 'posting', null, 'https://aep.wd1.myworkdayjobs.com/aepcareersite/job/x/'
+      + 'Infrastructure-Engineer-Lead---Cloud-AI_R19366/apply/applyManually') },
+  { url: 'https://wd1.myworkdaysite.com/en-US/recruiting/snapchat/snap/details/Ad-Product-Quality-Analyst-I_R0047453-1',
+    ours: phase6('workday', 'snapchat', 'R0047453-1', 'posting', null, 'https://wd1.myworkdaysite.com/recruiting/'
+      + 'snapchat/snap/job/x/Ad-Product-Quality-Analyst-I_R0047453-1/apply/applyManually') },
   { url: 'https://careers-eastwestbank.icims.com/jobs/13634/credit-reviewer-ii/job?in_iframe=1', ours: phase6('icims',
     'careers-eastwestbank', '13634', 'posting', null, 'https://careers-eastwestbank.icims.com/jobs/13634/job') },
   { url: 'https://careers-gdms.icims.com/jobs/78183/senior-advanced-quality-inspector/login?in_iframe=1', ours: phase6('icims',
@@ -410,6 +420,9 @@ const ROWS: Row[] = [
   { url: 'https://workforcenow.adp.com/theme/index.html', ours: null },
   { url: 'https://acme.bamboohr.com/home', ours: null },
   { url: 'https://acme.clearcompany.com/blank/page', ours: null },
+  // 2026-12-11: ClearCompany's own hosts name no company (TailorIT's contract refuses them too).
+  { url: `https://www.clearcompany.com/careers/jobs/${CC_JOB}`, ours: null },
+  { url: `https://app.clearcompany.com/careers/jobs/${CC_JOB}/apply`, ours: null },
   // jr7 AUTO-7: TailorIT reads Dice's job detail as the wizard's posting since jr7-tailorit-a (read only, never queued);
   // the extension runs on the wizard alone.
   { url: 'https://www.dice.com/job-detail/00000000-0000-4000-8000-000000000001', ours: null,
@@ -485,7 +498,12 @@ const ROWS: Row[] = [
   { url: 'https://atlas-tech.clearcompany.com/careers/jobs/401628c4-6e08-137e-31a1-d1ad933c002c/apply/ef7d125c-bc12-0e1f-a131-2d443c9ad4a7?source=REDACTED',
     ours: newAts('clearcompany', 'atlas-tech', '401628c4-6e08-137e-31a1-d1ad933c002c', 'application',
       'https://atlas-tech.clearcompany.com/careers/jobs/401628c4-6e08-137e-31a1-d1ad933c002c/apply') },
-  { url: `https://vafb.clearcompany.com/careers/jobs/${CC_JOB}`, ours: null },
+  // 2026-12-10 (the audit's G-POST-OVERVIEW): the posting's own page, the link TailorIT's board stores, under its key.
+  { url: `https://vafb.clearcompany.com/careers/jobs/${CC_JOB}`,
+    ours: newAts('clearcompany', 'vafb', CC_JOB, 'posting', null, CC_APPLY), contract: null, why: POST_OVERVIEW },
+  { url: `https://vafb.clearcompany.com/careers/jobs/${CC_JOB}/?source=LinkedIn`,
+    ours: newAts('clearcompany', 'vafb', CC_JOB, 'posting', null, CC_APPLY), contract: null, why: POST_OVERVIEW },
+  { url: `https://vafb.clearcompany.com/careers/jobs/${CC_JOB}/details`, ours: null },
   { url: `${CC_APPLY}/not-a-uuid`, ours: null },
   { url: `https://cc-app-static.clearcompany.com/careers/jobs/${CC_JOB}/apply`, ours: null },
   // Paylocity (fixtures/paylocity): every step at one address; the path as written.
@@ -549,7 +567,16 @@ const ROWS: Row[] = [
   { url: `https://recruitingbypaycor.com/career/CareerHome.action?clientId=${PAYCOR_CLIENT}`, ours: null },
   { url: 'https://recruitingbypaycor.com/career/ApplyJob.action', ours: null },
   newAtsRow(BOB, newAts('hibob', 'mplc', 'fb07659b-6853-478f-bc06-ecff991a09c5', 'application', BOB)),
-  { url: 'https://mplc.careers.hibob.com/jobs/fb07659b-6853-478f-bc06-ecff991a09c5', ours: null },
+  // 2026-12-10 (the audit's G-POST-OVERVIEW): the posting's Overview tab, the link TailorIT's board stores, under its
+  // key.
+  { url: 'https://mplc.careers.hibob.com/jobs/fb07659b-6853-478f-bc06-ecff991a09c5',
+    ours: newAts('hibob', 'mplc', 'fb07659b-6853-478f-bc06-ecff991a09c5', 'posting', null, BOB), contract: null,
+    why: POST_OVERVIEW },
+  { url: 'https://mplc.careers.hibob.com/jobs/fb07659b-6853-478f-bc06-ecff991a09c5/?utm_source=LinkedIn',
+    ours: newAts('hibob', 'mplc', 'fb07659b-6853-478f-bc06-ecff991a09c5', 'posting', null, BOB), contract: null,
+    why: POST_OVERVIEW },
+  { url: 'https://mplc.careers.hibob.com/jobs/fb07659b-6853-478f-bc06-ecff991a09c5/overview', ours: null },
+  { url: 'https://mplc.careers.hibob.com/jobs/FB07659B-6853-478F-BC06-ECFF991A09C5', ours: null },
   // ── end New ATSs, builder C ──
   // ── v5 p2-detect: the pages after submitting Jobright records (each read as its behaviour), under the form's key ──
   { url: 'https://recruiting.paylocity.com/recruiting/jobs/success/4640311',
@@ -654,13 +681,14 @@ const ROWS: Row[] = [
   { url: 'https://jobs.dayforcehcm.com/savealot/candidateportal/jobs/9234/apply/',
     ours: newAts('dayforce', 'savealot', '9234', 'posting', null, DAYFORCE_FORM) }, // jr7 AUTO-7: TailorIT's since jr7-tailorit-a
   { url: 'https://jobs.dayforcehcm.com/en-US/savealot/candidateportal/jobs/9234/other', ours: null },
-  // Paycor's posting and its application's later steps (Jobright's site registry), under the form's key.
+  // Paycor's posting and its application's later steps (Jobright's site registry), under the form's key; TailorIT's
+  // API 11 reads them too (2026-12-11, pulled).
   { url: `https://recruitingbypaycor.com/career/JobIntroduction.action?clientId=${PAYCOR_CLIENT}&id=${PAYCOR_ID}`,
-    ours: newAts('paycor', PAYCOR_CLIENT, PAYCOR_ID, 'posting', null, PAYCOR), contract: null, why: P2_SPELLING },
+    ours: newAts('paycor', PAYCOR_CLIENT, PAYCOR_ID, 'posting', null, PAYCOR) },
   { url: `https://recruitingbypaycor.com/career/SubmitQuestionnaire.action?clientId=${PAYCOR_CLIENT}&id=${PAYCOR_ID}`,
-    ours: newAts('paycor', PAYCOR_CLIENT, PAYCOR_ID, 'application', PAYCOR), contract: null, why: P2_SPELLING },
+    ours: newAts('paycor', PAYCOR_CLIENT, PAYCOR_ID, 'application', PAYCOR) },
   { url: `https://recruitingbypaycor.com/career/SubmitVevraaForm.action?clientId=${PAYCOR_CLIENT}&id=${PAYCOR_ID}`,
-    ours: newAts('paycor', PAYCOR_CLIENT, PAYCOR_ID, 'application', PAYCOR), contract: null, why: P2_SPELLING },
+    ours: newAts('paycor', PAYCOR_CLIENT, PAYCOR_ID, 'application', PAYCOR) },
   // ── end v5 p2-detect ──
 ];
 
@@ -792,9 +820,11 @@ describe('the URL table', () => {
     // their own url tests and jr7-platforms.test.ts read them).
     expect(ATS_KINDS.slice(ATS_KINDS.indexOf('smartrecruiters') + 1, ATS_KINDS.indexOf('eightfold') + 1))
       .toEqual(['ukgready', 'paycom', 'jobdiva', 'eightfold']);
-    // 2026-12-06 SYNC: API 10's eleven follow, none addable either (adapters/api10-address.test.ts reads them).
+    // 2026-12-06 SYNC: API 10's eleven follow, none addable either (adapters/api10-address.test.ts reads them), and
+    // API 11's nine after them (2026-12-11, pulled; adapters/api11-address.test.ts reads them).
     expect(ATS_KINDS.slice(ATS_KINDS.indexOf('eightfold') + 1)).toEqual(['trakstar', 'polymer', 'kula', 'gohire',
-      'jobscore', 'manatal', 'freshteam', 'catsone', 'hiringthing', 'comeet', 'ripplehire']);
+      'jobscore', 'manatal', 'freshteam', 'catsone', 'hiringthing', 'comeet', 'ripplehire', 'dover', 'gem', 'recruitee',
+      'recruiterflow', 'teamtailor', 'personio', 'zohorecruit', 'isolvedhire', 'avature']);
     for (const posting of ['https://secure7.saashr.com/ta/1234567.careers?ShowJob=987654321',
       `https://www.paycomonline.net/v4/ats/web.php/portal/${'0123456789abcdef'.repeat(2)}/jobs/123456`,
       'https://www2.jobdiva.com/portal/?a=abcdefghij0123456789#/jobs/12345', 'https://acme.eightfold.ai/careers?pid=123456789']) {

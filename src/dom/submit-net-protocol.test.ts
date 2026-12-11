@@ -8,6 +8,11 @@ import {
   bodyJson, encodeNetSign, isNetPlatform, NET_BODY_MAX, NET_DETAIL_MAX, NET_SEQUENCES, NET_SIGNS, netRequestOf,
   netSignOf, oracleActionOf, oraclePostingOf, parseNetSign, readsAnswerBody, readsRequestBody, successFactorsApplied,
   successFactorsApplyOf, successFactorsJobOf,
+  // 2026-12-10 (the audit's S2-02 (a))
+  BRASSRING_BODY_MAX, BRASSRING_WATCH_MATCHES, brassringJobOf, brassringReceived, brassringSubmitOf, brassringWatchAt,
+  isNetWatched, requestFactOf,
+  // 2026-12-10 (the audit's review, C-8)
+  BRASSRING_REQUEST_MAX, signFollows,
 } from './submit-net-protocol';
 
 const WORKDAY_PAGE = 'https://acme.wd5.myworkdayjobs.com/en-US/External/job/Remote/Engineer_JR-1/apply/applyManually';
@@ -175,9 +180,150 @@ describe('the network signs (v5 p2-detect)', () => {
   it("orders each platform's signs, and names only Workday, ClearCompany, Oracle and SuccessFactors", () => {
     expect(NET_SEQUENCES).toEqual({ workday: ['workday-finalize'],
       clearcompany: ['clearcompany-responses', 'clearcompany-completed'], oracle: ['oracle-created', 'oracle-confirmed'],
-      successfactors: ['successfactors-applied'] });
+      successfactors: ['successfactors-applied'], brassring: ['brassring-submitted'] }); // 2026-12-10 (S2-02 (a))
     expect([...new Set(Object.values(NET_SEQUENCES).flat())].sort()).toEqual([...NET_SIGNS].sort());
     expect(['workday', 'clearcompany', 'oracle', 'successfactors'].every(isNetPlatform)).toBe(true);
-    for (const platform of ['taleo', 'greenhouse', 'site', '']) expect(isNetPlatform(platform)).toBe(false);
+    for (const platform of ['taleo', 'greenhouse', 'site', '', 'brassring']) expect(isNetPlatform(platform)).toBe(false);
+    // 2026-12-10 (S2-02 (a)): BrassRing's Talent Gateway, a site's network sign, no platform of the extension's.
+    expect(['workday', 'oracle', 'brassring'].every(isNetWatched)).toBe(true);
+    for (const name of ['site', 'taleo', '']) expect(isNetWatched(name)).toBe(false);
   });
 });
+
+// ── 2026-12-10 (the audit's S2-02 (a)): BrassRing's Talent Gateway ──
+/** The reference's own reading (engine/src/core/brassring-submission-network.ts), which the bodies below are checked
+ *  against: no live capture of BrassRing's requests exists. */
+interface ReferenceBrassring {
+  parseBrassringSubmissionRequest(requestUrl: string, method: string, pageUrl: string, body: unknown): unknown;
+  validateBrassringSubmissionMetadata(metadata: unknown, request: unknown): boolean;
+}
+const REFERENCE_BRASSRING = '../../engine/src/core/brassring-submission-network.ts';
+const reference = async () => await import(/* @vite-ignore */ REFERENCE_BRASSRING) as ReferenceBrassring;
+
+describe("BrassRing's network sign, as the reference read it (S2-02 (a))", () => {
+  const PAGE = 'https://sjobs.brassring.com/TGnewUI/Search/home/HomeWithPreLoad?PartnerId=25678&SiteId=5275&PageType=JobDetails&jobid=4321';
+  const SUBMIT = '/GQWeb/SaveAndNextPage?partnerid=25678&siteid=5275';
+  const SUBMIT_URL = `https://sjobs.brassring.com${SUBMIT}`;
+  /** The final request's serializedRequest, as the reference's parseBrassringSubmissionRequest takes it, beside the
+   *  person's answers a page sends with it. */
+  const serialized = (over: Record<string, unknown> = {}) => ({ Submit: true, PreviousPageType: 3, DraftMode: 'False',
+    WBMode: false, GoingBack: 'false', Knockedout: 0, ClientID: 25678, SiteId: '5275', ReqId: '4321',
+    Answers: [{ Name: 'Alex Rivera', Email: 'alex@example.com' }], ...over });
+  const body = (over: Record<string, unknown> = {}) => JSON.stringify({ serializedRequest: JSON.stringify(serialized(over)),
+    other: 'field' });
+  /** The confirmation page's metadata, as the reference's validateBrassringSubmissionMetadata takes it. */
+  const metadata = (over: Record<string, unknown> = {}) => ({ pagetype: 4, partnerid: '25678', siteid: '5275',
+    reqid: '4321', knockedout: '0', wbpreview: false, wbpagepreview: 'false', viewSubmittedApplication: 'False',
+    SubmissionFailedDueToDuplicateCheck: false, PartiallySubmittedDueToDuplicateCheck: false, isErrorPage: false,
+    IsGeneralJobSubmission: false, AllJobsExpired: '', ExpiredJobsAndJobTitles: null, wotcError: '', ...over });
+
+  it('reads the job an application page names, and installs under the app of its two hosts alone', () => {
+    expect(brassringJobOf(PAGE)).toEqual({ partnerId: '25678', siteId: '5275', reqId: '4321' });
+    expect(brassringJobOf(PAGE.replace('/TGnewUI/Search/home/', '/tgnewui/search/Home/'))).not.toBeNull();
+    expect(brassringJobOf(PAGE.replace('sjobs.', 'krb-sjobs.'))).not.toBeNull();
+    for (const href of [PAGE.replace('https:', 'http:'), PAGE.replace('sjobs.brassring.com', 'sjobs.brassring.com:8443'),
+      PAGE.replace('https://', 'https://u:p@'), PAGE.replace('sjobs.', 'www.'), PAGE.replace('jobid=4321', 'jobid=x'),
+      `${PAGE}&jobid=5`, PAGE.replace('HomeWithPreLoad', 'Home'), 'not an address']) {
+      expect(brassringJobOf(href), href).toBeNull();
+    }
+    expect(brassringWatchAt('https://krb-sjobs.brassring.com/TGnewUI/Search/Home/Home?partnerid=1&siteid=2')).toBe(true);
+    expect(brassringWatchAt('https://sjobs.brassring.com/')).toBe(false);
+    expect(brassringWatchAt('https://www.brassring.com/TGnewUI/')).toBe(false);
+    expect([...BRASSRING_WATCH_MATCHES]).toEqual(['https://sjobs.brassring.com/*', 'https://krb-sjobs.brassring.com/*']);
+  });
+
+  it("takes the final request for the page's partner and site, its body's Submit for the page's job, as the reference does",
+    async () => {
+      const { parseBrassringSubmissionRequest } = await reference();
+      expect(netRequestOf('brassring', PAGE, 'post', SUBMIT)).toBe('brassring-submit');
+      expect(readsRequestBody('brassring-submit') && readsAnswerBody('brassring-submit')).toBe(true);
+      expect(brassringSubmitOf(PAGE, body())).toBe(true);
+      expect(requestFactOf('brassring-submit', PAGE, body())).toBe('SUBMIT');
+      expect(parseBrassringSubmissionRequest(SUBMIT_URL, 'POST', PAGE, body())).not.toBeNull();
+      for (const [method, request] of [['GET', SUBMIT], ['POST', '/GQWeb/SaveAndNextPage?partnerid=1&siteid=5275'],
+        ['POST', '/GQWeb/SaveAndNextPage?partnerid=25678'], ['POST', '/GQWeb/SaveAndNext?partnerid=25678&siteid=5275'],
+        ['POST', `${SUBMIT}#x`], ['POST', `https://krb-sjobs.brassring.com${SUBMIT}`]] as const) {
+        expect(netRequestOf('brassring', PAGE, method, request), `${method} ${request}`).toBeNull();
+      }
+      expect(netRequestOf('brassring', 'https://sjobs.brassring.com/TGnewUI/Search/Home/Home?partnerid=25678&siteid=5275',
+        'POST', SUBMIT)).toBeNull();
+      // Each change the reference refuses, refused here too.
+      for (const over of [{ Submit: 'true' }, { PreviousPageType: 2 }, { DraftMode: true }, { WBMode: 'True' },
+        { GoingBack: true }, { Knockedout: 1 }, { ClientID: 1 }, { SiteId: 1 }, { ReqId: 4321 }, { ReqId: '1' }]) {
+        expect(brassringSubmitOf(PAGE, body(over)), JSON.stringify(over)).toBe(false);
+        expect(parseBrassringSubmissionRequest(SUBMIT_URL, 'POST', PAGE, body(over)), JSON.stringify(over)).toBeNull();
+      }
+      for (const odd of ['', '{', '[]', JSON.stringify({ serializedRequest: serialized() }), JSON.stringify({})]) {
+        expect(brassringSubmitOf(PAGE, odd), odd).toBe(false);
+      }
+      // 2026-12-10 (the audit's review, C-8): a request body past BRASSRING_REQUEST_MAX, the request's own bound.
+      expect(brassringSubmitOf(PAGE, `${body().slice(0, -1)}, "pad": "${'x'.repeat(BRASSRING_REQUEST_MAX + 1)}"}`))
+        .toBe(false);
+      expect(requestFactOf('workday-finalize', PAGE, body())).toBeNull();
+    });
+
+  it("takes the confirmation page's metadata for the same job, nothing failed, as the reference does", async () => {
+    const { parseBrassringSubmissionRequest, validateBrassringSubmissionMetadata } = await reference();
+    const request = parseBrassringSubmissionRequest(SUBMIT_URL, 'POST', PAGE, body());
+    const job = brassringJobOf(PAGE);
+    expect(brassringReceived(metadata(), job)).toBe(true);
+    expect(validateBrassringSubmissionMetadata(metadata(), request)).toBe(true);
+    for (const over of [{ pagetype: 3 }, { partnerid: 25678 }, { siteid: '1' }, { reqid: 4321 }, { knockedout: 1 },
+      { wbpreview: true }, { wbpagepreview: 'true' }, { viewSubmittedApplication: 'True' },
+      { SubmissionFailedDueToDuplicateCheck: true }, { PartiallySubmittedDueToDuplicateCheck: 'true' },
+      { isErrorPage: true }, { IsGeneralJobSubmission: undefined }, { AllJobsExpired: 'yes' },
+      { ExpiredJobsAndJobTitles: 'x' }, { wotcError: undefined }]) {
+      expect(brassringReceived(metadata(over), job), JSON.stringify(over)).toBe(false);
+      expect(validateBrassringSubmissionMetadata(metadata(over), request), JSON.stringify(over)).toBe(false);
+    }
+    expect(brassringReceived(metadata(), null)).toBe(false);
+    expect(brassringReceived([], job)).toBe(false);
+  });
+
+  it('makes its sign of an answer 2xx, not redirected, to the Submit, whose page says so; never otherwise', () => {
+    const value = JSON.stringify(metadata());
+    const answered = { status: 200, redirected: false, answer: value, action: 'SUBMIT' as const, pageHref: PAGE };
+    expect(netSignOf('brassring-submit', answered)).toBe('brassring-submitted');
+    expect(netSignOf('brassring-submit', { ...answered, status: 204 })).toBe('brassring-submitted');
+    for (const changed of [{ status: 302 }, { status: 500 }, { redirected: true }, { action: null },
+      { answer: undefined }, { answer: '{' }, { answer: JSON.stringify(metadata({ pagetype: 3 })) },
+      { pageHref: PAGE.replace('jobid=4321', 'jobid=1') }]) {
+      expect(netSignOf('brassring-submit', { ...answered, ...changed }), JSON.stringify(changed)).toBeNull();
+    }
+  });
+
+  // 2026-12-10 (the audit's review, C-8 and C-9).
+  it("reads BrassRing's request body at most BRASSRING_REQUEST_MAX characters, and a step's answer never (C-8)", () => {
+    const padded = (length: number) => {
+      const bare = body();
+      return `${bare.slice(0, -1)}, "pad": "${'x'.repeat(length - bare.length - ', "pad": ""'.length)}"}`;
+    };
+    expect(BRASSRING_REQUEST_MAX).toBeLessThan(BRASSRING_BODY_MAX);
+    expect(padded(BRASSRING_REQUEST_MAX)).toHaveLength(BRASSRING_REQUEST_MAX);
+    expect(brassringSubmitOf(PAGE, padded(BRASSRING_REQUEST_MAX))).toBe(true);
+    expect(brassringSubmitOf(PAGE, padded(BRASSRING_REQUEST_MAX + 1))).toBe(false);
+    // No sign can follow a request whose own body said nothing (a step of the questionnaire, an Oracle call neither
+    // CREATE nor CONFIRM), so its answer is not read; a request whose body is not read is always waited on.
+    expect(signFollows('brassring-submit', 'SUBMIT')).toBe(true);
+    expect(signFollows('brassring-submit', requestFactOf('brassring-submit', PAGE, body({ Submit: false })))).toBe(false);
+    expect(signFollows('oracle-application', 'CREATE') && signFollows('oracle-application', 'CONFIRM')).toBe(true);
+    expect(signFollows('oracle-application', null)).toBe(false);
+    for (const request of ['workday-finalize', 'clearcompany-responses', 'clearcompany-completed'] as const) {
+      expect(signFollows(request, null), request).toBe(true);
+    }
+  });
+
+  it("parses the confirmation page's metadata within the page's own bound, not NET_BODY_MAX (C-9)", () => {
+    const answered = { status: 200, redirected: false, action: 'SUBMIT' as const, pageHref: PAGE };
+    const long = JSON.stringify(metadata({ note: 'x'.repeat(NET_BODY_MAX) }));
+    expect(long.length).toBeGreaterThan(NET_BODY_MAX);
+    expect(netSignOf('brassring-submit', { ...answered, answer: long })).toBe('brassring-submitted');
+    const over = JSON.stringify(metadata({ note: 'x'.repeat(BRASSRING_BODY_MAX) }));
+    expect(netSignOf('brassring-submit', { ...answered, answer: over })).toBeNull();
+    // Every other answer as before: at most NET_BODY_MAX.
+    expect(netSignOf('workday-finalize', { status: 200, redirected: false,
+      answer: `{"id":"JA-1","pad":"${'x'.repeat(NET_BODY_MAX)}"}` })).toBeNull();
+    expect(netSignOf('workday-finalize', { status: 200, redirected: false, answer: '{"id":"JA-1"}' })).toBe('workday-finalize');
+  });
+});
+// ── end S2-02 (a) ──

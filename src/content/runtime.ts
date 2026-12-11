@@ -212,7 +212,9 @@ import {
 import { readPostingPage } from './policy';
 import { newSuccessSign, shownSignsOf, SIGN_RECHECK_MS, SUBMIT_CONFIRM_MS, SUBMIT_WATCH_MS, type PressSnapshot,
   // v5 p2-detect
-  watchNetworkSigns } from './submitted';
+  watchNetworkSigns,
+  // 2026-12-10 (the audit's S2-02)
+  netWatchedOf, successUnreadOf } from './submitted';
 import { blockOf, entryWaitOf, pressEntry, pressEntryChoice, refusalAfter,
   // v5 p2-detect
   refusalNow,
@@ -227,6 +229,8 @@ import { chainFactsOf, claimFrameFacts, holdChainFacts, saysChainFacts, watchCha
 import { declaredChildOrigins, leafAdapter, parentOriginOf, watchLeafPress } from './chain-frame'; // jr7 CHAIN-7
 import { loadedByPortal } from './chain-frame'; // 2026-12-10 (wave 2 F4: iCIMS FX11)
 import { withEngineNav } from './engine-nav';
+// 2026-12-10 (the audit's S2-01, S2-02 (b))
+import { adapterBehind, engineReadsSuccess, engineSubmissionSite } from './engine-nav';
 import { claimFrameSeen, formsFrameShown, withFormsShown } from './claim-seen'; // jr8 ICIMS (r2: the forms frame)
 import { createReportLimiter } from './report';
 // v1.3 B
@@ -445,6 +449,12 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
    *  page's embedded board posting, a Jibe page's iCIMS posting), so its card is read through it (job/refresh); null:
    *  none, its own. */
   let addressSaid: string | null = null;
+  /** 2026-12-11: the worker's answer to the top frame's last hello said the page is a company page's own posting
+   *  (FrameHelloAnswer `named`, read off its address there), so its card is read through it (job/refresh). */
+  let ownNamed = false;
+  /** 2026-12-11: the address the frame's last hello was said at, so a company page with no form says it again at a new
+   *  address of its own (siteNamedMoved), where the worker reads that address's own posting. */
+  let hrefSaid: string | null = null;
   /** v3.9 FIX-EXT (the v3.9 ext review's L3): the company page's embed watch spent its looks and the board changed
    *  again: the page names TailorIT no embedded posting for the rest of its document's life (watchEmbed). */
   let embedEnded = false;
@@ -688,9 +698,10 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
         // job details at its guest page's address), whose card the worker loads (F3a); the line P review (P-1): and
         // keeps loading while that address shows the panes on the way (entrySaid), as the worker's card frame stays.
         // v3.9 X2: and a top frame with no form that named TailorIT its page by another address (a company page's
-        // embedded board posting), whose card the worker reads through it.
+        // embedded board posting), whose card the worker reads through it; 2026-12-11, or whose own posting the worker
+        // named (ownNamed).
         return stopped ? refuse('expired') : relayJob(channel, msg.action, page !== null || app?.page === 'posting'
-          || (page === null && (entrySaid || wallTold?.entry === true || addressSaid !== null)));
+          || (page === null && (entrySaid || wallTold?.entry === true || addressSaid !== null || ownNamed)));
       case 'run/skip':
         return current?.skipField(msg.fieldKey as FieldKey) === true ? ok({}) : refuse('expired');
       case 'plan/ready':
@@ -798,6 +809,20 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
         run.carriedAway();
         return ok({});
       }
+      // 2026-12-10 (the audit's review, C-2): the worker took the engine's reading of another document of the tab
+      // (background/engine-confirm.ts) as the confirmation of the Submit this document armed: as after its own
+      // submit/detected, that arm's watch ends and the run is done (or the stored RunState is), so no "submit again"
+      // follows an application TailorIT recorded. From the worker alone.
+      case 'submit/taken': {
+        if (!fromWorker(sender)) return refuse('bad_sender');
+        if (stopped) return refuse('expired');
+        if (armed !== null && armed.applicationKey === msg.applicationKey) {
+          armed.stopWatch();
+          armed = null;
+        }
+        await runSubmitted(msg.applicationKey);
+        return ok({});
+      }
     }
   });
 
@@ -840,6 +865,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     if (!answer.ok) return answer.error === 'bad_sender' ? 'refused' : null;
     told = hasForm;
     addressSaid = tailoritAddress; // v3.9 X2
+    ownNamed = answer.data.named === true; // 2026-12-11
+    hrefSaid = at?.href ?? null; // 2026-12-11
     frameId = answer.data.frameId;
     tookChain(answer.data.chained?.applicationKey);
     panelView = answer.data.settings.view;
@@ -998,6 +1025,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     /** jr7 AUTO-7 (AUTO7-06): the document's address at the press (memory only): its adapter's confirmationAfter
      *  reads a later address of this document against it. */
     url: string;
+    /** 2026-12-10 (the audit's S2-02 (b)): the site's success can only be read from a sign the extension cannot read in
+     *  this document (successUnread): a wait that ends with nothing says to check the page, never to submit again. */
+    unread: boolean;
   }
   let armed: ArmedSubmit | null = null;
   /** jr7 AUTO-7 (UP7-01, item 16): the worker took this keyless document as the page after a Submit this frame armed
@@ -1021,8 +1051,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     if (how === 'unconfirmed') {
       if (record.quiet) return;
       record.quiet = true;
-      // The person's own click on the page is theirs to follow; a press of ours says it saw nothing.
-      if (record.by !== 'page') current?.submitUnconfirmed();
+      // The person's own click on the page is theirs to follow; a press of ours says it saw nothing (2026-12-10, S2-02 (b):
+      // or, where nothing the extension reads could have said so, that the page is to be checked).
+      if (record.by !== 'page') current?.submitUnconfirmed(record.unread);
       else current?.submitWatchEnded();
       return;
     }
@@ -1052,8 +1083,14 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     log('content.submit-armed', { page: by === 'page', panel: by === 'panel', auto: by === 'auto' });
     // The resume is named to the tracker only when the run's own upload row verified on this form.
     const resume = runId !== undefined && current !== null && current.begunAs === runId && current.resumeAttached();
+    // 2026-12-10 (the audit's S2-01): where the engine owns this frame, the name its rules give the site: the tab's next
+    // document after the press is read by them (background/engine-confirm.ts). The audit's review, C-2 (b) and C-7: on
+    // a company's own page alone (`site`): a platform's page after submitting the extension reads itself (its address,
+    // its adapter's signs), and the engine's reading beside it would only race that, at the cost of an injection.
+    const engineSite = at.platform === 'site' ? engineSubmissionSite() : null;
     armedHeard = channel.request({ v: 1, type: 'submit/armed', applicationKey: at.applicationKey, by,
-      ...(runId === undefined ? {} : { runId }), ...(resume ? { resume: true as const } : {}) }).catch(() => undefined);
+      ...(runId === undefined ? {} : { runId }), ...(resume ? { resume: true as const } : {}),
+      ...(engineSite === null ? {} : { engineSite }) }).catch(() => undefined);
     // jr7 FIX-content B-1: a new arm keeps no hand-over (the worker's replaces the last), so each is said again.
     handOversSaid.clear();
     // v1.3 B: the form's questions and answers go with the arm (the worker sends them only once it is confirmed).
@@ -1066,7 +1103,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     let cancelWatch: Cancel = () => undefined;
     const observer = view === null ? null : new view.MutationObserver(() => check());
     const record: ArmedSubmit = { at: platform.now(), by, applicationKey: at.applicationKey, platform: at.platform,
-      root: at.root, adapter: at.adapter, before: at.signs, quiet: false, url: at.url ?? readHref(), stopWatch: () => {
+      root: at.root, adapter: at.adapter, before: at.signs, quiet: false, url: at.url ?? readHref(),
+      unread: successUnread(at.platform, at.adapter, at.url ?? readHref()), stopWatch: () => {
         observer?.disconnect();
         cancelTimer();
         cancelWatch();
@@ -1131,12 +1169,22 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     // last answers and completed message, Oracle's CREATE then CONFIRM, SuccessFactors' applyJob taken), this Submit's
     // while it is armed and the page shows no error (netConfirmed above: and, on an employer's own domain, the
     // document's confirmation).
-    watchNetworkSigns(doc, at.platform, watch.signal, () => {
+    // 2026-12-10 (the audit's S2-02 (a)): and BrassRing's receipt on its Talent Gateway, a company's page to the extension.
+    // The audit's review, C-3: BrassRing's only in the top frame, where its page names the job (netWatchedOf).
+    watchNetworkSigns(doc, netWatchedOf(at.platform, record.url, isTop), watch.signal, () => {
       netSeen = true;
       netConfirmed();
     });
     // ── end v5 p2-detect ──
     check();
+  }
+
+  /** 2026-12-10 (the audit's S2-02 (b)): whether the site's success, after a Submit on `platform`'s page at `href`, can
+   *  only be read from a sign the extension cannot read in this document (submitted.ts successUnreadOf, with the
+   *  engine's rules where it owns the frame: engineReadsSuccess). A Submit of ours that nothing confirmed then says to
+   *  check the page, not to submit again. */
+  function successUnread(platform: Platform, adapter: Adapter, href: string): boolean {
+    return successUnreadOf(platform, adapterBehind(adapter), href, engineReadsSuccess(), isTop);
   }
 
   /** v5 p2-detect, the P2 review (security 1): the document's confirmation of a Submit on an employer's own domain's
@@ -1165,6 +1213,13 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       armed.stopWatch();
       armed = null;
     }
+    await runSubmitted(applicationKey);
+  }
+
+  /** The worker took a sign of the Submit of `applicationKey` (detected; 2026-12-10, the audit's review C-2: or the
+   *  engine's reading of another document, submit/taken): this document's run of it is done, else its stored RunState
+   *  is. */
+  async function runSubmitted(applicationKey: string): Promise<void> {
     if (current !== null && current.runState !== null && current.runState.applicationKey === applicationKey) {
       await current.submittedSeen();
       return;
@@ -3085,9 +3140,14 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   }
 
   /** v3.9 FIX-EXT: whether a company page with no form of its own names TailorIT another posting now than its last
-   *  hello did (its embedded board drawn, moved or gone; its own address moved to another ?gh_jid=). */
+   *  hello did (its embedded board drawn, moved or gone; its own address moved to another ?gh_jid=). 2026-12-11: or,
+   *  having said a form-less hello that named no embedded board's posting, shows another address of its own, its
+   *  fragment too (RippleHire names its posting there): the worker reads that address's own posting, or none. */
   function siteNamedMoved(): boolean {
-    return !stopped && isTop && page === null && app?.platform === 'site' && namedHere(urlOf(readHref())) !== addressSaid;
+    if (stopped || !isTop || page !== null || app?.platform !== 'site') return false;
+    const at = urlOf(readHref());
+    return namedHere(at) !== addressSaid
+      || (told === false && addressSaid === null && at !== null && at.href !== hrefSaid);
   }
   // ── end v3.9 X2 ──
 

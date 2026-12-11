@@ -48,6 +48,15 @@
  *   for Try again. The form goes once sent (or the arm goes, the tab closes, the token changes). The auto-apply agent's
  *   own tab: once its result recorded the job, the same body is sent. With no confirmed Submit nothing is ever sent,
  *   and a frame that sent no form (a worker restarted meanwhile) records with POST /applied alone.
+ * - 2026-12-10 (the audit's S2-01 = S5-02): a Submit armed where the autofill engine owns the frame names the site by
+ *   the engine's submission rules (submit/armed engineSite), kept with the arm, and the address the frame was at (Chrome's
+ *   sender address, in this worker's memory alone: presses). While the arm waits (CONFIRMATION_PAGE_MS, or
+ *   SUBMIT_ARM_MS after a hand-over), the tab's next documents of that address's origin (its top frame's, or a frame's
+ *   under it) are read by those rules (engine-confirm.ts, through the engine's driver: engineWaiting); a rule that
+ *   matched there is taken as a confirmation page of that frame (engineConfirmed), once, as every sign. The audit's
+ *   review, C-1: only for the tab's newest press (a press supersedes every earlier one of the tab, as the reference's
+ *   one pending submission per tab did), and never in a document the tab showed at that press (the documents listed
+ *   then: its baseline).
  * No log line names the job, the address or the person; storage holds ids, keys and times, and an arm's posting address
  * in storage.session only, never in storage.local.
  */
@@ -57,7 +66,7 @@ import { applicationOf, platformAdapter, type ApplicationRef } from '../adapters
 import { confirmsApplication } from '../adapters/address';
 import { AUTOFILL_LOOKUP_URL_MAX } from '../contract/tailorit';
 import { ok, refuse, type Answer } from '../messaging/envelope';
-import { SUBMITTED_STATES, SUBMIT_PRESSERS, type ContentMessage, type SubmittedState } from '../messaging/schemas';
+import { ENGINE_SITE, SUBMITTED_STATES, SUBMIT_PRESSERS, type ContentMessage, type SubmittedState } from '../messaging/schemas';
 import type { StorageArea } from '../platform/types';
 import { log } from '../shared/log';
 import { lookupAddressOf, type JobCards } from './job-cards';
@@ -79,6 +88,9 @@ export const SUBMIT_ARM_MS = 10 * 60_000;
 export const CONFIRMATION_PAGE_MS = 60_000;
 /** submit/armed and submit/detected per tab: a person submits now and then. */
 export const SUBMIT_MESSAGE_LIMIT = { count: 12, windowMs: 60_000 } as const;
+/** 2026-12-10 (the audit's review, C-6): at most this many taken presses are remembered in memory (the oldest go first;
+ *  an arm taken is in storage.session too, until TailorIT answered for it). */
+export const MAX_TAKEN_PRESSES = 256;
 /** storage.session keys: `${SUBMIT_ARM_PREFIX}${tabId}|${applicationKey}` and `${SUBMITTED_PREFIX}${tabId}`. */
 export const SUBMIT_ARM_PREFIX = 'submit-arm:';
 export const SUBMITTED_PREFIX = 'submitted:';
@@ -130,6 +142,10 @@ export interface SubmissionsDeps {
    *  confirmationAfter: a pure reading of the two addresses, never a per-person id). Absent: no platform reads one. */
   confirmationAfter?(platform: string, armed: URL, here: URL): boolean;
   // ── end jr7 AUTO-7 ──
+  /** 2026-12-10 (the audit's review, C-1): the documents of the tab's frames now (platform.scripting.frames), listed
+   *  as a Submit is armed with the engine's site: the documents its page after submitting is never read in. Absent:
+   *  none. */
+  documentsOf?(tabId: number): Promise<Array<{ frameId: number; documentId: string }>>;
 }
 
 /** A Submit armed, as storage.session keeps it: ids, keys and times only. */
@@ -157,8 +173,35 @@ const ArmSchema = z.strictObject({
    *  that is the person's by design (Adapter.handOver: iCIMS's Assessments) after this Submit: its confirmation page is
    *  then waited for SUBMIT_ARM_MS, not CONFIRMATION_PAGE_MS (the person's Continue comes when they are done). */
   handOverAt: z.number().int().nonnegative().optional(),
+  /** 2026-12-10 (the audit's S2-01): the site by the autofill engine's submission rules, where the engine owned the
+   *  arming frame (module header). */
+  engineSite: z.string().regex(ENGINE_SITE).optional(),
 });
 type Arm = z.infer<typeof ArmSchema>;
+
+/** 2026-12-10 (the audit's S2-01): an arm whose page after submitting the engine's rules read (module header), as
+ *  engine-confirm.ts reads the tab's next document for it: the arming frame and document, the engine's site, and the
+ *  address the frame was at (memory only). */
+export interface EngineArm {
+  applicationKey: string;
+  frameId: number;
+  documentId: string | null;
+  site: string;
+  armedHref: string;
+  /** 2026-12-10 (the audit's review, C-1): when it was pressed (the arm's `at`, this worker's clock), and the documents
+   *  the tab showed then (`baseline`, their ids): none of those is ever read as its page after submitting. */
+  at: number;
+  baseline: string[];
+}
+
+/** 2026-12-10 (the audit's review, C-1): a tab's newest press, in this worker's memory alone: its arm's key and time,
+ *  and for an engine arm the address the frame was at and the documents the tab showed then (engineWaiting). */
+interface Press {
+  key: string;
+  at: number;
+  armedHref?: string;
+  baseline?: Promise<ReadonlySet<string>>;
+}
 
 const SubmittedSchema = z.strictObject({ state: z.enum(SUBMITTED_STATES), docKey: z.string().max(200),
   applicationKey: z.string().max(80) });
@@ -263,6 +306,25 @@ export function createSubmissions(deps: SubmissionsDeps) {
     return answer;
   }
   const armKey = (tabId: number, applicationKey: string) => `${SUBMIT_ARM_PREFIX}${tabId}|${applicationKey}`;
+  /** 2026-12-10 (the audit's S2-01): the address each engine arm's frame was at (Chrome's sender address): memory only,
+   *  never storage (module header). The review's C-1: by tab, its newest press alone, as the reference kept one pending
+   *  submission per tab: a press supersedes every earlier one of the tab for the engine's reading. */
+  const presses = new Map<number, Press>();
+  /** The review's C-6: the presses whose sign was taken (`<arm key>@<at>`), checked and added before anything is
+   *  awaited (take): two signs of one press, its content script's and the engine's reading or two of the engine's,
+   *  never both record it. storage.session's detectedAt holds the same across a worker restart. */
+  const takenPresses = new Set<string>();
+
+  /** C-1: the documents a tab showed as an engine arm was pressed in `from`'s frame and document (`listed`). None where
+   *  the arming frame no longer showed that document (the press's own navigation had begun; or Chrome named none):
+   *  what else is listed then may already be the page after it. */
+  async function baselineOf(listed: Promise<Array<{ frameId: number; documentId: string }>>,
+    from: Pick<ContentChannel, 'frameId' | 'documentId'>): Promise<ReadonlySet<string>> {
+    const documents = await listed;
+    const armingThere = documents.some((entry) => entry.frameId === from.frameId
+      && entry.documentId === (from.documentId ?? null));
+    return new Set(armingThere ? documents.map((entry) => entry.documentId) : []);
+  }
   const docKeyOf = (from: Pick<ContentChannel, 'tabId' | 'frameId' | 'documentId'>) =>
     `${from.tabId}:${from.frameId}:${from.documentId ?? ''}`;
 
@@ -475,6 +537,13 @@ export function createSubmissions(deps: SubmissionsDeps) {
         log('submit.refused', { armed: false });
         return refuse('expired');
       }
+      // 2026-12-10 (S2-01; the review's C-1): an engine arm's frame's address (Chrome's, before tailoritFrom swapped in
+      // its chain's), and the tab's documents listed at once: the press's baseline. The review's C-2 (b): on a
+      // company's own page alone (a `site` key): a platform's page after submitting is read by the extension itself.
+      const armedHref = own?.url ?? from.url;
+      const engine = message.engineSite !== undefined && message.applicationKey.startsWith('site:')
+        && armedHref.length <= 4096;
+      const listed = engine && deps.documentsOf !== undefined ? deps.documentsOf(from.tabId).catch(() => []) : null;
       const memo = run === null ? null : deps.runs.memo(run.runId);
       const chosen = deps.jobs.chosenJob(from.tabId, message.applicationKey);
       // The run's lookup and resume from its memory; after the worker was stopped, from its record (M6).
@@ -503,8 +572,13 @@ export function createSubmissions(deps: SubmissionsDeps) {
       const arm: Arm = { at: deps.now(), by: message.by, frameId: from.frameId, documentId: from.documentId ?? null,
         jobId: chosen ?? looked, resumeId, ...(url !== null && url.length <= AUTOFILL_LOOKUP_URL_MAX ? { url } : {}),
         ...(chainedFrom === undefined ? {} : { chainedFrom }), ...(pageKey === undefined ? {} : { pageKey }), // jr7 AUTO-7 A1
-        ...(handOverAt === undefined ? {} : { handOverAt }) }; // jr7 FIX-background (B-1)
+        ...(handOverAt === undefined ? {} : { handOverAt }), // jr7 FIX-background (B-1)
+        ...(engine ? { engineSite: message.engineSite } : {}) }; // 2026-12-10 (S2-01; the review's C-2 (b))
       await deps.session.set({ [key]: arm });
+      // 2026-12-10 (S2-01): the address the frame was at, memory only; an arm without the engine's site keeps none. The
+      // review's C-1: the tab's newest press, whatever it is, supersedes the last.
+      presses.set(from.tabId, { key, at: arm.at, ...(engine ? { armedHref,
+        baseline: baselineOf(listed ?? Promise.resolve([]), from) } : {}) });
       log('submit.armed', { page: message.by === 'page', panel: message.by === 'panel', auto: message.by === 'auto',
         run: run !== null });
       return ok({});
@@ -623,6 +697,15 @@ export function createSubmissions(deps: SubmissionsDeps) {
   /** A sign taken for an arm (detected, after): kept once, and recorded. */
   async function take(applicationKey: string, key: string, held: Arm, from: ContentChannel, page: boolean):
     Promise<Answer<Record<string, never>>> {
+    // 2026-12-10 (the audit's review, C-6): once per press, decided before anything here is awaited (the callers' own
+    // reads of the arm are awaited before this, so both may have found it waiting).
+    const press = `${key}@${held.at}`;
+    if (takenPresses.has(press)) {
+      log('submit.refused', { armed: true });
+      return refuse('expired');
+    }
+    takenPresses.add(press);
+    if (takenPresses.size > MAX_TAKEN_PRESSES) takenPresses.delete(takenPresses.values().next().value!);
     // A confirmation page's own address, when it names the same application, is the posting's too.
     const ref = refOf(from.url);
     const seenUrl = ref !== null && ref.applicationKey === applicationKey && held.url === undefined
@@ -675,9 +758,63 @@ export function createSubmissions(deps: SubmissionsDeps) {
       if (held.applicationKey !== applicationKey) await forgetState(tabId);
     },
 
+    // ── 2026-12-10 (the audit's S2-01 = S5-02) ──
+    /** The tab's arm whose page after submitting the engine's rules read (module header): armed with the engine's site,
+     *  the frame's address still in memory, not yet confirmed, within its window (pageWindowOf). The review's C-1: the
+     *  tab's newest press alone (presses), with its time and baseline; null when that press is none of these. */
+    async engineWaiting(tabId: number): Promise<EngineArm | null> {
+      const press = presses.get(tabId);
+      if (press === undefined || press.armedHref === undefined) return null;
+      const arm = await armOf(press.key);
+      const age = arm === null ? Number.POSITIVE_INFINITY : deps.now() - arm.at;
+      if (arm === null || arm.at !== press.at || arm.engineSite === undefined || arm.detectedAt !== undefined || age < 0
+        || age > pageWindowOf(arm)) return null;
+      const baseline = await (press.baseline ?? Promise.resolve(new Set<string>()));
+      return { applicationKey: press.key.slice(`${SUBMIT_ARM_PREFIX}${tabId}|`.length), frameId: arm.frameId,
+        documentId: arm.documentId, site: arm.engineSite, armedHref: press.armedHref, at: arm.at,
+        baseline: [...baseline] };
+    },
+
+    /** The engine's success rule `ruleId` matched the document of `from` (engine-confirm.ts), a document of the tab
+     *  after the Submit armed for `applicationKey`: taken as its confirmation page when that arm still waits for one
+     *  (engineWaiting) and `from` is another document than the arming one, on the armed address's origin; once, as every
+     *  sign. Never in a private tab. The review's C-1: only while that arm is the tab's newest press, and never from a
+     *  document the tab showed at that press (its baseline). */
+    async engineConfirmed(applicationKey: string, from: ContentChannel, ruleId: string):
+      Promise<Answer<Record<string, never>>> {
+      if (from.incognito === true) return refuse('expired');
+      const key = armKey(from.tabId, applicationKey);
+      const held = await armOf(key);
+      const press = presses.get(from.tabId);
+      const newest = held !== null && press !== undefined && press.key === key && press.at === held.at;
+      const baseline = newest ? await (press.baseline ?? Promise.resolve(new Set<string>())) : new Set<string>();
+      const armedHref = newest && !baseline.has(from.documentId ?? '') ? press.armedHref : undefined;
+      const age = held === null ? Number.POSITIVE_INFINITY : deps.now() - held.at;
+      let sameOrigin = false;
+      try {
+        sameOrigin = armedHref !== undefined && new URL(armedHref).origin === new URL(from.url).origin;
+      } catch {
+        sameOrigin = false;
+      }
+      const inFrame = held !== null && !(from.frameId === held.frameId && (from.documentId ?? null) === held.documentId);
+      if (held === null || held.engineSite === undefined || held.detectedAt !== undefined || age < 0
+        || age > pageWindowOf(held) || !inFrame || !sameOrigin) {
+        log('submit.refused', { armed: held !== null, engine: true });
+        return refuse('expired');
+      }
+      log('submit.engine-confirmed', { rule: ruleId.length > 0 });
+      return take(applicationKey, key, held, from, true);
+    },
+    // ── end S2-01 ──
+
     async forgetTab(tabId: number): Promise<void> {
       states.delete(tabId);
       seenIn.delete(tabId);
+      presses.delete(tabId); // 2026-12-10 (S2-01; the review's C-1)
+      // The review's C-6.
+      for (const press of [...takenPresses]) {
+        if (press.startsWith(`${SUBMIT_ARM_PREFIX}${tabId}|`)) takenPresses.delete(press);
+      }
       for (const key of [...forms.keys()]) if (key.startsWith(`${tabId}|`)) forms.delete(key);
       const prefix = `${SUBMIT_ARM_PREFIX}${tabId}|`;
       const stored = Object.keys(await deps.session.getMany(prefix));
@@ -696,6 +833,8 @@ export function createSubmissions(deps: SubmissionsDeps) {
       seenIn.clear();
       // v1.3 B: a form armed under the old connection is never sent under the next.
       forms.clear();
+      presses.clear(); // 2026-12-10 (S2-01; the review's C-1)
+      takenPresses.clear(); // the review's C-6
       await deps.session.remove([...Object.keys(await deps.session.getMany(SUBMIT_ARM_PREFIX)), ...held]);
       for (const tabId of tabs) deps.changed(tabId);
     },

@@ -303,8 +303,11 @@ describe('the address sent, by the report and by the card\'s Add (FIX-EXT D1)', 
       ['https://secure7.saashr.com/ta/AcmeCo21.careers?ShowJob=987654321' + extras,
         'https://secure7.saashr.com/ta/AcmeCo21.careers?ShowJob=987654321'],
     ] as const) {
-      // What the extension names other requests by keeps the whole address on these hosts: not what is sent here.
-      expect(tailoritAddressOf(page), page).toContain('SECRETCRUMB');
+      // What the extension names other requests by: since the review of 2026-12-11 (A-3) no longer the whole address
+      // (Taleo Business Edition's by its pattern's address, UKG Ready's by its parser's), so none of it leaks there.
+      for (const leak of ['SECRETCRUMB', 'LEAKMAIL', 'LEAKFRAG', 'utm_source']) {
+        expect(tailoritAddressOf(page), page).not.toContain(leak);
+      }
       expect(reportAddressOf(page)?.address, page).toBe(address);
       expect(addAddressOf(page), page).toBe(address);
     }

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const SRC = fileURLToPath(new URL('../engine/src', import.meta.url));
 const ANSWER = 'fill/methods/answer.ts';
@@ -21,9 +21,20 @@ const INPUT = 'fill/crawler/utils/input.ts';
 const ADP_CONSTANTS = '../engine/src/constants/sites/adp-workforcenow.ts';
 /** The engine's constants module for the fill methods: plain data, loaded as the bundle loads it. */
 const METHOD_CONSTANTS = '../engine/src/constants/fill/methods.ts';
+/** The engine's constants module for the driver: plain data. */
+const DRIVER_CONSTANTS = '../engine/src/constants/driver.ts';
+const JOBSCORE_FILLER = 'sites/jobscore/index.ts';
+const JOBSCORE_OPERATIONS = 'sites/jobscore/operations.ts';
+/** The reference's background handler for JobScore's résumé import: it imports nothing, and reads `chrome` when called. */
+const JOBSCORE_FLOW = '../engine/src/background/handlers/jobscoreResumeFlow.ts';
 /** Engine modules that read nothing but plain data (page scripts the tools' typecheck does not read). */
 const EMAIL_ENTRY = '../engine/src/sites/icims/email-entry.ts';
 const JOB_COUNTRY = '../engine/src/sites/adp-workforcenow/job-country.ts';
+/** 2026-12-10: Meta Careers' city choice (plain data, and Chrome's only inside the handler's own function). */
+const META_RESOLVE = '../engine/src/background/meta-careers-location-resolve.ts';
+const META_HANDLER = '../engine/src/background/handlers/resolveCapturedMetaCareersLocation.ts';
+const STREAM_CONFIG = '../engine/src/core/autofill-stream-config.ts';
+const STREAM_READ = 'fill/methods/autofill-stream-config.ts';
 
 /** The function `head` starts in `file` (up to the next top-level function), as JavaScript, given `scope` as the names
  *  it reads from its module. */
@@ -38,8 +49,8 @@ function functionOf<T>(file: string, head: string, scope: Record<string, unknown
   return new Function(...Object.keys(scope), `${js}\nreturn ${name};`)(...Object.values(scope)) as T;
 }
 
-/** The method `head` starts in `file`'s class (its body, braces counted), as a function of the same name, given
- *  `scope` as the names it reads from its module. */
+/** The method `head` starts in `file`'s class (its body, braces counted), as a function of the same name (an async one
+ *  for an async method), given `scope` as the names it reads from its module. */
 function methodOf<T>(file: string, head: string, scope: Record<string, unknown>): T {
   const source = readFileSync(join(SRC, file), 'utf8');
   const start = source.indexOf(head);
@@ -50,7 +61,8 @@ function methodOf<T>(file: string, head: string, scope: Record<string, unknown>)
     if (source[end] === '{') depth += 1;
     else if (source[end] === '}' && --depth === 0) break;
   }
-  const text = `function ${source.slice(start, end + 1).trim()}`;
+  const method = source.slice(start, end + 1).trim();
+  const text = method.startsWith('async ') ? `async function ${method.slice('async '.length)}` : `function ${method}`;
   const js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const name = /function ([\w$]+)\(/.exec(text)?.[1] ?? '';
   return new Function(...Object.keys(scope), `${js}\nreturn ${name};`)(...Object.values(scope)) as T;
@@ -266,10 +278,132 @@ describe("TailorIT's changes to the reference's fillers since v4.0 (engine/READM
     }
   });
 
+  // 2026-12-10 (the audit's S1-04, S4-02, S7-01): the reference imported the résumé in a tab it brought to the front and
+  // went on with the application there; here nothing drives that tab and none may be brought forward (D2).
+  it("leaves the résumé to the person where JobScore offers only its import, and fills the rest at once", async () => {
+    const status = { fieldRequiredStatus: [] as Array<{ label: string; required: boolean }>, filledFields: [] as string[],
+      missingFields: [] as string[] };
+    const tracker = {
+      fieldStatus: status,
+      updateFieldRequiredStatus: (field: { label: string; required: boolean }) => {
+        status.fieldRequiredStatus = [...status.fieldRequiredStatus.filter((each) => each.label !== field.label), field];
+      },
+      updateFilledProgress: (label: string) => {
+        status.missingFields = status.missingFields.filter((each) => each !== label);
+        status.filledFields = [...status.filledFields.filter((each) => each !== label), label];
+      },
+      updateMissedProgress: (label: string) => {
+        status.filledFields = status.filledFields.filter((each) => each !== label);
+        status.missingFields = [...status.missingFields.filter((each) => each !== label), label];
+      },
+      setFieldsRequiredStatus: (rules: Array<{ label: string; required?: boolean }>) => {
+        status.fieldRequiredStatus = rules.map((rule) => ({ label: rule.label, required: rule.required === true }));
+      },
+    };
+    const contact = { label: 'First Name', required: true, type: 'text',
+      $input: { closest: (selector: string) => (selector === '.js-area-container.contact' ? {} : null) } };
+    const done: string[] = [];
+    const filler = {
+      progressTracker: tracker,
+      disableUploadResume: false,
+      resumeInfo: { id: 'resume-1' },
+      answer: {},
+      currentRunCountryPrefilled: false,
+      isRunningInJobScoreIframe: () => false,
+      hasOFCCPIframe: () => false,
+      initializeFillForm: async () => undefined,
+      extractAndPrepareFormRules: async () => [contact],
+      handleResumeUpload: async () => void done.push('handleResumeUpload'),
+      fetchFormAnswers: async () => ({}),
+      extractFormRules: async () => [contact],
+      prepareCoverLetterRules: (rules: unknown) => rules,
+      fillRegularFields: async (rules: Array<{ label: string }>) => void done.push(`fill ${rules.map((rule) => rule.label)}`),
+      fillCoverLetterFields: async () => undefined,
+      runComboQuestionAutofillIfNeeded: async (rules: unknown) => rules,
+      executeSiteSpecificSteps: async () => undefined,
+      finalizeFillForm: () => 'final progress',
+    };
+    const restoreResumeProgressAfterRulesUpdate = functionOf(JOBSCORE_OPERATIONS,
+      'function restoreResumeProgressAfterRulesUpdate(', {});
+    const doFillForm = methodOf<(this: typeof filler, fromAgent?: boolean) => Promise<unknown>>(JOBSCORE_FILLER,
+      'async doFillForm(fromAgent = false) {', {
+        // The page: no résumé attached, no file box, JobScore's import link alone (resume-flow.ts getJobScoreResumeEntry).
+        consumeJobScoreImportedResume: () => null,
+        resetFilledElementsForNewRun: () => undefined,
+        hasJobScoreAttachedResume: () => false,
+        getJobScoreResumeEntry: () => ({ href: 'https://careers.jobscore.com/apply_flow/resume_import/new' }),
+        isResumeOnlyPage: () => false,
+        restoreResumeProgressAfterRulesUpdate,
+        FIELD_TYPE: { EDUCATION: 'education', EMPLOYMENT: 'employment' },
+        partitionJobScoreContactRules: (rules: unknown[]) => ({ mainCountryRules: [], regularRules: rules }),
+        orderJobScoreContactRules: (rules: unknown[]) => rules,
+        extractRules: async () => [],
+        getJobScoreLocationRetryRules: () => [],
+        syncResumeFilledProgress: () => undefined,
+      });
+    expect(await doFillForm.call(filler)).toBe('final progress');
+    // No import tab, no wait: the form's own fields are filled, and the résumé is a required field left to the person.
+    expect(done).toEqual(['fill First Name']);
+    expect(status.fieldRequiredStatus).toContainEqual({ label: 'Resume/CV', required: true });
+    expect(status.missingFields).toEqual(['Resume/CV']);
+    expect(status.filledFields).not.toContain('Resume/CV');
+    expect(readFileSync(join(SRC, JOBSCORE_FILLER), 'utf8')).not.toMatch(/openJobScoreResumeFlow\(/);
+  });
+
+  // 2026-12-10 (the audit's S4-02): the reference's handler opened the import's tab in front, in the window last focused,
+  // and never closed it.
+  it("opens JobScore's import tab in the background, in its opener's window, and closes it with its flow", async () => {
+    const JOB_ID = 'abcdefghijklmnopqrstuv';
+    const stored = new Map<string, unknown>();
+    const created: Array<Record<string, unknown>> = [];
+    const removed: number[] = [];
+    vi.stubGlobal('chrome', {
+      runtime: { id: 'extension' },
+      tabs: {
+        create: async (options: Record<string, unknown>) => (created.push(options), { id: 70 + created.length }),
+        get: async (tabId: number) => ({ id: tabId, windowId: 3 }),
+        remove: async (tabId: number) => void removed.push(tabId),
+      },
+      storage: { session: {
+        get: async (key: string) => ({ [key]: stored.get(key) }),
+        set: async (entries: Record<string, unknown>) => {
+          for (const [key, value] of Object.entries(entries)) stored.set(key, value);
+        },
+        remove: async (key: string) => void stored.delete(key),
+      } },
+    });
+    try {
+      const { default: handler } = await import(/* @vite-ignore */ JOBSCORE_FLOW) as
+        { default: (req: unknown, res: { send(data: unknown): void }) => Promise<void> };
+      const ask = async (body: Record<string, unknown>, tab: Record<string, unknown>) => {
+        let answer: unknown;
+        await handler({ body, sender: { id: 'extension', frameId: 0, tab, url:
+          `https://careers.jobscore.com/apply_flow/standard_applications/apply?job_id=${JOB_ID}` } },
+        { send: (data) => void (answer = data) });
+        return answer as { ok: boolean };
+      };
+      const importUrl = `https://careers.jobscore.com/apply_flow/resume_import/new?from=unregistered_apply&job_id=${JOB_ID}`;
+      expect(await ask({ action: 'open', url: importUrl, resumeInfo: {} }, { id: 5, windowId: 2 }))
+        .toMatchObject({ ok: true });
+      expect(created).toEqual([{ url: importUrl, active: false, openerTabId: 5, windowId: 2 }]);
+      expect(await ask({ action: 'cancel' }, { id: 5, windowId: 2 })).toEqual({ ok: true });
+      expect(removed).toEqual([71]);
+      // A sender that names no window: the opener's own.
+      await ask({ action: 'open', url: importUrl, resumeInfo: {} }, { id: 6 });
+      expect(created[1]).toEqual({ url: importUrl, active: false, openerTabId: 6, windowId: 3 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // engine/README.md "Constants": "A constant value is defined once, in constants/, and imported where it is used."
   it('defines the constant values added since v4.0 in constants/, as they were, and nowhere else', async () => {
     const methods = await import(/* @vite-ignore */ METHOD_CONSTANTS) as Record<string, unknown>;
     const adp = await import(/* @vite-ignore */ ADP_CONSTANTS) as Record<string, unknown>;
+    const driver = await import(/* @vite-ignore */ DRIVER_CONSTANTS) as Record<string, unknown>;
+    // 2026-12-10 (the audit's S3-02): a fill its filler began itself waits this long for the worker's word on it.
+    expect(driver.SELF_START_WAIT_MS).toBe(20_000);
+    expect(readFileSync(join(SRC, 'driver/self-fill.ts'), 'utf8')).not.toMatch(/\bconst SELF_START_WAIT_MS\b|20_?000/);
     const pattern = (value: unknown) => value instanceof RegExp ? `/${value.source}/${value.flags}` : value;
     expect([methods.TEXT_INPUT_TYPE_REGEX, adp.SALARY_CURRENCY_LABEL_REGEX, adp.PAY_BASIS_OPTION].map(pattern)).toEqual([
       '/^(?:text|email|tel|url|search)?$/i',
@@ -283,6 +417,16 @@ describe("TailorIT's changes to the reference's fillers since v4.0 (engine/READM
       .map((file) => readFileSync(join(SRC, file), 'utf8')).join('\n');
     expect(sources).not.toMatch(/\bconst (?:PAY_BASIS_OPTION|WORKER_\w+|HIDDEN_POLL_MIN_MS|ADDRESS_FOCUS_WAIT_MS)\b/);
     expect(sources).not.toMatch(/select currency type\(\?:|\/\^\(\?:text\|email/);
+    // 2026-12-10 (the audit's S2-01, S2-03): the page after a Submit, a new document, read at the reference's delays;
+    // Jacobs' page after submitting by its address; Mphasis's thank-you route.
+    const core = await import(/* @vite-ignore */ '../engine/src/constants/core.ts') as Record<string, unknown>;
+    expect([driver.CONFIRM_READ_DELAYS_MS, driver.CONFIRM_WATCH_MS, driver.CONFIRM_READ_GAP_MS,
+      pattern(driver.CONFIRM_RULE_ID), driver.JACOBS_URL_CONFIRM_RULE, driver.JACOBS_SUCCESS_PATH,
+      core.MPHASIS_THANK_YOU_ROUTE_RULE]).toEqual([[0, 100, 500, 1500], 10_000, 100, '/^[A-Za-z0-9_-]{1,100}$/',
+      'jacobs-url-confirm', '/en_US/careers/Success', 'ripplehire-mphasis-thank-you-route']);
+    const added = ['driver/confirm.ts', 'core/mphasis-ripplehire-submission.ts']
+      .map((file) => readFileSync(join(SRC, file), 'utf8')).join('\n');
+    expect(added).not.toMatch(/\bconst [A-Z][A-Z0-9_]* =|"ripplehire-mphasis-thank-you-route"|"\/en_US\/careers\/Success"/);
   });
 });
 
@@ -465,4 +609,164 @@ describe("TailorIT's changes for a page without focus (engine/README.md)", () =>
       expect(page.clock).toBeGreaterThanOrEqual(ADDRESS_FOCUS_WAIT_MS);
       expect(page.clock).toBeLessThanOrEqual(ADDRESS_FOCUS_WAIT_MS + 150);
     });
+});
+
+/**
+ * An answer of Meta's city typeahead (www.metacareers.com/ajax/typeahead/global_cities.php) as Facebook's servers write
+ * one: `for (;;);` and its JSON, the cities in `payload.entries`. No live recording is in the repository; this follows
+ * the shape of those servers' typeahead answers, Meta's first city not the person's.
+ */
+const GLOBAL_CITIES_BODY = 'for (;;);{"__ar":1,"payload":{"entries":['
+  + '{"uid":"112548152092705","text":"Seattle Heights, Washington","subtext":"United States","type":"city","index":-1000},'
+  + '{"uid":"110843418940484","text":"Seattle, Washington","subtext":"United States","type":"city","index":-999,'
+  + '"photo":"https://static.xx.fbcdn.net/rsrc.php/city.png"},'
+  + '{"uid":"103973242973498","text":"West Seattle, Washington","subtext":"United States","type":"city","index":-998}'
+  + ']},"bootloadable":{},"ixData":{},"lid":"7412580392213461234"}';
+
+interface MetaResolve {
+  readMetaCareersCityOptions(body: unknown): string[];
+  chooseMetaCareersCity(options: unknown, expected: string): string;
+}
+interface MetaHandler {
+  resolveCapturedMetaCareersLocationMessage(request: unknown, deps: { consumeFn?: () => unknown;
+    replayFn?: (captured: unknown) => Promise<string | null> }): Promise<unknown>;
+}
+
+describe("TailorIT's changes of the audit of 2026-12-10 (engine/README.md)", () => {
+  // S4-01: the reference's backend chose the city from the search Meta's page made; nothing answered it, so Meta's
+  // "Current location" was left empty on every run.
+  it("chooses Meta Careers' current location from a global_cities.php answer, its for (;;); prefix and all", async () => {
+    const { readMetaCareersCityOptions, chooseMetaCareersCity } = await import(/* @vite-ignore */ META_RESOLVE) as
+      MetaResolve;
+    const cities = readMetaCareersCityOptions(GLOBAL_CITIES_BODY);
+    expect(cities).toEqual(['Seattle Heights, Washington', 'Seattle, Washington', 'West Seattle, Washington']);
+    expect(chooseMetaCareersCity(cities, 'Seattle, Washington, United States')).toBe('Seattle, Washington');
+    expect(chooseMetaCareersCity(cities, 'Seattle, Washington')).toBe('Seattle, Washington');
+    // The place's own city, the one naming most of its other parts; accents and spacing aside (2026-12-10, the audit's
+    // review, D-2: else none, never Meta's first).
+    expect(chooseMetaCareersCity(['Paris, Texas', 'Paris, Île-de-France, France'], 'Paris, France'))
+      .toBe('Paris, Île-de-France, France');
+    expect(chooseMetaCareersCity(['Sao Paulo ,SP, Brazil'], 'São Paulo, SP, Brazil')).toBe('Sao Paulo ,SP, Brazil');
+    expect(chooseMetaCareersCity(['Bangalore, Karnataka'], 'Bengaluru, Karnataka, India')).toBe('Bangalore, Karnataka');
+    expect(chooseMetaCareersCity([], 'Seattle')).toBe('');
+    // What is no typeahead answer names no city.
+    for (const body of ['for (;;);{"__ar":1,"error":1357001,"errorSummary":"Not logged in"}', '<html></html>', '', null]) {
+      expect(readMetaCareersCityOptions(body)).toEqual([]);
+    }
+    expect(readMetaCareersCityOptions('{"payload":{"entries":[{"uid":"1","text":"Austin, Texas"}]}}'))
+      .toEqual(['Austin, Texas']);
+  });
+
+  // 2026-12-10 (the audit's review, D-2): a city of the same name in another state or country was chosen, and where
+  // none was named as the place's city, Meta's first answer; the filler then pressed it in Meta's list.
+  it("chooses no city of Meta's answer that is another place than the person's, leaving the field to the person",
+    async () => {
+      const { chooseMetaCareersCity } = await import(/* @vite-ignore */ META_RESOLVE) as MetaResolve;
+      // The review's four: another state, another country, both, another city's name.
+      expect(chooseMetaCareersCity(['Springfield, Missouri', 'Springfield, Massachusetts'],
+        'Springfield, Illinois, United States')).toBe('');
+      expect(chooseMetaCareersCity(['Cambridge, Massachusetts', 'Cambridge, United Kingdom'],
+        'Cambridge, Ontario, Canada')).toBe('');
+      expect(chooseMetaCareersCity(['Dublin, Ireland', 'Dublin, California'], 'Dublin, Ohio, United States')).toBe('');
+      expect(chooseMetaCareersCity(['Seattle Heights, Washington'], 'Seattle, Washington, United States')).toBe('');
+      // Its country named alike is not enough where its state is another; nor a city whose state or country is unnamed.
+      expect(chooseMetaCareersCity(['Dublin, California, United States'], 'Dublin, Ohio, United States')).toBe('');
+      expect(chooseMetaCareersCity(['Paris, Texas'], 'Paris, France')).toBe('');
+      expect(chooseMetaCareersCity(['London, Ontario, Canada', 'London, England, United Kingdom'], 'London, UK'))
+        .toBe('London, England, United Kingdom');
+      // The same place in other words: a state's code, accents and case, a city's other name matched through its state.
+      expect(chooseMetaCareersCity(['Springfield, Missouri', 'Springfield, Illinois'],
+        'Springfield, IL, United States')).toBe('Springfield, Illinois');
+      expect(chooseMetaCareersCity(['Springfield, Missouri', 'Springfield, IL'],
+        'Springfield, Illinois, United States')).toBe('Springfield, IL');
+      expect(chooseMetaCareersCity(['MONTRÉAL, QUÉBEC'], 'Montreal, QC, Canada')).toBe('MONTRÉAL, QUÉBEC');
+      expect(chooseMetaCareersCity(['Bangalore, Karnataka'], 'Bengaluru, Karnataka, India'))
+        .toBe('Bangalore, Karnataka');
+      expect(chooseMetaCareersCity(['Bengaluru, Karnataka, India'], 'Bangalore, Karnataka'))
+        .toBe('Bengaluru, Karnataka, India');
+      expect(chooseMetaCareersCity(['Bangalore, Ohio'], 'Bengaluru, Karnataka, India')).toBe('');
+      // A place of its city alone: the one city of its name, none of several.
+      expect(chooseMetaCareersCity(['Seattle Heights, Washington', 'Seattle, Washington'], 'Seattle'))
+        .toBe('Seattle, Washington');
+      expect(chooseMetaCareersCity(['Springfield, Missouri', 'Springfield, Illinois'], 'Springfield')).toBe('');
+    });
+
+  it("answers the captured search with the city chosen, as the reference's backend answered, and says when it failed",
+    async () => {
+      const { resolveCapturedMetaCareersLocationMessage: resolve } = await import(/* @vite-ignore */ META_HANDLER) as
+        MetaHandler;
+      const captured = { requestId: 'main-world:c1', method: 'POST',
+        url: 'https://www.metacareers.com/ajax/typeahead/global_cities.php',
+        pageUrl: 'https://www.metacareers.com/profile/create_application/1/',
+        formData: { value: ['Seattle, Washington, United States'], lsd: ['AVq1'] },
+        headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-fb-lsd': 'AVq1' } };
+      const replayed: unknown[] = [];
+      expect(await resolve({ captureId: 'c1' }, { consumeFn: () => captured, replayFn: async (request) => {
+        replayed.push(request);
+        return GLOBAL_CITIES_BODY;
+      } })).toEqual({ action: 'SELECT_OPTIONS', selected_values: ['Seattle, Washington'] });
+      expect(replayed).toEqual([captured]);
+      expect(await resolve({ captureId: 'c1' }, { consumeFn: () => captured,
+        replayFn: async () => 'for (;;);{"payload":{"entries":[]}}' })).toEqual({ action: 'RETURN_EMPTY', selected_values: [] });
+      for (const deps of [{ consumeFn: () => captured, replayFn: async () => null }, { consumeFn: () => null,
+        replayFn: async () => GLOBAL_CITIES_BODY }]) {
+        expect(await resolve({ captureId: 'c1' }, deps)).toEqual({ action: 'RETRYABLE_FAILURE', selected_values: [] });
+      }
+      // Its values are the constants module's (engine/README.md "Constants").
+      const source = ['background/meta-careers-location-resolve.ts', 'background/handlers/resolveCapturedMetaCareersLocation.ts']
+        .map((file) => readFileSync(join(SRC, file), 'utf8')).join('\n');
+      expect(source).not.toMatch(/\bconst (?:META_CAREERS_\w+|RETRYABLE_FAILURE_RESULT)\b|for\\s\*\\\(/);
+    });
+
+  // S6-04: the reference streamed whenever getAutofillConfig's answer came after 1 s or failed, and the worker serves
+  // no stream: that batch of answers came back as a server error.
+  it('asks getGptResults for every fill, never the stream, however late or failed the config answer', async () => {
+    const { isAutofillStreamEnabled } = await import(/* @vite-ignore */ STREAM_CONFIG) as
+      { isAutofillStreamEnabled: (config: unknown) => boolean };
+    class CancelledError extends Error {}
+    class AutofillStreamRequestError extends Error {
+      constructor(readonly status: number) {
+        super('stream');
+      }
+    }
+    class HTTPError extends Error {}
+    const readAutofillStreamEnabled = functionOf(STREAM_READ, 'function readAutofillStreamEnabled(',
+      { isAutofillStreamEnabled, CancelledError });
+    const connects: unknown[] = [];
+    const chrome = { runtime: { connect: (options: unknown) => {
+      connects.push(options);
+      return {};
+    } } };
+    const configs = [
+      () => new Promise((resolve) => setTimeout(() => resolve({ autofillStreamEnabled: false }), 1_500)),
+      async () => {
+        throw new Error('no answer');
+      },
+    ];
+    (globalThis as Record<string, unknown>).chrome = chrome;
+    try {
+      for (const config of configs) {
+        const asked: string[] = [];
+        const requestAutofillResults = functionOf<(params: unknown) => Promise<unknown>>(ANSWER,
+          'async function requestAutofillResults(', {
+            getCurrentCancelSignal: () => undefined, CancelledError, readAutofillStreamEnabled,
+            sendToBackground: async ({ name }: { name: string }) => {
+              asked.push(name);
+              return name === 'getAutofillConfig' ? config() : { data: { fill_data_list: [] } };
+            },
+            // The reference's stream client: it opens the stream's port, which the worker closes at once.
+            requestStreamedGptResults: async () => {
+              chrome.runtime.connect({ name: 'getGptResultsStream' });
+              throw new AutofillStreamRequestError(500);
+            },
+            AutofillStreamRequestError, HTTPError, ResumeMissingCodeError: Error, CUSTOM_ERROR_CODES: {},
+          });
+        expect(await requestAutofillResults({ elements: [] })).toEqual({ data: { fill_data_list: [] } });
+        expect(asked).toContain('getGptResults');
+      }
+      expect(connects).toEqual([]);
+    } finally {
+      delete (globalThis as Record<string, unknown>).chrome;
+    }
+  });
 });

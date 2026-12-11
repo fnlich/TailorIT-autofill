@@ -7,10 +7,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { AutofillLookupResponse } from '../contract/tailorit';
-import { SITES_MATCH } from '../shared/hosts'; // v3.9.1 FIX-EXT
+import { SITES_MATCH, staticPlatformOfUrl } from '../shared/hosts'; // v3.9.1 FIX-EXT; 2026-12-10
 import { SITES_KEY } from './sites'; // v3.9.1 FIX-EXT
-import { JOB_CARD_FAILED_TTL_MS, JOB_CARD_TTL_MS, JOB_RELAY_LIMIT, jobCardOf, lookupAddressOf, madeOf,
+import { canAdd, JOB_CARD_FAILED_TTL_MS, JOB_CARD_TTL_MS, JOB_RELAY_LIMIT, jobCardOf, lookupAddressOf, madeOf,
   recognisedPosting } from './job-cards';
+import { addAddressOf } from './posting-address'; // 2026-12-10 (the audit's D7)
 import {
   beginRun,
   contentSender,
@@ -28,6 +29,9 @@ import {
 
 const LOOKUP = 'POST /api/autofill/lookup';
 const ADD = 'POST /api/autofill/jobs';
+const FROM_PAGE = 'POST /api/autofill/jobs/from-page'; // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE)
+/** A Dice application, which TailorIT reads by its address but cannot add by it. */
+const DICE = 'https://www.dice.com/job-applications/3a06d5dd-fb34-4b05-b96c-47bf093651e0/wizard';
 const golden = goldens.lookup as unknown as AutofillLookupResponse;
 
 /** A connected worker whose tab 7 shows a Lever form in frame 0, document doc-1, that relays job/refresh. */
@@ -282,13 +286,16 @@ describe('Add this job to TailorIT and Save to tracker (v2)', () => {
     }
   });
 
-  it('never sends an address TailorIT cannot add from', async () => {
+  // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE): Add there reads the frame's own page for its job instead (the tests
+  // below); this fake page names none, so nothing is sent.
+  it('never sends an address TailorIT cannot add from by its link', async () => {
     const worker = await startTestWorker({ token: tokenRecord() });
     const page = contentSender({ url: 'https://boards.greenhouse.io/embed/job_app?token=123' });
     await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, page);
     relayFrom(worker, true, page);
-    expect(await add(worker)).toEqual({ ok: true, data: { outcome: 'unsupported' } });
-    expect(worker.tailorit.count(ADD)).toBe(0);
+    expect(await add(worker)).toEqual({ ok: true, data: { outcome: 'unreadable' } });
+    expect(worker.tailorit.count(ADD) + worker.tailorit.count(FROM_PAGE)).toBe(0);
+    expect(worker.fakes.probes.map((probe) => probe.target)).toEqual([{ tabId: 7, documentIds: ['doc-1'] }]);
     expect(((await card(worker)) as { data: { card: { addable: boolean } } }).data.card.addable).toBe(false);
   });
 
@@ -316,21 +323,131 @@ describe('Add this job to TailorIT and Save to tracker (v2)', () => {
     }
   });
 
-  it("offers no Add on an ATS TailorIT neither adds from nor reads from its platform, and sends none", async () => {
-    // Dice and Paycor: TailorIT reads their postings by their address (parseAtsUrl), with no read of its own. (HiBob was
-    // one until TailorIT v3.9.1 read its careers sites: the test above.)
-    for (const url of ['https://www.dice.com/job-applications/3a06d5dd-fb34-4b05-b96c-47bf093651e0/wizard',
-      'https://recruitingbypaycor.com/career/SubmitResume.action?id=8a7885aca18473fa01a1ad2e0f2f6720']) {
+  it("offers no Add by link on an ATS TailorIT neither adds from nor reads from its platform, and sends none by it",
+    async () => {
+      // Dice and Paycor: TailorIT reads their postings by their address (parseAtsUrl), with no read of its own. (HiBob
+      // was one until TailorIT v3.9.1 read its careers sites: the test above.) 2026-12-10 (G-NO-ADD-UNREADABLE): Add
+      // reads the page for its job instead, and this fake page names none.
+      for (const url of [DICE,
+        'https://recruitingbypaycor.com/career/SubmitResume.action?id=8a7885aca18473fa01a1ad2e0f2f6720']) {
+        const worker = await startTestWorker({ token: tokenRecord() });
+        const page = contentSender({ url });
+        await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, page);
+        relayFrom(worker, true, page);
+        expect(((await card(worker)) as { data: { card: { addable: boolean } } }).data.card.addable, url).toBe(false);
+        expect(await add(worker), url).toEqual({ ok: true, data: { outcome: 'unreadable' } });
+        expect(worker.tailorit.count(ADD) + worker.tailorit.count(FROM_PAGE), url).toBe(0);
+      }
+    });
+  // ── end contract6 ──
+
+  // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE; the owner: "You should check if `Add This Job In One Click` is shown,
+  // and then if it is clicked, job is added"): a card that says TailorIT does not have the job, on a page TailorIT
+  // cannot add by its link, adds what the card frame's own page shows (POST /jobs/from-page), and its answer becomes
+  // the card; never from a private tab.
+  describe('Add from what the page shows, where TailorIT cannot add by the link (2026-12-10)', () => {
+    const PAGE_JOB = { title: 'DevOps for Salesforce Programs', company: 'Vings Technologies', location: 'Remote',
+      description: 'Build and run the release pipeline.' };
+    /** A worker whose tab 7 shows Dice's application in frame 0, a job TailorIT does not have, whose page names
+     *  PAGE_JOB. */
+    async function onDice(sender = contentSender({ url: DICE })): Promise<TestWorker> {
+      const worker = await startTestWorker({ token: tokenRecord(), before: (fakes) => {
+        fakes.probeAnswer = (probe) => (probe.args.length === 1 ? PAGE_JOB : undefined);
+      } });
+      worker.tailorit.reply(LOOKUP, { json: { ...golden, job: null, application: null, match: null } });
+      await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, sender);
+      relayFrom(worker, true, sender);
+      return worker;
+    }
+
+    it("reads the card frame's own document and sends its job with that address; the answer becomes the card",
+      async () => {
+        const worker = await onDice();
+        const notFound = (await card(worker)) as { data: { card: { job: unknown; addable: boolean } } };
+        expect([notFound.data.card.job, notFound.data.card.addable]).toEqual([null, false]);
+        worker.tailorit.reply(FROM_PAGE, { json: { created: true,
+          lookup: { ...golden, job: { ...golden.job, title: 'DevOps for Salesforce Programs' } } } });
+        expect(await add(worker)).toEqual({ ok: true, data: { outcome: 'added' } });
+        expect(bodyOf(worker, FROM_PAGE)).toEqual([{ url: DICE, ...PAGE_JOB }]);
+        expect(worker.fakes.probes.map((probe) => probe.target)).toEqual([{ tabId: 7, documentIds: ['doc-1'] }]);
+        expect(worker.tailorit.count(ADD)).toBe(0);
+        // The card shows the job at once, with no lookup of its own.
+        const added = (await card(worker)) as { data: { card: { job: { title: string } } } };
+        expect(added.data.card.job.title).toBe('DevOps for Salesforce Programs');
+        expect(worker.tailorit.count(LOOKUP)).toBe(1);
+        worker.tailorit.reply(FROM_PAGE, { json: { created: false, lookup: golden } });
+        expect(await add(worker)).toEqual({ ok: true, data: { outcome: 'saved' } });
+      });
+
+    it('says why TailorIT did not add it, and sends nothing for a page that names no job', async () => {
+      const worker = await onDice();
+      worker.tailorit.reply(FROM_PAGE, { status: 403, json: { error: { code: 'forbidden', message: 'x' } } },
+        { once: true });
+      expect(await add(worker)).toEqual({ ok: true, data: { outcome: 'not-allowed' } });
+      worker.fakes.probeAnswer = () => ({ ...PAGE_JOB, company: '' });
+      expect(await add(worker)).toEqual({ ok: true, data: { outcome: 'unreadable' } });
+      expect(worker.tailorit.count(FROM_PAGE)).toBe(1);
+      // The card is still the one that says TailorIT does not have the job.
+      expect(((await card(worker)) as { data: { card: { job: unknown } } }).data.card.job).toBeNull();
+    });
+
+    it('reads and sends nothing from a private tab', async () => {
+      const worker = await onDice(contentSender({ url: DICE, tab: { id: 7, incognito: true } }));
+      expect(await add(worker)).toEqual({ ok: true, data: { outcome: 'unsupported' } });
+      expect(worker.fakes.probes).toEqual([]);
+      expect(worker.tailorit.count(FROM_PAGE) + worker.tailorit.count(ADD)).toBe(0);
+    });
+
+    it('reads the card again, with the resume chosen for the tab, after an add from the page', async () => {
+      const worker = await onDice();
+      await card(worker);
+      await worker.deliver({ v: 1, type: 'panel/setResume', tabId: 7, resumeId: goldens.resumes.items[1]!.id },
+        pageSender());
+      worker.tailorit.reply(FROM_PAGE, { json: { created: true, lookup: golden } });
+      expect(await add(worker)).toEqual({ ok: true, data: { outcome: 'added' } });
+      await card(worker);
+      expect(bodyOf(worker, LOOKUP).at(-1)).toEqual({ url: DICE, includePostingText: false,
+        resumeId: goldens.resumes.items[1]!.id });
+    });
+  });
+
+  // 2026-12-10 (the audit's D7): pages whose own address TailorIT's posting patterns do not name, but whose TailorIT
+  // address (or its contract's first canonical address) they do, are offered Add and send that cut address.
+  it('offers Add by the posting a page names to TailorIT, and sends it cut (D7)', async () => {
+    for (const [url, address] of [
+      ['https://hdr.taleo.net/careersection/iam/accessmanagement/login.jsf?lang=en'
+        + '&redirectionURI=https%3A%2F%2Fhdr.taleo.net%2Fcareersection%2Fex%2Fjobapply.ftl%3Fjob%3D197675%26lang%3Den',
+      'https://hdr.taleo.net/careersection/ex/jobdetail.ftl?job=197675'],
+      ['https://careers-acme.icims.com/jobs/12345/software-engineer/profile?in_iframe=1',
+        'https://careers-acme.icims.com/jobs/12345/job'],
+      ['https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs/preview/12946',
+        'https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/12946'],
+      ['https://recruiting.ultipro.com/CAM1010CSII/AuthCode/Register?state=returnUrl%3D%2Fcam1010csii%2FJobBoard%2F'
+        + '54a25c3a-e399-42b0-a553-16ed056e0517%2FOpportunityApply%3FopportunityId%3D'
+        + '772ddf9d-79f1-4752-bf3b-688ded6980c7%7Cta%3DCAM1010CSII',
+      'https://recruiting.ultipro.com/cam1010csii/JobBoard/54a25c3a-e399-42b0-a553-16ed056e0517/OpportunityApply'
+        + '?opportunityId=772ddf9d-79f1-4752-bf3b-688ded6980c7'],
+      ['https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000012345678',
+        'https://jobs.smartrecruiters.com/Xplor/744000012345678'],
+    ] as const) {
+      expect(canAdd(url), url).toBe(true);
+      expect(addAddressOf(url), url).toBe(address);
       const worker = await startTestWorker({ token: tokenRecord() });
       const page = contentSender({ url });
       await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, page);
       relayFrom(worker, true, page);
-      expect(((await card(worker)) as { data: { card: { addable: boolean } } }).data.card.addable, url).toBe(false);
-      expect(await add(worker), url).toEqual({ ok: true, data: { outcome: 'unsupported' } });
-      expect(worker.tailorit.count(ADD), url).toBe(0);
+      expect(((await card(worker)) as { data: { card: { addable: boolean } | null } }).data.card?.addable, url)
+        .toBe(true);
+      worker.tailorit.reply(ADD, { json: { created: true, lookup: golden } });
+      expect(await add(worker), url).toEqual({ ok: true, data: { outcome: 'added' } });
+      expect(bodyOf(worker, ADD), url).toEqual([{ url: address }]);
+    }
+    // Still none for an embedded Greenhouse form named by its token alone, Dice or Paycor (the tests above).
+    for (const url of ['https://boards.greenhouse.io/embed/job_app?token=123', DICE,
+      'https://recruitingbypaycor.com/career/SubmitResume.action?id=8a7885aca18473fa01a1ad2e0f2f6720']) {
+      expect(canAdd(url), url).toBe(false);
     }
   });
-  // ── end contract6 ──
 
   // v3.9.1 FIX-EXT (D1; the review's ext-M1, M2, M3): Add sends the posting the page names, as its link writes it cut
   // to what names it: a Bullhorn portal's #/jobs/<id> and UKG Ready's ShowJob (before: the portal's page and the
@@ -350,8 +467,11 @@ describe('Add this job to TailorIT and Save to tracker (v2)', () => {
         'https://jobs.dayforcehcm.com/fr-CA/acmeinsurance/candidateportal/jobs/2468'],
     ] as const) {
       // A Bullhorn portal (a staffing firm's own site) and UKG Ready on entertimeonline.com are no applicant-tracking
-      // host of the extension's: Company career sites on, and the sentinel's word first.
-      const site = url.includes('bullhorn-oscp') || url.includes('entertimeonline');
+      // host of the extension's: Company career sites on, and the sentinel's word first. 2026-12-10 (the audit's
+      // G-UKGR-ENTERTIME, shared/hosts.ts): entertimeonline.com's careers page is a static UKG Ready match once that
+      // lands, which says hello with no sentinel's word.
+      const site = (url.includes('bullhorn-oscp') || url.includes('entertimeonline'))
+        && staticPlatformOfUrl(url) === null;
       const worker = await startTestWorker({ token: tokenRecord(), ...(site ? { before: async (fakes) => {
         fakes.granted.add(SITES_MATCH);
         await fakeBrowser.storage.local.set({ [SITES_KEY]: { sites: true } });

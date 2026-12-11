@@ -29,7 +29,9 @@
 // listener, wraps fetch and XMLHttpRequest exactly where it installs (a posting or form, and, the P2 review's M3,
 // anywhere under a single-page candidate app's own path: SUBMIT_WATCH_INSTALLS_AT), SuccessFactors' applyJob exactly
 // at its career site's form, and nowhere else, and, driven, reads no body it has no use for and dispatches a sign
-// alone. The watcher is told from the bridge by its file.
+// alone. The watcher is told from the bridge by its file. 2026-12-10 (the audit's S2-02 (a)): and on BrassRing's Talent
+// Gateway's two candidate hosts (BRASSRING_WATCH_MATCHES, src/dom/submit-net-protocol.ts: no ATS match), where it wraps
+// fetch and XMLHttpRequest under its /TGnewUI/ app in the top frame alone, and, driven, dispatches a sign alone.
 // v1.5 X (PLAN decision 2, the in-page preview dialog): exactly one web-accessible resource, the preview page
 // (WEB_ACCESSIBLE_PAGE), at its dynamic address alone, on every https and http page, and in the build.
 // v1.5 (the owner's "all ip address should be changable on .env", 2026-11-10): the production builds' TailorIT is
@@ -58,6 +60,8 @@ const { ALL_SITES_HOST_PERMISSIONS, ATS_MATCHES, CAPTCHA_VENDOR_MATCHES, CONTENT
   SITES_MATCH, SITES_REGISTRATION_ID, SUBMIT_WATCH_MATCHES, WEB_ACCESSIBLE_PAGE,
 } = await import(new URL('../src/shared/hosts.ts', import.meta.url).href);
 const { SIDEBAR_APP_FILE } = await import(new URL('../src/shared/sidebar.ts', import.meta.url).href);
+// 2026-12-10 (the audit's S2-02 (a)): BrassRing's Talent Gateway, where the submit watcher runs too (no ATS match).
+const { BRASSRING_WATCH_MATCHES } = await import(new URL('../src/dom/submit-net-protocol.ts', import.meta.url).href);
 // 2026-12-06: the template pictures (scripts/template-images.mjs).
 const { TEMPLATE_PICTURE_MAX_BYTES, TEMPLATE_PICTURE_SIZE, TEMPLATE_PICTURES } =
   await import(new URL('../src/shared/template-pictures.ts', import.meta.url).href);
@@ -75,8 +79,12 @@ const MANIFEST_KEY = readFileSync(join(ROOT, 'keys', 'manifest-key.txt'), 'utf8'
  *  runtime) and the page-focus emulation held through a step's fill, the frame check a hidden frame asks the worker
  *  (frame/shown) and the run handed over to the email link's tab, the iCIMS sign-in and identity-page work, the engine
  *  follow-through (stepReady, the gap fill, the re-press) and the rests' re-reads. 1 MiB and 48 KiB: about 12 KiB to
- *  spare. */
-const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 48 * 1024;
+ *  spare. 2026-12-11 (the audit of 2026-12-10 and its fixes): a company page's own posting had put TailorIT's whole
+ *  address reader (the contract's parseAtsUrl, about 25 KB) in it, 1,120,466 bytes; the worker reads that posting now
+ *  (background/frames.ts ownPostingOfPage), and with the fixes made since the budget's last raise (the adapters' address
+ *  readers and hosts among them) it is 1,095,555 bytes in production and 1,098,401 in the e2e variant.
+ *  1 MiB and 56 KiB: about 10 KiB to spare. */
+const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 56 * 1024;
 /** v5 p1-shell: the sidebar's bundle (src/entrypoints/sidebar-app.ts: React and react-dom, the side panel's views with
  *  P1-panel's sheet and modals, the in-page card's views, their stylesheets and words, and the zod schemas the views
  *  parse with) must stay under this. The worker runs it in a tab's top frame only when the sidebar or a card opens, never
@@ -112,8 +120,10 @@ const SUBMIT_WATCH_FILE = 'content-scripts/submit-watch.js';
  *  ("Jobright is sample ... you can use it") added Oracle's and SuccessFactors' signs and the body facts of Workday and
  *  Oracle, and Oracle's own-domain reading (28,571 bytes at 983c81e), so 28 KiB. The P2 review's M3 added its own
  *  install decision, anywhere under the single-page candidate apps' paths (src/adapters/bridge-address.ts
- *  submitWatchInstallsAt: 29,146 bytes at be29014), so 30 KiB. */
-const SUBMIT_WATCH_BUDGET = 30 * 1024;
+ *  submitWatchInstallsAt: 29,146 bytes at be29014), so 30 KiB. 2026-12-10 (the audit's S2-02 (a)): BrassRing's network
+ *  sign (its request's Submit, its page's metadata: src/dom/submit-net-protocol.ts, the reference's own checks):
+ *  32,255 bytes with it, so 32 KiB. */
+const SUBMIT_WATCH_BUDGET = 32 * 1024;
 /** What the watcher's bundle may never name: the extension's APIs, headers, storage, and the body readers it has no
  *  use for. The owner's word of 2026-11-08 ("Jobright is sample ... you can use it") relaxed the rest of this rule for
  *  the three platforms whose sign is one yes-or-no fact of a body, as Jobright reads it (src/dom/submit-net-protocol.ts:
@@ -139,7 +149,10 @@ const SUBMIT_WATCH_INSTALLS_AT = [
   // The P2 review (M3): the candidate apps' job lists, where a person enters before the app takes them to a form.
   'https://wd5.myworkdaysite.com/recruiting/acme/External', 'https://vafb.clearcompany.com/careers/jobs',
   'https://elhr.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/requisitions',
-  'https://careers.example.com/hcmUI/CandidateExperience/en/sites/CX_1/requisitions'];
+  'https://careers.example.com/hcmUI/CandidateExperience/en/sites/CX_1/requisitions',
+  // 2026-12-10 (S2-02 (a)): BrassRing's app, its application page and the rest of it (the job is read at each request).
+  'https://sjobs.brassring.com/TGnewUI/Search/home/HomeWithPreLoad?partnerid=25678&siteid=5275&PageType=JobDetails&jobid=4321',
+  'https://krb-sjobs.brassring.com/TGnewUI/Search/Home/Home?partnerid=25678&siteid=5275'];
 const SUBMIT_WATCH_PROXY_AT = [
   'https://career2.successfactors.eu/career?company=danfossas&career_job_req_id=48659&career_ns=job_application'];
 const SUBMIT_WATCH_SILENT_AT = ['https://wd5.myworkdaysite.com/recruiting/acme',
@@ -147,6 +160,9 @@ const SUBMIT_WATCH_SILENT_AT = ['https://wd5.myworkdaysite.com/recruiting/acme',
   'https://job-boards.greenhouse.io/acme/jobs/4012345', 'https://vafb.clearcompany.com/hr/home',
   'https://careers.example.com/careers/CandidateExperience/en/sites/CX_1/requisitions',
   'https://elhr.fa.us2.oraclecloud.com/fscmUI/faces/FuseWelcome', 'https://performancemanager4.successfactors.com/sf/home',
+  // 2026-12-10 (S2-02 (a)): BrassRing's hosts outside its app, and its app on another host.
+  'https://sjobs.brassring.com/', 'https://sjobs.brassring.com:8443/TGnewUI/Search/home/HomeWithPreLoad?partnerid=1&siteid=2&jobid=3',
+  'https://www.brassring.com/TGnewUI/Search/home/HomeWithPreLoad?partnerid=1&siteid=2&jobid=3',
   ''];
 /** The watcher driven at an address where it wraps fetch: the page's request, the answer the page's own fetch gives,
  *  and what the watcher may do (`touches`: whether it may read that answer's body; `tells`: the only details it may
@@ -164,6 +180,15 @@ const SUBMIT_WATCH_DRIVES = [
     body: '{"action":"CREATE","requisitionNumber":12946,"candidateNumber":77,"firstName":"A","lastName":"Person"}' }],
     answer: { status: 201, text: '{"submissionId":5,"email":"a@example.com"}' },
     touches: true, tells: ['{"v":1,"sign":"oracle-created"}'] },
+  // 2026-12-10 (S2-02 (a)): BrassRing's final request, answered with its confirmation page (the bare window has no
+  // DOMParser: the page is read in the dom tests, src/page/submit-watch.test.ts; here, nothing but a sign may leave).
+  { at: 'https://sjobs.brassring.com/TGnewUI/Search/home/HomeWithPreLoad?partnerid=25678&siteid=5275&PageType=JobDetails&jobid=4321',
+    request: ['/GQWeb/SaveAndNextPage?partnerid=25678&siteid=5275', { method: 'POST',
+      body: JSON.stringify({ serializedRequest: JSON.stringify({ Submit: true, PreviousPageType: 3, DraftMode: false,
+        WBMode: false, GoingBack: false, Knockedout: 0, ClientID: 25678, SiteId: 5275, ReqId: '4321',
+        FirstName: 'A', Email: 'a@example.com' }) }) }],
+    answer: { status: 200, text: '<input type="hidden" id="pagemetadata" value="{&quot;pagetype&quot;:4}"><p>A Person</p>' },
+    touches: true, tells: ['{"v":1,"sign":"brassring-submitted"}'] },
 ];
 // ── end v5 p2-detect ──
 // ── v5 p2-fill: the page patches (src/entrypoints/page-patches.ts, PLAN decision 14) ──
@@ -431,10 +456,15 @@ function checkManifest(build, manifest) {
   }
   // ── v5 p2-detect: the submit watcher, on the network platforms' candidate hosts alone (each an ATS match) ──
   if (watcher) {
-    const watched = fallback ? [...SUBMIT_WATCH_MATCHES, 'http://127.0.0.1/*'] : [...SUBMIT_WATCH_MATCHES];
+    const listed = [...SUBMIT_WATCH_MATCHES, ...BRASSRING_WATCH_MATCHES];
+    const watched = fallback ? [...listed, 'http://127.0.0.1/*'] : listed;
     if (!sameSet(watcher.matches ?? [], watched)) fail(build, "the submit watcher's matches differ from SUBMIT_WATCH_MATCHES");
     for (const pattern of SUBMIT_WATCH_MATCHES) {
       if (!ATS_MATCHES.includes(pattern)) fail(build, `the submit watcher matches ${pattern}, which is no ATS match`);
+    }
+    // 2026-12-10 (S2-02 (a)): BrassRing's two candidate hosts, exactly.
+    if (!sameSet([...BRASSRING_WATCH_MATCHES], ['https://sjobs.brassring.com/*', 'https://krb-sjobs.brassring.com/*'])) {
+      fail(build, `the submit watcher's BrassRing matches are ${JSON.stringify(BRASSRING_WATCH_MATCHES)}`);
     }
     if (watcher.all_frames !== true) fail(build, 'the submit watcher is not all_frames');
     if (watcher.run_at !== 'document_start') fail(build, 'the submit watcher does not run at document_start');
@@ -868,7 +898,9 @@ const HR_EXCLUDED = ['https://*.oraclecloud.com/*', 'https://*.myworkday.com/*',
   // The P2 review (security 2): UKG Pro Canada's employee hosts.
   'https://*.ultipro.ca/*',
   // ── jr7 ENGINE-7 E0 (FIX7PLAN §3.2 item 3): UKG Ready's, JobDiva's and Eightfold's domains (Paycom's host above) ──
-  'https://*.saashr.com/*', 'https://*.jobdiva.com/*', 'https://*.eightfold.ai/*'];
+  'https://*.saashr.com/*', 'https://*.jobdiva.com/*', 'https://*.eightfold.ai/*',
+  // 2026-12-10 (the audit's G-UKGR-ENTERTIME): UKG Ready's other domain.
+  'https://*.entertimeonline.com/*'];
 const HR_ADDRESSES = ['https://acme.fa.us2.oraclecloud.com/fscmUI/faces/FuseWelcome', 'https://objectstorage.us-ashburn-1.oraclecloud.com/n/x',
   'https://wd5.myworkday.com/acme/d/home.htmld', 'https://performancemanager4.sapsf.com/sf/home', 'https://hcm.sapsf.eu/sf/home',
   // ── snapshot build 2026-11-06 (oracle-sf-sr) ──
@@ -887,7 +919,10 @@ const HR_ADDRESSES = ['https://acme.fa.us2.oraclecloud.com/fscmUI/faces/FuseWelc
   // Eightfold's recruiters' app and a company's employees' careerhub (made-up ids) ──
   'https://secure7.saashr.com/ta/1234567.login', 'https://secure7.saashr.com/ta/1234567.home',
   'https://www.paycomonline.net/v4/cl/web.php/app/login', 'https://www1.jobdiva.com/employers/login.jsp',
-  'https://app.eightfold.ai/', 'https://acme.eightfold.ai/careerhub/explore'];
+  'https://app.eightfold.ai/', 'https://acme.eightfold.ai/careerhub/explore',
+  // 2026-12-10 (the audit's G-UKGR-ENTERTIME): UKG Ready's other employee sign-in and home (a made-up code).
+  'https://secure5.entertimeonline.com/ta/AcmeCo21401.login',
+  'https://secure5.entertimeonline.com/ta/AcmeCo21401.home'];
 
 /** v5 p1-rules (PLAN decision 9): addresses of the CAPTCHA and anti-bot vendors' own frames (reCAPTCHA's anchor,
  *  challenge and enterprise frames on google.com and recaptcha.net, hCaptcha's, Turnstile's, Arkose's, DataDome's,

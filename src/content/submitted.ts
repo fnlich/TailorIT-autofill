@@ -62,7 +62,8 @@ import { workableSubmitted } from '../adapters/workable';
 import type { Platform } from '../core/enums';
 import { newScanCache, type ScanCache } from '../dom/scan-cache';
 // ── v5 p2-detect ──
-import { isNetPlatform, NET_SEQUENCES, parseNetSign, SUBMIT_NET_EVENT } from '../dom/submit-net-protocol';
+import { brassringJobOf, isNetPlatform, isNetWatched, NET_SEQUENCES, parseNetSign, SUBMIT_NET_EVENT,
+  type NetWatched } from '../dom/submit-net-protocol';
 import { shownUnderRule, successSignsOf, type SuccessRule } from '../adapters/success';
 import { SUCCESSFACTORS_SUCCESS } from '../adapters/successfactors';
 import { WORKDAY_SUCCESS } from '../adapters/workday';
@@ -224,8 +225,9 @@ export function newSuccessSign(doc: Document, platform: Platform, armedWith: { b
  *  being sent, and calls `onSent` once each time they have all come in the platform's order (NET_SEQUENCES); a sign out
  *  of its turn, or any other event of that name, changes nothing. A platform with no network sign adds no listener at
  *  all (nothing keyed to the extension sits on a page that has no use for it). */
-export function watchNetworkSigns(doc: Document, platform: Platform, signal: AbortSignal, onSent: () => void): void {
-  if (!isNetPlatform(platform) || signal.aborted) return;
+export function watchNetworkSigns(doc: Document, platform: Platform | NetWatched | null, signal: AbortSignal,
+  onSent: () => void): void {
+  if (platform === null || !isNetWatched(platform) || signal.aborted) return;
   const order = NET_SEQUENCES[platform];
   let next = 0;
   doc.addEventListener(SUBMIT_NET_EVENT, (event) => {
@@ -238,3 +240,41 @@ export function watchNetworkSigns(doc: Document, platform: Platform, signal: Abo
   }, { signal });
 }
 // ── end v5 p2-detect ──
+
+// ── 2026-12-10 (the audit's S2-02) ──
+/** What the page-world watcher tells network signs for in a document of `platform` at `href`: the platform's own
+ *  (NET_PLATFORMS), else BrassRing's Talent Gateway (a company's page to the extension: dom/submit-net-protocol.ts
+ *  brassringWatchAt), else none. 2026-12-10 (the audit's review, C-3): BrassRing's only in the tab's top frame (`top`),
+ *  where its watcher installs (entrypoints/submit-watch.content.ts), and only where the address names the job its
+ *  receipt is checked against (brassringJobOf: HomeWithPreLoad's partnerid, siteid and jobid), the one place it
+ *  signs. */
+export function netWatchedOf(platform: Platform, href: string, top: boolean): NetWatched | null {
+  if (isNetPlatform(platform)) return platform;
+  return top && brassringJobOf(href) !== null ? 'brassring' : null;
+}
+
+/** The platforms whose own success blocks platformSignsOf reads beside a configured platform's (ATS_CONFIGS success). */
+const OWN_SIGN_PLATFORMS: ReadonlySet<Platform> = new Set<Platform>(['ashby', 'greenhouse', 'workable', 'icims', 'workday',
+  'successfactors']);
+
+/** S2-02 (b): whether the extension reads a success of `platform` in a document itself, beside the autofill engine's
+ *  rules: the platform's own blocks (platformSignsOf), its adapter's signs or its page after submitting by address
+ *  (Adapter.successSigns, confirmationAfter). `adapter`: the adapter itself (engine-nav.ts adapterBehind). */
+export function readsOwnSuccess(platform: Platform, adapter: Adapter): boolean {
+  return OWN_SIGN_PLATFORMS.has(platform) || ATS_CONFIGS[platform]?.success !== undefined
+    || adapter.successSigns !== undefined || adapter.confirmationAfter !== undefined;
+}
+
+/** S2-02 (b): whether the site's success, after a Submit on `platform`'s page at `href`, can only be read from a sign
+ *  the extension cannot read in this document: no network sign the page-world watcher tells there (netWatchedOf), no
+ *  success of the platform's own nor of its adapter (readsOwnSuccess), and the autofill engine, owning the frame, has no
+ *  rule that reads one in the page (`engineReads` false: a rule of the network alone, or no rule). Where no engine owns
+ *  the frame (`engineReads` null), only a company's own page (`site`): a platform's page after submitting is still read
+ *  by its address (the worker's parsers), a company's is not. `adapter`: the adapter itself (adapterBehind). `top`:
+ *  whether the document is the tab's top frame's (2026-12-10, the audit's review C-3: netWatchedOf). */
+export function successUnreadOf(platform: Platform, adapter: Adapter, href: string, engineReads: boolean | null,
+  top: boolean): boolean {
+  if (netWatchedOf(platform, href, top) !== null || readsOwnSuccess(platform, adapter)) return false;
+  return engineReads === null ? platform === 'site' : !engineReads;
+}
+// ── end S2-02 ──

@@ -230,6 +230,63 @@ describe("the content runtime on a company's own page", () => {
     expect(hellos(fake)).toHaveLength(3);
   });
 
+  // 2026-12-11 (the content script's budget): a company page that is itself a posting TailorIT reads names nothing in its
+  // hello; the worker reads its own posting off the page's address and its answer says so (`named`). Undo proof: drop
+  // ownNamed from the job/refresh relay and the card is refused; drop the address rule from siteNamedMoved and the moves
+  // say nothing.
+  it('2026-12-11: relays the card of a page whose own posting the worker named, and says hello at its next address', async () => {
+    let href = 'https://www.comeet.com/jobs/port/59.004/account-executive/AA.57A';
+    const fixture = await loadFixture(document, `<!doctype html><title>Account Executive</title>${POSTING}<h1>Account Executive</h1>`);
+    const fake = createFakeWorker({ named: () => true, script: { 'job/add': [{ ok: true, data: {} }] } });
+    const runtime = await startContentRuntime(fake.platform, fixture.doc, { href: () => href, isTop: true, settle: { quietMs: 60 } });
+    runtimes.push(runtime);
+    expect(hellos(fake)).toEqual([expect.objectContaining({ hasForm: false, isTop: true })]);
+    expect(hellos(fake)[0]).not.toHaveProperty('tailoritAddress');
+    expect(await fake.platform.deliver({ v: 1, type: 'job/refresh', action: 'add' })).toEqual({ ok: true, data: {} });
+    expect(fake.messages.map((message) => message.type)).toContain('job/add');
+    // Another address of its own: said again, so the worker reads that posting; its fragment too (the review of
+    // 2026-12-11, A-1: RippleHire names its posting there, #detail/job/<n>); the same address again: nothing more.
+    href = 'https://www.comeet.com/jobs/port/59.004/sales-lead/BB.11B';
+    fixture.view.dispatchEvent(new PopStateEvent('popstate'));
+    await vi.waitFor(() => expect(hellos(fake)).toHaveLength(2));
+    expect(hellos(fake).at(-1)).toMatchObject({ hasForm: false, nav: 1 });
+    await frames(fixture.view); // its answer taken
+    href = `${href}#apply`;
+    fixture.view.dispatchEvent(new PopStateEvent('popstate'));
+    await vi.waitFor(() => expect(hellos(fake)).toHaveLength(3));
+    expect(hellos(fake).at(-1)).toMatchObject({ hasForm: false, nav: 2 });
+    await frames(fixture.view);
+    fixture.view.dispatchEvent(new PopStateEvent('popstate'));
+    await frames(fixture.view);
+    expect(hellos(fake)).toHaveLength(3);
+  });
+
+  // The review of 2026-12-11 (A-2): a page whose own posting the worker did not name (a list of jobs between two
+  // postings) relays no card, yet says hello at its next address, where the worker may read one. Undo proof: keep the
+  // address rule of siteNamedMoved to pages the worker named and the move back to a posting says nothing.
+  it('2026-12-11: relays no card where the worker named no posting, and says hello at its next address', async () => {
+    let href = 'https://www.comeet.com/jobs/port/59.004/account-executive/AA.57A';
+    const list = 'https://www.comeet.com/jobs/port/59.004';
+    const fixture = await loadFixture(document, `<!doctype html><title>Account Executive</title>${POSTING}<h1>Account Executive</h1>`);
+    const fake = createFakeWorker({ named: () => href !== list, script: { 'job/add': [{ ok: true, data: {} }] } });
+    const runtime = await startContentRuntime(fake.platform, fixture.doc, { href: () => href, isTop: true, settle: { quietMs: 60 } });
+    runtimes.push(runtime);
+    expect(hellos(fake)).toHaveLength(1);
+    href = list;
+    fixture.view.dispatchEvent(new PopStateEvent('popstate'));
+    await vi.waitFor(() => expect(hellos(fake)).toHaveLength(2));
+    await frames(fixture.view); // its answer taken: nothing named
+    expect(await fake.platform.deliver({ v: 1, type: 'job/refresh', action: 'add' }))
+      .toEqual({ ok: false, error: 'expired' });
+    href = 'https://www.comeet.com/jobs/port/59.004/sales-lead/BB.11B';
+    fixture.view.dispatchEvent(new PopStateEvent('popstate'));
+    await vi.waitFor(() => expect(hellos(fake)).toHaveLength(3));
+    expect(hellos(fake).at(-1)).toMatchObject({ hasForm: false, nav: 2 });
+    await frames(fixture.view); // its answer taken: named
+    expect(await fake.platform.deliver({ v: 1, type: 'job/refresh', action: 'add' })).toEqual({ ok: true, data: {} });
+    expect(fake.messages.map((message) => message.type)).toContain('job/add');
+  });
+
   it('v3.9 FIX-EXT (L3): once its looks are spent, the next board change names no posting, and the watch ends', async () => {
     const { fake, doc, view, runtime } = await startOn('<!doctype html><h1>Careers</h1><div id="grnhse_app"></div>');
     // The watch's first look (its start) found nothing; the frame drawn is its second, said in the first hello.

@@ -136,7 +136,10 @@ describe('the ATS host list', () => {
     ['dice', ['https://www.dice.com/job-applications/00000000-0000-4000-8000-000000000001/wizard'],
       ['https://www.dice.com/job-detail/00000000-0000-4000-8000-000000000001', 'https://www.dice.com/dashboard/login', 'https://dice.com/job-applications/x']],
     ['clearcompany', ['https://acme.clearcompany.com/careers/jobs/00000000-0000-4000-8000-000000000001/apply'],
-      ['https://acme.clearcompany.com/blank/page', 'https://acme.clearcompany.com/app/home', 'https://cc-app-static.clearcompany.com/careers/x']],
+      ['https://acme.clearcompany.com/blank/page', 'https://acme.clearcompany.com/app/home', 'https://cc-app-static.clearcompany.com/careers/x',
+        // 2026-12-11: ClearCompany's own hosts, which name no company (TailorIT's contract refuses them too).
+        'https://www.clearcompany.com/careers/jobs/00000000-0000-4000-8000-000000000001',
+        'https://app.clearcompany.com/careers/jobs/00000000-0000-4000-8000-000000000001/apply']],
     ['adp', ['https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=x&ccId=y&jobId=1',
       'https://workforcenow.adp.com/mascsr/applicant/mdf/recruitment/recruitment.html?cid=x'],
     ['https://workforcenow.adp.com/theme/index.html', 'https://workforcenow.adp.com/mascsr/default/mdf/x.html', 'https://online.adp.com/signin']],
@@ -240,13 +243,16 @@ describe('the company career sites (v3 Phase 8)', () => {
         'https://*.ultipro.ca/*',
         // ── jr7 ENGINE-7 E0 (FIX7PLAN §3.2 item 3): UKG Ready's, JobDiva's and Eightfold's domains ──
         'https://*.saashr.com/*', 'https://*.jobdiva.com/*', 'https://*.eightfold.ai/*',
+        // 2026-12-10 (the audit's G-UKGR-ENTERTIME): UKG Ready's other domain.
+        'https://*.entertimeonline.com/*',
         // ── v5 p1-rules (PLAN decision 9): the CAPTCHA and anti-bot vendors' own pages ──
         '*://*.google.com/recaptcha/*', '*://*.recaptcha.net/*', '*://*.hcaptcha.com/*', '*://challenges.cloudflare.com/*',
         '*://*.arkoselabs.com/*', '*://*.funcaptcha.com/*', '*://*.captcha-delivery.com/*', '*://*.protechts.net/*',
         '*://*.geetest.com/*'], allFrames: false, runAt: 'document_idle', persistAcrossSessions: true,
       world: 'ISOLATED' }]);
-    // The P2 review (security 2): UKG Pro Canada's employee hosts, the 19th; jr7 ENGINE-7 E0: three more.
-    expect(HR_HOST_MATCHES).toHaveLength(22);
+    // The P2 review (security 2): UKG Pro Canada's employee hosts, the 19th; jr7 ENGINE-7 E0: three more; 2026-12-10
+    // (G-UKGR-ENTERTIME): UKG Ready's other domain.
+    expect(HR_HOST_MATCHES).toHaveLength(23);
   });
 
   // Every address the registration reaches is one isCompanySiteUrl takes, and the other way round.
@@ -317,7 +323,10 @@ describe('the company career sites (v3 Phase 8)', () => {
       'x.workforcenow.adp.com', 'online.adp.com', 'adp.com', 'app.careerplug.com', 'APP.CareerPlug.com.',
       // ── jr7 ENGINE-7 E0 (FIX7PLAN §3.2 item 3) ──
       'secure7.saashr.com', 'saashr.com', 'www2.jobdiva.com', 'jobdiva.com', 'app.eightfold.ai', 'acme.eightfold.ai',
-      'Eightfold.AI.']) {
+      'Eightfold.AI.',
+      // 2026-12-10 (the audit's G-UKGR-ENTERTIME): UKG Ready's other domain.
+      'secure5.entertimeonline.com', 'secure.entertimeonline.com', 'entertimeonline.com',
+      'Secure5.EnterTimeOnline.com.']) {
       expect(isHrHost(host), host).toBe(true);
     }
     for (const host of ['acme.wd5.myworkdayjobs.com', 'sapsf.com.evil.example', 'notoraclecloud.com', 'careers.acme.example',
@@ -326,7 +335,9 @@ describe('the company career sites (v3 Phase 8)', () => {
       'paycomonline.net', 'x.www.paycomonline.net', 'x.app.careerplug.com', 'acme.careerplug.com', 'careerplug.com',
       'bamboohr.com.evil.example', 'jobs.jobvite.com', 'adp.com.evil.example', 'notrippling.com',
       // jr7 ENGINE-7 E0: another domain ending in their names, and Jibe, iCIMS's candidate front (no employee system).
-      'notsaashr.com', 'saashr.com.evil.example', 'myjobdiva.com', 'eightfold.ai.evil.example', 'acme.jibeapply.com']) {
+      'notsaashr.com', 'saashr.com.evil.example', 'myjobdiva.com', 'eightfold.ai.evil.example', 'acme.jibeapply.com',
+      // 2026-12-10 (G-UKGR-ENTERTIME)
+      'notentertimeonline.com', 'entertimeonline.com.evil.example']) {
       expect(isHrHost(host), host).toBe(false);
     }
   });
@@ -488,8 +499,9 @@ describe("Oracle's Candidate Experience on a company's own domain (v5 p2-detect)
     for (const host of ['www.linkedin.com', 'acme.paylocity.com', 'n12.ultipro.com', 'acme.bamboohr.com', 'wd5.myworkday.com',
       'www.google.com', 'challenges.cloudflare.com', 'objectstorage.us-ashburn-1.oraclecloud.com', 'www.oraclegovcloud.com',
       'workforcenow.adp.com', 'www.paycomonline.net', 'app.careerplug.com', 'newassets.hcaptcha.com',
-      // jr7 ENGINE-7 E0: the snapshot7 HR domains.
-      'secure7.saashr.com', 'www2.jobdiva.com', 'acme.eightfold.ai', 'app.eightfold.ai']) {
+      // jr7 ENGINE-7 E0: the snapshot7 HR domains; 2026-12-10 (G-UKGR-ENTERTIME): UKG Ready's other.
+      'secure7.saashr.com', 'www2.jobdiva.com', 'acme.eightfold.ai', 'app.eightfold.ai',
+      'secure5.entertimeonline.com']) {
       const url = `https://${host}/hcmUI/CandidateExperience/en/sites/CX_1/job/12345`;
       expect(platformOfUrl(url), url).not.toBe('oracle');
       expect(oracleOwnDomain(host, '/hcmUI/CandidateExperience/en/sites/CX_1/job/12345'), host).toBe(false);
@@ -526,6 +538,21 @@ describe('the snapshot7 platforms (jr7 ENGINE-7 E0, FIX7PLAN §3.2)', () => {
       // The employee system: its sign-in and its home, the host's root.
       other: ['https://secure7.saashr.com/ta/1234567.login', 'https://secure7.saashr.com/ta/1234567.login?rnd=1',
         'https://secure7.saashr.com/ta/1234567.home', 'https://secure7.saashr.com/', 'https://saashr.com/'] },
+    // 2026-12-10 (the audit's G-UKGR-ENTERTIME): UKG Ready's other host family, secure<n>.entertimeonline.com, the
+    // company part a code (TailorIT's board reads AcmeCo21401, vacationhr): its careers page's posting and session.
+    { platform: 'ukgready',
+      candidate: ['https://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=512345678&lang=en-US',
+        'https://secure.entertimeonline.com/ta/vacationhr.careers?ActiveSessionId=1',
+        'https://secure12.entertimeonline.com/ta/1234567.careers',
+        'https://secure5.entertimeonline.com/ta/Acme_Co-1.careers'],
+      dormant: ['https://secure5.entertimeonline.com/ta/AcmeCo21401.careers/x',
+        'https://secure5.entertimeonline.com/ta/Acme.Co.careers',
+        'https://www.entertimeonline.com/ta/AcmeCo21401.careers',
+        'https://secure123.entertimeonline.com/ta/AcmeCo21401.careers'],
+      // Its employee system: its sign-in and its home, the host's root, the domain's.
+      other: ['https://secure5.entertimeonline.com/ta/AcmeCo21401.login',
+        'https://secure5.entertimeonline.com/ta/AcmeCo21401.home', 'https://secure5.entertimeonline.com/',
+        'https://entertimeonline.com/'] },
     { platform: 'paycom',
       // PC7-02: the posting and the application under the client key.
       candidate: [`https://www.paycomonline.net/v4/ats/web.php/portal/${KEY}/jobs/123456`,
@@ -624,7 +651,10 @@ describe('the snapshot7 platforms (jr7 ENGINE-7 E0, FIX7PLAN §3.2)', () => {
       'http://www2.jobdiva.com/portal/', 'http://acme.eightfold.ai/careers', 'http://acme.jibeapply.com/jobs/1',
       'https://secure7.saashr.com.evil.example/ta/1234567.careers', 'https://www2.jobdiva.com.evil.example/portal/',
       'https://acme.eightfold.ai.evil.example/careers', 'https://acme.jibeapply.com.evil.example/jobs/1',
-      'https://secure7.saashr.com:8443/ta/1234567.careers']) {
+      'https://secure7.saashr.com:8443/ta/1234567.careers',
+      // 2026-12-10 (G-UKGR-ENTERTIME)
+      'http://secure5.entertimeonline.com/ta/AcmeCo21401.careers',
+      'https://secure5.entertimeonline.com.evil.example/ta/AcmeCo21401.careers']) {
       expect(platformOfUrl(url), url).toBeNull();
       expect(onAtsMatch(url), url).toBe(false);
     }

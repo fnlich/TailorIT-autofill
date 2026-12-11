@@ -24,6 +24,9 @@ export interface Sender {
   /** The sender tab's address now (`sender.tab.url`), when the host permissions let Chrome say. Unlike `url` (the
    *  document's address when its script started), it follows a single-page application's history.pushState. */
   tabUrl?: string;
+  /** 2026-12-10 (the audit's S4-05): the sender tab's window (`sender.tab.windowId`), which the engine's reference
+   *  handlers read as Chrome gave it to them (engine/README.md). */
+  windowId?: number;
   frameId?: number;
   documentId?: string;
   documentLifecycle?: string;
@@ -109,6 +112,10 @@ export interface WorkerPlatform {
     /** Opens a tab in front; resolves with its id. */
     create(url: string): Promise<number | null>;
     onRemoved(cb: (tabId: number) => void): void;
+    /** 2026-12-10 (the audit's B-12): calls `cb` with the two ids when Chrome replaces a tab with another
+     *  (tabs.onReplaced: a prerendered page shown in its place), the ids alone; nothing of either page is read. No
+     *  permission is needed. Absent on a platform without it. */
+    onReplaced?(cb: (addedTabId: number, removedTabId: number) => void): void;
     /** 2026-12-10 (FIX-1, the run-flow review's finding 6): calls `cb` with a tab's id when the browser opens it
      *  (tabs.onCreated), its id alone: the worker notes when, so a paused run is carried only into a tab opened after it
      *  paused (background/runstate-store.ts adopt). */
@@ -147,6 +154,9 @@ export interface WorkerPlatform {
      *  address: engine/src/entries/background.ts engineSupportsAddress), read while Chrome gives it. A flag only, never the
      *  address. */
     addressPasses?(tabId: number, test: (url: string) => boolean): Promise<boolean>;
+    /** The review of 2026-12-11: whether a tab is a private (incognito) one, as Chrome gives the worker the tab; true
+     *  when Chrome gives no tab or no answer. */
+    incognito?(tabId: number): Promise<boolean>;
   };
   /** v3 Phase 8: the sentinel's registrations and the content script's injection (the `scripting` permission). */
   scripting: SitesScripting;
@@ -280,6 +290,12 @@ export interface SitesScripting {
    *  document id and its address as the frame itself reads it (location.href, in the isolated world); [] where Chrome
    *  refused the tab. Absent on a platform without it (the engine then reaches the top frame alone). */
   frames?(tabId: number): Promise<Array<{ frameId: number; documentId: string; url: string }>>;
+  /** 2026-12-10 (the audit's S6-03): the addresses the iframes of a tab's top document name (each one's `src`, as the
+   *  reference's own top frame read them to offer Autofill: its checkSupportStatus), read by one function of the
+   *  extension's own run in the top frame alone, in the isolated world: nothing runs in the iframes themselves. At most
+   *  FRAME_SOURCES_MAX of at most FRAME_SOURCE_MAX_LENGTH characters each (platform/chrome.ts); [] where Chrome refused
+   *  the tab. Absent on a platform without it. */
+  frameSources?(tabId: number): Promise<string[]>;
   /** 2026-12-10 (wave 2 F4; D2): a self-contained function of the worker's run in every frame of a tab Chrome lets the
    *  extension into, in the isolated world, with its JSON arguments; each frame's result with its frame id; [] where
    *  Chrome refused the tab (background/frame-shown.ts). Absent on a platform without it. */

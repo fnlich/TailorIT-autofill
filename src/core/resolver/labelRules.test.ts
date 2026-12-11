@@ -905,6 +905,15 @@ describe('pay', () => {
     ['What is your current salary and your expected salary?', 'text'],
     ['Current and expected salary', 'text'],
     ['Given your current salary, how much do you make?', 'text'],
+    // 2026-12-10 (audit, R2-02): an increase over current pay, which no expected figure answers.
+    ['What percentage increase over your current salary do you expect?', 'text'],
+    ['Expected increase over current salary (%)', 'text'],
+    ['How much above your current salary do you expect?', 'text'],
+    ['What increase do you expect compared to your current salary?', 'text'],
+    // 2026-12-10 (the audit's review, A5): a raise or a hike is over current pay, named or not.
+    ['What is your expected salary hike?', 'text'],
+    ['Expected salary increase (%)', 'text'],
+    ['What salary increase are you expecting?', 'text'],
   ])('%j (%s) asks for pay the profile does not hold: the person’s', (label, kind) => {
     expect(labelHit(label, kind)).toMatchObject({ rule: 'label.salary', needsUser: 'current-pay' });
   });
@@ -920,10 +929,19 @@ describe('pay', () => {
     // current pay as the premise of the expectation asked.
     ['Given your current salary, what are your salary expectations?', 'text'],
     ['Based on your current compensation, what is your desired salary?', 'text'],
-    ['How much above your current salary do you expect?', 'text'],
+    ['Compared to your current salary, what salary do you expect?', 'text'],
+    // 2026-12-10 (the audit's review, A9): a rise that is no pay's asks no increase.
+    ['What are your salary expectations given your current salary and the rise in cost of living?', 'text'],
   ])('%j (%s) is the expected salary', (label, kind) => {
     expect(labelHit(label, kind)).toMatchObject({ rule: 'label.salary', category: 'salary.expected' });
     expect(labelHit(label, kind)?.needsUser).toBeUndefined();
+  });
+
+  // 2026-12-10 (the audit's review, A5): a bonus asked for is no expected salary, and no current pay either.
+  it('never reads a bonus asked for as the expected salary', () => {
+    const hit = labelHit('What is your expected bonus as a percentage of salary?', 'text');
+    expect(hit).toMatchObject({ rule: 'label.salary', category: 'unknown' });
+    expect(hit?.needsUser).toBeUndefined();
   });
 
   it('never reads an hourly rate as the yearly expectation', () => {

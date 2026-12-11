@@ -198,6 +198,60 @@ describe('the job card in the side panel (v2)', () => {
     await click(button(root, COPY.mainView.addJob));
     expect(cardOf(root)?.textContent).toContain(COPY.job.addOutcomes.closed);
   });
+  // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE; the owner: "You should check if `Add This Job In One Click` is shown,
+  // and then if it is clicked, job is added"): a job TailorIT does not have and cannot add by the page's link.
+  it('offers Add where TailorIT cannot add the job by its link, says what came of it plainly, and reads the card again',
+    async () => {
+      const worker = withForm(jobCard({ job: null, tracked: null, match: null, addable: false }));
+      const root = await open(worker);
+      expect(cardOf(root)?.dataset.jobState).toBe('not-found');
+      worker.on('panel/addJob', () => ({ ok: true, data: { outcome: 'unreadable' } }));
+      await click(button(root, COPY.mainView.addJob));
+      expect(worker.sentOfType('panel/addJob')).toEqual([{ v: 1, type: 'panel/addJob', tabId: 5 }]);
+      expect(cardOf(root)?.querySelector('[data-job-outcome]')?.textContent).toBe(COPY.job.addOutcomes.unreadable);
+      expect(reads(worker, 'panel/job')).toBe(2);
+      // The card's own Add: no Add from the page's Unsupported row, no "Autofill Not Supported", no Submit Request.
+      expect(worker.sentOfType('panel/addFromPage')).toEqual([]);
+      expect(root.querySelector('[data-unsupported], [data-action="site-request"], [data-action="add-from-page"]'))
+        .toBeNull();
+      expect(root.textContent).not.toContain(COPY.panel.unsupported.heading);
+      // TailorIT added it: the card read again shows the job.
+      worker.script.cards.set(5, jobCard());
+      worker.on('panel/addJob', () => ({ ok: true, data: { outcome: 'added' } }));
+      await click(button(root, COPY.mainView.addJob));
+      expect(reads(worker, 'panel/job')).toBe(3);
+      expect(cardOf(root)?.dataset.jobState).toBe('found');
+      expect(cardOf(root)?.textContent).toContain('Northwind');
+    });
+
+  // 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD): a posting the autofill engine fills with no frame of ours
+  // (PageState.frameless), its key following the tab's address (background/reports.ts framelessPage).
+  it("reads the card of a posting the engine fills with no frame of ours, and again for the tab's next address",
+    async () => {
+      const frameless = (formKey: string) => ({ support: 'no-form' as const, platform: null, formKey,
+        posting: true as const, frameless: true as const });
+      const worker = createFakeWorker();
+      worker.script.pages.set(5, frameless('top~0a1b2c3d'));
+      worker.script.cards.set(5, jobCard({ job: null, tracked: null, match: null, addable: false }));
+      const root = await open(worker);
+      expect(worker.sentOfType('panel/job')).toEqual([{ v: 1, type: 'panel/job', tabId: 5 }]);
+      expect(cardOf(root)?.querySelector<HTMLElement>('button.tia-addpill')?.dataset.addBy).toBe('page');
+      expect(root.querySelector('[data-unsupported]')).toBeNull();
+      worker.on('panel/addJob', () => ({ ok: true, data: { outcome: 'unreadable' } }));
+      await click(button(root, COPY.mainView.addJob));
+      expect(cardOf(root)?.querySelector('[data-job-outcome]')).not.toBeNull();
+      expect(reads(worker, 'panel/job')).toBe(2);
+      // The same page pushed again: no read. The tab's next posting: one more, and the last page's outcome is gone.
+      await act(async () => worker.push({ v: 1, type: 'panel/update', tabId: 5, reports: [],
+        page: frameless('top~0a1b2c3d') }));
+      expect(reads(worker, 'panel/job')).toBe(2);
+      await act(async () => worker.push({ v: 1, type: 'panel/update', tabId: 5, reports: [],
+        page: frameless('top~4e5f6a7b') }));
+      await settle();
+      expect(reads(worker, 'panel/job')).toBe(3);
+      expect(cardOf(root)?.querySelector('[data-job-outcome]')).toBeNull();
+    });
+
   it('lists the resumes on Change, keeps the one chosen for the tab, and reads the card again', async () => {
     const worker = withForm();
     const root = await open(worker);
@@ -272,7 +326,8 @@ describe('the job card states (v2)', () => {
     expect(card.querySelector('[data-job-action]:not([data-job-action="another"])')).toBeNull();
     expect(card.querySelector('[data-job-match]')).toBeNull();
   });
-  it('offers only the Add pill for a job TailorIT does not have, where it can (2026-12-06, the owner\'s spec)', async () => {
+  // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE): whether or not TailorIT can add it by its link.
+  it('offers only the Add pill for a job TailorIT does not have (2026-12-06, the owner\'s spec)', async () => {
     adoptPageStyles(document);
     const addable = cardOf(await drawCard(jobCard({ job: null, tracked: null, match: null })))!;
     expect(addable.querySelector('.tia-job, .tia-job__tile, .tia-job__company')).toBeNull();
@@ -286,9 +341,16 @@ describe('the job card states (v2)', () => {
     expect(pill.querySelectorAll('svg')).toHaveLength(2);
     expect(getComputedStyle(pill.querySelector('.tia-addpill__spark')!).position).toBe('absolute');
     expect(addable.textContent).not.toContain(COPY.job.notFoundHelp);
+    expect(pill.dataset.addBy).toBe('link');
+    // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE): where TailorIT cannot add it by its link, the same pill (the worker
+    // adds what the page shows), and never "Autofill Not Supported" or Submit Request.
     const elsewhere = cardOf(await drawCard(jobCard({ job: null, tracked: null, match: null, addable: false })))!;
-    expect(elsewhere.querySelector('button.tia-addpill')).toBeNull();
-    expect(elsewhere.textContent).toBe('');
+    const byPage = elsewhere.querySelector<HTMLButtonElement>('button.tia-addpill')!;
+    expect([byPage.textContent, byPage.dataset.jobAction, byPage.dataset.addBy]).toEqual([COPY.mainView.addJob, 'add',
+      'page']);
+    expect(elsewhere.textContent).toBe(COPY.mainView.addJob);
+    expect(elsewhere.querySelector('[data-unsupported], [data-action="site-request"], [data-action="add-from-page"]'))
+      .toBeNull();
     // A job TailorIT has is never offered again.
     expect(cardOf(await drawCard(jobCard()))!.querySelector('button.tia-addpill')).toBeNull();
   });

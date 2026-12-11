@@ -306,6 +306,24 @@ describe('planFrame: EEO, legal and consent', () => {
     expect(fieldOf(planOf([pageChose], { profile: races(['asian']) }), pageChose))
       .toMatchObject({ write: undefined, row: { status: 'flagged', reason: 'unexpected-selection' } });
   });
+
+  // 2026-12-10 (the audit's review, A7; the owner's report: a Greenhouse gender list got "Man" and then "I don't wish
+  // to answer"): a list that hides what is chosen shows a choice its options do not name; nothing exclusive, a decline
+  // among them, goes in beside it.
+  it('never adds a decline beside a choice the list shows but does not name', () => {
+    const profile = goldenProfile();
+    const male = { ...profile, eeo: { ...profile.eeo, gender: { kind: 'value' as const,
+      value: { identity: 'male' as const } } } };
+    const labels = ['Woman', 'Non-binary', 'I don\'t wish to answer'];
+    const open = specOf('How would you describe your gender identity? (mark all that apply)', 'multiselect',
+      { section: { id: 'eeo' }, optionLabels: labels });
+    // With nothing chosen, the list that lacks the person's answer gets its decline (decision 12).
+    expect(fieldOf(planOf([open], { profile: male }), open).write?.value)
+      .toMatchObject({ kind: 'options', cleanLabels: ['I don\'t wish to answer'] });
+    const chosen = { ...open, current: { kind: 'selected' as const, labels: ['Man'] } };
+    expect(fieldOf(planOf([chosen], { profile: male }), chosen))
+      .toMatchObject({ write: undefined, row: { status: 'flagged', reason: 'preselected-left-untouched' } });
+  });
 });
 
 describe('planFrame: the Guard', () => {

@@ -222,6 +222,10 @@ export const LOG_CODES = [
   'submit.detected',
   'submit.recorded',
   'submit.refused',
+  // 2026-12-10 (the audit's S2-01): the page after a Submit, a new document, confirmed by the engine's rules
+  // (submissions.ts engineConfirmed), and the tab's next document read for them or not (engine-confirm.ts: flags only).
+  'submit.engine-confirmed',
+  'engine.confirm-read',
   'content.step-pressed',
   'content.step-press-refused',
   'content.submit-armed',
@@ -420,6 +424,11 @@ export const LOG_CODES = [
   'content.engine-step',
   // 2026-12-06: the top frame pressed its site's own control to open the application (bridge.ts enterAndRead).
   'engine.entered',
+  // 2026-12-10 (the audit's S3-02): a fill its filler began itself taken on as the person's run, or refused; the same
+  // site's next page given the driver within an engine-own run's linger (service.ts selfStart, pageLoaded).
+  'engine.self-started',
+  'engine.self-start-refused',
+  'engine.page-continued',
   // 2026-12-10 (wave 2 F2): a step waited for until its adapter says it is drawn (Adapter.stepReady: its looks, and
   // whether it reached its cap); TailorIT's own fill of what an engine step left empty (the owner's D9: how many fields,
   // how many written, its passes); a rest read again that found Next may be pressed now (RECHECK: its count on the step).

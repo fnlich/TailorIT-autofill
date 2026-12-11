@@ -8,6 +8,10 @@ import { isSidebarReady } from "./readiness";
 import { hasValue } from "./rules";
 import { watchFormTransition } from "./transition";
 export class NativeQuestionnaire extends BaseFiller {
+  /** 2026-12-10 (the audit's review, B-6): the questionnaire goes on by itself on its next page (its continuation,
+   *  saved in the page's session storage, restored when the filler is made there): the only fillers the worker's wake
+   *  makes on a new page (fill/crawler/factory.ts continuesOnNextPage). */
+  static continuesOnNextPage = true;
   declare continuationActive: any;
   declare continuationFromAgent: any;
   identifySurvey?(...args: any[]): any;
@@ -53,10 +57,7 @@ export class NativeQuestionnaire extends BaseFiller {
     this.restoring = false;
     const originalCancel = this.cancel;
     this.cancel = async () => {
-      this.stopTransition?.();
-      this.restoring = false;
-      this.continuationActive = false;
-      clearContinuation(sessionStorage);
+      this.dropContinuation();
       await originalCancel();
     };
     document.addEventListener("click", event => {
@@ -68,6 +69,18 @@ export class NativeQuestionnaire extends BaseFiller {
       this.restoring = false;
       clearContinuation(sessionStorage);
     });
+  }
+  /**
+   * 2026-12-10 (the audit's review, B-1): the reference's cancel without its fill's stop, which the driver calls where
+   * the worker did not take the questionnaire's own fill on as the person's run, or the person stopped the run that
+   * armed it: the next page's continuation saved in the page's session storage goes, the in-page watch stops, and the
+   * questionnaire's Next arms nothing more until the person's next run.
+   */
+  dropContinuation() {
+    this.stopTransition?.();
+    this.restoring = false;
+    this.continuationActive = false;
+    clearContinuation(sessionStorage);
   }
   async restoreContinuation(isInPage = false) {
     const isFormReady = await waitForCondition(() => !!this.signature(), {

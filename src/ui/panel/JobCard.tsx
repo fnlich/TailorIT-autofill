@@ -6,7 +6,7 @@
  *   TailorIT names none); the title, bold and large, with an "Applied" badge from the tracker's Applied on; then "2 days
  *   ago · $120k - $150k/yr · Austin, TX". No chips and no "Already in your tracker" sentence (D1: the badge says it).
  * - Not found: "+ Add this job in one click", a mint pill with a sparkle (screenshot 2), where TailorIT can add from
- *   this site (`addable`), and what came of it.
+ *   this site (`addable`; 2026-12-10: and from what the page shows where it cannot), and what came of it.
  * - Loading (a busy skeleton), and unavailable.
  * - MatchRing, the match pill ("75%", its outline filled to the percentage; pointing at it or focusing it shows "9 of
  *   12 keywords in this posting are in your resume…" in a black bubble), drawn by the Resume card.
@@ -17,7 +17,9 @@
  *   lookup sends no logo;
  * - the match moved to the Resume card (DocumentCards.tsx), under the resume it scores;
  * - a job TailorIT does not have shows no card: only "+ Add This Job In One Click" where TailorIT can add from the
- *   page (`addable`), and what came of it;
+ *   page (`addable`), and what came of it (2026-12-10, the audit's G-NO-ADD-UNREADABLE: on every such card, the
+ *   worker adding what the page shows where TailorIT cannot add by the page's link; never "Autofill Not Supported" or
+ *   Submit Request there);
  * - the résumé line went to the Resume card, which offers Change's picker (ResumePicker, here: the review's résumé
  *   row offers it after a run too).
  *
@@ -141,19 +143,20 @@ function AnsweredCard({ card, adding, outcome, now, onAdd }: JobCardProps & { ca
   const { job, tracked } = card;
   const outcomeLine = outcome !== null
     && <p className="tia-job__note" role="status" data-job-outcome={outcome}>{COPY.job.addOutcomes[outcome]}</p>;
-  // 2026-12-06: a job TailorIT does not have: Add alone, where TailorIT can add from the page (module header).
+  // 2026-12-06: a job TailorIT does not have: Add alone (module header). 2026-12-10 (the audit's G-NO-ADD-UNREADABLE):
+  // whether or not TailorIT can add it by its link (`addable`, `data-add-by`): where it cannot, the worker adds what
+  // the page shows (background/job-cards.ts), and the line under the pill says what came of it.
   if (job === null) {
     return (
       <section className="tia-jobcol" data-job-card="" data-job-state="not-found" aria-label={COPY.job.region}>
-        {card.addable && (
-          <div className="tia-addjob">
-            <button type="button" className="tia-addpill" disabled={adding} data-job-action="add" onClick={onAdd}>
-              {adding ? <Icon name="spinner" size={16} className="tia-icon tia-spin" /> : <Icon name="plus" size={16} />}
-              {adding ? COPY.job.adding : COPY.mainView.addJob}
-              <Icon name="sparkle" size={18} className="tia-icon tia-addpill__spark" />
-            </button>
-          </div>
-        )}
+        <div className="tia-addjob">
+          <button type="button" className="tia-addpill" disabled={adding} data-job-action="add"
+            data-add-by={card.addable ? 'link' : 'page'} onClick={onAdd}>
+            {adding ? <Icon name="spinner" size={16} className="tia-icon tia-spin" /> : <Icon name="plus" size={16} />}
+            {adding ? COPY.job.adding : COPY.mainView.addJob}
+            <Icon name="sparkle" size={18} className="tia-icon tia-addpill__spark" />
+          </button>
+        </div>
         {outcomeLine}
       </section>
     );

@@ -155,7 +155,8 @@ describe('parseWorkdayUrl', () => {
         login(`/en-US/verily_careers/job/x\ny/${VERILY_SLUG}/apply`), login(`/en-US/verily_careers/job/x\u00a0y/${VERILY_SLUG}/apply`),
         login(`/en-US/verily_careers/job/x\\y/${VERILY_SLUG}/apply`), login(`/en-US/verily_careers/job/x\u007fy/${VERILY_SLUG}/apply`),
         login(`/en-US/verily_careers/job/x\u0085y/${VERILY_SLUG}/apply`),
-        // No application: the candidate home, the board, a search, a sign-in page.
+        // No application: the candidate home, the board, a search's view of a posting (2026-12-10, D2: read on the page
+        // alone, never as a redirect), a sign-in page.
         login('/en-US/verily_careers/userHome'), login('/en-US/verily_careers'), login(`/en-US/verily_careers/details/${VERILY_SLUG}`),
         login(`/en-US/verily_careers/login?redirect=${encodeURIComponent(posting)}`),
         // No redirect, two, an empty one; a path after /login.
@@ -170,8 +171,40 @@ describe('parseWorkdayUrl', () => {
     });
   });
 
+  // 2026-12-10 (the audit's D2): the job a search's list opens, /<site>/details/<slug>_<reqId> (the audit's aep
+  // address; TailorIT's Workday board reads it), is that posting under the /job/ posting's key; nothing after the slug
+  // is read.
+  // Undo proof: without PATH's details branch every address here reads as none.
+  it('reads a search’s view of a posting, /details/<slug>_<reqId>, as that posting under its key (D2)', () => {
+    const AEP = 'https://aep.wd1.myworkdayjobs.com';
+    const AEP_SLUG = 'Infrastructure-Engineer-Lead---Cloud-AI_R19366';
+    expect(parseWorkdayUrl(at(`${AEP}/en-US/aepcareersite/details/${AEP_SLUG}`))).toEqual({ platform: 'workday',
+      board: 'aep', jobId: 'R19366', page: 'posting',
+      applicationUrl: `${AEP}/aepcareersite/job/x/${AEP_SLUG}/apply/applyManually` });
+    expect(canonicalApplicationUrl(at(`${AEP}/en-US/aepcareersite/details/${AEP_SLUG}`))).toBeNull();
+    // Every spelling of it, and the /job/ posting it shows, under one application URL.
+    for (const address of [`${HOST}/en-US/Workday/details/${SLUG}`, `${HOST}/Workday/details/${SLUG}/`,
+      `${HOST}/en-us/WORKDAY/details/${SLUG}?q=engineer#top`, `${HOST}/fr-CA/Workday/details/${SLUG}//`, POSTING]) {
+      expect(parseWorkdayUrl(at(address)), address).toEqual({ platform: 'workday', board: 'workday',
+        jobId: 'JR-0110787', page: 'posting', applicationUrl: CANONICAL });
+    }
+    const snapDetails = 'https://wd1.myworkdaysite.com/en-US/recruiting/snapchat/snap/details/'
+      + 'Ad-Product-Quality-Analyst-I_R0047453-1';
+    expect(parseWorkdayUrl(at(snapDetails))).toEqual({ platform: 'workday', board: 'snapchat', jobId: 'R0047453-1',
+      page: 'posting', applicationUrl: SNAP_CANONICAL });
+    // A site named like a locale is the site; a slug with no requisition id, or anything after the slug, is none.
+    expect(parseWorkdayUrl(at(`${HOST}/ext/details/${SLUG}`))?.applicationUrl)
+      .toBe(`${HOST}/ext/job/x/${SLUG}/apply/applyManually`);
+    for (const address of [`${HOST}/en-US/Workday/details/no-requisition`,
+      `${HOST}/en-US/Workday/details/${SLUG}/apply`, `${HOST}/en-US/Workday/details/${SLUG}/apply/applyManually`,
+      `${HOST}/en-US/Workday/details`,
+      `${HOST}/en-US/Workday/details/x/${SLUG}`, 'https://wd1.myworkdaysite.com/en-US/snap/details/A_R1']) {
+      expect(parseWorkdayUrl(at(address)), address).toBeNull();
+    }
+  });
+
   it('reads no other page: the sign-in, a search, the board', () => {
-    for (const address of [`${HOST}/en-US/Workday/login`, `${HOST}/en-US/Workday/userHome`, `${HOST}/en-US/Workday/details/${SLUG}`,
+    for (const address of [`${HOST}/en-US/Workday/login`, `${HOST}/en-US/Workday/userHome`, `${HOST}/en-US/Workday?q=x`,
       `${HOST}/en-US/Workday`, `${HOST}/en-US/Workday/job/x/no-requisition`, `${HOST}/en-US/Workday/job/x/_JR1`,
       `${HOST}/en-US/Workday/job/x/${SLUG}/apply/applyManually/extra`, 'https://wd1.myworkdaysite.com/en-US/snap/job/x/A_R1',
       `${HOST}/en-US/Workday/job/x/%E0%A4%A_R1`,

@@ -137,6 +137,9 @@ export const THANK_YOU_HASH_PATTERN = /^#thankyou\/id\/[1-9]\d*$/;
 export const MPHASIS_SUBMIT_URL = `${MPHASIS_ORIGIN}${MPHASIS_CANDIDATE_PATH}candjobapply`;
 export const MPHASIS_SUBMIT_SELECTOR = 'button#btn-submit-app[type="submit"]';
 export const MPHASIS_RECEIPT_RULE = "mphasis-ripplehire-application-received";
+/** 2026-12-10 (the audit's S2-03): Mphasis's page after submitting by its route alone (mphasis-ripplehire-submission.ts
+ *  matchesMphasisThankYouRoute). */
+export const MPHASIS_THANK_YOU_ROUTE_RULE = "ripplehire-mphasis-thank-you-route";
 export const MPHASIS_SUBMISSION_ARM_EVENT = "tailorit:mphasis-submission-arm";
 export const MPHASIS_SUBMISSION_DISARM_EVENT = "tailorit:mphasis-submission-disarm";
 export const MPHASIS_SUBMISSION_RESULT_EVENT = "tailorit:mphasis-submission-result";

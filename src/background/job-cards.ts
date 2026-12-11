@@ -72,10 +72,31 @@
  *   a page the patterns name by the pattern's address (server-client.ts addJob, posting-address.ts addAddressOf: the
  *   posting as its link writes it, cut to what names it, so a Bullhorn portal's #/jobs/<id> and UKG Ready's ShowJob
  *   reach TailorIT), any other page by tailoritAddressOf, as before.
+ * - 2026-12-10, the audit of the owner's "some ats platform like gem, adp, ukg is same. You should check if `Add This
+ *   Job In One Click` is shown, and then if it is clicked, job is added":
+ *   - D7, D4: canAdd and Add's address read the page's TailorIT address too (posting-address.ts addPostingOf).
+ *   - G-NO-ADD-UNREADABLE: the card that says TailorIT does not have the job offers Add whether or not TailorIT can add
+ *     it by its link (the panel's JobCard). Where it cannot (canAdd false), Add is the from-page add (page-jobs.ts
+ *     createDocumentAdd: POST /api/autofill/jobs/from-page), read in the card frame's own document (the one the card is
+ *     looked up by) on the person's click, and its answer's lookup becomes the card. Never from a private tab (the
+ *     frame's `incognito`), LinkedIn or an employee HR system's page: 'unsupported' there, as before.
+ *   - D6, G-ENGINE-ONLY-NO-CARD: a posting the autofill engine fills with no frame of ours in the tab (reports.ts
+ *     PageState.frameless) has a card too, read on the panel's ask alone (never as the page loads) in the tab's top
+ *     document as Chrome names it now (frameless.topDocument): only while the tab's page state says so, at an https
+ *     address the engine supports and may enter (never an employee HR system's page, nor LinkedIn's) that names one
+ *     posting (framelessPosting: one the contract reads, one TailorIT's patterns name, or an HR system's candidate
+ *     posting route; the tab's address is tested inside the worker first, frameless.shown, so nothing runs in a page
+ *     that names none), and never in a private tab (privateTabProbe, run in that document). It is looked up by
+ *     lookupAddressOf within the panel's JOB_RELAY_LIMIT for the top frame and kept under the top document's id, for
+ *     its address (a single-page application's next address is read afresh), one per tab, with the resume and the job
+ *     chosen for the application the engine keys the page by (frameless.appOf: the Queue's, on a company page it
+ *     opened); its Add goes by its link where canAdd, else from what the top document shows, as above. No closed check
+ *     looks there.
  * The cards themselves are memory only, and no log line names the job, the address, the resume or the person.
  */
 import { applicationOf } from '../adapters';
 import { matchesSiteUrl } from '../adapters/site';
+import { hrPostingRouteOf } from '../adapters/hr-posting'; // 2026-12-11 (the review of 2026-12-11, A-3)
 import { companyPageAddressOf, tailoritAddressOf } from '../adapters/tailorit-address';
 import {
   addablePosting, AUTOFILL_LOOKUP_URL_MAX, cutAtWord, parseAtsUrl, type AutofillLookupResponse,
@@ -87,12 +108,16 @@ import {
 } from '../messaging/schemas';
 import { RESUME_MADE_BY, type ResumeMadeBy } from '../messaging/page-schemas'; // v1.5 X
 import type { StorageArea, WorkerPlatform } from '../platform/types';
+import { engineHrRefused, isLinkedInHost } from '../shared/hosts'; // 2026-12-10 (the audit's D6, G-NO-ADD-UNREADABLE)
 import { log } from '../shared/log';
 import { JOB_CHOICE_PREFIX, JobChoiceRecordSchema, type JobChoiceRecord } from '../shared/stored';
 import { cardFrameOf, frameEntry, framesOfTab, frameTarget, navOf, type FrameEntry } from './frames';
 import type { ClosedTarget } from './closed-check'; // v3.0 X1-EXT
+import { engineMayEnter } from './engine/bridge'; // 2026-12-10 (the audit's D6)
 import { creditIn, type JobCredit } from './job-credit'; // v3.0 FIX-EXT (REQ-1)
 import { createKeyedQueue, type createRateLimit } from './locks';
+import type { PageJobSent } from './page-jobs'; // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE)
+import { addPostingOf } from './posting-address'; // 2026-12-10 (the audit's D7, D4)
 import type { ContentChannel } from './router';
 import type { ServerClient, ServerResult } from './server-client';
 import { postingPatternOf } from '../contract/tailorit-extension'; // v3.9.1 (TailorIT's v391 AUTO, X-f)
@@ -132,9 +157,56 @@ export function recognisedPosting(url: string): boolean {
 
 /** v3.9.1 (TailorIT's v391 AUTO, X-f): whether Add may send a page's address: TailorIT adds it from its ATS
  *  (addablePosting), or reads it from its platform (its posting patterns). Add then sends what that names
- *  (FIX-EXT D1, server-client.ts addJob): the pattern's address on a pattern match, else tailoritAddressOf's. */
+ *  (FIX-EXT D1, server-client.ts addJob): the pattern's address on a pattern match, else tailoritAddressOf's.
+ *  2026-12-10 (the audit's D7, D4): the patterns are read off the page's TailorIT address and its contract's first
+ *  canonical address too (posting-address.ts addPostingOf), so a Taleo sign-in that carries the job's apply link, an
+ *  iCIMS /profile, an Oracle /jobs/preview/<id>, UKG Pro's account page that carries the opportunity and
+ *  SmartRecruiters' one-click page are added by their link (cut to what names the posting, never the page's own
+ *  address), and Avature's and isolved Hire's application steps once TailorIT's patterns name them. */
 export function canAdd(url: string): boolean {
-  return addablePosting(parseAtsUrl(tailoritAddressOf(url))) !== null || postingPatternOf(url) !== null;
+  return addablePosting(parseAtsUrl(tailoritAddressOf(url))) !== null || addPostingOf(url) !== null;
+}
+
+/** A sign-in, sign-up or account step's path or fragment, which names no posting of its own. */
+const SIGN_IN_STEP = /(?:^|[/#=&?!._-])(?:log-?in|sign-?in|sign-?up|register|auth(?:code)?)(?=$|[/#=&?!._-])/i;
+
+/** 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD): whether the address of a page the engine fills with no frame of
+ *  ours names one posting, so its card may be read there: an https address the contract reads (parseAtsUrl: a
+ *  company page's own posting, adapters/site/own-posting.ts ownPostingAddress, among them), one TailorIT's posting
+ *  patterns name (postingPatternOf), or one of the employee HR systems' posting routes (adapters/hr-posting.ts);
+ *  never a sign-in or account step (SIGN_IN_STEP, and SuccessFactors' login_ns and loginFlowRequired), and no list or
+ *  tax-credit page, which none of these names. */
+export function framelessPosting(url: string): boolean {
+  let address: URL;
+  try {
+    address = new URL(url);
+  } catch {
+    return false;
+  }
+  if (address.protocol !== 'https:' || address.username !== '' || address.password !== '' || address.port !== ''
+    || SIGN_IN_STEP.test(`${address.pathname}${address.hash}`) || address.searchParams.has('login_ns')
+    || address.searchParams.has('loginFlowRequired')) return false;
+  return parseAtsUrl(url) !== null || postingPatternOf(url) !== null || hrPostingRouteOf(address) !== null;
+}
+
+/** 2026-12-10 (the audit's D6): the function the worker runs in a frameless page's top document to learn whether its
+ *  tab is a private (incognito) one, as Chrome tells the scripts it runs there (extension.inIncognitoContext; the
+ *  worker has no other way to ask it by the tab's id). Self-contained: Chrome sends its source alone. Anything but
+ *  false is taken as private. */
+export function privateTabProbe(): unknown {
+  return (globalThis as { chrome?: { extension?: { inIncognitoContext?: unknown } } }).chrome?.extension
+    ?.inIncognitoContext;
+}
+
+/** 2026-12-10 (the audit's G-NO-ADD-UNREADABLE): whether a card's page may be added from what it shows: https, never
+ *  LinkedIn's or an employee HR system's (no frame of ours is there; said again here). */
+function pageAddable(url: string): boolean {
+  try {
+    const address = new URL(url);
+    return address.protocol === 'https:' && !isLinkedInHost(address.hostname) && !engineHrRefused(address.href);
+  } catch {
+    return false;
+  }
 }
 
 /** The address a lookup as a page loads sends: the posting's canonical one (no query string where the posting needs
@@ -186,6 +258,42 @@ export interface JobCardsDeps {
   closedCard?(at: { tabId: number; frameId: number; documentId: string | null; jobId: number; privateTab: boolean }):
     Promise<Pick<AnsweredCard, 'closedSeen' | 'reported' | 'reportable'>>;
   // ── end v3.0 X1-EXT ──
+  // ── 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD, G-NO-ADD-UNREADABLE) ──
+  /** A posting the autofill engine fills with no frame of ours in the tab (reports.ts PageState.frameless): what its
+   *  card and Add read of the tab's top document (module header). Absent: no engine, and no such card. */
+  frameless?: {
+    /** Whether the tab's page state says so now (reports.ts). */
+    page(tabId: number): Promise<boolean>;
+    /** Whether the tab's address, as Chrome gives it to the worker, passes `test` (platform tabs.addressPasses):
+     *  nothing runs in a page whose address names no posting the card may read. */
+    shown(tabId: number, test: (url: string) => boolean): Promise<boolean>;
+    /** The engine's support rule (index.ts engineSite.supports: never an employee HR system's page). */
+    supports(url: string): boolean;
+    /** The tab's top document and its address now (platform scripting.topDocument). */
+    topDocument(tabId: number): Promise<{ documentId: string; url: string } | null>;
+    /** Whether the tab is a private one, as that document's scripts are told (privateTabProbe): true when unknown. */
+    privateTab(tabId: number, documentId: string): Promise<boolean>;
+    /** The review of 2026-12-11 (A, minor): whether the tab is a private one, as Chrome gives the worker its tab
+     *  (platform tabs.incognito), asked before anything runs in its page: true when unknown. Absent: privateTab alone. */
+    tabPrivate?(tabId: number): Promise<boolean>;
+    /** The application the engine keys the page by (engine/service.ts engineApplicationKey), so the job and resume
+     *  the Queue gave a company page it opened (queue-runner.ts startCompanyPage) read into its card. Absent: the
+     *  address's own application, else the document. */
+    appOf?(url: string): string;
+  };
+  /** The add from what one document of the tab shows (page-jobs.ts createDocumentAdd), for Add on a card whose page
+   *  TailorIT cannot add by its link (canAdd). Absent: that Add answers 'unsupported', as before. */
+  fromPage?(tabId: number, target: { frameId: number; documentId?: string }, url: string): Promise<PageJobSent>;
+  // ── end 2026-12-10 ──
+}
+
+/** 2026-12-10 (the audit's D6): a frameless page's top document as its card reads it: its id and address, its card's
+ *  key, and its application (the chosen resume's). */
+interface FramelessAt {
+  documentId: string;
+  url: string;
+  key: string;
+  app: string;
 }
 
 type AnsweredCard = Extract<JobCard, { state: 'answered' }>;
@@ -520,11 +628,15 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
 
   /** The entry when it is fresh, was read with the current token and with the tab's current choices; else null. */
   function usable(tabId: number, frame: FrameEntry): CardEntry | null {
-    const key = docKeyOf(tabId, frame.frameId, frame.documentId);
+    return usableAt(tabId, docKeyOf(tabId, frame.frameId, frame.documentId), appOfFrame(tabId, frame));
+  }
+
+  /** The entry kept under `key` when it is fresh, was read with the current token and with the tab's current choices
+   *  for the application `app`; else null (2026-12-10: usable's own rule, for a frameless page's card too). */
+  function usableAt(tabId: number, key: string, app: string): CardEntry | null {
     const entry = cards.get(key);
     if (entry === undefined) return null;
     const ttl = entry.lookup === null ? JOB_CARD_FAILED_TTL_MS : JOB_CARD_TTL_MS;
-    const app = appOfFrame(tabId, frame);
     if (deps.now() - entry.at >= ttl || entry.generation !== deps.generation()
       || entry.chosen !== chosenFor(tabId, app) || entry.job !== jobFor(tabId, app)) {
       cards.delete(key);
@@ -634,7 +746,11 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
 
   async function addFrom(from: ContentChannel, relay: Relay): Promise<void> {
     // Only an address TailorIT can add from is sent: any other gets the same answer TailorIT would give, unasked.
-    if (from.url.length > AUTOFILL_LOOKUP_URL_MAX || !canAdd(from.url)) { // v3.9.1 (X-f)
+    // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE): any other is added from what the frame's own document shows
+    // (fromPage), where it may be (pageAddable), never from a private tab, as nothing new is read there.
+    const byLink = canAdd(from.url); // v3.9.1 (X-f)
+    if (from.url.length > AUTOFILL_LOOKUP_URL_MAX
+      || (!byLink && (deps.fromPage === undefined || from.incognito === true || !pageAddable(from.url)))) {
       relay.outcome = 'unsupported';
       return;
     }
@@ -649,6 +765,13 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
       relay.outcome = 'unavailable';
       return;
     }
+    if (!byLink && deps.fromPage !== undefined) {
+      const sent = await deps.fromPage(from.tabId,
+        { frameId: from.frameId, ...(from.documentId == null ? {} : { documentId: from.documentId }) }, from.url);
+      relay.outcome = sent.outcome;
+      landedFromPage(from, sent.lookup, relay);
+      return;
+    }
     const answer = await deps.server.addJob({ url: from.url, ...(relay.chosen === null ? {} : { resumeId: relay.chosen }) });
     log('job.added', { status: answer.ok ? 200 : answer.status ?? 0, created: answer.ok && answer.value.created });
     if (!answer.ok) {
@@ -658,6 +781,147 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
     relay.outcome = answer.value.created ? 'added' : 'saved';
     keep(from, answer.value.lookup, relay);
   }
+
+  /** 2026-12-10 (the audit's G-NO-ADD-UNREADABLE): the lookup an add from a page answered becomes the document's card
+   *  (keep), as an Add's does. TailorIT reads it with no resume or job chosen for the tab (the from-page request names
+   *  neither): with one chosen, the card is read again at the panel's next ask instead. */
+  function landedFromPage(from: Pick<ContentChannel, 'tabId' | 'frameId' | 'documentId' | 'url'>
+    & Partial<Pick<ContentChannel, 'incognito'>>, lookup: AutofillLookupResponse | null, read: CardRead): void {
+    if (lookup === null) return;
+    if (read.chosen === null && (read.job ?? null) === null) keep(from, lookup, read);
+    else cards.delete(docKeyOf(from.tabId, from.frameId, from.documentId));
+  }
+
+  // ── 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD): a posting the engine fills with no frame of ours ──
+  /** The lookups of frameless cards in flight, by card key and the address asked (lookupAddressOf): a second read of
+   *  that address waits for the first; one at another address of the same document (a single-page application's
+   *  move) asks for its own (the review of 2026-12-11, A-5: before, it waited for the earlier address's and found no
+   *  card for its own). */
+  const framelessReads = new Map<string, Promise<void>>();
+  /** The address each frameless card key was last read for: an earlier address's answer landing after it is not
+   *  kept (the review of 2026-12-11, A-5). */
+  const framelessAsked = new Map<string, string>();
+  /** Each tab's frameless card's key: one per tab, the earlier page's card going when another's is read. */
+  const framelessKeys = new Map<number, string>();
+
+  /** The tab's top document, where the tab's page state says the engine fills a posting there with no frame of ours
+   *  (module header): only at an address the engine supports and may enter (never an employee HR system's page, nor
+   *  LinkedIn's), that names one posting (framelessPosting), and never in a private tab; else null. Read on the
+   *  panel's ask alone (card, add), never as a page loads. */
+  async function framelessAt(tabId: number): Promise<FramelessAt | null> {
+    const frameless = deps.frameless;
+    if (frameless === undefined || !(await frameless.page(tabId).catch(() => false))) return null;
+    // The review of 2026-12-11 (A, minor): a private tab is refused before any script of ours runs in its page.
+    if (frameless.tabPrivate !== undefined && (await frameless.tabPrivate(tabId).catch(() => true))) return null;
+    const named = (url: string) => url.length <= AUTOFILL_LOOKUP_URL_MAX && framelessPosting(url)
+      && frameless.supports(url) && engineMayEnter(url);
+    // The tab's address as Chrome gives it first, inside the worker; then the top document's own, as it reads it.
+    if (!(await frameless.shown(tabId, named).catch(() => false))) return null;
+    const top = await frameless.topDocument(tabId).catch(() => null);
+    if (top === null || !named(top.url)) return null;
+    if (await frameless.privateTab(tabId, top.documentId).catch(() => true)) return null;
+    return { documentId: top.documentId, url: top.url, key: docKeyOf(tabId, 0, top.documentId),
+      app: frameless.appOf?.(top.url) ?? appOfFrom({ tabId, frameId: 0, documentId: top.documentId, url: top.url }) };
+  }
+
+  /** The top document as keep() reads a sender: frame 0 of a tab that is not private (framelessAt). */
+  const framelessFrom = (tabId: number, at: FramelessAt) =>
+    ({ tabId, frameId: 0, documentId: at.documentId, url: at.url });
+
+  /** What a frameless page's card or Add is read with now (the resume and the job chosen for its application, as a
+   *  frame's relay is); its key becomes the tab's frameless card's. */
+  function framelessRead(tabId: number, at: FramelessAt): CardRead {
+    const before = framelessKeys.get(tabId);
+    if (before !== undefined && before !== at.key) cards.delete(before);
+    framelessKeys.set(tabId, at.key);
+    return { generation: deps.generation(), epoch: epochOf(tabId, at.key), chosen: chosenFor(tabId, at.app),
+      job: jobFor(tabId, at.app), app: at.app };
+  }
+
+  /** The frameless card kept for `at` when it is usable and was read for the address the page shows now (a
+   *  single-page application moves its address within one document); else null. */
+  function framelessHeld(tabId: number, at: FramelessAt): CardEntry | null {
+    const entry = usableAt(tabId, at.key, at.app);
+    if (entry === null || entry.asked === lookupAddressOf(at.url)) return entry;
+    cards.delete(at.key);
+    return null;
+  }
+
+  /** A frameless page's card (module header), looked up by the page's own address (lookupAddressOf) within the panel's
+   *  JOB_RELAY_LIMIT for the top frame, and LOOKUP_ON_LOAD_LIMIT's 'on-show' for a panel that opened by itself; null
+   *  where the tab shows no frameless posting. */
+  async function framelessCard(tabId: number, onLoad: boolean, again = false):
+    Promise<{ entry: CardEntry | null } | { retrySeconds: number } | null> {
+    const at = await framelessAt(tabId);
+    if (at === null) return null;
+    const held = framelessHeld(tabId, at);
+    if (held !== null) return { entry: held };
+    const asked = lookupAddressOf(at.url);
+    const flightKey = `${at.key}|${asked}`;
+    let flight = framelessReads.get(flightKey);
+    if (flight === undefined) {
+      if (onLoad && deps.onLoadLimit !== undefined) {
+        const retrySeconds = deps.onLoadLimit.take('on-show');
+        if (retrySeconds !== null) {
+          log('job.lookup-on-load-deferred');
+          return { retrySeconds };
+        }
+      }
+      if (deps.limit.take(`${tabId}/0`) !== null) return { entry: null };
+      const started = framelessLookUp(tabId, at, framelessRead(tabId, at));
+      framelessReads.set(flightKey, started);
+      void started.catch(() => undefined).finally(() => {
+        if (framelessReads.get(flightKey) === started) framelessReads.delete(flightKey);
+      });
+      flight = started;
+    }
+    // The address the document's card is read for now, whether this read started its lookup or waits for one.
+    framelessAsked.set(at.key, asked);
+    await flight;
+    // The review of 2026-12-11 (A-5): a read at another address of the document began meanwhile (a single-page
+    // application's move): the card is the page's as it is now, read once more, and the newer card stays.
+    if (framelessAsked.get(at.key) !== asked) return again ? { entry: null } : framelessCard(tabId, false, true);
+    return { entry: framelessHeld(tabId, at) };
+  }
+
+  /** A frameless page's lookup, kept as its card (keep: not once the token, the tab's choice or its epoch moved; nor
+   *  once the card is read for another address of the document, framelessAsked). */
+  async function framelessLookUp(tabId: number, at: FramelessAt, read: CardRead): Promise<void> {
+    const job = read.job ?? null;
+    const asked = lookupAddressOf(at.url);
+    const answer = await deps.server.lookup({ url: asked, includePostingText: false,
+      ...(read.chosen === null ? {} : { resumeId: read.chosen }), ...(job === null ? {} : { jobId: job }) });
+    log('job.looked-up', { status: answer.ok ? 200 : answer.status ?? 0, job: answer.ok && answer.value.job !== null });
+    if (framelessAsked.get(at.key) === asked) keep(framelessFrom(tabId, at), answer.ok ? answer.value : null, read);
+  }
+
+  /** Add on a frameless page (module header): by its link where TailorIT can add from it (canAdd; server-client.ts
+   *  sends addAddressOf's address), else from what its top document shows (fromPage); the answer's lookup becomes its
+   *  card. Within the panel's JOB_RELAY_LIMIT for the top frame. Null where the tab shows no frameless posting. */
+  async function framelessAdd(tabId: number): Promise<AddJobOutcome | null> {
+    const at = await framelessAt(tabId);
+    if (at === null) return null;
+    if (deps.limit.take(`${tabId}/0`) !== null) return 'rate-limited';
+    const read = framelessRead(tabId, at);
+    const from = framelessFrom(tabId, at);
+    // The review of 2026-12-11 (A-5): its answer becomes the card unless the card is read for another address meanwhile.
+    const asked = lookupAddressOf(at.url);
+    framelessAsked.set(at.key, asked);
+    const current = () => framelessAsked.get(at.key) === asked;
+    if (canAdd(at.url)) {
+      const answer = await deps.server.addJob({ url: at.url,
+        ...(read.chosen === null ? {} : { resumeId: read.chosen }) });
+      log('job.added', { status: answer.ok ? 200 : answer.status ?? 0, created: answer.ok && answer.value.created });
+      if (!answer.ok) return addOutcomeOf(answer);
+      if (current()) keep(from, answer.value.lookup, read);
+      return answer.value.created ? 'added' : 'saved';
+    }
+    if (deps.fromPage === undefined || !pageAddable(at.url)) return 'unsupported';
+    const sent = await deps.fromPage(tabId, { frameId: 0, documentId: at.documentId }, at.url);
+    if (current()) landedFromPage(from, sent.lookup, read);
+    return sent.outcome;
+  }
+  // ── end 2026-12-10 ──
 
   /** The tab's form frame and its card, read through the frame when none is held: null without a form frame;
    *  `entry` null when TailorIT could not say. `onLoad` (v5 p1-shell, the review's S1: a sidebar that opened by itself):
@@ -695,7 +959,18 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
       await ready;
       if (!(await deps.connected())) return ok({ tabId, card: null });
       const read = await cardOfTab(tabId, onLoad === true);
-      if (read === null) return ok({ tabId, card: null });
+      if (read === null) {
+        // 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD): no card frame: a posting the engine fills with no frame
+        // of ours has its card read in the tab's top document (framelessCard), with no closed check there.
+        const frameless = await framelessCard(tabId, onLoad === true);
+        if (frameless === null) return ok({ tabId, card: null });
+        if ('retrySeconds' in frameless) {
+          return ok({ tabId, card: null, retryMs: Math.min(60, frameless.retrySeconds) * 1000 });
+        }
+        const { entry } = frameless;
+        return ok({ tabId, card: entry === null || entry.lookup === null ? { state: 'unavailable' }
+          : jobCardOf(entry.lookup, entry.addable) });
+      }
       if ('retrySeconds' in read) return ok({ tabId, card: null, retryMs: Math.min(60, read.retrySeconds) * 1000 });
       const lookup = read.entry?.lookup ?? null;
       if (lookup === null) return ok({ tabId, card: { state: 'unavailable' } });
@@ -740,7 +1015,9 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
       await ready;
       if (!(await deps.connected())) return ok({ outcome: 'not-connected' });
       const frame = await formFrame(tabId);
-      if (frame === null) return ok({ outcome: 'unavailable' });
+      // 2026-12-10 (the audit's D6): a posting the engine fills with no frame of ours is added through the tab's top
+      // document (framelessAdd).
+      if (frame === null) return ok({ outcome: (await framelessAdd(tabId)) ?? 'unavailable' });
       const { outcome, limited } = await refresh(tabId, frame, 'add');
       return ok({ outcome: outcome ?? (limited ? 'rate-limited' : 'unavailable') });
     },
@@ -920,6 +1197,10 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
       clock += 1;
       tabEpochs.set(tabId, clock);
       for (const key of [...docEpochs.keys()]) if (key.startsWith(prefix)) docEpochs.delete(key);
+      // 2026-12-10 (the audit's D6): its frameless card's reads land nowhere (the epoch moved); the next starts afresh.
+      for (const key of [...framelessReads.keys()]) if (key.startsWith(prefix)) framelessReads.delete(key);
+      for (const key of [...framelessAsked.keys()]) if (key.startsWith(prefix)) framelessAsked.delete(key);
+      framelessKeys.delete(tabId);
       choices.delete(tabId);
       searches.delete(tabId);
       chosenJobs.delete(tabId);
@@ -945,6 +1226,8 @@ export function createJobCards(deps: JobCardsDeps): JobCards {
     },
     dropTokenData() {
       cards.clear();
+      framelessKeys.clear(); // 2026-12-10 (the audit's D6)
+      framelessAsked.clear(); // the review of 2026-12-11, A-5
       const tabs = new Set([...choices.keys(), ...searches.keys(), ...chosenJobs.keys(), ...withouts.keys()]);
       choices.clear();
       searches.clear();

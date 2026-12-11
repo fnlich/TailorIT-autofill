@@ -5,7 +5,8 @@
  *   relayed (the page's own address, no posting text); Autofill then makes its own lookup and the card stays;
  * - the tracker's Applied (v4 ui: its badge alone), an unreadable resume (no score);
  * - a job TailorIT does not have: Add on the person's click (POST /jobs with the page's address), the added job then on
- *   the card; Add refused (closed, the ATS down), and no Add where TailorIT cannot add from the address;
+ *   the card; Add refused (closed, the ATS down); where TailorIT cannot add from the address, Add from what the page
+ *   shows (2026-12-10, the audit's G-NO-ADD-UNREADABLE: before, no Add there);
  * - no Save to tracker for a job not tracked yet (v4 ui: submitting records it Applied);
  * - Change: the chosen resume goes with the lookup, and the résumé line names it;
  * - a single-page application's next posting in the same page: the card is read again for it (the Phase E review);
@@ -117,7 +118,7 @@ test.describe('the job card', () => {
     expect(await mock.requestsTo(LOOKUP)).toHaveLength(1);
   });
 
-  test('says why Add did not work, and offers no Add where TailorIT cannot add from the address', async ({ extContext, connected: ext, routeLog, tailorit }) => {
+  test('says why Add did not work, and adds from the page where TailorIT cannot add from the address', async ({ extContext, connected: ext, routeLog, tailorit }) => {
     await tailorit.scenario('lookup-not-found');
     await tailorit.scenario('add-job-closed', { times: 1 });
     await tailorit.scenario('add-job-ats-down', { times: 1 });
@@ -132,8 +133,15 @@ test.describe('the job card', () => {
     const elsewhere = await openPanel(ext, await extContext.newPage(), routeLog,
       'https://jobs.lever.co/tailorit-fixture/job-card-elsewhere/apply');
     await expect(elsewhere.card).toHaveAttribute('data-job-state', 'not-found');
-    await expect(elsewhere.panel.getByRole('button', { name: COPY.mainView.addJob, exact: true })).toHaveCount(0);
+    // 2026-12-10 (the audit's G-NO-ADD-UNREADABLE; the owner: "You should check if `Add This Job In One Click` is
+    // shown"): the card offers Add here too, from what the page shows (POST /jobs/from-page), never by the address.
+    const fromPage = elsewhere.panel.getByRole('button', { name: COPY.mainView.addJob, exact: true });
+    await expect(fromPage).toHaveAttribute('data-add-by', 'page');
+    await fromPage.click();
+    // This page names no company: nothing is sent, and the card says why.
+    await expect(elsewhere.card.locator('[data-job-outcome]')).toHaveText(COPY.job.addOutcomes.unreadable);
     expect(await mock.requestsTo(ADD)).toHaveLength(2);
+    expect(await mock.requestsTo('POST /api/autofill/jobs/from-page')).toEqual([]);
   });
 
   test('offers no Save to tracker for a job not tracked yet: submitting records it Applied (v4 ui)', async ({ extContext, connected: ext, routeLog, tailorit }) => {

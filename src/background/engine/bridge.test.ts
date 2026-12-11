@@ -3,8 +3,8 @@ import { memoryPortPair } from '../../platform/memory';
 import type { PortLike, StorageArea } from '../../platform/types';
 import { manualTimers } from '../timers';
 import {
-  createEngineBridge, ENGINE_ENTER_FRAMES_MS, ENGINE_ENTER_MS, ENGINE_ENTER_POLL_MS, ENGINE_READY_MS, engineMayEnter,
-  type EngineBridgeDeps, type EngineRunEvent,
+  createEngineBridge, ENGINE_CONFIRM_MS, ENGINE_ENTER_FRAMES_MS, ENGINE_ENTER_MS, ENGINE_ENTER_POLL_MS, ENGINE_READY_MS,
+  engineMayEnter, type EngineBridgeDeps, type EngineRunEvent,
 } from './bridge';
 import { ENGINE_FILE, ENGINE_PORT } from './wire';
 
@@ -46,9 +46,11 @@ interface FakeFrame {
 
 /** A tab whose frames run a scripted engine: injected, each opens its port, says `ready`, and answers the worker.
  *  `enter`: the top frame's answer to `enter` (none pressed by default), given the tab's frames to draw one into;
- *  `quietEnter`: the top frame never answers it. */
+ *  `quietEnter`: the top frame never answers it. 2026-12-10 (S2-01): `confirm`, a frame's answer to `confirm` (the
+ *  rule's id it read), none where absent. */
 function fakeTab(options: { subframes?: boolean; silent?: boolean; top?: string; extra?: string[];
-  enter?: (frames: FakeFrame[]) => { pressed: boolean; open: boolean }; quietEnter?: boolean } = {}) {
+  enter?: (frames: FakeFrame[]) => { pressed: boolean; open: boolean }; quietEnter?: boolean;
+  onSelfStart?: EngineBridgeDeps['onSelfStart']; confirm?: (frame: FakeFrame) => unknown } = {}) {
   const top = options.top ?? TOP_URL;
   const frames: FakeFrame[] = [
     { frameId: 0, documentId: 'doc-top', url: top, fills: false, commands: [], replies: [] },
@@ -62,6 +64,8 @@ function fakeTab(options: { subframes?: boolean; silent?: boolean; top?: string;
   const injected: Array<{ frameId: number; documentId?: string; file: string }> = [];
   const runs: Array<{ runId: string; event: EngineRunEvent }> = [];
   const asked: Array<{ name: string; body: unknown; frameId: number }> = [];
+  /** Where each answered request came from, as the bridge said it. */
+  const froms: Array<Parameters<EngineBridgeDeps['answer']>[2]> = [];
   const session = memoryArea();
   const timers = manualTimers();
 
@@ -89,6 +93,9 @@ function fakeTab(options: { subframes?: boolean; silent?: boolean; top?: string;
         page.post({ kind: 'event', event: 'enter', ref: message.ref,
           data: options.enter?.(frames) ?? { pressed: false, open: false } });
       }
+      if (message.cmd === 'confirm' && options.confirm !== undefined) {
+        page.post({ kind: 'event', event: 'confirm', ref: message.ref, data: options.confirm(frame) });
+      }
       if (message.cmd === 'start') {
         const runId = message.runId as string;
         page.post({ kind: 'event', event: 'started', runId, data: { ...probeOf(frame), running: true } });
@@ -113,13 +120,15 @@ function fakeTab(options: { subframes?: boolean; silent?: boolean; top?: string;
     timers,
     answer: async (name, body, from) => {
       asked.push({ name, body, frameId: from.frameId });
+      froms.push(from);
       if (name === 'boom') throw new Error('no such handler');
       return { echoed: body };
     },
     onRun: (_from, runId, event) => runs.push({ runId, event }),
+    ...(options.onSelfStart === undefined ? {} : { onSelfStart: options.onSelfStart }),
   };
   const bridge = createEngineBridge(deps);
-  return { bridge, frames, injected, runs, asked, session, timers };
+  return { bridge, frames, injected, runs, asked, froms, session, timers };
 }
 
 describe('the engine bridge', () => {
@@ -157,6 +166,77 @@ describe('the engine bridge', () => {
     const vendorTop = fakeTab({ top: vendors[0] });
     expect(await vendorTop.bridge.claim(TAB)).toEqual([]);
     expect(vendorTop.injected).toEqual([]);
+  });
+
+  // 2026-12-10 (the audit's S6-02): the employee HR systems, whose domains the reference's registry matched whole.
+  it("never enters an employee HR system's page, and still enters the candidate routes on those domains", async () => {
+    const employees = [
+      'https://wd5.myworkday.com/acme/d/home.htmld',
+      'https://wd3.myworkday.com/acme/d/task/2997$2151.htmld',
+      'https://workforcenow.adp.com/theme/index.html#/Myself',
+      'https://workforcenow.adp.com/workforcenow/login.html',
+      'https://hcm41.sapsf.com/sf/home',
+      'https://hcm55.sapsf.com/login?company=acme',
+      'https://performancemanager4.successfactors.com/sf/home',
+      'https://performancemanager5.successfactors.eu/sf/home?company=acme',
+      'https://acme.clearcompany.com/app/hr/people',
+      'https://acme.eightfold.ai/careerhub/explore/jobs/1',
+      'https://acme.eightfold.ai/careerhub/explore/jobs/apply?pid=1',
+      'https://acme.bamboohr.com/home',
+      'https://n12.ultipro.com/default.aspx',
+      'https://app.careerplug.com/jobs/123/apps',
+      'https://access.paylocity.com/recruiting/Jobs/Details/1',
+      'https://www.paycomonline.net/v4/ee/web.php/app/login',
+      'https://myjobs.adp.com/acme/settings',
+      'https://tcs.adp.com/txcs-ui/admin',
+    ];
+    for (const url of employees) expect(engineMayEnter(url), url).toBe(false);
+    const candidates = [
+      // The static matches on those domains.
+      'https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=1&ccId=2',
+      'https://acme.clearcompany.com/careers/jobs/1',
+      'https://acme.eightfold.ai/careers?pid=1',
+      'https://acme.eightfold.ai/careers/job/1/apply',
+      'https://acme.bamboohr.com/careers/12',
+      'https://recruiting.ultipro.com/ACM1000/JobBoard/abc/OpportunityDetail?opportunityId=1',
+      'https://acme.rec.pro.ukg.net/ACM1000/JobBoard/abc/OpportunityDetail?opportunityId=1',
+      'https://career4.successfactors.com/career?company=acme',
+      'https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1',
+      // The candidate routes the engine keeps beyond them (shared/hosts.ts ENGINE_HR_CANDIDATE_ROUTES).
+      'https://myjobs.adp.com/acme/cx',
+      'https://myjobs.adp.com/acme/cx/job-details?reqId=1',
+      'https://myjobs.adp.com/acme/#view=login',
+      'https://recruiting.adp.com/srccar/public/RTI.home?c=1&d=ExternalCareerSite',
+      'https://tcs.adp.com/txcs-ui/taxcredits',
+      'https://tcs.adp.com/txcs-ui/screening/',
+      'https://career41.sapsf.com/career?company=acme',
+      'https://career5.sapsf.eu/sfcareer/jobreqcareer?jobId=1&company=acme',
+      'https://acme.bamboohr.com/jobs/view.php?id=1',
+      'https://acme.bamboohr.com/jobs/embed2.php',
+      'https://n12.ultipro.com/ACM1000/JobBoard/abc/OpportunityDetail?opportunityId=1',
+      'https://n12.ultipro.ca/ACM1000/JobBoard/abc/OpportunityApply?opportunityId=1',
+      'https://app.eightfold.ai/careers?domain=acme.com&pid=1',
+      'https://careers.jobdiva.com/portal/?a=1',
+      'https://www.paycomonline.net/v4/ats/web.php/portal/ACME/jobs/12',
+      'https://dfid.dayforcehcm.com/globalidentity/account/login',
+      'https://acme.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1',
+      // No HR domain at all.
+      'https://acme.example.com/careers/apply',
+    ];
+    for (const url of candidates) expect(engineMayEnter(url), url).toBe(true);
+
+    // Neither the top frame nor a subframe of an employee system is injected; a candidate embed beside it still is.
+    const hrTop = fakeTab({ top: employees[0] });
+    expect(await hrTop.bridge.claim(TAB)).toEqual([]);
+    expect(hrTop.injected).toEqual([]);
+    const embedded = fakeTab({ extra: ['https://acme.clearcompany.com/app/hr/people?for=greenhouse.io',
+      'https://acme.bamboohr.com/jobs/embed2.php?for=greenhouse.io'] });
+    await embedded.bridge.claim(TAB);
+    expect(embedded.frames[0]!.commands.find((command) => command.cmd === 'support')).toMatchObject({
+      urls: [EMBED_URL, AD_URL, 'https://acme.bamboohr.com/jobs/embed2.php?for=greenhouse.io'] });
+    expect(await hrTop.bridge.claimFrame({ tabId: TAB, frameId: 0, documentId: 'doc-top', url: employees[0]! }))
+      .toBeNull();
+    expect(hrTop.injected).toEqual([]);
   });
 
   // 2026-12-06 (the owner: "Apply is not working on comeet"): the top frame opens the application first.
@@ -221,7 +301,8 @@ describe('the engine bridge', () => {
 
   // 2026-12-07 (RippleHire's Apply, drawn about 9 s after its page loads): the driver waits for the control, so the
   // panel's Cancel meanwhile reaches the top frame, which then never presses it; once it answered, Cancel leaves it.
-  it('tells the top frame of a Cancel while it waits to enter, and only then', async () => {
+  // 2026-12-10 (the audit's review, B-1): uncounted, the frame still hears it then, to drop what its filler armed.
+  it('tells the top frame of a Cancel while it waits to enter, and only then counts it', async () => {
     const tab = fakeTab({ quietEnter: true });
     const claiming = tab.bridge.claim(TAB);
     await flush();
@@ -235,7 +316,7 @@ describe('the engine bridge', () => {
     const commands = tab.frames[0]!.commands.length;
     expect(tab.bridge.cancel(TAB)).toBe(0);
     await flush();
-    expect(tab.frames[0]!.commands).toHaveLength(commands);
+    expect(tab.frames[0]!.commands.slice(commands)).toEqual([{ kind: 'cmd', cmd: 'cancel' }]);
   });
 
   it('claims nothing when no frame fills, and never injects twice into a document that answers', async () => {
@@ -258,6 +339,28 @@ describe('the engine bridge', () => {
     expect(embed.replies).toEqual([{ kind: 'res', id: 1, data: { echoed: { a: 1 } } },
       { kind: 'res', id: 2, error: 'no such handler' }]);
   });
+
+  // 2026-12-10 (the audit's S4-05): the reference's handlers read the tab's window and its top address off their sender
+  // (Dayforce's policy tabs open in the window; getCurrentTabUrl answers the tab's address), as Chrome gives them.
+  it("says where a request came from with the tab's window and top address, as Chrome gave them with the port",
+    async () => {
+      const tab = fakeTab();
+      await tab.bridge.claim(TAB);
+      const [page, worker] = memoryPortPair(ENGINE_PORT, { id: 'ext', tabId: TAB, frameId: 3, documentId: 'doc-embed',
+        url: EMBED_URL, windowId: 12, tabUrl: TOP_URL });
+      tab.bridge.accept(worker);
+      page.post({ kind: 'req', id: 1, name: 'getCurrentTabUrl' });
+      await flush();
+      expect(tab.froms.at(-1)).toEqual({ tabId: TAB, frameId: 3, documentId: 'doc-embed', url: EMBED_URL, windowId: 12,
+        tabUrl: TOP_URL });
+      // Where Chrome says neither (or a tab address that is no web page's), the frame's own, as before.
+      const [bare, bareWorker] = memoryPortPair(ENGINE_PORT, { id: 'ext', tabId: TAB, frameId: 3,
+        documentId: 'doc-embed', url: EMBED_URL, tabUrl: 'chrome://newtab/' });
+      tab.bridge.accept(bareWorker);
+      bare.post({ kind: 'req', id: 2, name: 'getCurrentTabUrl' });
+      await flush();
+      expect(tab.froms.at(-1)).toEqual({ tabId: TAB, frameId: 3, documentId: 'doc-embed', url: EMBED_URL });
+    });
 
   it('starts, cancels and skips a run, and reports its port going mid-run', async () => {
     const tab = fakeTab();
@@ -310,6 +413,99 @@ describe('the engine bridge', () => {
     await flush();
     tab.timers.advance(ENGINE_READY_MS);
     expect(await claiming).toEqual([]);
+  });
+
+  // 2026-12-10 (the audit's S3-02): a fill a frame's filler began itself, its driver running none.
+  it("answers a frame's self-start with the run the service adopts it as, which the tab's Cancel then reaches",
+    async () => {
+      const asked: Array<{ frameId: number; site: string | null }> = [];
+      const tab = fakeTab({ onSelfStart: async (from, probe) => {
+        asked.push({ frameId: from.frameId, site: probe.site });
+        return { runId: 'run-self', disableUploadResume: true, applicationKey: 'greenhouse:1' };
+      } });
+      await tab.bridge.claim(TAB);
+      const embed = tab.frames[1]!;
+      embed.page!.post({ kind: 'event', event: 'self-start', ref: 4,
+        data: { site: 'greenhouse', top: false, fills: true, url: EMBED_URL, running: false } });
+      await flush();
+      expect(asked).toEqual([{ frameId: 3, site: 'greenhouse' }]);
+      expect(embed.commands.at(-1)).toEqual({ kind: 'cmd', cmd: 'adopt', ref: 4, runId: 'run-self',
+        disableUploadResume: true, applicationKey: 'greenhouse:1' });
+      expect(tab.bridge.running(TAB)).toEqual([{ frameId: 3, runId: 'run-self' }]);
+      expect(tab.bridge.cancel(TAB)).toBe(1);
+      await flush();
+      expect(embed.commands.at(-1)).toEqual({ kind: 'cmd', cmd: 'cancel', runId: 'run-self' });
+      // 2026-12-10 (the audit's review, B-1): the tab's frames with no run hear it too, uncounted: what their filler
+      // armed to fill its next page by itself goes.
+      expect(tab.frames[0]!.commands.at(-1)).toEqual({ kind: 'cmd', cmd: 'cancel' });
+    });
+
+  it('refuses a self-start with no run where the service refuses it, or has no way to adopt one', async () => {
+    for (const onSelfStart of [async () => null, undefined]) {
+      const tab = fakeTab(onSelfStart === undefined ? {} : { onSelfStart });
+      await tab.bridge.claim(TAB);
+      const embed = tab.frames[1]!;
+      embed.page!.post({ kind: 'event', event: 'self-start', ref: 1,
+        data: { site: 'greenhouse', top: false, fills: true, url: EMBED_URL, running: false } });
+      await flush();
+      expect(embed.commands.at(-1)).toEqual({ kind: 'cmd', cmd: 'adopt', ref: 1, runId: null });
+      expect(tab.bridge.running(TAB)).toEqual([]);
+    }
+  });
+
+  it("wakes a frame's driver, its filler made at once; never one it holds no port of", async () => {
+    const tab = fakeTab();
+    await tab.bridge.claim(TAB);
+    expect(tab.bridge.wake({ tabId: TAB, frameId: 3 })).toBe(true);
+    await flush();
+    expect(tab.frames[1]!.commands.at(-1)).toEqual({ kind: 'cmd', cmd: 'wake' });
+    expect(tab.bridge.wake({ tabId: TAB, frameId: 4 })).toBe(false);
+  });
+
+  // 2026-12-10 (the audit's S2-01): the page after a Submit, a new document, read by the engine's rules.
+  it("injects one document and asks it to read the page after a Submit: the rule's id it answers, nothing else",
+    async () => {
+      const tab = fakeTab({ confirm: () => ({ ruleId: 'jacobs-application-complete' }) });
+      const frame = { tabId: TAB, frameId: 0, documentId: 'doc-top', url: TOP_URL };
+      const confirming = tab.bridge.confirm(frame, 'jacobs', 'https://acme.example.com/careers/apply?jobId=1');
+      await flush();
+      expect(await confirming).toBe('jacobs-application-complete');
+      expect(tab.injected).toEqual([{ frameId: 0, documentId: 'doc-top', file: ENGINE_FILE }]);
+      expect(tab.frames[0]!.commands.at(-1)).toMatchObject({ kind: 'cmd', cmd: 'confirm', site: 'jacobs',
+        armedHref: 'https://acme.example.com/careers/apply?jobId=1' });
+    });
+
+  it('answers null for no match, an answer of another shape, a frame the engine may not enter, or no answer in time',
+    async () => {
+      const none = fakeTab({ confirm: () => ({ ruleId: null }) });
+      const at = { tabId: TAB, frameId: 0, documentId: 'doc-top', url: TOP_URL };
+      const read = none.bridge.confirm(at, 'jacobs', TOP_URL);
+      await flush();
+      expect(await read).toBeNull();
+      const odd = fakeTab({ confirm: () => ({ ruleId: 'a rule', node: '<p>Thank you</p>' }) });
+      const oddRead = odd.bridge.confirm(at, 'jacobs', TOP_URL);
+      await flush();
+      odd.timers.advance(ENGINE_CONFIRM_MS);
+      expect(await oddRead).toBeNull();
+      const vendor = fakeTab();
+      expect(await vendor.bridge.confirm({ ...at, url: 'https://newassets.hcaptcha.com/captcha/v1/x' }, 'jacobs', TOP_URL))
+        .toBeNull();
+      expect(vendor.injected).toEqual([]);
+      const quiet = fakeTab();
+      const quietRead = quiet.bridge.confirm(at, 'jacobs', TOP_URL);
+      await flush();
+      quiet.timers.advance(ENGINE_CONFIRM_MS);
+      expect(await quietRead).toBeNull();
+    });
+
+  // 2026-12-10 (the audit's review, C-7): two reads of one document at once inject the engine there once.
+  it('injects a document once while an injection there is under way, the second read waiting for it', async () => {
+    const tab = fakeTab({ confirm: () => ({ ruleId: 'jacobs-application-complete' }) });
+    const at = { tabId: TAB, frameId: 0, documentId: 'doc-top', url: TOP_URL };
+    const reads = [tab.bridge.confirm(at, 'jacobs', TOP_URL), tab.bridge.confirm(at, 'jacobs', TOP_URL)];
+    await flush();
+    expect(await Promise.all(reads)).toEqual(['jacobs-application-complete', 'jacobs-application-complete']);
+    expect(tab.injected).toEqual([{ frameId: 0, documentId: 'doc-top', file: ENGINE_FILE }]);
   });
 
   it('forgets a closed tab: its ports and its injection records', async () => {

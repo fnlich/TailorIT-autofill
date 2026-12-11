@@ -6,9 +6,12 @@
  * [secure7.saashr.com] (fixtures/ukgready/jr7-saashr-*), with made-up company, employer and job numbers.
  */
 import { describe, expect, it } from 'vitest';
-import { platformOfUrl, isHrHost } from '../../shared/hosts';
+import { bridgePlatformOfUrl, isCompanySiteUrl, ORACLE_REFUSED_DOMAINS, platformOfUrl, isHrHost,
+  staticPlatformOfUrl } from '../../shared/hosts';
 import { postingAddressOf } from '../address';
 import { applicationKey } from '../application-key';
+import { bridgeInstallsAt } from '../bridge-address'; // 2026-12-10 (G-UKGR-ENTERTIME)
+import { chainFamilyOf, chainPageOf } from '../chain'; // 2026-12-10 (G-UKGR-ENTERTIME)
 import { applicationOf } from '../index';
 import { tailoritAddressOf } from '../tailorit-address';
 import { ukgReadyAdapter } from './index';
@@ -100,3 +103,86 @@ describe("the registry's reading of UKG Ready's pages", () => {
     expect(tailoritAddressOf(SESSION)).toBe(CAREERS);
   });
 });
+
+// ── 2026-12-10 (the audit's G-UKGR-ENTERTIME) ──
+// UKG Ready's other host family, secure<n>.entertimeonline.com: the same app's pages (TailorIT's UKG Ready board and
+// posting pattern read it; its tests carry a link on secure5), the company part a code such as AcmeCo21401. Made-up
+// code, employer and job numbers. Undo proof: drop entertimeonline from url.ts HOST (and shared/hosts.ts's entry) and
+// nothing here reads.
+const ETO = 'https://secure5.entertimeonline.com';
+const ETO_CAREERS = `${ETO}/ta/AcmeCo21401.careers`;
+const ETO_POSTING = `${ETO_CAREERS}?lang=en-US&ein_id=987654321&ShowJob=512345678&src=JobBoard`;
+const ETO_SESSION = `${ETO_CAREERS}?rnd=ABC&Ext=careers&sft=QWERTYUIOP&ActiveSessionId=11122233344#applicant/profile`;
+
+describe('2026-12-10 (G-UKGR-ENTERTIME): UKG Ready on entertimeonline.com', () => {
+  it('reads the posting per job and the session under the tenant, the company code as written', () => {
+    expect(parseUkgReadyUrl(at(ETO_POSTING))).toEqual({ platform: 'ukgready', board: 'AcmeCo21401', jobId: '512345678',
+      page: 'posting', applicationUrl: `${ETO_CAREERS}?ShowJob=512345678` });
+    expect(parseUkgReadyUrl(at(ETO_SESSION))).toEqual({ platform: 'ukgready', board: 'AcmeCo21401', jobId: '',
+      page: 'application', applicationUrl: ETO_CAREERS });
+    expect(canonicalApplicationUrl(at(ETO_SESSION))).toBe(ETO_CAREERS);
+    expect(canonicalApplicationUrl(at(ETO_POSTING))).toBeNull();
+    // The host in lower case, the code in its own; other hosts of the family; codes of the board's shape.
+    expect(parseUkgReadyUrl(at('https://SECURE5.EnterTimeOnline.com/ta/AcmeCo21401.careers?ShowJob=1'))?.applicationUrl)
+      .toBe(`${ETO_CAREERS}?ShowJob=1`);
+    for (const address of ['https://secure.entertimeonline.com/ta/vacationhr.careers?ShowJob=7',
+      'https://secure12.entertimeonline.com/ta/PayServ214003.careers?ShowJob=7',
+      `${ETO}/ta/Acme_Co-1.careers?ShowJob=7`, `${ETO}/ta/1234567.careers?ShowJob=7`]) {
+      expect(parseUkgReadyUrl(at(address))?.page, address).toBe('posting');
+    }
+    expect(JSON.stringify(parseUkgReadyUrl(at(ETO_SESSION)))).not.toMatch(/11122233344|QWERTYUIOP|ABC|sft|rnd/);
+  });
+
+  it.each([
+    // The employee system's pages, a code of another shape, the careers search, any other path.
+    `${ETO}/ta/AcmeCo21401.login`, `${ETO}/ta/AcmeCo21401.home`, `${ETO}/ta/AcmeCo21401.login?ShowJob=1`,
+    `${ETO}/ta/Acme.Co.careers?ShowJob=1`, `${ETO}/ta/${'A'.repeat(61)}.careers?ShowJob=1`, ETO_CAREERS,
+    `${ETO_CAREERS}/x?ShowJob=1`, `${ETO}/?ShowJob=1`, `${ETO_CAREERS}?ShowJob=abc`,
+    // Not its candidate host, or not plainly it; saashr.com's company part stays a number.
+    'http://secure5.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=1',
+    'https://secure5.entertimeonline.com:8443/ta/AcmeCo21401.careers?ShowJob=1',
+    'https://www.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=1',
+    'https://secure123.entertimeonline.com/ta/AcmeCo21401.careers?ShowJob=1',
+    'https://secure5.entertimeonline.com.example/ta/AcmeCo21401.careers?ShowJob=1',
+    'https://secure7.saashr.com/ta/AcmeCo21401.careers?ShowJob=1',
+  ])('reads nothing at %s', (address) => {
+    expect(parseUkgReadyUrl(at(address))).toBeNull();
+  });
+
+  it('is a UKG Ready page the static script reads, its employee pages HR hosts, the bridge on neither', () => {
+    for (const address of [ETO_POSTING, ETO_SESSION]) {
+      expect(platformOfUrl(address), address).toBe('ukgready');
+      expect(staticPlatformOfUrl(address), address).toBe('ukgready');
+      expect(isCompanySiteUrl(address), address).toBe(false);
+      expect(ukgReadyAdapter.matchesUrl(at(address)), address).toBe(true);
+      // An unbridged platform: neither page-world script acts there.
+      expect(bridgePlatformOfUrl(address), address).toBeNull();
+      expect(bridgeInstallsAt(address), address).toBe(false);
+    }
+    expect(ORACLE_REFUSED_DOMAINS).toContain('entertimeonline.com');
+    for (const address of [`${ETO}/ta/AcmeCo21401.login`, `${ETO}/ta/AcmeCo21401.home`]) {
+      expect(platformOfUrl(address), address).toBeNull();
+      expect(isHrHost(new URL(address).hostname), address).toBe(true);
+      expect(isCompanySiteUrl(address), address).toBe(false);
+      expect(applicationOf(at(address)), address).toBeNull();
+    }
+    expect(postingAddressOf(at(ETO_POSTING))).toEqual({ platform: 'ukgready', page: 'posting',
+      applicationUrl: `${ETO_CAREERS}?ShowJob=512345678` });
+    expect(applicationOf(at(ETO_POSTING))?.applicationKey)
+      .toBe(applicationKey('ukgready', `${ETO_CAREERS}?ShowJob=512345678`));
+  });
+
+  it('asks TailorIT by the posting with ShowJob alone, and keys the session by its posting through the chain', () => {
+    expect(tailoritAddressOf(ETO_POSTING)).toBe(`${ETO_CAREERS}?ShowJob=512345678`);
+    expect(tailoritAddressOf(ETO_SESSION)).toBe(ETO_CAREERS);
+    const family = 'ukgready:secure5.entertimeonline.com:AcmeCo21401';
+    expect(chainFamilyOf(at(ETO_POSTING))).toBe(family);
+    expect(chainFamilyOf(at(ETO_SESSION))).toBe(family);
+    expect(chainPageOf(at(ETO_SESSION))).toEqual({ platform: 'ukgready', role: 'top', family });
+    expect(chainPageOf(at(ETO_POSTING))).toBeNull();
+    // The employee pages, and another code's shape, are no chain page.
+    expect(chainPageOf(at(`${ETO}/ta/AcmeCo21401.login?ActiveSessionId=11122233344`))).toBeNull();
+    expect(chainPageOf(at(`${ETO}/ta/Acme.Co.careers?ActiveSessionId=11122233344`))).toBeNull();
+  });
+});
+// ── end G-UKGR-ENTERTIME ──

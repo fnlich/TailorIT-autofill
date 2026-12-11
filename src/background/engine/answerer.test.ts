@@ -66,7 +66,8 @@ function realPlanner(profile: Profile = goldenProfile(), settings: Settings = DE
     async request(message) {
       const specs = message.specs as unknown as FieldSpec[];
       requests.push(specs);
-      const out = planFrame(inputOf(specs, { profile, settings, planKeys: message.planKeys as unknown as FieldKey[] }));
+      const out = planFrame(inputOf(specs, { profile, settings, planKeys: message.planKeys as unknown as FieldKey[],
+        ...(message.noAi === true ? { noAi: true } : {}) }));
       return { ok: true, data: { writes: out.writes.map((write) => ({ key: write.key, value: write.value })),
         awaiting: [], results: out.results.map((row) => ({ key: row.key, label: row.label, category: row.category,
           reason: row.reason })) } };
@@ -300,6 +301,86 @@ describe("a box's own limits, from the engine's request", () => {
       { type: 'text', label: 'Why Acme?', inputType: 'textarea' }]);
     expect(answerOf(answer, 'Why us?')).toBe('I like the ledger work. And the team.');
     expect(answerOf(answer, 'Why Acme?')).toBe(twoLines);
+  });
+});
+
+// 2026-12-10 (the audit of 2026-12-10, R3-01): a text or number rule whose box is a text area (Workday's, ADP's and
+// Lever's questions) is planned as one only where its question is an open one; a profile or legal question keeps the
+// one-line box, and its profile answer.
+describe("a text area's question, read as the box it asks for", () => {
+  const EMPLOYER = 'Name of current employer';
+  const AUTHORIZED = 'Are you legally authorized to work in the United States?';
+  const YEARS = 'How many years of experience do you have?';
+  // Workday's questionnaire, as its generic extractor sends a text area (engine/src/sites/myworkday/rules.ts
+  // extractSectionRule).
+  const WORKDAY: EngineRule[] = [
+    { type: 'text', label: EMPLOYER, required: true, maxLength: 255, inputType: 'textarea' },
+    { type: 'text', label: AUTHORIZED, required: true, inputType: 'textarea' },
+    { type: 'number', label: YEARS, required: true, inputType: 'textarea' }];
+  const workdayRun = (): AnswerRun => ({ ...runOf(), platform: 'workday' });
+
+  it("writes the profile's current employer, work authorization and years, as one-line boxes keeping their maxlength",
+    async () => {
+      const { planner, requests } = realPlanner();
+      const answer = await answerRules(deps(planner), workdayRun(), WORKDAY);
+      expect(requests[0]!.map((spec) => [spec.label, spec.kind, spec.constraints.maxLength])).toEqual([
+        [EMPLOYER, 'text', 255], [AUTHORIZED, 'text', undefined], [YEARS, 'text', undefined]]);
+      expect(answer.fill_data_list).toEqual([{ name: EMPLOYER, value: 'Quillfeather Labs' },
+        { name: AUTHORIZED, value: 'Yes' }, { name: YEARS, value: '7' }]);
+    });
+
+  it('writes them in a profile-only run too', async () => {
+    const { planner } = realPlanner();
+    const answer = await answerRules(deps(planner), { ...workdayRun(), noAi: true }, WORKDAY);
+    expect(answer.fill_data_list).toEqual([{ name: EMPLOYER, value: 'Quillfeather Labs' },
+      { name: AUTHORIZED, value: 'Yes' }, { name: YEARS, value: '7' }]);
+  });
+
+  it("writes the profile's name in Lever's preferred-name text area (fixtures/lever/zoox-fostercity)", async () => {
+    const label = 'What is your preferred first name and last name? If your legal first and last name is your preferred '
+      + 'name, you do not need to respond.';
+    const { planner, requests } = realPlanner();
+    const answer = await answerRules(deps(planner), { ...runOf(), platform: 'lever' },
+      [{ type: 'text', label, inputType: 'textarea' }]);
+    expect(requests[0]!.map((spec) => spec.kind)).toEqual(['text']);
+    expect(answerOf(answer, label)).toBe('Alex');
+  });
+
+  it("keeps the lines of the profile's description in a work experience block's text area", async () => {
+    const golden = goldenProfile();
+    const description = 'Leads the ledger platform team.\nShipped the audit trail.';
+    const profile: Profile = { ...golden, experience: golden.experience.map((entry, at) => (at === 0
+      ? { ...entry, description } : entry)) };
+    const { planner, requests } = realPlanner(profile);
+    const answer = await answerRules(deps(planner), { ...workdayRun(), profile }, [{ type: 'employment',
+      label: 'Work Experience', options: [{ type: 'text', label: 'Role Description', inputType: 'textarea' }] }]);
+    expect(requests[0]!.find((spec) => spec.section.block === 0)?.kind).toBe('text');
+    expect((answer.profile_data.Employment as Array<Record<string, unknown>>)[0]!['Role Description'])
+      .toBe(description);
+  });
+
+  it("still asks an open question in a text area for an ordinary draft, and a one-line box's for a line", async () => {
+    const asked: DraftItem[] = [];
+    const kinds: Array<[string, string]> = [];
+    const planner: AnswererDeps['planner'] = {
+      async request(message) {
+        const specs = message.specs as unknown as FieldSpec[];
+        kinds.push(...specs.map((spec): [string, string] => [spec.label, spec.kind]));
+        const out = planFrame(inputOf(specs, { planKeys: message.planKeys as unknown as FieldKey[] }));
+        asked.push(...(out.ask?.drafts ?? []));
+        return { ok: true, data: { writes: [], awaiting: [] } };
+      },
+      async poll() {
+        return { ok: true, data: { writes: [], awaiting: [] } };
+      },
+    };
+    await answerRules(deps(planner), workdayRun(), [
+      { type: 'text', label: 'Why do you want to work here?', required: true, inputType: 'textarea' },
+      { type: 'text', label: 'What interests you about this role?', required: true }]);
+    expect(kinds).toEqual([['Why do you want to work here?', 'textarea'],
+      ['What interests you about this role?', 'text']]);
+    expect(asked.map((item) => [item.question, item.length])).toEqual([['Why do you want to work here?', 'ordinary'],
+      ['What interests you about this role?', 'line']]);
   });
 });
 

@@ -51,7 +51,7 @@ export function createJobscoreResumeFlowHandler(deps) {
         uploadFlow.url.searchParams.delete("ti_id");
         const jrIdParam = senderFlow.url.searchParams.get("ti_id");
         if (jrIdParam) uploadFlow.url.searchParams.set("ti_id", jrIdParam);
-        const childTabId = await deps.createTab(uploadFlow.url.href, senderTabId);
+        const childTabId = await deps.createTab(uploadFlow.url.href, senderTabId, sender.tab?.windowId);
         intent = {
           sourceTabId: senderTabId,
           childTabId,
@@ -81,10 +81,12 @@ export function createJobscoreResumeFlowHandler(deps) {
         ok: false,
         reason: "different_application"
       };
+      // 2026-12-10 (the audit's S4-02): the import's tab closes with its flow (the reference left it open, where its
+      // helper app went on with the application).
       if (request.action === "cancel") return role !== "source" ? {
         ok: false,
         reason: "invalid_role"
-      } : (await clearIntent(intent), {
+      } : (await clearIntent(intent), await deps.closeTab?.(intent.childTabId), {
         ok: true
       });
       if (request.action === "status") return {
@@ -157,14 +159,23 @@ export function createJobscoreResumeFlowHandler(deps) {
 const _default = async (req, res) => {
   jobscoreResumeFlowHandler ??= createJobscoreResumeFlowHandler({
     extensionId: chrome.runtime.id,
-    createTab: async (url, openerTabId) => {
+    // 2026-12-10 (the audit's S4-02; the owner's D2, no tab brought forward): in the background, in the window of the
+    // tab that opened it (the reference: in front, in the window last focused).
+    createTab: async (url, openerTabId, windowId) => {
+      const openerWindowId = typeof windowId === "number" ? windowId : (await chrome.tabs.get(openerTabId).catch(() => null))?.windowId;
       const tab = await chrome.tabs.create({
         url,
-        active: true,
-        openerTabId
+        active: false,
+        openerTabId,
+        ...(typeof openerWindowId === "number" ? {
+          windowId: openerWindowId
+        } : {})
       });
       if (typeof tab.id !== "number") throw Error("missing_tab");
       return tab.id;
+    },
+    closeTab: async tabId => {
+      if (Number.isInteger(tabId)) await chrome.tabs.remove(tabId).catch(() => undefined);
     },
     storage: {
       get: async key => (await chrome.storage.session.get(key))[key],

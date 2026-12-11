@@ -1,7 +1,11 @@
 // The reference's own background handlers that the engine's site fillers ask for and that need nothing but the browser
-// (a script run in the page's own world, a frame read, a tab opened): each is the reference's, unchanged, and answers
-// as it did. Everything that reached the reference's backend is answered instead by the extension's worker against
-// TailorIT (src/background/engine/handlers.ts), and nothing here talks to any server but the page's own.
+// (a script run in the page's own world, a frame read): each is the reference's, unchanged, and answers as it did, but
+// one: no tab is opened (2026-12-10, the audit's review, D-1: openDayforcePolicyTab refuses every open, and nothing in
+// the page bundle asks for JobScore's import tab). Everything that reached the reference's backend is answered instead
+// by the extension's worker against TailorIT (src/background/engine/handlers.ts), and nothing here talks to any server
+// but the page's own. One answers in the worker what the reference's backend answered (engine/README.md "Changes since
+// v4.0"): Meta Careers' current location (resolveCapturedMetaCareersLocation), whose city search the asking frame
+// makes again itself.
 //
 // Left out on purpose: the reference's final-submit helpers (iCIMS' submitIcimsPacketLeaf: the extension submits only
 // through its own gates), its in-page app (injectHelperAppBundle), and its telemetry, credits and attribution.
@@ -43,6 +47,7 @@ import readOracleStaticSelectOptions from "../background/handlers/readOracleStat
 import readRipplingGooglePlacesReadiness from "../background/handlers/readRipplingGooglePlacesReadiness";
 import recoverOracleEmptyInlineTimeline from "../background/handlers/recoverOracleEmptyInlineTimeline";
 import repairOracleConfirmedDiscipline from "../background/handlers/repairOracleConfirmedDiscipline";
+import resolveCapturedMetaCareersLocation from "../background/handlers/resolveCapturedMetaCareersLocation";
 import saveExternalJobId from "../background/handlers/saveExternalJobId";
 import searchIcimsProfileOptions from "../background/handlers/searchIcimsProfileOptions";
 import selectIcimsProfileOption from "../background/handlers/selectIcimsProfileOption";
@@ -56,7 +61,7 @@ import { isWayfairAvatureApplicationUrl } from "../core/avature-route";
 import { getIcimsAuthPageMode } from "../core/icims-auth";
 import { isPaycorJobUrl, PAYCOR_HOST } from "../core/paycor-route";
 import { CONSTRAINED_SITE_RULES, IFRAME_ONLY_DOMAINS, SUPPORT_DOMAINS, SUPPORT_PATTERNS } from "../core/supported-sites";
-import { isDomainMatch, isExcludedPage } from "../core/utils";
+import { checkSupportIframeSrc, isDomainMatch, isExcludedPage, shouldSkipAutofillIframeSrc } from "../core/utils";
 const IMPORTED = {
   atsEntryHandoff,
   clearSuccessFactorsDatePicker,
@@ -96,6 +101,7 @@ const IMPORTED = {
   readRipplingGooglePlacesReadiness,
   recoverOracleEmptyInlineTimeline,
   repairOracleConfirmedDiscipline,
+  resolveCapturedMetaCareersLocation,
   saveExternalJobId,
   searchIcimsProfileOptions,
   selectIcimsProfileOption,
@@ -186,6 +192,23 @@ export function engineSupportsAddress(href) {
       return (rule.pathRegex?.test(url.pathname) ?? false) || (rule.urlRegex?.test(`${url.pathname}${url.search}${url.hash}`) ?? false);
     };
     return SUPPORT_DOMAINS.some(domain => isDomainMatch(host, domain)) || SUPPORT_PATTERNS.some(pattern => pattern.includes(url.href)) || CONSTRAINED_SITE_RULES.some(rule => onSite(rule) && onRoute(rule));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 2026-12-10 (the audit's S6-03): whether the reference filled a frame at `href` inside another page by its address
+ * alone: its frame rule (core/utils.ts checkSupportIframeSrc, which matches the whole address as text, and not
+ * shouldSkipAutofillIframeSrc: BrassRing's résumé and cover-letter uploads), as its top frame read its iframes'
+ * addresses to offer Autofill (checkSupportStatus) and as the driver reads a frame's (entries/content.ts `support`).
+ * The worker reads it for the iframes a company's page names, each one the engine may enter too
+ * (src/background/engine/bridge.ts engineMayEnter: never a CAPTCHA vendor's, LinkedIn's or an employee HR system's).
+ */
+export function engineSupportsFrameAddress(href) {
+  if (typeof href !== 'string' || href === '') return false;
+  try {
+    return !!checkSupportIframeSrc(href) && !shouldSkipAutofillIframeSrc(href);
   } catch {
     return false;
   }

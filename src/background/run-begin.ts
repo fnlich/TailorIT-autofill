@@ -82,14 +82,24 @@ async function lookUp(server: ServerClient, url: string, chosen: string | null, 
   return null;
 }
 
-/** Handles run/begin for the frame that sent it. */
+/** 2026-12-10 (the audit's B-9): the key a run/begin is counted under in RUN_BEGIN_LIMIT: the tab's, or, for a run the
+ *  autofill engine begins for a fill its filler began itself on its next page (engine/service.ts selfStart: `adopted`),
+ *  the tab's budget for those alone, so a filler's own pages never leave the person's press rate_limited. Both start
+ *  with `<tab>/`, so a closed tab's go together (index.ts beginLimit.forget). */
+export function runBeginKey(tabId: number, adopted: boolean): string {
+  return adopted ? `${tabId}/self` : `${tabId}/`;
+}
+
+/** Handles run/begin for the frame that sent it. 2026-12-10 (the audit's B-9): `adopted`, a run the autofill engine
+ *  begins for a fill its filler began itself (runBeginKey). */
 export async function beginRun(deps: RunBeginDeps, message: RunBegin,
-  from: FrameRef & { url: string; addressFrom?: 'tab' | 'document' }): Promise<Answer<RunBeginAnswer>> {
+  from: FrameRef & { url: string; addressFrom?: 'tab' | 'document' },
+  options: { adopted?: boolean } = {}): Promise<Answer<RunBeginAnswer>> {
   if (deps.storageAccess() === 'refused') {
     log('run.refused', { storage: true });
     return refuse('unavailable');
   }
-  const retry = deps.limit.take(`${from.tabId}/`);
+  const retry = deps.limit.take(runBeginKey(from.tabId, options.adopted === true));
   if (retry !== null) return { ok: false, error: 'rate_limited', retryAfterSeconds: retry };
   if (!keyFitsFrame(message.applicationKey, from.url)) return refuse('bad_message');
   if (!(await deps.connected())) return refuse('not_connected');

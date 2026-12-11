@@ -161,6 +161,13 @@ const SITE_AUTOFILL_CLASSES = {
 };
 let autoFillInstance = null;
 class _default {
+  /** 2026-12-10 (the audit's review, B-6): whether the frame's site filler goes on by itself on a new page (its class
+   *  says so: the native questionnaires'), the only kind the driver's `wake` makes. */
+  static continuesOnNextPage() {
+    const targetName = getTargetName();
+    return !!targetName && (SITE_AUTOFILL_CLASSES[targetName] as { continuesOnNextPage?: boolean } | undefined)
+      ?.continuesOnNextPage === true;
+  }
   static create() {
     const targetName = getTargetName();
     if (targetName) {

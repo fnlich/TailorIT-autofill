@@ -134,8 +134,8 @@ import type { Match, MatchFlag, Resolution } from '../types/match';
 import type { UntrustedText, VisibleText } from '../types/text';
 import { CLASS_POLICIES, GUESS_ONLY_CATEGORIES, policyClassOf } from '../resolver/categories';
 import {
-  convertPay, isPayPeriod, PAY_YEARS_MAX, payAnswerText, payAskOf, payBasisOf, payBoundsOf, payFrameOf,
-  type AnyPayPeriod, type PayContext, type PayFit, type PayFrame, type PlacedPay, type PostedPay,
+  convertPay, isPayPeriod, PAY_YEARS_MAX, payAnswerText, payAskOf, payBasisOf, payBoundsOf, payBoxAsk, payFrameOf,
+  postedPeriodOf, type AnyPayPeriod, type PayContext, type PayFit, type PayFrame, type PlacedPay, type PostedPay,
 } from '../resolver/pay';
 import { yearsOfExperience } from '../resolver/values';
 import { parseRange } from '../matcher/range';
@@ -725,8 +725,16 @@ function plan(spec: FieldSpec, resolution: Resolution, shaped: Shaped, ctx: Fiel
         values.push({ ref, priority: order, order, match });
       }
       const options = prepare(shaped.set[0]!);
-      const multi = planMultiSelect({ options: options.list, selected: selectedIndices(spec, options), values,
+      const selected = selectedIndices(spec, options);
+      const multi = planMultiSelect({ options: options.list, selected, values,
         limits: selectionLimits(spec.constraints, parseSelectionHints(spec.label, spec.description)) });
+      // 2026-12-10 (the audit's review, A7; the owner's report, a Greenhouse gender list given "Man" and then "I don't
+      // wish to answer"): a list that shows a choice its options do not name (one that hides what is chosen) holds an
+      // answer the planner cannot read, so no exclusive option, a decline among them, goes in beside it.
+      const heldUnread = selected.size === 0 && spec.current.kind === 'selected'
+        && spec.current.labels.some((label) => label.trim() !== '');
+      const addsExclusive = (indices: readonly number[]) => indices.some((index) =>
+        options.list.find((option) => option.index === index)?.exclusive === true);
       if (multi.verdict === 'mark-all-aborted' || multi.verdict === 'exceeds-profile-set') {
         return blank('blocked', multi.reason);
       }
@@ -739,6 +747,7 @@ function plan(spec: FieldSpec, resolution: Resolution, shaped: Shaped, ctx: Fiel
       const eeoPart = resolution.policy === 'eeo' && multi.reason === 'partial-multi-select'
         && multi.extraneous.length === 0 && multi.conflicts.length === 0 && multi.skippedByMax.length === 0;
       if (eeoPart && multi.add.length === 0 && multi.keep.length === 0) {
+        if (heldUnread) return blank('flagged', 'preselected-left-untouched');
         const declined = declineInstead(spec, resolution, shaped.set[0]!, ctx, shaped.set);
         if (declined !== null) return { value: { kind: 'options', indices: [declined.index], cleanLabels: [declined.clean] },
           match: declined.match, origin: NOT_OFFERED,
@@ -751,6 +760,9 @@ function plan(spec: FieldSpec, resolution: Resolution, shaped: Shaped, ctx: Fiel
       }
       if (multi.add.length === 0) return blank(multi.reason === 'already-correct' || eeoPart ? 'skipped' : 'flagged',
         eeoPart ? 'already-correct' : multi.reason);
+      if (heldUnread && addsExclusive(multi.add.map((item) => item.index))) {
+        return blank('flagged', 'preselected-left-untouched');
+      }
       const added = multi.add.map((item) => values.find((candidate) => candidate.ref === item.ref)!.match);
       const weakest = added.reduce((low, match) => (STAGE_TRUST.indexOf(match.stage) < STAGE_TRUST.indexOf(low.stage)
         ? match : low));
@@ -1184,19 +1196,24 @@ function payBasesOf(classified: ReadonlyArray<{ spec: FieldSpec; classification:
 // ── 2026-12-09 (the owner's D1: "TailorIT's AI decides the expected-salary figure") ──
 
 /** The boxes an expected salary's text is typed into (a range question's two ends are written from the profile's own
- *  range: the AI gives one figure). */
+ *  range: the AI gives one figure). 2026-12-10 (audit, R2-04): a number box takes one figure (pay.ts payBoxAsk), which
+ *  the AI decides. */
 const PAY_TEXT_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kind']>(['text', 'textarea']);
 
 /** A posted pay as the pay context names it (the contract's AutofillPayRange); null with no amount, or in a period no
- *  figure converts from (every two weeks). */
+ *  figure converts from (every two weeks). 2026-12-10 (audit): nor a day's (R2-07: "a day's pay ... never convert[s]";
+ *  pay.ts postedRangeIn keeps no figure within it either, so TailorIT's AI is never told to keep within a range the
+ *  extension then overrides); one with no period in the one its size gives, as TailorIT reads it (R4-01,
+ *  pay.ts postedPeriodOf: never a year by default, so an hourly $25-$30 is not $25-$30 a year). */
 function postedRangeOf(posted: PostedPay | undefined): AutofillPayRange | null {
-  if (posted === undefined || posted.period === 'other') return null;
+  const period = posted === undefined ? null : postedPeriodOf(posted);
+  if (posted === undefined || period === null || period === 'other' || period === 'day') return null;
   const amount = (value: number | null) => (value !== null && Number.isFinite(value) && value > 0 ? value : null);
   const [min, max] = [amount(posted.min), amount(posted.max)];
   if (min === null && max === null) return null;
   const [lo, hi] = min !== null && max !== null && min > max ? [max, min] : [min, max];
   const currency = posted.currency !== null && /^[A-Z]{3}$/.test(posted.currency) ? posted.currency : null;
-  return { min: lo, max: hi, period: posted.period, currency };
+  return { min: lo, max: hi, period, currency };
 }
 
 /**
@@ -1208,11 +1225,15 @@ function postedRangeOf(posted: PostedPay | undefined): AutofillPayRange | null {
  * posted range (the lookup's) and required years; the setting; the field's period and currency. No level: TailorIT
  * reads the levels the person's job preferences look for. Null when there is nothing to place a figure by in the
  * field's currency (neither a target nor a posted range in it, never converted), or the field asks per a period no
- * figure converts into (every two weeks): the question is then asked as before, by its words alone.
+ * figure converts into (every two weeks): the question is then asked as before, by its words alone. 2026-12-10 (audit,
+ * R2-08: "a question in another currency is left to TailorIT's AI, asked by its words alone"): null too where the
+ * question names currencies none of D6's order is among ("Desired salary ($)" for a target in euros). 2026-12-10 (audit,
+ * the lead after R2-07: "a day's pay ... never convert[s]"): null too where the field asks a day's pay ("Desired day
+ * rate"), as for every two weeks, so TailorIT never converts the target into a day's at 260 working days.
  */
 function payContextOf(frame: PayFrame, target: Salary | undefined, posting: NonNullable<PlanInput['posting']>,
   person: { years: number | null; keepWithinPosted: boolean }): AutofillPayContext | null {
-  if (frame.period === 'other') return null;
+  if (frame.period === 'other' || frame.period === 'day' || (frame.currency === null && frame.named)) return null;
   const own: AutofillPayRange | null = target !== undefined && target.min > 0 && /^[A-Z]{3}$/.test(target.currency)
     ? { min: target.min, max: target.max !== undefined && target.max >= target.min ? target.max : null,
       period: target.period, currency: target.currency } : null;
@@ -1449,7 +1470,11 @@ export function planFrame(asked: PlanInput): PlanOutput {
     .map((field) => sectionKey(field.spec.section)));
   const chosen = classified.filter((field) => wanted === null || wanted.has(field.spec.key));
   const specs = chosen.map((field) => field.spec);
-  const posting = input.posting ?? {};
+  // 2026-12-10 (audit, R4-01): a posted pay with no period (TailorIT's lookup may hand one) in the one its size
+  // gives, as TailorIT reads it (pay.ts postedPeriodOf), for its basis, its range and the pay context alike.
+  const given = input.posting ?? {};
+  const posting = given.pay === undefined || given.pay.period !== null ? given
+    : { ...given, pay: { ...given.pay, period: postedPeriodOf(given.pay) } };
   const postingCountry = posting.location === undefined ? undefined : postingCountryOf(posting.location, input.vocab);
   // 2026-12-09 (D1, D6): what a pay answer reads: the job's posted pay, the person's "Keep within the job's posted
   // salary range", and each section's pay basis (payBasesOf), the amount written in it.
@@ -1610,8 +1635,10 @@ export function planFrame(asked: PlanInput): PlanOutput {
     const written = (planned: FieldPlan): FieldPlan | ReasonCode => (planned.write === undefined ? planned.row.reason
       : planned);
     if (verdict.kind === 'text') {
+      // 2026-12-10 (audit, R2-06): an answer asked with its pay context is in units, never read in the question's
+      // scale.
       const text = payAnswerText(spec, verdict.text, { ...payFit, basis: frame.period,
-        ...(frame.currency !== null ? { currency: frame.currency } : {}) });
+        ...(frame.currency !== null ? { currency: frame.currency } : {}), inUnits: placed });
       if (text === null) {
         return placed ? 'llm-invalid-output' : written(planAnswer(spec, resolution, standing.row, verdict, ctx));
       }
@@ -1642,8 +1669,10 @@ export function planFrame(asked: PlanInput): PlanOutput {
   const planPayByAi = (spec: FieldSpec, at: number, standing: FieldPlan, canWrite: boolean): FieldPlan | null => {
     // A person who declined to name an expected salary keeps that answer: no figure is placed for them.
     if (expected?.kind === 'decline' || standing.asked !== undefined || standing.row.status === 'blocked') return null;
-    if (target !== undefined && PAY_TEXT_KINDS.has(spec.kind) && payAskOf(spec).part !== 'single') return null;
-    const context = payContextFor(payFrameFor(spec));
+    const frame = payFrameFor(spec);
+    if (target !== undefined && PAY_TEXT_KINDS.has(spec.kind)
+      && payBoxAsk(payAskOf(spec), frame.period, spec.constraints.format).part !== 'single') return null;
+    const context = payContextFor(frame);
     if (context === null) return null;
     const item = answerItemOf(spec, decided[at]!, resolved[at]!.resolution, standing.row, canWrite, draftContext, true,
       context);

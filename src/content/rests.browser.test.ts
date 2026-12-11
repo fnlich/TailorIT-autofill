@@ -349,14 +349,18 @@ describe("FIX-1: the panels' Next is the person's press", () => {
             setTimeout(() => { if (wizard.step === from) go(from + 1); }, 2000);
           }`);
 
+  // 2026-12-10 (audit): the person's committed answer at rest presses Next by itself (D10), so it races the panel's
+  // press: whichever comes first presses, and the other is 'busy' (the run already went on). Under load the answer's
+  // own press always won, and the test, which asked for 'pressed', failed. Either way Next is pressed once.
   it('never presses Next again behind the side panel’s press', async () => {
     const worker = createFakeWorker(AUTO);
     const { fixture, runtime } = await load(worker, SLOW);
     await restsForBadge(worker, fixture, runtime);
     await personClick(fixture, byId(fixture, 'badge'));
     await userEvent.keyboard('B-1234{Tab}');
-    expect(await worker.platform.deliver({ v: 1, type: 'run/press', target: 'next', confirmed: false }))
-      .toMatchObject({ ok: true, data: { outcome: 'pressed' } });
+    const answer = await worker.platform.deliver({ v: 1, type: 'run/press', target: 'next', confirmed: false });
+    expect(answer).toMatchObject({ ok: true });
+    expect(['pressed', 'busy']).toContain((answer as { data: { outcome: string } }).data.outcome);
     await vi.waitFor(() => expect(wizard(fixture).step).toBe(2), { timeout: 10_000, interval: 50 });
     await deadline(600);
     expect(wizard(fixture).next.filter((click) => click.step === 1)).toEqual([{ step: 1, trusted: false }]);

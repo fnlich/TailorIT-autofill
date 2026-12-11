@@ -516,7 +516,11 @@ describe('the posting’s pay, years and country, and the pay gate (D1, D1b)', (
   it('reads the lookup’s structured pay first, its display text only without one, its years and its country', () => {
     expect(postingOf({ ...job, salary: '$120k - $150k/yr', pay: POSTED, requiredYears: 5, countryCode: 'US' }))
       .toEqual({ company: job.companyName, location: job.location, pay: POSTED, minYears: 5, countryCode: 'US' });
-    expect(postingOf({ ...job, salary: '$120k - $150k/yr', pay: null, requiredYears: null, countryCode: null }))
+    // 2026-12-10 (the audit's review, E-05): a pay TailorIT gives as none (a size of no certain period, a currency it
+    // has no rate for) stays none; only an older lookup, which sends no pay at all, is read from its display text.
+    expect(postingOf({ ...job, salary: 'ISK 25 - ISK 30', pay: null, requiredYears: null, countryCode: null }))
+      .toEqual({ company: job.companyName, location: job.location });
+    expect(postingOf({ ...job, salary: '$120k - $150k/yr' }))
       .toEqual({ company: job.companyName, location: job.location,
         pay: { min: 120_000, max: 150_000, currency: 'USD', period: 'year' } });
     expect(postingOf({ ...job, salary: null, pay: { min: null, max: null, period: null, currency: null } }))

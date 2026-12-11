@@ -177,3 +177,74 @@ describe('the Breezy adapter: each rule, and the page read without it', () => {
       .toBe(q(page.doc, 'div.confirmation-container .application-confirmed'));
   });
 });
+
+// ── 2026-12-10 (the audit's S1-03) ──
+/** The document read as served at `href` (a fixture's frame has no address of its own: about:srcdoc). */
+const servedAt = (doc: Document, href: string): Document => new Proxy(doc, { get(target, property) {
+  if (property === 'location') return { href };
+  if (property === 'baseURI') return href;
+  const value = Reflect.get(target, property, target) as unknown;
+  return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+} });
+
+const POSTING = 'https://concurrent-technologies-corporation.breezy.hr/p/4362758f2795-senior-software-engineer-specialist';
+const APPLY_PATH = '/p/4362758f2795-senior-software-engineer-specialist/apply';
+/** No capture of a Breezy posting exists (OWNER-QUESTIONS item 399): a posting drawn from the reference's own rules
+ *  (refer-source contents/sites/breezy/entry-preflow.js: a link to <posting>/apply; operations.js: its span "Apply To
+ *  Position"), its Apply above and below its text, as postings draw it, and a link to another posting's form. */
+const POSTING_HTML = `<!doctype html><html><head><title>Senior Software Engineer</title></head><body>
+<div class="banner"><a class="brand" href="/">Concurrent Technologies</a></div>
+<div class="position-header"><h1>Senior Software Engineer / Specialist</h1>
+<ul class="apply-buttons"><li><a id="top" class="button apply polygot" href="${APPLY_PATH}"><span>Apply To Position</span></a></li></ul>
+</div>
+<div class="description"><p>What you will do.</p>
+<p><a id="other" href="/p/0123456789ab-another-role/apply">Another role</a></p></div>
+<a id="bottom" class="button apply polygot" href="${APPLY_PATH}"><span>Apply To Position</span></a>
+</body></html>`;
+
+describe('the Breezy adapter: the posting\'s Apply (S1-03, built from the reference\'s rule)', () => {
+  it('offers the posting\'s Apply, a same-tab link to this posting\'s form; one address however often it shows', async () => {
+    const page = await loadFixture(document, POSTING_HTML, SNAPSHOT_VIEWPORT);
+    const at = servedAt(page.doc, POSTING);
+    const top = q(page.doc, '#top');
+    const bottom = q(page.doc, '#bottom');
+    // Drawn twice, one address (the reference's applyUrls.size === 1): the first a person sees.
+    expect(breezyAdapter.entryControl!(at)).toBe(top);
+    expect(breezyAdapter.neverPress!(page.doc.body)).not.toContain(top);
+    // A link that opens a new tab, downloads, is disabled or is hidden is none: the next one is the entry.
+    for (const [name, value] of [['target', '_blank'], ['download', ''], ['aria-disabled', 'true']] as const) {
+      top.setAttribute(name, value);
+      expect(breezyAdapter.entryControl!(at), name).toBe(bottom);
+      top.removeAttribute(name);
+    }
+    top.setAttribute('target', '_self');
+    expect(breezyAdapter.entryControl!(at)).toBe(top);
+    top.style.display = 'none';
+    expect(breezyAdapter.entryControl!(at)).toBe(bottom);
+    // Neither shown: another posting's form is never this posting's entry.
+    bottom.style.display = 'none';
+    expect(breezyAdapter.entryControl!(at)).toBeNull();
+    top.style.display = '';
+    bottom.style.display = '';
+    // Undone: no entry at all.
+    const { entryControl: _undone, ...code } = BREEZY_CONFIG.code ?? {};
+    expect(configuredAdapter({ ...BREEZY_CONFIG, code }).entryControl!(at)).toBeNull();
+  });
+
+  it('offers nothing off the posting: on its /apply form, on the job list, or on a page with only another posting\'s', async () => {
+    const page = await loadFixture(document, POSTING_HTML, SNAPSHOT_VIEWPORT);
+    expect(breezyAdapter.entryControl!(servedAt(page.doc, `${POSTING}/apply`))).toBeNull();
+    expect(breezyAdapter.entryControl!(servedAt(page.doc, 'https://concurrent-technologies-corporation.breezy.hr/')))
+      .toBeNull();
+    expect(breezyAdapter.entryControl!(servedAt(page.doc, 'https://concurrent-technologies-corporation.breezy.hr/p/'
+      + 'fedcba987654-a-third-role'))).toBeNull();
+    // A link to the same path on another tenant's host is no link to this posting's form.
+    for (const id of ['#top', '#bottom']) q(page.doc, id).setAttribute('href', `https://another.breezy.hr${APPLY_PATH}`);
+    expect(breezyAdapter.entryControl!(servedAt(page.doc, POSTING))).toBeNull();
+    removeFixtures(document);
+    // The owner's /apply snapshot: its breadcrumb's link to the posting is no entry.
+    const form = await open();
+    expect(breezyAdapter.entryControl!(servedAt(form.doc, `${POSTING}/apply`))).toBeNull();
+  });
+});
+// ── end 2026-12-10 (S1-03) ──

@@ -150,9 +150,13 @@ type LookupJob = NonNullable<AutofillLookupResponse['job']>;
  * (job.requiredYears) and its country (job.countryCode: D6's "the posting country's" currency).
  */
 export function postingOf(job: LookupJob): NonNullable<PlanInput['posting']> {
+  // 2026-12-10 (the audit's review, E-05): a pay TailorIT gives as none (null: a size of no certain period, a currency
+  // it has no rate for) stays none; only an older TailorIT's lookup, which sends no pay at all, is read from the
+  // salary's words.
   const structured = job.pay ?? null;
-  const pay = structured !== null && (structured.min !== null || structured.max !== null) ? structured
-    : parsePostedPay(job.salary);
+  const pay = job.pay === null ? null
+    : structured !== null && (structured.min !== null || structured.max !== null) ? structured
+      : parsePostedPay(job.salary);
   return { company: job.companyName, location: job.location, ...(pay === null ? {} : { pay }),
     ...(typeof job.requiredYears === 'number' ? { minYears: job.requiredYears } : {}),
     ...(typeof job.countryCode === 'string' && job.countryCode !== '' ? { countryCode: job.countryCode } : {}) };

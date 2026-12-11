@@ -29,7 +29,7 @@ export interface RawSender {
   origin?: string;
   /** `url`: the tab's address now, which Chrome gives with the ATS host permissions (a single-page application's
    *  pushState moves it, while `url` above stays the document's first). */
-  tab?: { id: number; url?: string; incognito?: boolean };
+  tab?: { id: number; url?: string; incognito?: boolean; windowId?: number };
   frameId?: number;
   documentId?: string;
   documentLifecycle?: string;
@@ -106,6 +106,9 @@ export interface HandFakes {
   grant: (origins: string[]) => void;
   /** Takes origins back and tells the worker (permissions.onRemoved), as Chrome's own settings would. */
   revoke: (origins: string[]) => void;
+  /** 2026-12-10 (the audit's B-12): tabs.onReplaced (WXT's fake leaves it unmocked): trigger(addedTabId,
+   *  removedTabId) calls listeners as Chrome does when it shows another tab (a prerendered page) in a tab's place. */
+  onTabReplaced: ReturnType<typeof fakeEvent<(addedTabId: number, removedTabId: number) => unknown>>;
 }
 
 /** A pair of linked port ends: the worker gets `raw` (Chrome's Port shape), the test gets the peer. */
@@ -210,6 +213,7 @@ export function installHandFakes(): HandFakes {
       for (const origin of origins) fakes.granted.delete(origin);
       permissionsRemoved.trigger({ origins });
     },
+    onTabReplaced: fakeEvent<(addedTabId: number, removedTabId: number) => unknown>(),
   };
   const permissionsAdded = fakeEvent<(permissions: { origins: string[] }) => unknown>();
   const permissionsRemoved = fakeEvent<(permissions: { origins: string[] }) => unknown>();
@@ -245,6 +249,8 @@ export function installHandFakes(): HandFakes {
     return fakes.frameAnswers(sent);
   };
   browser.commands = { onCommand: fakes.onCommand, getAll: async () => [] };
+  // 2026-12-10 (the audit's B-12): tabs.onReplaced, whose listener WXT's fake throws on.
+  (browser.tabs as Record<string, unknown>).onReplaced = fakes.onTabReplaced;
   // v3 Phase 8: the optional host permissions and chrome.scripting, which WXT's fake leaves unmocked.
   browser.permissions = {
     contains: async (query: { origins?: string[] }) => (query.origins ?? []).every(holds),

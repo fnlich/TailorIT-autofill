@@ -19,6 +19,7 @@
 import type { FieldFormat, FieldKind, Platform } from '../../core/enums';
 import { policyClassOf } from '../../core/resolver/categories';
 import { periodOfOption } from '../../core/resolver/pay';
+import { classifyField } from '../../core/resolver/resolve';
 import { assignOrdinals, baseKey, fieldKey, labelSlug, OPTION_SET_NONE, optionSetHash } from '../../core/text/keys';
 import type { FieldKey, FieldSpec } from '../../core/types/field';
 import type { FieldCategory, WriteValue } from '../../core/types/intent';
@@ -143,6 +144,9 @@ function isYesNoPair(options: readonly string[]): boolean {
   return (/^yes\b/.test(first!) && /^no\b/.test(second!)) || (/^no\b/.test(first!) && /^yes\b/.test(second!));
 }
 
+/** Rule types the planner takes as a text area whatever their box. */
+const TEXTAREA_TYPES: ReadonlySet<string> = new Set(['cover-letter', 'textarea']);
+
 /** The planner's kind for a rule's type (core/enums.ts FIELD_TYPE in the reference); null: not planned. */
 export function kindOf(rule: EngineRule): FieldKind | null {
   const type = text(rule.type).toLowerCase();
@@ -162,12 +166,31 @@ export function kindOf(rule: EngineRule): FieldKind | null {
     return options.length > 0 ? 'select' : 'typeahead-remote';
   }
   if (type === 'date' || type === 'sdf-date-picker') return 'date';
-  if (type === 'cover-letter' || type === 'textarea') return 'textarea';
+  if (TEXTAREA_TYPES.has(type)) return 'textarea';
   // 2026-12-09 (the owner's decision on AI answers, D3: "a one-line box at most 20 words"): a text rule whose box is a
   // text area, as the engine's request now says (engine/README.md "Changes since v4.0"), is planned as one, never as a
-  // one-line box.
+  // one-line box. 2026-12-10: only where its question is an open one (specsOf, asksOpenly).
   if (text(rule.inputType) === 'textarea' && options.length <= 1) return 'textarea';
   return options.length > 1 ? 'select' : 'text';
+}
+
+/**
+ * Whether a field read as a one-line box asks an open question: the rules give it a free-text category (freeText.*:
+ * "Why do you want to work here?", "Anything else?"), or none ("unknown" included: "Please describe your military
+ * experience", a sensitive topic the person answers either way). 2026-12-10 (the audit of 2026-12-10, R3-01): the
+ * engine's extractors send a text area as a text or number rule (Workday's questions, ADP's, Lever's), and the kind also
+ * decides what the question is read as: a text area is no name, company, phone or work authorization
+ * (core/resolver/categories.ts CATEGORY_KINDS), so "Name of current employer" planned as one became an AI draft (empty
+ * in a profile-only run), and "Are you legally authorized to work in the United States?" a kind-mismatch, the AI's
+ * guess or the person's, never the profile's answer. So such a rule is a text area (D3's draft lengths) only where its
+ * question is an open one; any other keeps the one-line box it was before, and its profile answer.
+ */
+function asksOpenly(spec: FieldSpec): boolean {
+  const classification = classifyField(spec);
+  if (classification.by === 'attention') return false;
+  const rules = classification.by === 'rules' || classification.by === 'tripwire' ? classification.rules : null;
+  const category = rules?.category ?? rules?.asks;
+  return category === undefined || category === 'unknown' || category.startsWith('freeText.');
 }
 
 /** The reference's instructions to its backend: format.ts reads those, the planner never does. */
@@ -340,7 +363,13 @@ function specsOf(rules: readonly EngineRule[], profile: Profile, platform: Platf
       current: { kind: 'empty' as const },
     };
     const parsed = FieldSpecSchema.safeParse(candidate);
-    if (parsed.success) planned.push({ spec: parsed.data as unknown as FieldSpec, rule: draft.rule, block: draft.block });
+    if (!parsed.success) return;
+    const spec = parsed.data as unknown as FieldSpec;
+    // 2026-12-10 (asksOpenly): a text or number rule whose box is a text area is read as a one-line box first; it is
+    // planned as a text area only where that reading leaves its question open. Its maxlength is kept either way.
+    const byBox = spec.kind === 'textarea' && !TEXTAREA_TYPES.has(text(draft.rule.type).toLowerCase());
+    const asText: FieldSpec | null = byBox ? { ...spec, kind: 'text' } : null;
+    planned.push({ spec: asText !== null && !asksOpenly(asText) ? asText : spec, rule: draft.rule, block: draft.block });
   });
   return planned;
 }
@@ -465,9 +494,10 @@ function basisChoiceOf(basis: Planned, write: unknown): { label: string; write: 
 }
 
 /** A one-line box's answer on one line (a text area keeps its lines): its line breaks, which the box would drop, are
- *  spaces. */
-function oneLine(value: unknown, kind: FieldKind): unknown {
-  return kind === 'text' && typeof value === 'string' && /[\r\n]/.test(value)
+ *  spaces. 2026-12-10 (asksOpenly): by the box itself, so a text area planned as a one-line box (Workday's "Role
+ *  Description" in a work experience block, the profile's description) keeps its lines. */
+function oneLine(value: unknown, kind: FieldKind, rule: EngineRule): unknown {
+  return kind === 'text' && text(rule.inputType) !== 'textarea' && typeof value === 'string' && /[\r\n]/.test(value)
     ? value.replace(/\s*[\r\n]+\s*/g, ' ').trim() : value;
 }
 
@@ -565,7 +595,7 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
     }
     const raw = yearFirst(valueOfWrite(write as WriteValue, entry.rule), isDateCategory(categories.get(entry.spec.key)));
     // 2026-12-09 (the owner's decision on AI answers, D3): a one-line box's answer on one line.
-    const value = oneLine(formatAnswer(entry.rule, raw, profile, deps.countryName), entry.spec.kind);
+    const value = oneLine(formatAnswer(entry.rule, raw, profile, deps.countryName), entry.spec.kind, entry.rule);
     if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) continue;
     if (entry.block === null) {
       fillDataList.push({ name: text(entry.rule.label), value });

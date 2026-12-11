@@ -289,6 +289,31 @@ export function withChosenKept(earlier: readonly WidgetOptionRead[] | null, fres
   return out;
 }
 
+/** The answers a multiselect's chips show chosen, as its adapter reads them (WidgetTarget.chosenChips): each on one line,
+ *  within the label cap, once; none for any other widget, or where the read fails. */
+export function declaredChips(widget: WidgetTarget): string[] {
+  if (widget.kind !== 'multiselect' || widget.chosenChips === undefined) return [];
+  let chips: readonly string[];
+  try {
+    chips = widget.chosenChips();
+  } catch {
+    return [];
+  }
+  const labels = chips.map((chip) => capCodePoints(chip.replace(/\s+/g, ' ').trim(), TEXT_CAP_LABEL))
+    .filter((chip) => chip !== '');
+  return [...new Set(labels)].slice(0, MAX_SELECTED_LABELS);
+}
+
+/** A multiselect's options with each answer its chips show chosen (declaredChips) that they lack, after them: its open
+ *  list leaves out what is chosen, so a chip chosen before the run read the list is still one of its options. */
+export function withChipsKept(options: readonly WidgetOptionRead[], widget: WidgetTarget): WidgetOptionRead[] {
+  const chips = declaredChips(widget);
+  if (chips.length === 0) return [...options];
+  const listed = new Set(options.map((option) => shownIdentity(option.label)));
+  const missing = chips.filter((chip) => !listed.has(shownIdentity(chip)));
+  return [...options, ...missing.map((label) => ({ label, disabled: false }))];
+}
+
 // ── A list's state, as awaitOptions reads a native list's ───────────────────────────────────────────────────────────
 
 /** Why a widget's list is not ready (awaitOptions' reasons, for a listbox). */
@@ -430,7 +455,7 @@ export function chosenLabels(widget: WidgetTarget, known: readonly string[], cac
       const listbox = widget.results !== undefined ? widgetListOf(widget) : listOf(widget.element, widget.input);
       const selected = listbox === null ? [] : shownOptions(listbox, cache, widget.optionLabel, widget.results)
         .filter((option) => option.selected).map((option) => named(option.label));
-      labels = [...new Set([...chipsOf(widget, knownAs, cache), ...selected])];
+      labels = [...new Set([...chipsOf(widget, knownAs, cache), ...declaredChips(widget).map(named), ...selected])];
       break;
     }
     default: {

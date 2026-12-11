@@ -24,8 +24,14 @@
  *   (payFrameOf: the AI's pay context names them), D1's bounds for a band the AI chose (payBoundsOf), a figure decided
  *   for the field (PayContext.placed), and the lead's L1, the posted minimum where the profile names no pay and no AI
  *   answers (PayContext.postedMinimum).
+ * - 2026-12-10 (audit, R2-01 to R2-09, R4-01): a question is read by what it asks, not by what it quotes of the posting
+ *   (payAskOf: its part, period and scale; currenciesNamed: a currency written out beats a sign's guesses); a number
+ *   box takes one plain figure (payBoxAsk); a target with no maximum is open above (payBoundsOf); a day's posted pay is
+ *   never used (postedRangeIn); a posted pay with no period takes the one its size gives, as TailorIT reads it
+ *   (postedPeriodOf, periodBySize).
  * Nothing here reads the clock, the page or the profile beyond what it is given.
  */
+import type { FieldFormat } from '../enums';
 import { cutInjected } from '../guard/injected';
 import { normalize } from '../text/normalize';
 import type { FieldSpec, Option } from '../types/field';
@@ -116,7 +122,8 @@ export function parsePayAmount(text: string): number | null {
 }
 
 /** A job's posted pay (TailorIT's lookup): either end may be missing ("$120k+", "Up to $150k"); an unknown period is
- *  yearly, as TailorIT reads one (packages/shared jobs/salary.ts annualize). */
+ *  yearly, as TailorIT reads one (packages/shared jobs/salary.ts annualize). 2026-12-10 (audit, R4-01): an unknown
+ *  period is the one its size gives (postedPeriodOf), as TailorIT now reads the lookup's job.pay. */
 export interface PostedPay {
   min: number | null;
   max: number | null;
@@ -166,6 +173,55 @@ export function parsePostedPay(text: string | null | undefined): PostedPay | nul
   return { min: first.value, max: first.value, currency, period };
 }
 
+/** 2026-12-10 (audit, R4-01): US dollars per unit of each currency, and the currencies whose pay is low in dollar
+ *  terms, as TailorIT holds them (packages/shared jobs/salary.ts FX_USD_PER_UNIT, LOWER_PAY_CURRENCIES): only to tell
+ *  a period by a pay's size, never to convert an amount (a currency never converts, D1). */
+const USD_PER_UNIT: Readonly<Record<string, number>> = { USD: 1, EUR: 1.08, GBP: 1.27, CAD: 0.73, AUD: 0.66, NZD: 0.6,
+  CHF: 1.12, JPY: 0.0067, CNY: 0.14, HKD: 0.128, SGD: 0.74, TWD: 0.031, KRW: 0.00074, INR: 0.012, PKR: 0.0036,
+  BDT: 0.0085, PHP: 0.018, IDR: 0.000063, MYR: 0.22, THB: 0.028, VND: 0.00004, SEK: 0.095, NOK: 0.093, DKK: 0.145,
+  PLN: 0.25, CZK: 0.043, HUF: 0.0028, RON: 0.22, UAH: 0.024, TRY: 0.03, ILS: 0.27, AED: 0.27, SAR: 0.27, EGP: 0.02,
+  ZAR: 0.055, NGN: 0.00065, KES: 0.0077, BRL: 0.18, MXN: 0.055, ARS: 0.0011, CLP: 0.0011, COP: 0.00025 };
+const LOWER_PAY_CURRENCIES: ReadonlySet<string> = new Set(['INR', 'PKR', 'BDT', 'PHP', 'IDR', 'VND', 'EGP', 'NGN',
+  'KES', 'UAH', 'ARS', 'CLP', 'COP', 'BRL', 'MXN', 'TRY']);
+
+/**
+ * 2026-12-10 (audit, R4-01): the period a pay's size gives, exactly as TailorIT tells it (packages/shared
+ * jobs/salary.ts periodBySize): in US dollars, under $300 an hour, under $1,000 a day, under $20k a month, else a
+ * year; for the lower-pay currencies under $15 an hour, under $5k a month, else a year. No currency, or one the table
+ * does not hold, is read as US dollars.
+ */
+export function periodBySize(value: number, currency: string | null): PayPeriod | 'day' {
+  const code = (currency ?? 'USD').toUpperCase();
+  const usd = value * (Object.hasOwn(USD_PER_UNIT, code) ? USD_PER_UNIT[code]! : 1);
+  if (LOWER_PAY_CURRENCIES.has(code)) return usd < 15 ? 'hour' : usd < 5000 ? 'month' : 'year';
+  if (usd < 300) return 'hour';
+  if (usd < 1000) return 'day';
+  if (usd < 20000) return 'month';
+  return 'year';
+}
+
+/**
+ * 2026-12-10 (the audit's review, E-01, as TailorIT's packages/shared jobs/salary.ts plainPeriodBySize): the period a
+ * pay's size makes certain, an hour's or a year's (periodBySize); null for a size between, a day's or a month's by
+ * periodBySize, which fits two readings (INR 3-4 lakh is a junior's year and a senior's month), and for a currency the
+ * table holds no rate for (E-05: TailorIT gives no pay for one; an unknown currency is never sized as US dollars).
+ */
+export function plainPeriodBySize(value: number, currency: string | null): 'hour' | 'year' | null {
+  if (currency !== null && !Object.hasOwn(USD_PER_UNIT, currency.toUpperCase())) return null;
+  const period = periodBySize(value, currency);
+  return period === 'hour' || period === 'year' ? period : null;
+}
+
+/** 2026-12-10 (audit, R4-01: TailorIT's lookup may hand a posted pay with no period, which was read as a year, so an
+ *  hourly $25-$30 became $25-$30 a year): a posted pay's period, else the one its size makes certain
+ *  (plainPeriodBySize, on its maximum, else its minimum, as TailorIT reads it: the audit's review, E-01); null with
+ *  no amount, or a size that makes none certain. */
+export function postedPeriodOf(posted: Pick<PostedPay, 'min' | 'max' | 'currency' | 'period'>): AnyPayPeriod | null {
+  if (posted.period !== null) return posted.period;
+  const amount = posted.max ?? posted.min;
+  return amount === null ? null : plainPeriodBySize(amount, posted.currency);
+}
+
 // ── The expectation (D1) ─────────────────────────────────────────────────────────────────────────────────────────
 
 /** What a pay answer reads besides the profile (plan/frame.ts gives it each field): the job's posted pay, the person's
@@ -204,11 +260,18 @@ export interface PayRange {
 }
 
 /** The posted range in `period`, for an answer in `currency`: null when none is posted, its currency is another (never
- *  converted), or its period does not convert. A posted range with no currency named is taken as the answer's. */
+ *  converted), or its period does not convert. A posted range with no currency named is taken as the answer's.
+ *  2026-12-10 (audit): one with no period is in the one its size gives (postedPeriodOf, R4-01); a day's is never used,
+ *  not even for a day's answer (R2-07: "a day's pay ... never convert[s]", so it is not sent to TailorIT's AI either:
+ *  plan/frame.ts postedRangeOf), so the person's "Keep within the job's posted salary range" never holds a figure to a
+ *  range TailorIT was not told of. */
 export function postedRangeIn(posted: PostedPay | undefined, period: AnyPayPeriod, currency: string): PayRange | null {
   if (posted === undefined || (posted.min === null && posted.max === null)) return null;
   if (posted.currency !== null && posted.currency !== currency) return null;
-  const from = posted.period ?? 'year';
+  // 2026-12-10 (the audit's review, E-01): a posted pay of no period its size makes certain is no range, never a
+  // year's by default.
+  const from = postedPeriodOf(posted);
+  if (from === null || from === 'day') return null;
   const lo = posted.min === null ? null : convertPay(posted.min, from, period);
   const hi = posted.max === null ? null : convertPay(posted.max, from, period);
   if ((posted.min !== null && lo === null) || (posted.max !== null && hi === null)) return null;
@@ -217,15 +280,18 @@ export function postedRangeIn(posted: PostedPay | undefined, period: AnyPayPerio
 
 /** The bounds D1 clamps a figure into: the posted range (in the answer's period and currency) while the person keeps
  *  within it and one is known, else the profile's target range (in that period, in its own currency only); null when
- *  neither is known. 2026-12-09 (wave 2): exported, for the check of the AI's band (plan/frame.ts). */
+ *  neither is known. 2026-12-09 (wave 2): exported, for the check of the AI's band (plan/frame.ts). 2026-12-10 (audit,
+ *  R2-05): a target with no maximum ("Empty: no maximum", TailorIT's profile) is open above, as TailorIT's AI is told
+ *  ("at least N": plan/frame.ts payContextOf), so the AI's figure above its minimum stands. */
 export function payBoundsOf(period: AnyPayPeriod, currency: string, fit: PayFit): PayRange | null {
   const posted = fit.keepWithinPosted === true ? postedRangeIn(fit.posted, period, currency) : null;
   if (posted !== null) return posted;
   const target = fit.target;
   if (target === undefined || target.currency !== currency) return null;
   const lo = convertPay(target.min, target.period, period);
-  const hi = convertPay(target.max ?? target.min, target.period, period);
-  return lo === null || hi === null ? null : { lo, hi };
+  const open = target.max === undefined || target.max < target.min;
+  const hi = open ? null : convertPay(target.max!, target.period, period);
+  return lo === null || (!open && hi === null) ? null : { lo, hi };
 }
 
 /** What D1's clamp reads: the profile's target range, the posted pay and the person's setting. */
@@ -278,18 +344,145 @@ export function expectedPay(target: Salary, period: AnyPayPeriod,
 
 // ── What a pay question asks ─────────────────────────────────────────────────────────────────────────────────────
 
-/** The period a pay question names, if any (an hour first, as before; a week or a day only by their own words). */
-export function payPeriodNamed(text: string): AnyPayPeriod | null {
-  // Every two weeks or twice a month first, which "weekly" and "monthly" would otherwise read ("bi-weekly").
-  if (OTHER_PERIOD.test(text)) return 'other';
-  if (/\b(?:hour|hourly|per\s+hour|an\s+hour|hr)\b/i.test(text)) return 'hour';
-  if (/\b(?:daily|per\s+day|day\s+rate)\b/i.test(text)) return 'day';
-  if (/\b(?:weekly|per\s+week|wk)\b/i.test(text)) return 'week';
-  if (/\b(?:month|monthly|per\s+month|a\s+month)\b/i.test(text)) return 'month';
+/** The words each period is named with in a pay question (a week or a day only by their own words). Every two weeks or
+ *  twice a month first, which "weekly" and "monthly" would otherwise read ("bi-weekly"). 2026-12-10 (audit, R2-09):
+ *  "hr" only as a unit ("/hr", "per hr", "$50 hr"), never HR the department ("HR Manager", "Our HR team"). */
+const PERIOD_NAMES: ReadonlyArray<readonly [AnyPayPeriod, RegExp]> = [
+  ['other', new RegExp(OTHER_PERIOD.source, 'gi')],
+  ['hour', /\b(?:hour|hourly|per\s+hour|an\s+hour)\b|\/\s?hrs?\b|\bper\s+hrs?\b|\d\s?hrs?\b/gi],
+  ['day', /\b(?:daily|per\s+day|day\s+rate)\b/gi],
+  ['week', /\b(?:weekly|per\s+week|wk)\b/gi],
+  ['month', /\b(?:month|monthly|per\s+month|a\s+month)\b/gi],
   // "LPA": lakhs per annum.
-  if (/\b(?:annual|annually|annum|yearly|year|per\s+year|a\s+year|lpa)\b/i.test(text)) return 'year';
-  return null;
+  ['year', /\b(?:annual|annually|annum|yearly|year|per\s+year|a\s+year|lpa)\b/gi],
+];
+/** 2026-12-10 (audit, R2-03): a period the question rules out ("an annual amount, not hourly"). */
+const PERIOD_RULED_OUT = /\b(?:not|never|rather\s+than|instead\s+of)\s+(?:an?\s+|the\s+|in\s+)?(?:hourly|hour|annual(?:ly)?|yearly|year|monthly|month|weekly|week|daily|day)\b/gi;
+/** 2026-12-10 (audit, R2-03): a salary offered beside another period, a choice the person makes ("Desired Salary or
+ *  Hourly Rate", "salary/hourly rate"): the salary is a year's there. */
+const SALARY_OR_RATE = /\b(?:salary|salaried)\b(?:\s+\w+)?\s*(?:\bor\b|\/|\band\/or\b)\s*(?:\w+\s+)?(?:hourly|hour|daily|weekly|monthly)\b|\b(?:hourly|hour|daily|weekly|monthly)\b(?:\s+\w+)?\s*(?:\bor\b|\/|\band\/or\b)\s*(?:\w+\s+)?(?:salary|salaried)\b/i;
+
+/** 2026-12-10 (the audit's review, A2): a period's word before the pay it names ("hourly rate", "annual base salary",
+ *  "day rate") or in a choice ("hourly or annual"), never "HR"; and the unit after a pay ("rate per hour", "pay/hr"). */
+const PERIOD_ADJECTIVE = String.raw`(?:bi-?weekly|semi-?monthly|fortnightly|hourly|hour|daily|day|weekly|week|monthly|month|annual(?:ly|ized)?|annum|yearly|year)`;
+const PERIOD_UNIT = String.raw`(?:hour|hrs?|day|week|wk|month|year|annum)`;
+const PAY_NOUN = String.raw`(?:salary|salaries|pay|rate|wages?|compensation|comp|income|earnings|ctc|base|remuneration|stipend|amount|figure|expectations?)`;
+/** 2026-12-10 (the audit's review, A2): a period joined to the pay asked, which names the figure's period whatever
+ *  else the question says ("What is your expected hourly rate for this 6-month contract?"). */
+const PERIOD_WITH_PAY = new RegExp(String.raw`\b(${PERIOD_ADJECTIVE})\s+(?:[\w-]+\s+){0,2}?${PAY_NOUN}\b`
+  + String.raw`|\b${PAY_NOUN}\s+(?:[\w-]+\s+){0,2}?(?:per|each)\s+(${PERIOD_UNIT})\b`
+  + String.raw`|\b${PAY_NOUN}\s+an?\s+(${PERIOD_UNIT})\b|\b${PAY_NOUN}\s*\/\s*(${PERIOD_UNIT})\b`, 'gi');
+/** 2026-12-10 (the audit's review, A2): two periods offered as alternatives ("hourly or annual", "annual/hourly", "per
+ *  hour or per year"): the person's choice. */
+const PERIOD_CHOICE = new RegExp(String.raw`\b(?:per\s+|an?\s+)?${PERIOD_ADJECTIVE}\s*,?\s*(?:or|\/|and\/or)\s*`
+  + String.raw`(?:per\s+|an?\s+)?${PERIOD_ADJECTIVE}\b`, 'i');
+/** 2026-12-10 (the audit's review, A2): a period's word that names no period of the figure: a length of time ("a
+ *  6-month contract", "the first year", "for 40hrs", "20 hours per week") or how often pay is paid ("paid
+ *  bi-weekly"); never an amount's unit ("$50 hr"). */
+const NOT_THE_FIGURES_PERIOD = new RegExp([
+  String.raw`(?<![$\u{00A3}\u{20AC}\u{20B9}\u{00A5}]\s?)(?<![\d.,])\b\d+(?:\.\d+)?(?:\s*(?:-|\u2013|to)\s*\d+(?:\.\d+)?)?`
+    + String.raw`[\s-]*(?:hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)\b`,
+  String.raw`\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|an?)[\s-]+(?:hour|day|week|month|year)s?`
+    + String.raw`[\s-]+(?:long|contract|term|assignment|engagement|project|period|position|role|program|internship)\b`,
+  String.raw`\b(?:first|second|third|1st|2nd|3rd|next|initial|following)\s+(?:\d+\s+)?(?:hour|day|week|month|year)s?\b`,
+  String.raw`\b(?:hours?|hrs?|days?|shifts?)\s*(?:\/|per\b|an?\b|each\b|every\b)\s*(?:day|week|wk|month|year)\b`,
+  String.raw`\bpaid\s+(?:out\s+)?(?:every\s+(?:two|other|2)\s+weeks|twice\s+(?:a|per)\s+month|${PERIOD_ADJECTIVE})\b`,
+].join('|'), 'giu');
+
+/** 2026-12-10 (the audit's review, A2): the period a period's word names. */
+function periodOfWord(word: string): AnyPayPeriod {
+  const lower = word.toLowerCase();
+  if (OTHER_PERIOD.test(lower)) return 'other';
+  if (/^(?:hourly|hour|hrs?)$/.test(lower)) return 'hour';
+  if (/^(?:daily|day)$/.test(lower)) return 'day';
+  if (/^(?:weekly|week|wk)$/.test(lower)) return 'week';
+  if (/^(?:monthly|month)$/.test(lower)) return 'month';
+  return 'year';
 }
+
+/** The period a pay question names, if any. 2026-12-10 (audit, R2-03): none where it names more than one ("hourly or
+ *  annual", "Desired Salary or Hourly Rate"): the person's choice, never one of them taken (the profile's period is
+ *  written, else its section's pay basis: D6); a period it rules out ("not hourly") is not named. 2026-12-10 (the
+ *  audit's review, A2: "What is your expected hourly rate for this 6-month contract?" named two, so none, and the
+ *  yearly figure went into an hourly box): a period joined to the pay asked names it (PERIOD_WITH_PAY), and a length
+ *  of time or how often pay is paid names none (NOT_THE_FIGURES_PERIOD); two only when offered as a choice. */
+export function payPeriodNamed(text: string): AnyPayPeriod | null {
+  if (SALARY_OR_RATE.test(text)) return null;
+  const rest = text.replace(PERIOD_RULED_OUT, ' ').replace(NOT_THE_FIGURES_PERIOD, ' ');
+  if (PERIOD_CHOICE.test(rest)) return null;
+  const joined = new Set<AnyPayPeriod>();
+  for (const found of rest.matchAll(PERIOD_WITH_PAY)) {
+    const word = found.slice(1).find((group) => group !== undefined);
+    if (word !== undefined) joined.add(periodOfWord(word));
+  }
+  if (joined.size > 0) return joined.size === 1 ? [...joined][0]! : null;
+  const named = new Set<AnyPayPeriod>();
+  let left = rest;
+  for (const [period, words] of PERIOD_NAMES) {
+    left = left.replace(words, () => {
+      named.add(period);
+      return ' ';
+    });
+  }
+  return named.size === 1 ? [...named][0]! : null;
+}
+
+/** 2026-12-10 (audit, R2-01, R2-03, R2-06): a question's clauses: its sentences, lines and the parts a semicolon
+ *  divides ("e.g. 120k" stays whole: a full stop divides only before a capital), then its parentheticals, each with its
+ *  brackets ("(k)", "(min - max)"). */
+const BRACKETED = /\([^()]*\)|\[[^[\]]*\]/g;
+function clausesOf(text: string): string[] {
+  const main = text.replace(BRACKETED, ' ; ').split(/[\n;]|(?<=[?!])\s+|(?<=\.)\s+(?=[A-Z])/);
+  return [...main, ...(text.match(BRACKETED) ?? [])].map((clause) => clause.trim()).filter((clause) => clause !== '');
+}
+/** 2026-12-10 (audit, R2-01, R2-06): a clause that states the posting's pay rather than asks the person's: one that
+ *  writes an amount ("The base salary range for this role is $150,000 - $180,000.", "(Base pay range: $200k-$250k)",
+ *  "(approx. 104k annually)"), or names the posting's range ("Our range is competitive"), and neither gives an example
+ *  ("e.g. 120k") nor addresses the person ("What is your expected salary range for this role?"). */
+const POSTED_RANGE_NAMED = /\b(?:range|band)\s+(?:for|of)\s+(?:this|the)\s+(?:role|position|job|opening|posting|requisition)\s+(?:is|are|will|starts?|ranges?)\b|\b(?:range|band)\s+(?:is|are)\b/i;
+const EXAMPLE_GIVEN = /\b(?:e\.?\s?g|i\.?\s?e|ex|example|such\s+as|for\s+instance)\b/i;
+const ADDRESSES_PERSON = /\b(?:you|your|yours)\b/i;
+/** 2026-12-10 (the audit's review, A1: "Expected hourly rate on W2" read as a quote, so its hour was lost and a yearly
+ *  figure went into an hourly box): an amount of money a clause writes, as a posting's pay is quoted: one with a
+ *  currency's sign or code, a "k" or an "M" ("104k", never "401k"), thousands written with commas ("150,000"), a bare
+ *  figure of 10,000 or more ("150000"), or one per a period ("25 per hour", "5000 a month"); never a number inside a
+ *  word or of a length of time ("W2", "C2C", "1099", "a 6 month contract", "40hrs", "2026"). */
+const RATE_AFTER = /^\s*(?:\/|per\b|an?\b|each\b)\s*(?:hours?|hrs?|day|week|wk|month|mo|year|yr|annum)\b/i;
+function writesMoney(clause: string): boolean {
+  return amountsOf(clause).some((token) => {
+    const written = clause.slice(token.index, token.end).trim();
+    if (/^(?:401|403)\s?k$/i.test(written)) return false;
+    const before = clause.slice(0, token.index);
+    const after = clause.slice(token.end);
+    if (/[\p{L}\d]$/u.test(before) || /^[\p{L}\d]/u.test(after)) return false;
+    return token.currency !== null || /[kKmM]$/.test(written) || /\d,\d{3}/.test(written) || token.value >= 10_000
+      || RATE_AFTER.test(after);
+  });
+}
+const quotesPosting = (clause: string) => !EXAMPLE_GIVEN.test(clause) && !ADDRESSES_PERSON.test(clause)
+  && (writesMoney(clause) || POSTED_RANGE_NAMED.test(clause));
+/** 2026-12-10 (audit, R2-03, R2-06): a help text's clause that asks for the figure or names its unit ("Enter an hourly
+ *  rate", "Please provide your desired annual salary", "Annual base salary in USD", the engine's "Pay period:
+ *  Monthly", "(annual)"), not one that mentions pay in passing ("This is a part-time position, 20 hours per week.",
+ *  "Bonus is paid monthly.", "Our HR team will review your answer."). */
+const ASKS_FIGURE = /\b(?:enter|provide|give|state|specify|indicate|include|write|type|share|input|submit|list|tell\s+us|let\s+us\s+know)\b|\byour\s+(?:\w+\s+){0,3}?(?:salary|pay|rate|compensation|expectations?|amount|figure|wages?|ctc)\b|\b(?:basis|period|frequency|time\s*frame)\s*:|^(?:the\s+|your\s+)?(?:hourly|annual|annualized|yearly|monthly|weekly|daily)\s+(?:\w+\s+)?(?:salary|pay|rate|compensation|amount|wages?|figure|ctc)\b|^\(\s*(?:per\s+)?(?:hour|hourly|annual|annually|yearly|year|annum|monthly|month|weekly|week|daily|day)\s*\)$/i;
+
+/** 2026-12-10 (the audit's review, A3: help text "Per hour", "In thousands (e.g. 120)" or "(in $K)" was ignored, so a
+ *  yearly figure in units went into an hourly or a thousands box): a help clause that asks for the answer in a unit
+ *  ("Please answer in USD per hour"), or names only the figure's unit or scale ("Per hour", "Hourly", "USD, in
+ *  thousands", "Amount in thousands (USD).", "Figures in $000s"); never a length of time ("20 hours per week"). */
+const ANSWER_IN = /\b(?:answer|respond|reply)\s+(?:\w+\s+){0,2}?(?:in|as|per|with)\b/i;
+const UNIT_FILLER = /\b(?:in|per|an?|the|amounts?|figures?|numbers?|values?|only|please|e\.?\s?g|ex|example|gross|base|pre-?tax)\b|[$\u{00A3}\u{20AC}\u{20B9}\u{00A5}]|\b\d+(?:[.,]\d+)?\b|[()[\]{}.,:;!?'"/\u2013-]/giu;
+const UNIT_WORDS = /^(?:\s|hourly|hour|hr|daily|day|weekly|week|monthly|month|annual|annually|annum|yearly|year|thousands?|k|000'?s|lakhs?|lacs?|crores?|millions?|lpa)+$/i;
+function namesUnitOnly(clause: string): boolean {
+  const rest = clause.replace(/\b[A-Z]{3}\b/g, ' ').replace(UNIT_FILLER, ' ');
+  return /\S/.test(rest) && UNIT_WORDS.test(rest);
+}
+/** 2026-12-10 (audit, R2-03, R2-06): what a question's help text asks of the figure: its clauses that ask for it or
+ *  name its unit, without those that quote the posting's pay. */
+const helpAsked = (description: string) => clausesOf(description)
+  .filter((clause) => (ASKS_FIGURE.test(clause) || ANSWER_IN.test(clause) || namesUnitOnly(clause))
+    && !quotesPosting(clause)).join(' ; ');
 
 /** The currencies a dollar sign or the word "dollars" may mean. */
 const DOLLAR_CURRENCIES = ['USD', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'TWD', 'MXN', 'ARS', 'CLP', 'COP', 'UYU', 'JMD',
@@ -334,15 +527,23 @@ const CURRENCY_MARKERS: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
   [/\b(?:USD|EUR|GBP|CAD|AUD|NZD|CHF|JPY|CNY|HKD|SGD|INR|SEK|NOK|DKK|ISK|PLN|CZK|HUF|RON|BGN|ILS|AED|SAR|QAR|KWD|BRL|MXN|ARS|CLP|COP|PEN|ZAR|NGN|KES|EGP|KRW|TWD|THB|MYR|IDR|PHP|VND|TRY|RUB|UAH|PKR|BDT|LKR|NPR)\b/g, []],
 ];
 
-/** The currencies a pay question names, as ISO codes; empty when it names none. */
+/** The currencies a pay question names, as ISO codes; empty when it names none. 2026-12-10 (audit, R2-08): a currency
+ *  written out ("USD", "US$", "Canadian dollars") beats the ones a sign or a word may mean that it is among ("$",
+ *  "dollars", "rupees"): "Desired salary (USD $)" names US dollars alone; a sign none of those written out may be still
+ *  names its own ("Salary (EUR or $)"). */
 export function currenciesNamed(text: string): Set<string> {
-  const named = new Set<string>();
+  const found: Array<readonly string[]> = [];
   let rest = text;
   for (const [marker, codes] of CURRENCY_MARKERS) {
-    rest = rest.replace(marker, (found) => {
-      for (const code of codes.length > 0 ? codes : [found]) named.add(code);
+    rest = rest.replace(marker, (match) => {
+      found.push(codes.length > 0 ? codes : [match]);
       return ' ';
     });
+  }
+  const written = new Set(found.filter((codes) => codes.length === 1).flat());
+  const named = new Set(written);
+  for (const codes of found) {
+    if (codes.length > 1 && !codes.some((code) => written.has(code))) for (const code of codes) named.add(code);
   }
   return named;
 }
@@ -356,7 +557,9 @@ const PAY_SCALES: ReadonlyArray<readonly [RegExp, number]> = [
   [/\blakhs?\b|\blacs?\b|\blpa\b/i, 100_000],
   [/\bin\s+(?:thousands|k)\b|\bthousands\b|\(\s*k\s*\)|[$\u{00A3}\u{20AC}\u{20B9}\u{00A5}]\s?k\b|(?:\b|')000'?s\b/iu, 1000],
 ];
-const EXAMPLE_K = /\b(?!401k\b)\d+(?:[.,]\d+)?\s?k\b/i;
+/** 2026-12-10 (audit, R2-06): the question's own example in thousands ("e.g. 120k", "for example $120k"), never an
+ *  amount it quotes ("The range for this role is $120K - $150K", "approx. 104k annually"). */
+const EXAMPLE_K = /\b(?:e\.?\s?g|ex(?:ample)?|for\s+example|such\s+as|for\s+instance)\b\.?\s*[:,]?\s*[$\u{00A3}\u{20AC}\u{20B9}\u{00A5}]?\s?(?!401k\b)\d+(?:[.,]\d+)?\s?k\b/iu;
 
 /** What a pay question asks for (payAskOf): its own period, currencies and scale, and which part of a range its box
  *  takes. */
@@ -373,26 +576,71 @@ export interface PayAsk {
   part: 'single' | 'min' | 'max' | 'range';
 }
 
-/** A range asked for: the word, or both its ends named ("Salary expectations (min - max)"). */
-const ASKS_RANGE = /\brange\b|\bmin(?:imum)?\b.*\bmax(?:imum)?\b/;
+/** A range asked for: the word, or both its ends named ("Salary expectations (min - max)"). 2026-12-10 (audit, R2-01):
+ *  the range the person is asked for ("Expected pay range", "Salary range", "What range are you looking for?"), read
+ *  without the clauses that quote the posting's range (payAskOf). */
+const ASKS_RANGE = /\b(?:salary|pay|compensation|wage|rate|ctc|expected|desired|target|preferred|requested)\s+(?:\w+\s+){0,2}?range\b|\brange\b(?:\s+\w+){0,4}?\s+(?:you|expected|desired|wanted|sought)\b|^\s*range\s*$|\bmin(?:imum)?\b.*\bmax(?:imum)?\b|\b(?:as|in)\s+a\s+range\b|\b(?:give|provide|enter|state|share|list|specify|indicate|include)\s+(?:us\s+)?(?:a|your)\s+(?:\w+\s+)?range\b/;
+/** 2026-12-10 (the audit's review, A4: ADP's "Based on the salary range provided in the job description for this
+ *  role, what are your salary expectations?" read as a range asked, so TailorIT's AI was never asked): the posting's
+ *  range named as the premise or the subject of a statement, in a label's folded words ("based on the salary range",
+ *  "the pay range listed above", "the range in the job posting", "our range for this role is"). */
+const RANGE_PREMISE = /\b(?:based\s+on|given|considering|in\s+light\s+of|according\s+to|in\s+line\s+with|within)\s+(?:(?:the|this|our|its|that)\s+)?(?:\w+\s+){0,2}?(?:range|band)\b|\b(?:range|band)\s+(?:(?:that|which)\s+(?:is|was|we)\s+)?(?:provided|listed|posted|stated|shown|advertised|mentioned|indicated|outlined|published|above|below)\b|\b(?:range|band)\s+(?:in|on|of)\s+(?:the|this|our)\s+(?:\w+\s+){0,2}?(?:description|posting|ad|advert|advertisement|listing|post)\b|\b(?:posted|listed|advertised|stated|published|provided|mentioned)\s+(?:\w+\s+)?(?:range|band)\b|\b(?:our|the|this)\s+(?:\w+\s+){0,2}?(?:range|band)\s+(?:for\s+(?:this|the)\s+\w+\s+)?(?:is|are|will|starts?|ranges?)\b/g;
 /** A box that takes a range's low end ("Minimum Desired Salary", "Salary (min)", "minimum hourly rate you would
- *  consider"), or its high end ("Maximum Desired Salary", "Salary (max)"). */
-const LOW_END = /\b(?:min|minimum|lowest|floor)\b/;
-const HIGH_END = /\b(?:max|maximum|highest|ceiling|upper)\b/;
+ *  consider"), or its high end ("Maximum Desired Salary", "Salary (max)"). 2026-12-10 (audit, R2-01): "upper" or
+ *  "lower" only of the range's end, never of a role ("Desired salary for this upper-level role"). */
+const LOW_END = /\b(?:min|minimum|lowest|floor)\b|\blower\s+(?:end|limit|bound)\b/;
+const HIGH_END = /\b(?:max|maximum|highest|ceiling)\b|\bupper\s+(?:end|limit|bound)\b/;
 
 /** What a pay question asks for: its period, currencies and scale from its label and help text as written, and its
- *  part from its label with its parentheticals. */
+ *  part from its label with its parentheticals. 2026-12-10 (audit): by what it asks, not what it quotes of the
+ *  posting: its part and scale without the clauses that state the posting's pay (R2-01, R2-06: "The range for this role
+ *  is $120K - $150K" asks one figure, in units), the help text's only where it asks for the figure or names its unit;
+ *  its period from its label (without such clauses too), else from such help text (R2-03: "Enter an hourly rate",
+ *  never "20 hours per week" or "Bonus is paid monthly"); a thousands scale or a "k" never for an hour's, a day's or a
+ *  week's pay. */
 export function payAskOf(spec: Pick<FieldSpec, 'label' | 'description'>): PayAsk {
   const question = `${spec.label} ${spec.description}`;
-  const scaled = PAY_SCALES.find(([re]) => re.test(question));
-  const example = scaled === undefined && EXAMPLE_K.test(question);
-  const read = normalize(spec.label, 'label');
-  const words = [read.key, ...read.qualifiers.map((qualifier) => qualifier.tokens.join(' '))].join(' ');
+  // 2026-12-10 (audit, R2-01): what its label asks, without the clauses that quote the posting's pay.
+  const labelClauses = clausesOf(spec.label).filter((clause) => !quotesPosting(clause));
+  const label = labelClauses.join(' ; ');
+  const help = helpAsked(spec.description);
+  const asked = `${label} ; ${help}`;
+  const period = payPeriodNamed(label) ?? payPeriodNamed(help);
+  const small = period === 'hour' || period === 'day' || period === 'week';
+  const scaled = small ? undefined : PAY_SCALES.find(([re]) => re.test(asked));
+  const example = !small && scaled === undefined && EXAMPLE_K.test(asked);
+  // 2026-12-10 (the audit's review, A4, A9): each clause's folded words alone ("…salary? Our range…" is no "salary
+  // range"; "Range (USD)" is "range"), without the posting's range named as a premise (RANGE_PREMISE).
+  const clauseWords = labelClauses.map((clause) => {
+    const read = normalize(clause, 'label');
+    return [read.folded, ...read.qualifiers.map((qualifier) => qualifier.tokens.join(' '))].join(' ')
+      .replace(RANGE_PREMISE, ' ');
+  });
+  const words = clauseWords.join(' ');
   const low = LOW_END.test(words);
   const high = HIGH_END.test(words);
-  const part = ASKS_RANGE.test(words) ? 'range' : low && !high ? 'min' : high && !low ? 'max' : 'single';
-  return { period: payPeriodNamed(question), currencies: currenciesNamed(question),
-    scale: scaled?.[1] ?? (example ? 1000 : 1), suffix: example ? 'k' : '', part };
+  const part = clauseWords.some((clause) => ASKS_RANGE.test(clause)) ? 'range'
+    : low && !high ? 'min' : high && !low ? 'max' : 'single';
+  return { period, currencies: currenciesNamed(question), scale: scaled?.[1] ?? (example ? 1000 : 1),
+    suffix: example ? 'k' : '', part };
+}
+
+/** The formats whose box takes one plain number (plan/answers.ts NUMBER_FORMATS: an input of type number drops
+ *  anything else). */
+const NUMBER_FORMATS: ReadonlySet<FieldFormat> = new Set<FieldFormat>(['number', 'integer', 'currency']);
+
+/**
+ * 2026-12-10 (audit, R2-04, R2-06): what a pay box takes once its figure's period is known: a number box (format
+ * number, integer or currency) one plain figure, as plan/answers.ts numberAnswer writes the AI's (no "k", which its
+ * example's thousands then are not either: "e.g. 120k" takes 120000; no "lo-hi": a range question its figure, the
+ * range's low end); an hour's, a day's or a week's pay never in thousands.
+ */
+export function payBoxAsk(ask: PayAsk, period: AnyPayPeriod, format: FieldFormat | undefined): PayAsk {
+  const number = format !== undefined && NUMBER_FORMATS.has(format);
+  const small = period === 'hour' || period === 'day' || period === 'week';
+  const units = small || (number && ask.suffix === 'k');
+  return { ...ask, ...(units ? { scale: 1, suffix: '' as const } : {}),
+    ...(number && ask.part === 'range' ? { part: 'single' as const } : {}) };
 }
 
 /** One amount as a box takes it: in the question's scale, a whole number in an integer box, else to two decimals at
@@ -425,18 +673,37 @@ export function payAmountOf(pay: Pick<ExpectedPay, 'figure' | 'lo' | 'hi'>, ask:
  * else its section's basis, else the target's, else a year) and in `currency` (else the target's, else the posting's;
  * unbound with none), then written as the box takes it (payText: one figure, in the question's scale). Null when the
  * text states no one amount.
+ * 2026-12-10 (audit): `inUnits`, an answer asked with its pay context, is a figure in units (TailorIT's prompt: "the
+ * figure alone as a plain number", "135000"), never read in the question's scale (R2-06); in a number box, or for an
+ * hour's, a day's or a week's pay, one plain figure (payBoxAsk, R2-04, R2-06); null too where the question names its
+ * currencies and the figure would be bound in another (R2-08: as salaryValue leaves it, the currency never converted).
  */
 export function payAnswerText(spec: Pick<FieldSpec, 'label' | 'description' | 'constraints'>, text: string,
-  fit: PayFit & { basis?: AnyPayPeriod; currency?: string }): string | null {
-  const ask = payAskOf(spec);
+  fit: PayFit & { basis?: AnyPayPeriod; currency?: string; inUnits?: boolean }): string | null {
+  const asked = payAskOf(spec);
   const stated = parsePayAmount(text);
   if (stated === null) return null;
-  const amount = ask.scale !== 1 && stated < ask.scale ? stated * ask.scale : stated;
-  const period = ask.period ?? fit.basis ?? fit.target?.period ?? 'year';
+  const period = asked.period ?? fit.basis ?? fit.target?.period ?? 'year';
+  const ask = payBoxAsk(asked, period, spec.constraints.format);
   const currency = fit.currency ?? fit.target?.currency ?? fit.posted?.currency ?? '';
+  if (currency !== '' && asked.currencies.size > 0 && !asked.currencies.has(currency)) return null;
+  // 2026-12-10 (the audit's review, A6): an answer asked in units that still states less than one of the question's
+  // scale ("135" to "in thousands") is read in that scale where only that reading lies near D1's bounds.
+  const inScale = ask.scale !== 1 && stated < ask.scale
+    && (fit.inUnits !== true || nearerInScale(stated, ask.scale, currency === '' ? null
+      : payBoundsOf(period, currency, fit)));
+  const amount = inScale ? stated * ask.scale : stated;
   const bound = currency === '' ? amount : boundPay(amount, period, currency, fit);
   const figure = bound === amount ? roundPay(amount, period) : bound;
   return payText({ figure, lo: figure, hi: figure }, { ...ask, part: 'single' }, spec.constraints.format === 'integer');
+}
+
+/** 2026-12-10 (the audit's review, A6): whether a figure lies near D1's bounds (within half their low end and twice
+ *  their high end) only when read in the question's scale; false with no bounds, so an answer in units stands. */
+function nearerInScale(stated: number, scale: number, bounds: PayRange | null): boolean {
+  if (bounds === null || bounds.lo === null) return false;
+  const near = (value: number) => value >= bounds.lo! / 2 && value <= (bounds.hi ?? bounds.lo!) * 2;
+  return near(stated * scale) && !near(stated);
 }
 
 /** 2026-12-09 (D1, D6): the period and the currency a pay field asks its figure in (payFrameOf). */
@@ -444,6 +711,9 @@ export interface PayFrame {
   period: AnyPayPeriod;
   /** ISO 4217; null where nothing names one. */
   currency: string | null;
+  /** 2026-12-10 (audit, R2-08): the question names its currency, or the currencies it may be ("$"): with none of D6's
+   *  order among them (`currency` null), it is asked by its words alone (plan/frame.ts payContextOf). */
+  named: boolean;
 }
 
 /**
@@ -453,18 +723,21 @@ export interface PayFrame {
  * the question names, else its section's pay basis, else the target's, else the posting's, else a year. The currency:
  * the one the question names (of several it may mean, the first of D6's order among them), else D6's order: the
  * target's, the posted pay's, the posting country's, the address country's. What TailorIT's AI is asked the figure in
- * (the pay context's fieldPeriod and fieldCurrency), and what L1's posted minimum is written in.
+ * (the pay context's fieldPeriod and fieldCurrency), and what L1's posted minimum is written in. 2026-12-10 (audit):
+ * a currency the question writes out beats the ones its "$" may mean (R2-08, currenciesNamed); the posting's period
+ * is the one its size gives where the lookup names none (R4-01, postedPeriodOf).
  */
 export function payFrameOf(spec: Pick<FieldSpec, 'label' | 'description'>, target: Salary | undefined,
   context: Pick<PayContext, 'posted' | 'basis' | 'postingCountry'>, homeCountry?: string): PayFrame {
   const ask = payAskOf(spec);
-  const period = ask.period ?? context.basis ?? target?.period ?? context.posted?.period ?? 'year';
+  const posted = context.posted === undefined ? null : postedPeriodOf(context.posted);
+  const period = ask.period ?? context.basis ?? target?.period ?? posted ?? 'year';
   const order = [target?.currency, context.posted?.currency, currencyOfCountry(context.postingCountry),
     currencyOfCountry(homeCountry)].filter((code): code is string => typeof code === 'string' && /^[A-Z]{3}$/.test(code));
   const named = [...ask.currencies].filter((code) => /^[A-Z]{3}$/.test(code));
   const currency = named.length === 0 ? order[0] ?? null
     : named.length === 1 ? named[0]! : order.find((code) => named.includes(code)) ?? null;
-  return { period, currency };
+  return { period, currency, named: named.length > 0 };
 }
 
 // ── The pay basis (D6) ───────────────────────────────────────────────────────────────────────────────────────────

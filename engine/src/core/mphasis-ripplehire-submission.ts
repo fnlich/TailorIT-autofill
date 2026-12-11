@@ -1,7 +1,8 @@
-import { MPHASIS_ORIGIN, MPHASIS_CANDIDATE_PATH, APPLY_HASH_PATTERN, THANK_YOU_HASH_PATTERN, MPHASIS_SUBMIT_URL, MPHASIS_SUBMIT_SELECTOR, MPHASIS_RECEIPT_RULE, MPHASIS_SUBMISSION_ARM_EVENT, MPHASIS_SUBMISSION_DISARM_EVENT, MPHASIS_SUBMISSION_RESULT_EVENT, MPHASIS_SUBMISSION_TTL_MS } from "../constants/core";
+import { MPHASIS_ORIGIN, MPHASIS_CANDIDATE_PATH, APPLY_HASH_PATTERN, THANK_YOU_HASH_PATTERN, MPHASIS_SUBMIT_URL, MPHASIS_SUBMIT_SELECTOR, MPHASIS_RECEIPT_RULE, MPHASIS_THANK_YOU_ROUTE_RULE, MPHASIS_SUBMISSION_ARM_EVENT, MPHASIS_SUBMISSION_DISARM_EVENT, MPHASIS_SUBMISSION_RESULT_EVENT, MPHASIS_SUBMISSION_TTL_MS } from "../constants/core";
 export { MPHASIS_SUBMIT_URL };
 export { MPHASIS_SUBMIT_SELECTOR };
 export { MPHASIS_RECEIPT_RULE };
+export { MPHASIS_THANK_YOU_ROUTE_RULE };
 export { MPHASIS_SUBMISSION_ARM_EVENT };
 export { MPHASIS_SUBMISSION_DISARM_EVENT };
 export { MPHASIS_SUBMISSION_RESULT_EVENT };
@@ -36,6 +37,21 @@ export function matchesMphasisReceiptRoute(applicationUrl, receiptUrl, referralI
   const parsedReceiptUrl = parseMphasisCandidateUrl(receiptUrl);
   if (!parsedReceiptUrl || !THANK_YOU_HASH_PATTERN.test(parsedReceiptUrl.hash) || referralId !== undefined && parsedReceiptUrl.hash !== `#thankyou/id/${referralId}`) return false;
   const parsedApplicationUrl = new URL(applicationUrl);
+  parsedReceiptUrl.hash = parsedApplicationUrl.hash;
+  return parsedReceiptUrl.href === parsedApplicationUrl.href;
+}
+/**
+ * 2026-12-10 (the audit's S2-03): Mphasis's page after submitting by its route alone, as the extension reads it in the
+ * application's own document: the address moved from the application (#apply/job/<n>) to its thank-you route
+ * (#thankyou/id/<m>) on the candidate page, nothing else of it changed. matchesMphasisReceiptRoute above without its
+ * own conditions on the reference's tracking id (ti_id) and the tenant's token, which the reference's network receipt
+ * paired with it (the extension reads no receipt there): the route alone is the page's own word that it took the
+ * application, read only after a Submit was pressed in this document (driver/navigation.ts submissionRouteConfirms).
+ */
+export function matchesMphasisThankYouRoute(applicationUrl, receiptUrl) {
+  const parsedApplicationUrl = parseMphasisCandidateUrl(applicationUrl);
+  const parsedReceiptUrl = parseMphasisCandidateUrl(receiptUrl);
+  if (!parsedApplicationUrl || !parsedReceiptUrl || !APPLY_HASH_PATTERN.test(parsedApplicationUrl.hash) || !THANK_YOU_HASH_PATTERN.test(parsedReceiptUrl.hash)) return false;
   parsedReceiptUrl.hash = parsedApplicationUrl.hash;
   return parsedReceiptUrl.href === parsedApplicationUrl.href;
 }

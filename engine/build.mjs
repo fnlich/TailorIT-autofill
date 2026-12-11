@@ -153,6 +153,7 @@ export async function buildEngine({ source = ENGINE_SRC, outDir = ENGINE_DIST, d
 const BACKGROUND_TYPES = `// Written by engine/build.mjs.
 export declare const REFERENCE_HANDLER_NAMES: readonly string[];
 export declare function engineSupportsAddress(href: string): boolean;
+export declare function engineSupportsFrameAddress(href: string): boolean;
 export declare function handleReferenceMessage(name: string, body: unknown, sender: unknown):
   Promise<{ handled: false } | { handled: true; data: unknown }>;
 `;

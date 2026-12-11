@@ -38,7 +38,8 @@ const PAGES: Array<[string, string, string]> = [
 describe("TailorIT's API 10 platforms on company pages (2026-12-06 SYNC)", () => {
   it('are the platforms after Jibe, each a company page to the extension (no static match)', () => {
     expect([...READ_AS_COMPANY_PAGES]).toEqual(PLATFORMS.slice(PLATFORMS.indexOf('jibe') + 1));
-    expect(PAGES.map(([platform]) => platform)).toEqual([...READ_AS_COMPANY_PAGES]);
+    // 2026-12-10: TailorIT's API 11 platforms follow them (api11-address.test.ts).
+    expect(PAGES.map(([platform]) => platform)).toEqual([...READ_AS_COMPANY_PAGES].slice(0, PAGES.length));
     for (const [platform, page] of PAGES) {
       expect(platformOfUrl(page), platform).toBeNull();
       expect(applicationOf(new URL(page))?.platform ?? 'site', platform).toBe('site');
@@ -72,5 +73,15 @@ describe("TailorIT's API 10 platforms on company pages (2026-12-06 SYNC)", () =>
     expect(tailoritAddressOf('https://careers.acme.example/jobs?gh_jid=4012345&utm_source=x'))
       .toBe('https://careers.acme.example/jobs?gh_jid=4012345');
     expect(lookupAddressOf('https://careers.acme.example/jobs/1?token=abc')).toBe('https://careers.acme.example/jobs/1');
+  });
+
+  it("2026-12-10 (S1-09): names Walmart's posting by its R-<n>, and its gate never by its query (the chain names both)", () => {
+    const posting = 'https://careers.walmart.com/us/en/jobs/R-1075582';
+    expect(applicationOf(new URL(posting))?.platform).toBe('site');
+    expect(lookupAddressOf(`${posting}?utm_source=x`)).toBe(posting);
+    // The gate and the application are named by the tab's chain (background/chain-jr7.test.ts); by themselves, origin
+    // and path, never the gate's ti_id.
+    expect(lookupAddressOf('https://careers.walmart.com/us/en/jobs/contact-details?from=%2Fus%2Fen%2Fjobs%2Fapply&ti_id=T1'))
+      .toBe('https://careers.walmart.com/us/en/jobs/contact-details');
   });
 });

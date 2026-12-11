@@ -23,9 +23,10 @@ import { DEFAULT_SETTINGS, type QueueSettings, type Settings } from '../core/typ
 import { QUEUE_ITEM_STATUSES } from '../messaging/page-schemas';
 import type { AgentAlarms, AtsPage, QueueTabs, StorageArea } from '../platform/types';
 import type { FrameReport } from '../shared/report';
-import { agentAddressOf, queueAddressOf } from './agent';
+import { agentAddressOf, companyQueueAddressOf, queueAddressOf } from './agent';
 import {
-  createQueueRunner, QUEUE_ALARM, QUEUE_CLOSE_SUBMITTED_MS, QUEUE_ENTRY_WAIT_MS, QUEUE_FORM_WAIT_MS, QUEUE_OPEN_KEY,
+  createQueueRunner, QUEUE_ALARM, QUEUE_CLOSE_SUBMITTED_MS, QUEUE_COMPANY_START_MS, QUEUE_ENTRY_WAIT_MS, QUEUE_FORM_WAIT_MS,
+  QUEUE_OPEN_KEY,
   QUEUE_ORPHANS_KEY, QUEUE_RETRY_MS, QUEUE_RUN_KEY, QUEUE_SESSION_KEY, statusOfReports, type QueueRunnerDeps,
 } from './queue-runner';
 import type { ServerResult } from './server-client';
@@ -119,7 +120,7 @@ interface Harness {
 
 let nonces = 0;
 
-function harness(queue: Partial<QueueSettings> = {}, kept?: Harness): Harness {
+function harness(queue: Partial<QueueSettings> = {}, kept?: Harness, extra: Partial<QueueRunnerDeps> = {}): Harness {
   const clock = kept?.clock ?? { now: 1_000_000 };
   const timers = manualTimers();
   const session = kept?.session ?? memoryArea();
@@ -247,6 +248,7 @@ function harness(queue: Partial<QueueSettings> = {}, kept?: Harness): Harness {
     assign: (tabId, _key, task) => void assigned.push({ tabId, ...task }),
     changed: () => void (changes.count += 1),
     closeTab: async () => state.closeTab, // v2.0 P9
+    ...extra, // 2026-12-10 (API 11, S1-01): companyPage
   };
   const runner = createQueueRunner(deps);
   const self: Harness = {
@@ -260,10 +262,10 @@ function harness(queue: Partial<QueueSettings> = {}, kept?: Harness): Harness {
         await runner.tick();
       }
     },
-    restart: () => harness(queue, self),
+    restart: () => harness(queue, self, extra),
     browserRestart(tabsKept = false) {
       if (!tabsKept) open.clear();
-      return harness(queue, { ...self, session: memoryArea(), alarm: { on: false } });
+      return harness(queue, { ...self, session: memoryArea(), alarm: { on: false } }, extra);
     },
   };
   return self;
@@ -1529,6 +1531,97 @@ describe('jr7 AUTO-7: the Queue tab on every platform the extension fills', () =
 
 // ── v2.0 P9 (autofill API 8; docs/design/v2.0/09-extension-api8.md) ──
 // ── v2.0 fix wave (BEH-4) ──
+/*
+ * 2026-12-10 (TailorIT's API 11; the owner: "some ats platform is like non-auto-apply support platform on server (like
+ * dover), even if extension support this ats platform. plz fix"; the audit's S1-01): a job on a platform the extension
+ * fills at a company's own page (Comeet here: in the pulled contract's AUTOFILL_QUEUE_ATS since its API 10, no host of
+ * it in the manifest) opens at the contract's address and gets the panel's Autofill from the queue itself, since no
+ * frame of ours says hello there by itself. Undo proof: drop openNext's companyPage and it fails unsupported_site; drop
+ * sweep's startCompanyPage and nothing is filled (and it fails page_error at QUEUE_FORM_WAIT_MS).
+ */
+describe('2026-12-10 (API 11, S1-01): the Queue tab on a company page the autofill engine fills', () => {
+  const COMEET = 'https://www.comeet.com/jobs/port/59.004/account-executive---mid-market/aa.57a/?coref=1.10.r6';
+  const OPENED = 'https://www.comeet.com/jobs/port/59.004/account-executive---mid-market/AA.57A';
+  const supports = (address: string) => address.startsWith('https://www.comeet.com/');
+  const KEY = () => companyQueueAddressOf(COMEET, supports)!.applicationKey;
+
+  /** A run over the Comeet job, its tab opened; `shown` is the key of the page its tab shows (keyOf). */
+  async function opened(queue: Partial<QueueSettings> = {}, shown: { key: string | null } = { key: null }) {
+    const h = harness({ durationSec: 1, accelerationSec: 0, maxOpenTabs: 5, ...queue }, undefined, {
+      companyPage: { addressOf: (url) => companyQueueAddressOf(url, supports), keyOf: async () => shown.key } });
+    h.rows.push({ task: queued(1, COMEET), state: 'queued' });
+    await h.runner.start();
+    await h.advance(200);
+    return h;
+  }
+
+  it('reads its address: the contract\'s posting, https, a page the engine fills, the site key of its address', () => {
+    expect(queueAddressOf(COMEET)).toBeNull(); // before: failed unsupported_site
+    expect(companyQueueAddressOf(COMEET, supports)).toEqual({ address: OPENED, applicationKey: KEY() });
+    expect(KEY()).toMatch(/^site:[0-9a-f]{16}$/);
+    expect(companyQueueAddressOf(COMEET, () => false)).toBeNull(); // a page the engine does not fill
+    expect(companyQueueAddressOf(URL_OF(1), () => true)).toBeNull(); // an applicant-tracking host's: queueAddressOf's
+    expect(companyQueueAddressOf('https://www.example.com/jobs/1', () => true)).toBeNull(); // no posting TailorIT reads
+  });
+
+  it('with Automatically: Opening, then the panel\'s Autofill once at QUEUE_COMPANY_START_MS, the job named; never page_error', async () => {
+    const h = await opened();
+    expect(h.tabs.map((tab) => tab.url)).toEqual([OPENED]);
+    const tab = h.tabs[0]!.tabId;
+    expect(h.filled).toEqual([]);
+    expect((await h.runner.status()).counts).toMatchObject({ opening: 1 });
+    await h.advance(QUEUE_COMPANY_START_MS);
+    expect(h.filled).toEqual([tab]);
+    expect(h.assigned).toEqual([{ tabId: tab, jobId: 501, resumeId: null }]);
+    expect((await h.runner.status()).counts).toMatchObject({ filling: 1 });
+    // A form's hello there later starts no second run; the page never fails page_error.
+    await h.runner.hello(tab, { frameId: 0, documentId: 'doc-1', hasForm: true, applicationKey: KEY() }, true);
+    await Promise.resolve();
+    expect(h.sent).toEqual([]);
+    await h.advance(QUEUE_FORM_WAIT_MS);
+    expect(h.results).toEqual([]);
+    // No run reported: Ready for you after the entry wait, its place kept; nothing pressed again.
+    await h.advance(QUEUE_ENTRY_WAIT_MS);
+    expect((await h.runner.status()).counts).toMatchObject({ ready: 1 });
+    expect(h.filled).toEqual([tab]);
+  });
+
+  it('with Manually: Opened, the person\'s; nothing filled and never page_error', async () => {
+    const h = await opened({ autofillOnOpen: 'manual' });
+    await h.advance(QUEUE_COMPANY_START_MS + QUEUE_FORM_WAIT_MS + QUEUE_ENTRY_WAIT_MS);
+    expect(h.filled).toEqual([]);
+    expect((await h.runner.status()).counts).toMatchObject({ opened: 1 });
+    expect(h.results).toEqual([]);
+  });
+
+  it('after Stop: nothing filled in the open tab, Opened, the person\'s', async () => {
+    const h = await opened();
+    await h.runner.stop();
+    await h.advance(QUEUE_COMPANY_START_MS + 200);
+    expect(h.filled).toEqual([]);
+    expect((await h.runner.status()).counts).toMatchObject({ opened: 1 });
+  });
+
+  it('names the job by the page its tab shows at the start (the opened address led on by itself): its sign is the job\'s', async () => {
+    const shown = { key: 'site:00000000000000aa' };
+    const h = await opened({}, shown);
+    await h.advance(QUEUE_COMPANY_START_MS);
+    const tab = h.tabs[0]!.tabId;
+    expect(h.filled).toEqual([tab]);
+    expect(await h.runner.submitted(tab, KEY())).toBe('not-ours');
+    expect(await h.runner.submitted(tab, shown.key)).toBe('recorded');
+  });
+
+  it('keeps the start across a worker restart: one fill', async () => {
+    const h = await opened();
+    const again = h.restart();
+    await again.advance(QUEUE_COMPANY_START_MS);
+    expect(again.filled).toEqual([h.tabs[0]!.tabId]);
+    await again.advance(QUEUE_COMPANY_START_MS);
+    expect(again.filled).toHaveLength(1);
+  });
+});
+
 describe('v2.0 fix wave BEH-4: the Queue tab’s open jobs across a browser restart or an update', () => {
   /** A run with three tabs open: the first said hello with its form, and its Submit was armed. */
   async function threeOpen(): Promise<Harness> {

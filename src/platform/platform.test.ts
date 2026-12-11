@@ -99,6 +99,16 @@ describe('the worker platform over the browser', () => {
     expect(await platform.queueTabs.frozen!(9_999)).toBe(false);
   });
 
+  // The review of 2026-12-11: whether a tab is private, as Chrome gives the worker the tab; private when it cannot say.
+  it("reads whether a tab is a private one from Chrome's tab, and takes a tab it cannot read as one", async () => {
+    const platform = createWorkerPlatform();
+    const tab = await fakeBrowser.tabs.create({ url: 'https://myjobs.adp.com/acme/cx/job-details?reqId=1' });
+    expect(await platform.tabs.incognito!(tab.id!)).toBe(false);
+    vi.spyOn(fakeBrowser.tabs, 'get').mockResolvedValueOnce({ ...tab, incognito: true } as never);
+    expect(await platform.tabs.incognito!(tab.id!)).toBe(true);
+    expect(await platform.tabs.incognito!(9_999)).toBe(true);
+  });
+
   it('follows the active tab for an extension page', async () => {
     const page = createPagePlatform();
     const window = (await fakeBrowser.windows.create({ focused: true }))!;

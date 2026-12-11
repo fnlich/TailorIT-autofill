@@ -108,3 +108,24 @@ describe('UKG Ready from its posting to its success (UKGR-3, UKGR-8, UKGR-12)', 
       expect(lone.data?.chained).toBeUndefined();
     });
 });
+
+// ── 2026-12-10 (the audit's G-UKGR-ENTERTIME) ──
+// UKG Ready's other host family, secure<n>.entertimeonline.com (a company code, made up): its session takes its
+// posting's per-job key by the referrer, as on saashr.com. Undo proof: drop entertimeonline from chain.ts UKGR_HOST and
+// the session keeps the tenant's own key.
+describe('2026-12-10 (G-UKGR-ENTERTIME): UKG Ready on entertimeonline.com, from its posting to its session', () => {
+  it('keys the session per job by its posting through the referrer chain', async () => {
+    const careers = 'https://secure5.entertimeonline.com/ta/AcmeCo21401.careers';
+    const posting = `${careers}?lang=en-US&ShowJob=512345678`;
+    const session = `${careers}?rnd=ABC&Ext=careers&sft=XYZXYZXYZX&ActiveSessionId=33333333333#applicant/profile`;
+    const worker = await startTestWorker({ token: tokenRecord() });
+    answering(worker);
+    const from = top(posting, 'doc-posting');
+    await hello(worker, from, { hasForm: false });
+    await hello(worker, from, { hasForm: true });
+    const answer = await hello(worker, top(session, 'doc-session'), { chain: { from: hrefHash(posting) } });
+    expect(answer.data?.chained).toEqual({ applicationKey: keyOf(posting) });
+    expect(keyOf(posting)).not.toBe(keyOf(session));
+  });
+});
+// ── end G-UKGR-ENTERTIME ──
