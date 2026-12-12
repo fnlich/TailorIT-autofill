@@ -66,7 +66,10 @@
  * TailorIT for its letter once (the lookup's job, else the request's `posting` names; the resume the run attaches; and,
  * where TailorIT's AI may write it, the request's posting text and canaries), and wait for it as awaiting keys the frame
  * polls; plan/poll plans them again once the letter is settled, with the letter's state in PlanInput.coverLetter. The
- * letter's id stays in the run's memo for the resume port.
+ * letter's id stays in the run's memo for the resume port. 2026-12-11 (the owner): every plan reads the person's
+ * cover-letter setting from the profile (documents.coverLetters); under "Only when the application requires it" (the
+ * default) a cover-letter field the form leaves optional is planned with no letter (PlanInput.lettersOnlyWhenRequired),
+ * so a plan of only such fields asks TailorIT for none.
  *
  * v5 p2-stream (Jobright parity, Phase 2: each AI answer fills as it lands): when a run's answers come in (an answer or
  * draft on its task's stream, or a batch's end: ai-tasks.ts onReady), the run's own frame and document are told,
@@ -449,6 +452,9 @@ export function createPlanner(deps: PlannerDeps) {
       ...(context.rewrite === undefined ? {} : { rewrite: context.rewrite }),
       ...(letter === undefined ? {} : { coverLetter: letter }),
       ...(withoutResume ? { withoutResume: true } : {}),
+      // 2026-12-11 (the owner): under the person's cover-letter setting "Only when the application requires it"
+      // (TailorIT's default), a cover-letter field the form leaves optional takes no letter: none is asked for it.
+      ...(profile.value.coverLetters === 'always' ? {} : { lettersOnlyWhenRequired: true }),
       // v5 p2-stream (one round): a question nothing classified asks its category with its answer, while TailorIT
       // answers both (ai-tasks.ts oneRoundUsable).
       ...(deps.ai.oneRoundUsable?.() === false ? {} : { oneRound: true }),

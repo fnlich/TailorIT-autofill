@@ -63,9 +63,10 @@ describe("an employee HR system's posting page, named to TailorIT (the review of
     expect(tailoritAddressOf('https://careers.acme.com/job?id=123&session=SECRET')).toBe('https://careers.acme.com/job');
     expect(tailoritAddressOf('https://careers.acme.com/jobs/1?gh_jid=4100000001&token=SECRET'))
       .toBe('https://careers.acme.com/jobs/1?gh_jid=4100000001');
-    // A page on an ATS host: its posting's canonical address, as before.
+    // A page on an ATS host: its posting's canonical address, as before (2026-12-11, TailorIT's API 11, pulled: a
+    // Workday /job/ page without its location is TailorIT's reading too, named by its /details/ address).
     expect(tailoritAddressOf('https://acme.wd5.myworkdayjobs.com/en-US/careers/job/X_R1?source=SECRET'))
-      .toBe('https://acme.wd5.myworkdayjobs.com/en-US/careers/job/X_R1');
+      .toBe('https://acme.wd5.myworkdayjobs.com/careers/details/X_R1');
     expect(tailoritAddressOf('https://secure.saashr.com/ta/6123.careers?ShowJob=123&ActiveSessionId=SECRET'))
       .toBe('https://secure.saashr.com/ta/6123.careers?ShowJob=123');
   });

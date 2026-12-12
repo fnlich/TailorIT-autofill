@@ -26,13 +26,18 @@
  * transgender, and the screening answers (a restrictive agreement, government service, relatives at a company,
  * essential functions, a clearance, citizenships), each tri-state as the others. A copy of either part older than
  * them (no such key) maps as if not given.
+ *
+ * 2026-12-11 (the owner's "basic information": TailorIT's contract of the same day): each work entry's employer
+ * details (its website and phone, the supervisor, whether it may be contacted, the reason for leaving), the
+ * references, and how "Were you referred by an employee?" is answered, each only when given, mapped the same way.
  */
 import type { AutofillProfile, AutofillResumeChoice, AutofillSensitive, SensitiveAnswer } from '../../contract/tailorit';
 import { GENDERS, PROFICIENCIES, RACES, WORK_STATUSES, type Gender, type Race, type WorkStatus } from '../enums';
 import {
   ASIAN_SUBGROUPS, CLEARANCE_LEVELS, PHONE_DEVICE_TYPES, REFERRAL_CATEGORIES, SEXUAL_ORIENTATIONS, type AsianSubgroup,
-  type EducationEntry, type ExperienceEntry, type Explicit, type PlaceRef, type Profile, type Salary,
-  type SensitiveState, type SexualOrientation, type StartDate, type WorkAuthorization, type YearMonth, type Ymd,
+  type EducationEntry, type ExperienceEntry, type Explicit, type PlaceRef, type Profile, type Reference, type Salary,
+  type SensitiveState, type SexualOrientation, type StartDate, type Supervisor, type WorkAuthorization, type YearMonth,
+  type Ymd,
 } from '../types/profile';
 import { resolveText } from '../vocab/lookup';
 import type { LanguageEntity, ReferralEntity, Vocab } from '../vocab/types';
@@ -184,7 +189,46 @@ function experienceOf(entry: AutofillProfile['experience'][number], index: numbe
     ...(endDate && endDate !== 'invalid' && !entry.current ? { endDate } : {}),
     current: entry.current,
     ...(description !== '' ? { description } : {}),
+    ...employerDetailsOf(entry),
   };
+}
+
+/** 2026-12-11: a work entry's employer details (its website and phone, the supervisor, whether the employer may be
+ *  contacted, the reason for leaving), each only when given. A copy older than them (no such key) maps as not given. */
+function employerDetailsOf(entry: Partial<Pick<AutofillProfile['experience'][number], 'website' | 'phone'
+  | 'supervisor' | 'mayContact' | 'reasonForLeaving'>>): Partial<ExperienceEntry> {
+  const website = (entry.website ?? '').trim();
+  const phone = tidy(entry.phone ?? '');
+  const given = entry.supervisor;
+  const supervisor: Supervisor = {};
+  for (const part of ['name', 'title', 'phone', 'email'] as const) {
+    const text = tidy(given?.[part] ?? '');
+    if (text !== '') supervisor[part] = text;
+  }
+  const reason = (entry.reasonForLeaving ?? '').trim();
+  return {
+    ...(website !== '' ? { website } : {}),
+    ...(phone !== '' ? { phone } : {}),
+    ...(Object.keys(supervisor).length > 0 ? { supervisor } : {}),
+    ...(typeof entry.mayContact === 'boolean' ? { mayContact: entry.mayContact } : {}),
+    ...(reason !== '' ? { reasonForLeaving: reason } : {}),
+  };
+}
+
+/** 2026-12-11: the references, in order, each with its name (one without a name is left out) and what else was
+ *  given. A copy older than them maps as none. */
+function referencesOf(list: AutofillProfile['references'] | undefined): Reference[] {
+  return (list ?? []).flatMap((entry) => {
+    const name = tidy(entry.name);
+    if (name === '') return [];
+    const reference: Reference = { name };
+    for (const part of ['relationship', 'company', 'title', 'phone', 'email'] as const) {
+      const text = tidy(entry[part]);
+      if (text !== '') reference[part] = text;
+    }
+    if (typeof entry.yearsKnown === 'number') reference.yearsKnown = entry.yearsKnown;
+    return [reference];
+  });
 }
 
 /** The work authorization rows of the sensitive part, one per country. */
@@ -449,6 +493,10 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
   const referralSource = referralOf(preferences.referralSource, preferences.referralSourceCategory, issues, vocab);
   const relocationPlaces = distinct(preferences.relocationPlaces ?? []).slice(0, 10);
   const certifications = certificationsOf(profile.certifications);
+  const references = referencesOf(profile.references);
+  // 2026-12-11: how "Were you referred by an employee?" is answered; an older copy (no such key) as not set.
+  const referredByEmployee = preferences.referredByEmployee === 'no' || preferences.referredByEmployee === 'leave'
+    ? preferences.referredByEmployee : undefined;
   const over18 = sensitive ? explicit(sensitive.legal.atLeast18, 'screening.over18', issues, (value: boolean) => value)
     : undefined;
   // Version 2: an older copy of the sensitive part has no criminal record, which reads as not provided.
@@ -491,8 +539,10 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
       ...(typeof travel === 'number' && Number.isInteger(travel) && travel >= 0 && travel <= 100
         ? { travelPercent: travel } : {}),
       ...(relocationPlaces.length > 0 ? { relocationPlaces } : {}),
+      ...(referredByEmployee ? { referredByEmployee } : {}),
     },
     ...(certifications.length > 0 ? { certifications } : {}),
+    ...(references.length > 0 ? { references } : {}),
     ...(referralSource ? { referralSource } : {}),
   };
   return { profile: canonical, issues: issues.list, sensitiveState: sensitive ? 'loaded' : 'not-loaded' };

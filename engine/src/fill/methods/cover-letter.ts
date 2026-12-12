@@ -122,6 +122,11 @@ export function startAutofillCoverLetterRequest({
   const effectivePrompt = userPrompt?.trim() || DEFAULT_AUTOFILL_COVER_LETTER_PROMPT;
   if (!currentJobId || !effectivePrompt) return null;
   const parsedResumeId = parseAutofillCoverLetterResumeId(resumeId);
+  // 2026-12-11 (the owner: "If Coverletter settings is just Only when the application requires it and coverletter on
+  // application is optional, should not make the coverletter and don't have to upload it"): the ask says whether the
+  // form requires one of its cover-letter boxes, so under that setting the worker writes no letter for boxes that are
+  // all optional (src/background/engine/handlers.ts generateAutofillCoverLetter).
+  const required = coverLetterRules.some(rule => rule.required === true);
   const payload = {
     jobId: currentJobId,
     userPrompt: effectivePrompt,
@@ -133,6 +138,9 @@ export function startAutofillCoverLetterRequest({
     } : {}),
     ...(coverLetterId ? {
       coverLetterId
+    } : {}),
+    ...(required ? {
+      required: true
     } : {})
   };
   return generateCoverLetter(payload).then(result => {

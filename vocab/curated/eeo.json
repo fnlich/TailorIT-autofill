@@ -32,10 +32,11 @@
     },
     "veteran": {
       "values": [
-        { "id": "protected-veteran", "labels": ["I identify as one or more of the classifications of protected veteran", "I identify as one or more of the classifications of protected veterans", "I identify as one or more of the classifications of protected veteran listed above", "I am a protected veteran", "Protected veteran", "Yes, I am a protected veteran"] },
+        { "id": "protected-veteran", "labels": ["I identify as one or more of the classifications of protected veteran", "I identify as one or more of the classifications of protected veterans", "I identify as one or more of the classifications of protected veteran listed above", "I identify as one or more of the classifications of protected veterans listed above", "I identify as a protected veteran", "I am a protected veteran", "Protected veteran", "Yes, I am a protected veteran"] },
         { "id": "not-protected-veteran", "labels": ["I am not a protected veteran", "Not a protected veteran", "No, I am not a protected veteran"] },
+        { "id": "veteran-not-protected", "labels": ["I am a veteran, but not a protected veteran", "I am a veteran but not a protected veteran", "I am a veteran, but I am not a protected veteran", "Yes, I am a veteran, but not a protected veteran", "Veteran, but not a protected veteran", "Veteran but not a protected veteran", "Veteran, not protected", "Veteran but not protected", "Non-protected veteran", "I am a non-protected veteran"] },
         { "id": "veteran", "labels": ["I am a veteran", "Veteran", "Yes, I am a veteran"] },
-        { "id": "not-veteran", "labels": ["I am not a veteran", "Not a veteran", "No, I am not a veteran", "No military service"] }
+        { "id": "not-veteran", "labels": ["I am not a veteran", "Not a veteran", "No, I am not a veteran", "No military service", "I am not a veteran or active member", "Not a veteran or active member"] }
       ],
       "decline": ["I do not wish to self-identify my veteran status"]
     },

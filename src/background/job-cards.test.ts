@@ -427,8 +427,11 @@ describe('Add this job to TailorIT and Save to tracker (v2)', () => {
         + '772ddf9d-79f1-4752-bf3b-688ded6980c7%7Cta%3DCAM1010CSII',
       'https://recruiting.ultipro.com/cam1010csii/JobBoard/54a25c3a-e399-42b0-a553-16ed056e0517/OpportunityApply'
         + '?opportunityId=772ddf9d-79f1-4752-bf3b-688ded6980c7'],
-      ['https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000012345678',
-        'https://jobs.smartrecruiters.com/Xplor/744000012345678'],
+      // 2026-12-11 (TailorIT's API 11, pulled): its posting patterns name SmartRecruiters' one-click application
+      // opened by its job itself, so Add sends it as they name it (TailorIT keeps the job by its posting, the first
+      // canonical address it reads there; before the pull, Add sent that posting's address).
+      ['https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000012345678?dcr_ci=Xplor',
+        'https://jobs.smartrecruiters.com/oneclick-ui/company/Xplor/job/744000012345678'],
     ] as const) {
       expect(canAdd(url), url).toBe(true);
       expect(addAddressOf(url), url).toBe(address);

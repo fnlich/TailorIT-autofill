@@ -160,13 +160,23 @@ function setReactInputValue(input, value) {
   if (valueTracker) valueTracker.setValue(previousValue);
   input.dispatchEvent(inputEvent);
 }
+/**
+ * 2026-12-11 (the owner's Workable report: Submit answered "You have unsaved changes. Please save them, in order to
+ * proceed."): the sections whose editor this fill's own "+ Add" opened (`preclickAddButtons`, which opens them so the
+ * rules read their fields), so the filler closes only an editor it opened, never one the person had open.
+ */
+const editorsOpenedByFill = new Set<string>();
 export async function preclickAddButtons(options?) {
   const clearProfileButton = getFirstOrderedNode('.//a[@aria-label="Clear Profile" and (not(@aria-disabled) or @aria-disabled != "true")]') as HTMLAnchorElement;
   if (clearProfileButton) clearProfileButton.click();
   let areSectionsReady = true;
+  editorsOpenedByFill.clear();
   for (const sectionName of ["education", "experience"]) {
     const section = getSection(sectionName);
-    if (section?.querySelector('[data-ui="add-section"], [data-ui="editor"]') && !(await openSectionEditor(sectionName, options))) areSectionsReady = false;
+    if (!section?.querySelector('[data-ui="add-section"], [data-ui="editor"]')) continue;
+    const isOpenAlready = !!section.querySelector('[data-ui="editor"]');
+    if (!(await openSectionEditor(sectionName, options))) areSectionsReady = false;
+    else if (!isOpenAlready) editorsOpenedByFill.add(sectionName);
   }
   return areSectionsReady;
 }
@@ -582,17 +592,46 @@ async function saveSectionEditor(sectionName, {
   if (isSaved) await delay(SECTION_SAVE_SETTLE_DELAY_MS);
   return isSaved;
 }
+/**
+ * 2026-12-11 (the owner's Workable report, `editorsOpenedByFill`): presses the Cancel of the `sectionName` editor this
+ * fill's "+ Add" opened where the fill puts no entry in it (the answers hold none for the section), as Workable's Submit
+ * refuses while an editor is open. Nothing was written to it, and an editor the person had open is never closed.
+ * Answers whether the section is left with no editor open.
+ */
+async function closeUnusedSectionEditor(sectionName, {
+  timeoutMs = 3000
+} = {}) {
+  const editors = getSection(sectionName)?.querySelectorAll('[data-ui="editor"]');
+  if (!editors?.length) return true;
+  if (!editorsOpenedByFill.has(sectionName) || editors.length !== 1) return false;
+  const cancelButton = editors[0].querySelector<HTMLButtonElement>('[data-ui="cancel-section"]');
+  if (!cancelButton || isElementDisabled(cancelButton)) return false;
+  editorsOpenedByFill.delete(sectionName);
+  cancelButton.click();
+  return waitForCondition(() => !getSection(sectionName)?.querySelector('[data-ui="editor"]'), timeoutMs);
+}
+export async function closeUnusedEducationEditor(options?) {
+  return closeUnusedSectionEditor("education", options);
+}
+export async function closeUnusedExperienceEditor(options?) {
+  return closeUnusedSectionEditor("experience", options);
+}
 export async function saveEducation(options?) {
   return saveSectionEditor("education", options);
 }
 export async function saveExperience(options?) {
   return saveSectionEditor("experience", options);
 }
+/** Opens `sectionName`'s editor for an entry: from then on the editor holds the entry, never one to close unused. */
+async function openEntryEditor(sectionName, options) {
+  editorsOpenedByFill.delete(sectionName);
+  return openSectionEditor(sectionName, options);
+}
 export async function addEducation(options?) {
-  return openSectionEditor("education", options);
+  return openEntryEditor("education", options);
 }
 export async function addExperience(options?) {
-  return openSectionEditor("experience", options);
+  return openEntryEditor("experience", options);
 }
 export async function fillDateInDetailsSection() {
   await fillReactInputField(getFirstOrderedNode('//section[@data-ui="section"]//input[@placeholder="YYYY/MM/DD"]'), dayjs().format("YYYY/MM/DD"));

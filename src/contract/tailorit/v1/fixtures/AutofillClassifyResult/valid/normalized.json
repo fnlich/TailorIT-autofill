@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "key": "greenhouse|main|veteran-status|5b7d9f1a3c5e7092|0",
+      "category": "eeo_veteran",
+      "reason": "classified"
+    },
+    {
+      "key": "paylocity|work-history-2|company-website|none|0",
+      "category": "employer_website",
+      "reason": "classified"
+    },
+    {
+      "key": "greenhouse|references[0]|reference-name|none|0",
+      "category": "reference_name",
+      "reason": "classified"
+    }
+  ]
+}

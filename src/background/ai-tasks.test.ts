@@ -209,8 +209,14 @@ describe('translation: classify', () => {
     const bySection = { ...classifyItem('k1', 'Please select one', ['Yes', 'No']), section: u('voluntary self identification') };
     const byHint = { ...classifyItem('k2', 'Please select one', ['Yes', 'No']), hint: u('Do you identify as LGBTQ+?') };
     const byTerm = classifyItem('k3', 'What is your desired hourly rate?');
+    const mixed = { ...classifyItem('k5', 'Please select one', ['Yes', 'No']), section: u('voluntary self identification'),
+      hint: u('What is your desired hourly rate?') };
     const plain = classifyItem('k4', 'Portfolio URL');
-    for (const item of [bySection, byHint, byTerm]) expect(classifyItemOfCore(item), item.key).toBeNull();
+    for (const item of [byTerm, mixed]) expect(classifyItemOfCore(item), item.key).toBeNull();
+    // 2026-12-11 (`normalize`; the owner: "EEO-relevant question is a little different ... you can use normalize
+    // feature using AI"): a self-identification question's own words go, by its section or its hint, so TailorIT names
+    // its category (the core then answers it from the profile, never TailorIT's AI); any other sensitive topic never.
+    for (const item of [bySection, byHint]) expect(classifyItemOfCore(item), item.key).not.toBeNull();
     expect(classifyItemOfCore(plain)).not.toBeNull();
   });
 
@@ -485,6 +491,29 @@ describe('a run’s questions', () => {
     expect([SCHOOL, other, third].map((item) => ai.state(item.id as FieldKey))).toEqual(['done', 'done', 'done']);
     expect(ai.state('lever|main|unknown|none|0' as FieldKey)).toBe('unknown');
     expect(ai.contextOf(SCHOOL.id as FieldKey)).toBe(context);
+  });
+
+  // 2026-12-11 (the owner: "if send the request at a once, maybe able to say `If so, describe it`"): a follow-up asked
+  // with the question above it waits for that question's answer too, so the two are planned again together
+  // (core/plan/frame.ts heldFollowUps).
+  it('holds a follow-up whose own answer is in while the question above it is still asked', async () => {
+    const accepted: ServerResult<unknown> = { ok: true, value: { done: false, taskId: TASK_ID } };
+    const { server } = fakeServer({ pick: [accepted], task: [running, succeeded(MATCHED)] });
+    const time = clockedTimers();
+    const ai = createRunAi(createAiTasks({ server, timers: time.timers, now: time.now }), memoryIds(), vocab);
+    const above = { ...specOf('Which school did you attend?', 'select'), key: SCHOOL.id as FieldKey, domOrder: 0 };
+    const follow = { ...specOf('If so, describe it', 'textarea'), domOrder: 1 };
+    const plain = { ...specOf('Where do you work today?', 'text'), domOrder: 2 };
+    // The question above goes to TailorIT; the other two are answered at once (their step is off).
+    ai.ask({ tiebreaks: [SCHOOL], classify: [classifyItem(follow.key, follow.label),
+      classifyItem(plain.key, plain.label)] }, [above.key, follow.key, plain.key],
+    { specs: [above, follow, plain], canaries: [] },
+    { tiebreak: true, classify: false, drafts: false, answers: false, whenForbidden: 'profile-only' }, 1);
+    await flush();
+    expect([above, follow, plain].map((spec) => ai.state(spec.key))).toEqual(['waiting', 'waiting', 'done']);
+    await time.advance(4 * AUTOFILL_AI_POLL_MS);
+    await ai.idle();
+    expect([above, follow, plain].map((spec) => ai.state(spec.key))).toEqual(['done', 'done', 'done']);
   });
 
   it('asks nothing for a step its setting turned off, and answers those keys at once', async () => {

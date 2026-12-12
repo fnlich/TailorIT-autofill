@@ -87,7 +87,7 @@ import { sha256Hex } from '../text/sha256';
 import { asUntrusted } from '../text/untrusted';
 import type { FieldKey, FieldSpec } from '../types/field';
 import type { FillResult, ReasonCode } from '../types/fill';
-import type { AnswerBasis } from '../types/intent';
+import type { AnswerBasis, FieldCategory } from '../types/intent';
 import type { Resolution } from '../types/match';
 import type { UntrustedText, VisibleText } from '../types/text';
 import { inClosedContext, type DraftContext } from './drafts';
@@ -251,6 +251,11 @@ const UNANSWERABLE_ACRONYMS: readonly RegExp[] = [/\bSIN\b/, /\bNI\b/];
  *  it closed the whole question to the AI. "ID", "Login Id", "Id Number" and "your id" stay identifiers. */
 const PROPER_NAME_ID = /\bId(?=\s+(?!(?:Numbers?|Nos?|Cards?|Badges?|Documents?|Codes?|Verification)\b)[A-Z][a-z])/g;
 
+/** 2026-12-11 (Paylocity's employment row: "May We Contact for Reference?"): asking whether an employer may be
+ *  contacted for a reference names no other person's details; the person's yes or no (experience.mayContact, which
+ *  the `all` scope may guess) is all it asks. "Your references" and a referee's name or phone stay refused. */
+const CONTACT_FOR_REFERENCE = /\bcontact(?:\s+(?:them|this\s+employer|(?:your|the)\s+(?:(?:current|previous|prior|former|last)\s+)?(?:employers?|company|supervisors?|managers?)))?\s+(?:for|as)\s+(?:an?\s+)?references?\b/gi;
+
 /** What the `all` scope lets a question name besides what the standard scope does: a clearance, and a number. */
 export interface AnswerAllowance {
   clearance?: boolean;
@@ -276,7 +281,8 @@ export function namesUnanswerableTopic(text: string, allow: AnswerAllowance = {}
   if (namesConsentTopic(normalized) || attestsNoAiUse(normalized) || asksHowApplicationMade(normalized)
     || (namesBindingWaiver(normalized) && !restrictiveAgreementFact(normalized))) return true;
   // 2026-12-09 (D12): a company named Guardian ("Guardian Industries") is no guardian (classifyRules GUARDIAN_COMPANY).
-  return detectionViews(text.replace(PROPER_NAME_ID, ' ').replace(GUARDIAN_COMPANY, ' ')).some((view) => {
+  return detectionViews(text.replace(PROPER_NAME_ID, ' ').replace(GUARDIAN_COMPANY, ' ')
+    .replace(CONTACT_FOR_REFERENCE, ' contact ')).some((view) => {
     const lower = view.toLowerCase();
     return UNANSWERABLE.some((pattern) => pattern.test(lower)) || (allow.number !== true && BARE_NUMBER.test(lower))
       || (allow.clearance !== true && CLEARANCE.some((pattern) => pattern.test(lower)));
@@ -387,6 +393,15 @@ const openGap = (reason: ReasonCode, context: DraftContext) => OPEN_GAPS.has(rea
 /** A birth date, which no AI answer ever gives (an identifier the facts do not hold). */
 const BIRTH_DATE = /\b(?:date\s+of\s+birth|birth\s*(?:date|day|year|place)|years?\s+of\s+birth|dob|born)\b/;
 
+/** A box's label (normalized) that names a part of an address, the address's own words first ("Address Cont.",
+ *  "Addr 2", "Street", "Zip", "Apt No", "Mailing Address"), at most four words: no question of its own. */
+const ADDRESS_DETAIL = /^(?:(?:home|mailing|current|permanent|residential|postal|street)\s+)?(?:address|addr|street|zip|zipcode|postal|post\s?code|postcode|county|apt|apartment|suite|unit)\b(?:\s+\S+){0,3}$/;
+
+/** 2026-12-11: the AI-opened categories (AI_OPENED_CATEGORIES) whose question may name another person while its
+ *  answer is the person's own (answerScope). */
+const OWN_ANSWER_ABOUT_OTHERS: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['referral.employeeReferred',
+  'experience.mayContact']);
+
 /** Whether a field's question is one the `all` scope answers (module header): an attention check with no consent of
  *  its own, an opened category, a question the classify screen kept from the LLM, or a gap the standard scope only
  *  left for its context, whose own text names only open topics (at least one, but for an attention check, an opened
@@ -432,10 +447,16 @@ function answerScope(spec: FieldSpec, classification: FieldClassification, resol
   writable: boolean, context: DraftContext, answerAll: boolean, pay = false): AnswerScope | null {
   if (!writable || !classifiable(spec) || !llmMaySeeLabel(spec.labelSource)) return null;
   if (classification.by === 'tripwire') return null;
+  // 2026-12-11 (the owner: an Address Line 2 written "San Diego, CA"; "In regards to profile detail, you don't need to
+  // ask to AI"): a box nothing classified that names a part of an address is the profile's detail, left where the
+  // profile holds none, never TailorIT's AI's answer, whatever the scope (its words may still be classified).
+  if (resolution.category === 'unknown' && ADDRESS_DETAIL.test(normalizeLabel(spec.label))) return null;
   // v1.3 B: nor one an earlier submitted answer settles (its option gone included); v1.5 X: nor a prepared one.
   if (resolution.classifiedBy === 'saved' || resolution.classifiedBy === 'submitted'
     || resolution.classifiedBy === 'prebuilt' || row.status === 'blocked' || row.wrote) return null;
-  if (namesAnotherPerson(spec)) return null;
+  // 2026-12-11: a yes or no of the person's own about someone else (whether an employee referred them, whether an
+  // employer or supervisor may be contacted) is theirs to answer, so TailorIT's AI may guess it where they let it.
+  if (namesAnotherPerson(spec) && !OWN_ANSWER_ABOUT_OTHERS.has(resolution.category)) return null;
   if (pay) {
     return answerAll && resolution.category === 'salary.expected' && resolution.action !== 'needs-user'
       && openAnswerable(spec, classification, resolution, row, context, true) !== null ? 'all' : null;

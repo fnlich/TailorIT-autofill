@@ -6,7 +6,7 @@
  * beside GET /profile), mapped for the core and screened again (saved-answers.ts), and dropped with it: memory only. A
  * failed read of them plans with none (the profile still fills), and is counted, never logged with a value.
  */
-import type { AutofillProfileEnvelope, AutofillSensitiveEnvelope } from '../contract/tailorit';
+import type { AutofillCoverLetterMode, AutofillProfileEnvelope, AutofillSensitiveEnvelope } from '../contract/tailorit';
 import type { Profile, SensitiveState } from '../core/types/profile';
 import type { SavedAnswer } from '../core/types/saved';
 import { log } from '../shared/log';
@@ -28,6 +28,10 @@ export interface LoadedProfile {
   resumeId: string | null;
   /** The person's saved answers (Phase 6), as the core reads them; none when they could not be read. */
   savedAnswers: readonly SavedAnswer[];
+  /** 2026-12-11 (the owner): the person's cover-letter setting (TailorIT's documents.coverLetters): under `required`,
+   *  "Only when the application requires it", a cover-letter field the form leaves optional takes no letter
+   *  (PlanInput.lettersOnlyWhenRequired). Absent: TailorIT's default, `required`. */
+  coverLetters?: AutofillCoverLetterMode;
 }
 
 /** 'not-connected': no token, or TailorIT refused it. 'unavailable': TailorIT could not be read. 'internal': a bug. */
@@ -101,6 +105,7 @@ export function createProfileCache(deps: ProfileCacheDeps): ProfileCache {
         revision: envelope.revision,
         resumeId: envelope.profile.documents.resumeId,
         savedAnswers: answers,
+        coverLetters: envelope.profile.documents.coverLetters,
       };
     } catch {
       log('profile.canonicalize-failed');

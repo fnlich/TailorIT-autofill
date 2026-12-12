@@ -267,7 +267,7 @@ describe('the value lists the two sides share', () => {
   it('give the core the pick categories, a mapping for every classification category and TailorIT’s caps', () => {
     expect(PICK_CATEGORIES).toEqual(AUTOFILL_PICK_CATEGORIES);
     expect(Object.keys(SERVER_CATEGORY_MAP)).toEqual([...AUTOFILL_FIELD_CATEGORIES]);
-    expect(AUTOFILL_FIELD_CATEGORIES).toHaveLength(47);
+    expect(AUTOFILL_FIELD_CATEGORIES).toHaveLength(73);
     expect(AUTOFILL_NEEDS_USER_CATEGORIES.map((category) => SERVER_CATEGORY_MAP[category]))
       .toEqual(AUTOFILL_NEEDS_USER_CATEGORIES.map(() => 'needs-user'));
     const { pick, classify } = AUTOFILL_AI_LIMITS;

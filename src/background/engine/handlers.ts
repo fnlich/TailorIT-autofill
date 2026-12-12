@@ -149,6 +149,14 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     return { base64URL: dataUrl(file.value.bytes, file.value.kind), extension: file.value.kind ?? 'pdf' };
   }
 
+  /** 2026-12-11 (the owner): whether the person's cover-letter setting in TailorIT is "Always" (the profile's
+   *  documents.coverLetters); else, or when the profile cannot be read, TailorIT's default, "Only when the application
+   *  requires it". */
+  async function lettersAlways(): Promise<boolean> {
+    const loaded = await deps.profiles.get();
+    return loaded.ok && loaded.value.coverLetters === 'always';
+  }
+
   /** The person's cover letter for the run's posting: TailorIT's, written now when `generate`. */
   async function letterOf(run: EngineRunInfo | null, generate: boolean):
     Promise<{ coverLetterId: string; coverLetterName: string; markdown: string } | null> {
@@ -213,7 +221,13 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
       const file = await deps.server.coverLetterFile(id);
       return { base64URL: file.ok && file.value.bytes.length > 0 ? dataUrl(file.value.bytes, file.value.kind ?? 'pdf') : '' };
     },
-    async generateAutofillCoverLetter(_body, from) {
+    async generateAutofillCoverLetter(body, from) {
+      // 2026-12-11 (the owner: "If Coverletter settings is just Only when the application requires it and coverletter
+      // on application is optional, should not make the coverletter and don't have to upload it"): under that setting,
+      // an ask for cover-letter boxes the form leaves all optional (it names none `required`: engine/src/fill/methods/
+      // cover-letter.ts startAutofillCoverLetterRequest) is answered with no letter, and TailorIT is not asked: none is
+      // written, and the engine leaves the boxes empty, as the planner leaves them (core/plan/frame.ts optionalLetter).
+      if (body.required !== true && !(await lettersAlways())) return { data: null };
       const letter = await letterOf(deps.runOf(from), true);
       return letter === null ? { data: null, error: { HTTP_STATUS: HTTP.serverError } } : { data: letter };
     },

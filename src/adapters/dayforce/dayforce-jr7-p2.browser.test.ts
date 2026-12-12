@@ -4,8 +4,10 @@
  * alex-rivera.*) and DEFAULT_SETTINGS, read at 1500 px (DF7-12), after jr7-engine-e2, jr7-rules-r2, jr7-auto-done and
  * jr7-chain-done:
  * - DF7-11 (RULES-7): in an education record "Not Completed" is the entry's in-progress flag (left unticked for an
- *   ended entry); "Duties and Responsibilities" takes the entry's description; Supervisor, Division / Dept. and an
- *   optional Reason For Leaving are skipped, never asked of the AI;
+ *   ended entry); "Duties and Responsibilities" takes the entry's description; Division / Dept. is skipped, never
+ *   asked of the AI; since 2026-12-11 (the owner's "basic information") Supervisor is the job's supervisor (left where
+ *   the profile holds none, never asked) and Reason For Leaving the job's own, which TailorIT's AI guesses under the
+ *   default "guess all" where the profile holds none;
  * - DF7-V3 (RULES-7): the Submit step's "I agree to the Candidate Acknowledgement" is the application's terms, ticked
  *   under the default Consents mode;
  * - DF7-04 (RULES-7): the records' required native Start Dates take the month's 1st, flagged as a guess;
@@ -58,8 +60,8 @@ async function planned(html: string, size: { width: number; height: number }) {
 }
 
 describe('jr7 DFPC-7 P2: Dayforce\'s shared outcomes', () => {
-  it('DF7-11: Not Completed is the in-progress flag; duties the description; Supervisor, Division and Reason never AI',
-    async () => {
+  it('DF7-11: Not Completed is the in-progress flag; duties the description; Supervisor and Division never AI, Reason '
+    + 'for Leaving guessed', async () => {
       const { at } = await planned(apply1, WIDE);
       const notCompleted = at('#jobPostingApplication_educationHistory_0_notCompleted');
       expect(notCompleted.field.section).toMatchObject({ id: 'education', block: 0 });
@@ -68,15 +70,17 @@ describe('jr7 DFPC-7 P2: Dayforce\'s shared outcomes', () => {
       const duties = at('#jobPostingApplication_workHistory_0_description');
       expect(duties.row.category).toBe('experience.description');
       expect(duties.write?.value).toMatchObject({ kind: 'text' });
-      for (const css of ['#jobPostingApplication_workHistory_0_supervisor', '#jobPostingApplication_workHistory_0_department',
-        '#jobPostingApplication_workHistory_0_reasonForLeaving']) {
+      for (const css of ['#jobPostingApplication_workHistory_0_supervisor', '#jobPostingApplication_workHistory_0_department']) {
         const each = at(css);
         expect(each.write, css).toBeUndefined();
         expect(each.asked, css).toBe(false);
       }
-      expect(at('#jobPostingApplication_workHistory_0_supervisor').row.category).toBe('screening.other');
+      expect(at('#jobPostingApplication_workHistory_0_supervisor').row.category).toBe('experience.supervisorName');
       expect(at('#jobPostingApplication_workHistory_0_department').row.category).toBe('experience.detail');
-      expect(at('#jobPostingApplication_workHistory_0_reasonForLeaving').row.category).toBe('experience.detail');
+      // 2026-12-11: why the person left is the job's own; the golden profile holds none, so the AI guesses it.
+      const reason = at('#jobPostingApplication_workHistory_0_reasonForLeaving');
+      expect(reason.row.category).toBe('experience.reasonForLeaving');
+      expect([reason.write, reason.asked]).toEqual([undefined, true]);
     });
 
   it('DF7-04: the records\' required native Start Dates take the month\'s 1st, flagged as a guess', async () => {

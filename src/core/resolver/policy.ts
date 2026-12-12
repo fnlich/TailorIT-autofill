@@ -658,10 +658,17 @@ function relativesValue(spec: FieldSpec, profile: Profile, postingCompany: strin
   // for a relative at any of them (or in its group), else No; a No over a group's examples is flagged for a look,
   // unless no relative works anywhere.
   const named = companiesNamed(question);
-  if (!posting && named.names.length === 0) return none('legal-not-in-profile');
-  const related = answer.value.some((name) => (posting && companyKey(name) === company)
+  // 2026-12-11 (the owner: "Do you have any relatives employed by the Company or its affiliates? -> auto-No"): no
+  // relative working anywhere answers No whatever company the question names, or none ("the Company"); a question
+  // naming no company of its own asks about the posting's, when it is known.
+  if (answer.value.length === 0) return asTyped(yesNo(false, fromProfile('screening.relativesAt')), spec);
+  const asksPosting = posting || (named.names.length === 0 && company !== '');
+  if (!asksPosting && named.names.length === 0) return none('legal-not-in-profile');
+  const related = answer.value.some((name) => (asksPosting && companyKey(name) === company)
     || named.names.some((other) => (named.group ? sameCompany(name, other) : companyKey(name) === companyKey(other))));
-  const sure = related || answer.value.length === 0 || !named.group;
+  // A No read for a company the question names only as "the Company" (its affiliates too, maybe) is flagged for a look,
+  // as one over a group's examples is.
+  const sure = related || (!named.group && (posting || named.names.length > 0));
   return asTyped(yesNo(related, fromProfile('screening.relativesAt'), VALUE_EXPLICIT,
     sure ? {} : { flag: 'filled-low-confidence' }), spec);
 }
@@ -973,6 +980,39 @@ function asksProtectedStatus(spec: FieldSpec): boolean {
   return [spec.label, spec.description, ...options].some((text) => /\bprotected\b/i.test(text));
 }
 
+/** The veteran answers (eeo.veteran ids) a list's options name, by the vocabulary; none while it is not read. */
+function offeredVeteranAnswers(spec: FieldSpec, vocab: Vocab): ReadonlySet<string> {
+  if (spec.options === 'lazy') return new Set();
+  return new Set(prepareOptions(spec.options, 'eeo.veteran', vocab).list
+    .filter((option) => !option.unusable && !option.disabled)
+    .flatMap((option) => option.entityIds.map((id) => id.slice(id.indexOf(':') + 1))));
+}
+
+/**
+ * The veteran answer a question takes (an eeo.veteran id). A protected veteran is one. 2026-12-11 (the owner's report:
+ * Workday's "Please select the veteran status which most accurately describes how you identify yourself." left blank,
+ * its list "I am not a veteran", "I am a veteran, but not a protected veteran", "I identify as one or more of the
+ * classifications of protected veteran listed above", "I do not wish to self-identify"): the list's own answer first,
+ * where it offers one that says exactly what the person said ("I am not a veteran" for someone who never served, "I am
+ * a veteran, but not a protected veteran" for a veteran who is not a protected one). Otherwise, as before, a question
+ * about protected status (VEVRAA's "I am not a protected veteran") is answered by protected status, and one about
+ * service by service.
+ */
+function veteranAnswerId(veteran: { veteran: boolean; protected: boolean }, serving: boolean, spec: FieldSpec,
+  vocab: Vocab): string {
+  if (veteran.protected) return 'protected-veteran';
+  const offered = offeredVeteranAnswers(spec, vocab);
+  if (veteran.veteran || serving) {
+    if (offered.has('veteran-not-protected')) return 'veteran-not-protected';
+    if (!asksProtectedStatus(spec)) return 'veteran';
+    // A list whose only "no" is "I am not a veteran" has no true answer for a veteran who is not a protected one: the
+    // matcher never gives them that "no" (alias.ts), so the list's decline is chosen (plan/frame.ts declineInstead).
+    return offered.has('not-protected-veteran') ? 'not-protected-veteran' : 'veteran-not-protected';
+  }
+  if (offered.has('not-veteran')) return 'not-veteran';
+  return asksProtectedStatus(spec) ? 'not-protected-veteran' : 'not-veteran';
+}
+
 /**
  * The decline default (rule eeo.decline-default, settings.interpretations.eeoDeclineByDefault): the form's decline
  * option for a self-identification question the profile leaves unanswered, or one asked while this browser may not read
@@ -1111,9 +1151,7 @@ export function eeoValue(category: FieldCategory, spec: FieldSpec, profile: Prof
       // s2 core-gh (decision 12; s2-pie-eeo-5 "Are you a veteran or active member of the United States Armed Forces?"):
       // serving now answers a question that asks about active members too.
       const serving = veteran.activeDuty === true && ACTIVE_MEMBER.test(`${spec.label} ${spec.description}`);
-      const id = veteran.protected ? 'protected-veteran'
-        : asksProtectedStatus(spec) ? 'not-protected-veteran' : veteran.veteran || serving ? 'veteran' : 'not-veteran';
-      return explicitValue(eeoChoice(domain, id, vocab));
+      return explicitValue(eeoChoice(domain, veteranAnswerId(veteran, serving, spec, vocab), vocab));
     }
     case 'race': {
       const races = (eeo.race as Extract<Profile['eeo']['race'], { kind: 'value' }>).value;

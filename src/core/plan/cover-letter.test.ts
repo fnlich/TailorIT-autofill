@@ -3,6 +3,8 @@
  * waits for the run's letter until the worker has asked TailorIT; once ready it is planned as the profile's own
  * document (provenance profile, path coverLetter) through guardWrite; a letter that will not come leaves it flagged
  * with why; an AI-written one is never attached where the AI may not write; a dry run promises what a fill would do.
+ * 2026-12-11 (the owner): under the person's cover-letter setting "Only when the application requires it"
+ * (PlanInput.lettersOnlyWhenRequired), an upload the form leaves optional takes no letter (frame.ts optionalLetter).
  */
 import { describe, expect, it } from 'vitest';
 import { checkCategoryPolicy, checkProvenanceShape } from '../guard/provenance';
@@ -141,6 +143,77 @@ describe('planFrame: no letter', () => {
     // A fill that hears "none" with the AI allowed was asked with generate false: nothing to promise.
     expect(fieldOf(planOf([LETTER], { coverLetter: none }), LETTER).row).toMatchObject({ status: 'flagged',
       reason: 'cover-letter-none' });
+  });
+});
+
+// 2026-12-11 (the owner: "If Coverletter settings is just Only when the application requires it and coverletter on
+// application is optional, should not make the coverletter and don't have to upload it").
+describe('planFrame: the cover-letter setting "Only when the application requires it" (lettersOnlyWhenRequired)', () => {
+  const ONLY = { lettersOnlyWhenRequired: true };
+  const REQUIRED = { ...LETTER, required: true };
+  const none = { state: 'none', reason: 'cover-letter-none' } as const;
+
+  it('leaves an optional upload empty: nothing waited for, asked or attached, skipped, never a gap', () => {
+    for (const coverLetter of [undefined, { state: 'waiting' } as const, ready(false), ready(true), none]) {
+      const out = planOf([NAME, RESUME, LETTER], { ...ONLY, ...(coverLetter === undefined ? {} : { coverLetter }) });
+      expect(out.coverLetter, coverLetter?.state).toBeUndefined();
+      expect(out.awaiting, coverLetter?.state).toEqual([]);
+      expect(fieldOf(out, LETTER), coverLetter?.state).toMatchObject({ write: undefined, row: {
+        category: 'file.coverLetter', status: 'skipped', reason: 'cover-letter-optional', provenance: null,
+        wrote: false, required: false, needsUserAction: false } });
+      // The resume is attached as before.
+      expect(fieldOf(out, RESUME).write).toMatchObject({ value: { kind: 'file', ref: 'resume' } });
+    }
+    // A dry run promises none, and asks for none.
+    const dry = planOf([LETTER], { ...ONLY, dryRun: true });
+    expect(dry.coverLetter).toBeUndefined();
+    expect(fieldOf(dry, LETTER).row).toMatchObject({ status: 'skipped', reason: 'cover-letter-optional' });
+    expect(fieldOf(planOf([LETTER], { ...ONLY, dryRun: true, coverLetter: none }), LETTER).row)
+      .toMatchObject({ status: 'skipped', reason: 'cover-letter-optional' });
+    // A profile-only run, or AI-written answers off, leave it skipped too: never flagged as a letter the AI may not write.
+    for (const asked of [{ noAi: true }, { settings: DRAFTS_OFF }]) {
+      expect(fieldOf(planOf([LETTER], { ...ONLY, ...asked, coverLetter: ready(true) }), LETTER).row)
+        .toMatchObject({ status: 'skipped', reason: 'cover-letter-optional' });
+    }
+  });
+
+  it('keeps a file the upload holds, and its own refusal (a honeypot)', () => {
+    const held = { ...LETTER, current: { kind: 'files' as const, count: 1 } };
+    expect(fieldOf(planOf([held], { ...ONLY, coverLetter: ready(false) }), held)).toMatchObject({ write: undefined,
+      row: { status: 'flagged', reason: 'prefill-kept' } });
+    const hidden = { ...LETTER, visibility: 'hidden-native-with-visible-label' as const };
+    expect(fieldOf(planOf([hidden], ONLY), hidden)).toMatchObject({ write: undefined,
+      row: { status: 'blocked', reason: 'honeypot' } });
+  });
+
+  it('plans an upload the form requires as before: waited for with the AI allowed to write it, then attached', () => {
+    expect(planOf([REQUIRED], ONLY).coverLetter).toEqual({ keys: [REQUIRED.key], generate: true });
+    expect(fieldOf(planOf([REQUIRED], ONLY), REQUIRED).row).toMatchObject({ status: 'flagged',
+      reason: 'cover-letter-waiting' });
+    expect(fieldOf(planOf([REQUIRED], { ...ONLY, coverLetter: ready(true) }), REQUIRED)).toMatchObject({
+      write: { value: { kind: 'file', ref: 'cover-letter' }, origin: { provenance: 'profile', path: 'coverLetter' } },
+      row: { status: 'verified', reason: 'cover-letter-written' } });
+    expect(fieldOf(planOf([REQUIRED], { ...ONLY, coverLetter: none, dryRun: true }), REQUIRED).row.reason)
+      .toBe('cover-letter-would-write');
+  });
+
+  it('never puts the run’s letter, asked for a required upload, into an optional cover-letter text box beside it', () => {
+    const box = specOf('Paste your cover letter', 'textarea');
+    const asking = planOf([REQUIRED, box], ONLY);
+    expect(asking.coverLetter).toEqual({ keys: [REQUIRED.key], generate: true });
+    const out = planOf([REQUIRED, box], { ...ONLY, coverLetter: { state: 'ready', aiWritten: false,
+      text: 'Dear Acme,\n\nHello.' } });
+    expect(fieldOf(out, REQUIRED).row.reason).toBe('cover-letter-attached');
+    expect(fieldOf(out, box)).toMatchObject({ write: undefined, row: { category: 'freeText.coverLetter',
+      status: 'skipped', reason: 'cover-letter-optional' } });
+  });
+
+  it('is off under "Always" (no flag): an optional upload takes the run’s letter as before', () => {
+    for (const asked of [{}, { lettersOnlyWhenRequired: false }]) {
+      expect(planOf([LETTER], asked).coverLetter).toEqual({ keys: [LETTER.key], generate: true });
+      expect(fieldOf(planOf([LETTER], { ...asked, coverLetter: ready(false) }), LETTER).row.reason)
+        .toBe('cover-letter-attached');
+    }
   });
 });
 

@@ -193,11 +193,87 @@ export const AUTOFILL_NEEDS_USER_CATEGORIES = [
   'attention_check',
   'free_text_question',
 ] as const;
+export type AutofillNeedsUserCategory = (typeof AUTOFILL_NEEDS_USER_CATEGORIES)[number];
+
+/**
+ * 2026-12-11 (the owner: "server AI runs and then normalize the question so that extension can answer itself with basic
+ * profile info"): the finer categories, each an answer the extension takes from the person's profile as it takes one
+ * its own rules read: a self-identification question by its topic (from the sensitive part, under the person's own
+ * choices), whether a relative works at the company, an employee referral and the referrer's name, an employment
+ * entry's employer details, supervisor, permission to contact and reason for leaving, and a reference's details. Only
+ * a request with `normalize` is answered them; any other gets the category each stood for before
+ * (AUTOFILL_COARSE_CATEGORIES), so an extension that does not know them never reads one.
+ */
+export const AUTOFILL_NORMALIZED_CATEGORIES = [
+  'eeo_gender',
+  'eeo_race',
+  'eeo_hispanic_latino',
+  'eeo_veteran',
+  'eeo_disability',
+  'eeo_sexual_orientation',
+  'eeo_transgender',
+  'pronouns',
+  'relatives_employed',
+  'employee_referred',
+  'referrer_name',
+  'employer_website',
+  'employer_phone',
+  'supervisor_name',
+  'supervisor_title',
+  'supervisor_phone',
+  'supervisor_email',
+  'may_contact_employer',
+  'reason_for_leaving',
+  'reference_name',
+  'reference_relationship',
+  'reference_company',
+  'reference_title',
+  'reference_phone',
+  'reference_email',
+  'reference_years_known',
+] as const;
+export type AutofillNormalizedCategory = (typeof AUTOFILL_NORMALIZED_CATEGORIES)[number];
+
+/**
+ * 2026-12-11: what a request without `normalize` is answered for each finer category: the needs-user category it stood
+ * for (a self-identification question or pronouns `sensitive_eeo`, a relative at the company `sensitive_legal`), else
+ * null, as `unknown`: before them no category named an employer's details, a supervisor, a referee or a referral by an
+ * employee (the nearest, `website`, `full_name`, `phone` or `referral_source`, would fill the person's own).
+ */
+export const AUTOFILL_COARSE_CATEGORIES: Readonly<Record<AutofillNormalizedCategory, AutofillNeedsUserCategory | null>> = {
+  eeo_gender: 'sensitive_eeo',
+  eeo_race: 'sensitive_eeo',
+  eeo_hispanic_latino: 'sensitive_eeo',
+  eeo_veteran: 'sensitive_eeo',
+  eeo_disability: 'sensitive_eeo',
+  eeo_sexual_orientation: 'sensitive_eeo',
+  eeo_transgender: 'sensitive_eeo',
+  pronouns: 'sensitive_eeo',
+  relatives_employed: 'sensitive_legal',
+  employee_referred: null,
+  referrer_name: null,
+  employer_website: null,
+  employer_phone: null,
+  supervisor_name: null,
+  supervisor_title: null,
+  supervisor_phone: null,
+  supervisor_email: null,
+  may_contact_employer: null,
+  reason_for_leaving: null,
+  reference_name: null,
+  reference_relationship: null,
+  reference_company: null,
+  reference_title: null,
+  reference_phone: null,
+  reference_email: null,
+  reference_years_known: null,
+};
 
 /**
  * What a field asks for, as a classification answers it. The extension's SERVER_CATEGORY_MAP maps each one to its own
  * categories, by the field's section where one needs it: `employer`, `job_title`, `location`, `start_date`, `end_date`
  * and `role_description` in an employment entry are that entry's; `start_date` elsewhere is when the person can start.
+ * 2026-12-11: the finer categories (AUTOFILL_NORMALIZED_CATEGORIES) before the needs-user ones, which stay last.
  */
 export const AUTOFILL_FIELD_CATEGORIES = [
   'first_name',
@@ -241,9 +317,27 @@ export const AUTOFILL_FIELD_CATEGORIES = [
   'referral_source',
   'resume_upload',
   'cover_letter_upload',
+  ...AUTOFILL_NORMALIZED_CATEGORIES,
   ...AUTOFILL_NEEDS_USER_CATEGORIES,
 ] as const;
 export type AutofillFieldCategory = (typeof AUTOFILL_FIELD_CATEGORIES)[number];
+
+const NORMALIZED: ReadonlySet<string> = new Set(AUTOFILL_NORMALIZED_CATEGORIES);
+const NEEDS_USER: ReadonlySet<string> = new Set(AUTOFILL_NEEDS_USER_CATEGORIES);
+
+/** 2026-12-11: a category as a request is answered it: itself under `normalize`, else a finer one as its coarse one. */
+export function categoryFor(category: AutofillFieldCategory, normalize: boolean): AutofillFieldCategory | null {
+  if (normalize || !NORMALIZED.has(category)) return category;
+  return AUTOFILL_COARSE_CATEGORIES[category as AutofillNormalizedCategory];
+}
+
+/**
+ * 2026-12-11: true for a category the extension answers from the person's profile (every one but the needs-user
+ * categories): its value, or the extension's own ask where the profile holds none, never an answer asked with the
+ * question's category. Under `normalize` such an item of an answer request is answered `no_answer` with its
+ * classification, without asking Claude (AutofillAnswerRequestSchema).
+ */
+export const isProfileCategory = (category: AutofillFieldCategory): boolean => !NEEDS_USER.has(category);
 
 /** A task's id: TailorIT's random UUID in lower case, the only thing GET and DELETE /api/ai/tasks/:id hold. */
 export const AutofillTaskIdSchema = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
@@ -391,12 +485,21 @@ export const AutofillClassifyItemSchema = z.object({
 });
 export type AutofillClassifyItem = z.infer<typeof AutofillClassifyItemSchema>;
 
-/** POST /api/autofill/ai/classify (scope ai:run): one task for a form pass's unclassified fields, at most 20. */
+/**
+ * POST /api/autofill/ai/classify (scope ai:run): one task for a form pass's unclassified fields, at most 20.
+ * 2026-12-11 (`normalize`, additive within API 11): the finer categories (AUTOFILL_NORMALIZED_CATEGORIES) may be
+ * answered, and a question that names self-identification alone ("Please select the veteran status which most
+ * accurately describes how you identify yourself") is classified by its text and options, never answered: the extension
+ * answers it from the person's own self-identification. Any other sensitive question is still `sensitive`. Without it,
+ * as before (AUTOFILL_COARSE_CATEGORIES).
+ */
 export const AutofillClassifyRequestSchema = z
   .object({
     /** The form's ATS. */
     platform: z.enum(ATS_KINDS),
     items: z.array(AutofillClassifyItemSchema).min(1).max(AUTOFILL_AI_LIMITS.classify.items),
+    /** 2026-12-11: the finer categories, and self-identification questions classified. */
+    normalize: z.literal(true).optional(),
   })
   .superRefine((request, ctx) => checkItems('items', request.items, request, ctx));
 export type AutofillClassifyRequest = z.infer<typeof AutofillClassifyRequestSchema>;
@@ -819,6 +922,15 @@ export const AutofillAnswerRequestSchema = z
       .default([]),
     /** v5 (one round): the form's ATS, as a classify request names it; needed when an item asks `classify`. */
     platform: z.enum(ATS_KINDS).optional(),
+    /**
+     * 2026-12-11 (additive within API 11): an item that asks its category is classified as POST …/ai/classify
+     * classifies one with `normalize` (the finer categories; the classification every account shares, made once per
+     * question and ATS), and answered only where that category leaves it to the AI: one the profile fills
+     * (isProfileCategory) is answered `no_answer` with its classification, without asking Claude, and one never
+     * answered (a self-identification or consent question; under the standard scope a legal, pay or attention-check
+     * one, or a relative at the company) `sensitive`. Absent: as before.
+     */
+    normalize: z.literal(true).optional(),
   })
   .superRefine(checkAnswerRequest);
 export type AutofillAnswerRequest = z.infer<typeof AutofillAnswerRequestSchema>;

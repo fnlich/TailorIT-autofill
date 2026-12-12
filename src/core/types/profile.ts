@@ -77,6 +77,36 @@ export interface ExperienceEntry {
   /** "I currently work here": the box is ticked and the end date left alone. */
   current: boolean;
   description?: string;
+  /** 2026-12-11 (the owner: "Company website on every role"): the employer's website and phone, as the person wrote
+   *  them; absent when not known. */
+  website?: string;
+  phone?: string;
+  /** 2026-12-11: the person's supervisor in this role, each part absent when not known (absent as a whole when none). */
+  supervisor?: Supervisor;
+  /** 2026-12-11: "May we contact this employer?", as the person answered it; absent when not answered. */
+  mayContact?: boolean;
+  /** 2026-12-11: why the person left the role, in their words; absent when not given. */
+  reasonForLeaving?: string;
+}
+
+/** 2026-12-11: a role's supervisor ("Supervisor's Name", "Supervisor Phone"). */
+export interface Supervisor {
+  name?: string;
+  title?: string;
+  phone?: string;
+  email?: string;
+}
+
+/** 2026-12-11: one of the person's professional references, as they wrote it: a name, and what else they gave. */
+export interface Reference {
+  name: string;
+  relationship?: string;
+  company?: string;
+  title?: string;
+  phone?: string;
+  email?: string;
+  /** Whole years the reference has known the person. */
+  yearsKnown?: number;
 }
 
 /** One country's work authorization. Explicit only: authorization is never inferred from citizenship. A combined
@@ -188,9 +218,15 @@ export interface Profile {
     travelPercent?: number;
     /** Snapshot round 2: where the person would relocate or work hybrid from (place texts, at most 10). */
     relocationPlaces?: string[];
+    /** 2026-12-11 (the owner: "Are you referred by employee -> Auto-No/leave for you"): how "Were you referred by an
+     *  employee?" is answered: `no`, No on every form; `leave`, left for the person; absent, by the referral source as
+     *  before. */
+    referredByEmployee?: 'no' | 'leave';
   };
   /** Snapshot round 2: the person's certifications ("Do you hold any industry related certifications?"). */
   certifications?: Array<{ name: string; issuer?: string; year?: number }>;
+  /** 2026-12-11: the person's professional references, in the order they would give them; absent when none. */
+  references?: Reference[];
   /** "How did you hear about us": a referral-vocabulary id, or 'other' with text. */
   referralSource?: { id: string; otherText?: string;
     /** Snapshot round 2 (Workday's two-level "How Did You Hear About Us?"): its kind, for a list of categories. */

@@ -17,28 +17,36 @@ function savedFor(spec: FieldSpec, answer: SavedAnswer['answer']): SavedAnswer {
 }
 
 describe('T6-1: a screened question never takes a saved answer, and is never savable', () => {
-  const cases: Array<[string, FieldSpec, string]> = [
+  // The last element: whether the question is about self-identification alone, with words or options that could bear
+  // out a closed category, which (2026-12-11, `normalize`) waits for TailorIT's category instead (classify.ts
+  // screenForClassify, closedPossible; never an answer of its AI's). A decline option or a section alone bears none.
+  const cases: Array<[string, FieldSpec, string, boolean]> = [
     ['gender, no topic in the label', specOf('How do you identify?', 'radio',
-      { optionLabels: ['Man', 'Woman', 'Non-binary', 'I prefer not to say'] }), 'Woman'],
+      { optionLabels: ['Man', 'Woman', 'Non-binary', 'I prefer not to say'] }), 'Woman', true],
     ['race, no topic in the label', specOf('Which best describes you?', 'radio',
-      { optionLabels: ['Asian', 'Black or African American', 'White', 'Two or more races'] }), 'Asian'],
+      { optionLabels: ['Asian', 'Black or African American', 'White', 'Two or more races'] }), 'Asian', true],
     ['a decline option', specOf('Which applies to you?', 'select', { optionLabels: ['Yes', 'No', 'Prefer not to say'] }),
-      'No'],
+      'No', false],
     ['sponsorship, no topic word', specOf('Will you now or in the future require us to support your employment?',
-      'radio', { optionLabels: ['Yes', 'No'] }), 'No'],
+      'radio', { optionLabels: ['Yes', 'No'] }), 'No', false],
     ['under a sensitive section', specOf('Which applies to you?', 'radio',
-      { optionLabels: ['Yes', 'No'], section: { id: 'voluntary-self-identification' } }), 'Yes'],
+      { optionLabels: ['Yes', 'No'], section: { id: 'voluntary-self-identification' } }), 'Yes', false],
     ['in its description', specOf('Which applies to you?', 'radio',
-      { optionLabels: ['Yes', 'No'], description: 'As defined by the Americans with Disabilities Act' }), 'No'],
+      { optionLabels: ['Yes', 'No'], description: 'As defined by the Americans with Disabilities Act' }), 'No', false],
   ];
-  for (const [name, spec, chosen] of cases) {
+  for (const [name, spec, chosen, selfIdentification] of cases) {
     it(`applies none, and offers no Save: ${name}`, () => {
       const out = planOf([spec], { savedAnswers: [savedFor(spec, { kind: 'options', labels: [chosen] })] });
       const { write, row } = fieldOf(out, spec);
       expect(write).toBeUndefined();
       expect(row.provenance).not.toBe('saved');
-      expect(row.status).toBe('flagged');
       expect(out.savable ?? []).not.toContain(spec.key);
+      if (selfIdentification) {
+        expect((out.ask?.classify ?? []).map((item) => item.key)).toEqual([spec.key]);
+        expect(out.ask?.answers ?? []).toEqual([]);
+      } else {
+        expect(row.status).toBe('flagged');
+      }
     });
   }
 

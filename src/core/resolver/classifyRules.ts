@@ -26,11 +26,11 @@ import type { Classifier } from '../types/match';
 import { normalize, normalizeLabel } from '../text/normalize';
 import type { Vocab } from '../vocab/types';
 import { autocompleteRule } from './autocomplete';
-import { kindAllowed, policyClassOf } from './categories';
+import { ABOUT_OTHERS_CATEGORIES, kindAllowed, policyClassOf } from './categories';
 import { FOLD_MAX_CODE_POINTS } from '../text/fold';
 import {
   affirmativeOption, asksNameTypedAsSignature, attestsNoAiUse, consentChoiceHit, entryOf, matchLabelRules, nationalIdHit,
-  noAiStatementHit,
+  noAiStatementHit, referenceField,
   sectionKindOf,
   unlabelledTextarea, unrecognisedField, withDescriptionConsent, type LabelContext, type LabelRuleHit,
   type NeedsUserCause,
@@ -389,9 +389,10 @@ function sentencesOf(text: string): string[] {
   return text.split(SENTENCE_BREAK).map((sentence) => sentence.trim()).filter((sentence) => sentence !== '');
 }
 
-/** The applicant's own details: none of them belongs in a field about another person. Referral fields stay. */
+/** The applicant's own details: none of them belongs in a field about another person. Referral fields stay, and
+ *  (2026-12-11) the person's own record about others (ABOUT_OTHERS_CATEGORIES: a supervisor, a reference). */
 const isOwnDetail = (vote: RuleVote) => policyClassOf(vote.category) === 'profile'
-  && !vote.category.startsWith('referral.');
+  && !vote.category.startsWith('referral.') && !ABOUT_OTHERS_CATEGORIES.has(vote.category);
 
 /** A telephone box that is not the applicant's own number: a fax, an extension, a country or area code alone. */
 const NOT_OWN_PHONE = /\bfax\b|\bext(?:ension)?\b|\b(?:country|area|dial(?:ing)?)\s+code\b|\bpager\b/;
@@ -419,6 +420,9 @@ const TITLE_ALONE = /^(?:name\s+)?title$/;
 const HONORIFIC = /^(?:mr|mrs|ms|miss|mx|dr|doctor|prof|professor|rev|reverend|sir|madam|dame|lord|lady|mister|misses)$/;
 const HONORIFIC_OPTIONS_RULE = 'options.honorifics';
 const ETHNIC_ORIGIN_RULE = 'label.ethnic-origin';
+/** 2026-12-11 (the owner: EEO questions worded otherwise went unanswered): a race word a race list's options name. */
+const RACE_OPTION = /\b(?:white|caucasian|asian|black|african|american\s+indian|alaska\w*|native|hawaiian|pacific|islanders?|middle\s+eastern|north\s+african|two\s+or\s+more|multi\s*racial|biracial|mixed)\b/;
+const HISPANIC_ANSWERS_RULE = 'options.hispanic-answers';
 const WORK_STATUS_OPTIONS_RULE = 'options.work-status';
 
 /** Whether the rules' own reading of a field settles nothing certain: none, an unknown or open screening question, or
@@ -448,8 +452,16 @@ function optionsRule(spec: FieldSpec, label: string, rules: RuleClassification |
     && spec.optionsPartial !== true && namesStatusList(spec.options.map((option) => option.label))) {
     return classification('workAuth.status', { ...base, rule: WORK_STATUS_OPTIONS_RULE });
   }
-  if (!uncertain(rules)) return null;
   const options = spec.options.map((option) => normalizeLabel(option.label)).filter((text) => text !== '');
+  // 2026-12-11 (the owner: EEO questions worded otherwise went unanswered): an ethnicity whose options are the Hispanic
+  // or Latino question's own answers ("Hispanic or Latino", "Not Hispanic or Latino", a decline) and name no race is
+  // that question, whatever its label ("Ethnicity", "Please select the ethnicity which most accurately describes how
+  // you identify yourself.").
+  if ((rules?.category ?? rules?.asks) === 'eeo.race' && spec.optionsPartial !== true
+    && options.filter((text) => HISPANIC_OPTION.test(text)).length >= 2 && !options.some((text) => RACE_OPTION.test(text))) {
+    return classification('eeo.hispanicLatino', { ...base, rule: HISPANIC_ANSWERS_RULE });
+  }
+  if (!uncertain(rules)) return null;
   if (options.filter((text) => VETERAN_STATEMENT.test(text)).length >= 2) {
     return classification('eeo.veteran', { ...base, rule: VETERAN_OPTIONS_RULE });
   }
@@ -558,6 +570,13 @@ export function classifyByRules(spec: FieldSpec): RuleClassification | null {
   const signed = selfIdSignature(spec, label, context) // jr7 FIX-content D-5
     ?? typedNameSignature(spec, label, context); // 2026-12-09 (D5)
   if (signed !== null) return combine([labelVote(signed, 'label')]);
+  // 2026-12-11 (the owner's "basic information"): a reference's own field (its label naming a reference, or its
+  // references section) takes the profile's references (values.ts referenceValue), never the applicant's own details.
+  const reference = referenceField(label, spec.section.id);
+  if (reference !== null && kindAllowed(reference.category, spec.kind)) {
+    return combine([labelVote({ rule: 'label.reference', category: reference.category, strength: 'normal',
+      confidence: LABEL_RULE_CONFIDENCE.normal }, 'label')]);
+  }
   // jr7 RULES-7 (ICIMS7-06): a list read whole of a Yes and a No.
   if (offersOnlyYesNo(spec)) context.yesNoOptions = true;
   // jr7 RULES-7 R2 (DF7-11): an optional reason for leaving is an entry detail; a required one stays the AI's (jr6).

@@ -81,6 +81,13 @@ export const CATEGORY_CLASS: Readonly<Record<FieldCategory, PolicyClass>> = {
   'languages.preferred': 'profile',
   // jr7 RULES-7 R2 (RBP7-08): from the profile's address.
   'location.inListedRegion': 'profile',
+  // 2026-12-11 (the owner's "basic information"): a job entry's employer details and the references, the profile's.
+  'experience.website': 'profile', 'experience.phone': 'profile', 'experience.supervisorName': 'profile',
+  'experience.supervisorTitle': 'profile', 'experience.supervisorPhone': 'profile',
+  'experience.supervisorEmail': 'profile', 'experience.mayContact': 'profile', 'experience.reasonForLeaving': 'profile',
+  'reference.name': 'profile', 'reference.relationship': 'profile', 'reference.company': 'profile',
+  'reference.title': 'profile', 'reference.phone': 'profile', 'reference.email': 'profile',
+  'reference.yearsKnown': 'profile', 'reference.list': 'profile',
   unknown: 'unknown',
 };
 
@@ -236,6 +243,16 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   // jr7 RULES-7 R2: an entry's detail typed or chosen; a licence's number typed, its state typed, chosen or searched.
   'experience.detail': ['text', 'textarea', ...CHOICE], 'skills.certificationDetail': [...LOOKUP],
   'languages.preferred': ['text', ...CHOICE], 'location.inListedRegion': YES_NO,
+  // 2026-12-11: an employer's website in a line or a box of text (a link), its phone and the supervisor's parts typed;
+  // "May we contact this employer?" yes or no, also typed; a reason for leaving typed or chosen from a list
+  // ("Resigned", "Laid off"); a reference's parts typed, the relationship and the years known also chosen; the
+  // references written out in a line or a box.
+  'experience.website': PROSE, 'experience.phone': LINE, 'experience.supervisorName': LINE,
+  'experience.supervisorTitle': LINE, 'experience.supervisorPhone': LINE, 'experience.supervisorEmail': LINE,
+  'experience.mayContact': YES_NO_TEXT, 'experience.reasonForLeaving': ['text', 'textarea', ...CHOICE],
+  'reference.name': LINE, 'reference.relationship': ['text', ...CHOICE], 'reference.company': TYPED_NAME,
+  'reference.title': TYPED_NAME, 'reference.phone': LINE, 'reference.email': LINE,
+  'reference.yearsKnown': ['text', ...CHOICE], 'reference.list': PROSE,
   unknown: ANY,
 };
 
@@ -349,7 +366,12 @@ export const AI_OPENED_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCat
   // jr6 RULES R2 (WD-30): OPT or CPT, where the entry does not settle it.
   'workAuth.opt',
   // jr6 RULES R3 (WD-29): military training, where the service and veteran answers do not settle it.
-  'screening.militaryTraining']);
+  'screening.militaryTraining',
+  // 2026-12-11 (the owner: "You should make all answer even if there is nothing mentioned on resume (If user set it
+  // (guess all/leave all that can't sure for you))"): with the AI allowed to guess, whether an employee referred the
+  // person, whether an employer may be contacted and why the person left a role, where the profile holds no answer
+  // (never where the person chose to answer the referral question themselves: left-for-you is no gap).
+  'referral.employeeReferred', 'experience.mayContact', 'experience.reasonForLeaving']);
 
 /**
  * jr6 fix (revD-04): the AI-opened categories no résumé or posting can settle (a contract the person may be bound by,
@@ -358,7 +380,21 @@ export const AI_OPENED_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCat
  * auto-apply agent's legal-guess rule (settings.agentSkip.legalGuess) sees it.
  */
 export const GUESS_ONLY_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>([
-  'screening.restrictiveAgreement', 'screening.relatives', 'screening.militaryTraining']);
+  'screening.restrictiveAgreement', 'screening.relatives', 'screening.militaryTraining',
+  // 2026-12-11: a referral by an employee, an employer's consent to be contacted, a reason for leaving.
+  'referral.employeeReferred', 'experience.mayContact', 'experience.reasonForLeaving']);
+
+/**
+ * 2026-12-11 (the owner's "basic information"): the profile categories whose value is the person's own record about
+ * someone else: a supervisor's details, a reference's, whether an employer or a supervisor may be contacted, and a
+ * referral by an employee. A field that names another person takes them, where it takes none of the applicant's own
+ * details (classifyRules isOwnDetail, plan/frame.ts withoutOwnDetail).
+ */
+export const ABOUT_OTHERS_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>([
+  'experience.supervisorName', 'experience.supervisorTitle', 'experience.supervisorPhone', 'experience.supervisorEmail',
+  'experience.mayContact', 'reference.name', 'reference.relationship', 'reference.company', 'reference.title',
+  'reference.phone', 'reference.email', 'reference.yearsKnown', 'reference.list', 'referral.employeeReferred',
+  'referral.referrerName']);
 
 /**
  * The profile categories an AI answer may fill when the profile holds no value for them (the owner's amendments): job

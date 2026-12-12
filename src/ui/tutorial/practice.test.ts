@@ -4,7 +4,7 @@
  * defaults do, and the done view's meter counts what the set-up check counts.
  */
 import { describe, expect, it } from 'vitest';
-import { AutofillProfileSchema, EMPTY_AUTOFILL_PROFILE } from '../../contract/tailorit';
+import { AutofillProfileSchema, blankEmployerDetails, EMPTY_AUTOFILL_PROFILE } from '../../contract/tailorit';
 import { FrameReportSchema } from '../../shared/report';
 import { TUTORIAL_COPY, type PracticeKey } from './copy';
 import {
@@ -110,7 +110,8 @@ describe('the practice fill', () => {
 
   it('measures the profile over the set-up items, the history and a resume', () => {
     const full = { ...SAMPLE_PROFILE, experience: [{ id: 'exp-1', company: 'Contoso', title: 'Analyst',
-      location: { city: '', region: '', country: null }, startDate: null, endDate: null, current: true, description: '' }] };
+      location: { city: '', region: '', country: null }, startDate: null, endDate: null, current: true, description: '',
+      ...blankEmployerDetails() }] };
     expect(completeness(full, null, true)).toBe(100);
     const noPhone = { ...full, contact: { ...full.contact, phone: { ...full.contact.phone, number: '' } } };
     expect(completeness(noPhone, null, true)).toBe(88);

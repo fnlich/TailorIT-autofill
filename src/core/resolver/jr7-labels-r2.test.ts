@@ -93,7 +93,9 @@ const LABELS: Array<[string, Case, FieldCategory, string]> = [
     'label.entry-field'],
   ['DF7-11', { label: 'Division / Dept.', kind: 'text', section: DAYFORCE_JOB }, 'experience.detail',
     'label.entry-field'],
-  ['DF7-11', { label: 'Reason For Leaving?', kind: 'text', section: DAYFORCE_JOB }, 'experience.detail',
+  // 2026-12-11 (the owner's "basic information"): why the person left the job, the profile's (else the AI's guess where
+  // the person lets it).
+  ['DF7-11', { label: 'Reason For Leaving?', kind: 'text', section: DAYFORCE_JOB }, 'experience.reasonForLeaving',
     'label.entry-field'],
   // RBP7-08: living in one of the listed states.
   ['RBP7-08', { label: 'Acme can only hire candidates with a primary residence in the following States: AZ, CA, CO, TX, '
@@ -145,10 +147,14 @@ describe('R2 near misses', () => {
     expect(read({ label: 'Are you eligible for work in the evenings?', kind: 'radio', options: YES_NO }).category)
       .not.toBe('workAuth.authorized');
   });
-  it('DF7-11: a required reason for leaving stays the AI’s (jr6 by design); a supervisor is another person', () => {
+  it('DF7-11: a required reason for leaving is the job\'s own; a supervisor in a job\'s entry is the job\'s supervisor', () => {
+    // 2026-12-11 (the owner's "basic information"): the profile's employer details answer both.
     expect(read({ label: 'Reason For Leaving?', kind: 'text', section: DAYFORCE_JOB, required: true }).category)
-      .not.toBe('experience.detail');
-    expect(read({ label: 'Supervisor', kind: 'text', section: DAYFORCE_JOB }).rule).toBe('label.another-person');
+      .toBe('experience.reasonForLeaving');
+    expect(read({ label: 'Supervisor', kind: 'text', section: DAYFORCE_JOB })).toMatchObject({
+      category: 'experience.supervisorName', rule: 'label.entry-field' });
+    // Outside an entry a bare "Supervisor" names no job: another person, as before.
+    expect(read({ label: 'Supervisor', kind: 'text' }).rule).toBe('label.another-person');
   });
   it('UKGR-15: "Present" outside a job entry is no current flag; a title outside one is the person’s title', () => {
     expect(read({ label: 'Present', kind: 'checkbox' }).category).not.toBe('experience.current');

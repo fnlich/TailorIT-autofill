@@ -52,6 +52,13 @@ const LABELS: Array<[string, FieldKind, FieldCategory, number, string, Partial<F
   ['Address line 1', 'text', 'address.line1', 0.92, 'label.address1'],
   ['Street address', 'text', 'address.line1', 0.92, 'label.address1'],
   ['Address line 2', 'text', 'address.line2', 0.92, 'label.address2'],
+  // 2026-12-11 (the owner: an Address Line 2 written "San Diego, CA"): the second line by its number alone (Paylocity's
+  // and UltiPro's "Address 2"), never handed to TailorIT's AI to place; the third the same.
+  ['Address 2', 'text', 'address.line2', 0.92, 'label.address2'],
+  ['Address2', 'text', 'address.line2', 0.92, 'label.address2'],
+  ['Street Address 2', 'text', 'address.line2', 0.92, 'label.address2'],
+  ['Address 2 (optional)', 'text', 'address.line2', 0.92, 'label.address2'],
+  ['Address3', 'text', 'address.line3', 0.97, 'label.address3'],
   ['City', 'text', 'address.city', 0.97, 'label.city'],
   ['State/Province', 'select', 'address.region', 0.97, 'label.region'],
   ['State', 'select', 'address.region', 0.97, 'label.region'],
@@ -187,6 +194,8 @@ describe('classifyByRules: real-world labels (§8.3)', () => {
     // whatever the attributes say: s2 core-wd reads both as their own (below).
     ['Phone type', 'text'],
     ['', 'text'],
+    // A second email is no address line (label.address2 reads "address 2" only at the label's start).
+    ['Email Address 2', 'text'],
   ])('%j (%s) is unclassified', (label, kind, extra) => {
     expect(classifyByRules(field(label, kind, extra))).toBeNull();
   });
@@ -527,13 +536,21 @@ describe('classifyByRules: a field about another person', () => {
     ['Referrer email', { nameAttr: 'referrer_email' }, 'label-rule'],
     ['Emergency contact phone', { nameAttr: 'emergency_contact_phone' }, 'label-rule'],
     ['Referrer first name', { nameAttr: 'referrer_first_name' }, 'label-rule'],
-    ['First name', { nameAttr: 'reference1_first_name', section: { id: 'references' } }, 'label-rule'],
-    ['Email', { nameAttr: 'reference_email', section: { id: 'references' } }, 'label-rule'],
     ['Email', { nameAttr: 'supervisor_email' }, 'name-id'],
     ['Phone', { nameAttr: 'phone', section: { id: 'emergencyContact' } }, 'label-rule'],
   ])('%j (%j) takes none of the applicant’s own details', (label, extra, classifiedBy) => {
     expect(classifyByRules(field(label, 'text', extra))).toMatchObject({ category: 'screening.other',
       rule: 'label.another-person', classifiedBy });
+  });
+
+  // 2026-12-11 (the owner's "basic information": "Reference, ..."): a references section's fields are the person's
+  // references (labelRules.ts referenceField), never the applicant's own details.
+  it.each<[string, Partial<FieldSpec>, FieldCategory]>([
+    ['First name', { nameAttr: 'reference1_first_name', section: { id: 'references' } }, 'reference.name'],
+    ['Email', { nameAttr: 'reference_email', section: { id: 'references' } }, 'reference.email'],
+    ['Phone', { nameAttr: 'reference_phone', section: { id: 'references' } }, 'reference.phone'],
+  ])('%j (%j) in a references section is the reference\'s, as %s', (label, extra, category) => {
+    expect(classifyByRules(field(label, 'text', extra))).toMatchObject({ category, rule: 'label.reference' });
   });
 
   it('keeps the referral fields and a job’s own reference', () => {

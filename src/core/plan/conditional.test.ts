@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { answerWords, antecedentOf, conditionHolds, conditionOf } from './conditional';
-import { fieldOf, inOrder, planOf, specOf } from './plan.testkit';
+import { sha256Hex } from '../text/sha256';
+import type { FieldSpec } from '../types/field';
+import { DEFAULT_SETTINGS } from '../types/settings';
+import type { AnswerVerdict } from './answers';
+import type { DraftVerdict } from './drafts';
+import { answerWords, antecedentOf, conditionHolds, conditionOf, followUpLabel } from './conditional';
+import { fieldOf, inOrder, planOf, settingsWith, specOf } from './plan.testkit';
 import type { PlanAi } from './types';
 
-// Conditional follow-ups (the Phase 7a review; conditional.ts): never drafted or guessed while optional; a required one
-// only once the answer above, as written, is the one it follows. The labels are the live Workable capture's.
+const TASK = 'c3e5a7b9-2d4f-4b6c-8e0a-1f3b5d7e9a20';
+
+// Conditional follow-ups (the Phase 7a review; conditional.ts): drafted or guessed only once the answer above, as
+// written, is the one it follows, optional or required (2026-12-11); asked with the answer above while TailorIT is asked
+// it. The labels are the live Workable capture's.
 
 describe('conditionOf: what a follow-up waits for', () => {
   it.each([
@@ -68,32 +76,92 @@ describe('planFrame and a follow-up', () => {
     required: true });
   const optional = specOf('If you answered no to the question above, please explain', 'textarea');
   const required = specOf('If yes, how many months have you worked as a CloudWorker?', 'text', { required: true });
-  const asks = (out: ReturnType<typeof planOf>) => [...(out.ask?.drafts ?? []), ...(out.ask?.answers ?? [])]
-    .map((item) => item.key);
+  const items = (out: ReturnType<typeof planOf>) => [...(out.ask?.drafts ?? []), ...(out.ask?.answers ?? [])];
+  const asks = (out: ReturnType<typeof planOf>) => items(out).map((item) => item.key);
   /** The classifier's word on the follow-ups: no category it knows (so they would be asked of the answer route next). */
-  const ai: PlanAi = { verdicts: new Map(), classifications: new Map([optional, required].map((spec) =>
-    [spec.key as string, { key: spec.key, category: null, why: 'unknown-field' as const }])) };
+  const unknown = (specs: readonly FieldSpec[]) => new Map(specs.map((spec) =>
+    [spec.key as string, { key: spec.key, category: null, why: 'unknown-field' as const }]));
+  const ai: PlanAi = { verdicts: new Map(), classifications: unknown([optional, required]) };
+  /** A follow-up's own words from TailorIT's AI: a textarea's as its draft (drafts.ts), a text box's as its answer. */
+  const draftsOf = (more: Array<[FieldSpec, string]>) => new Map(more.filter(([spec]) => spec.kind === 'textarea')
+    .map(([spec, text]): [string, DraftVerdict] => [spec.key, { key: spec.key, text, taskId: TASK }]));
+  const answersOf = (more: Array<[FieldSpec, string]>) => more.filter(([spec]) => spec.kind !== 'textarea')
+    .map(([spec, text]): [string, AnswerVerdict] => [spec.key, { key: spec.key, kind: 'text', text, basis: 'resume',
+      taskId: TASK }]);
+  /** The question above classified as nothing too, and answered: its option `index`. */
+  const answeredAbove = (index: number, more: Array<[FieldSpec, string]> = []): PlanAi => ({ verdicts: new Map(),
+    classifications: unknown([asked, optional, required]), drafts: draftsOf(more),
+    answers: new Map<string, AnswerVerdict>([[asked.key, { key: asked.key, kind: 'choice',
+      optionSetHash: asked.optionSetHash, index, labelHash: sha256Hex(index === 0 ? 'Yes' : 'No'), basis: 'resume',
+      taskId: TASK }], ...answersOf(more)]) });
 
-  it('never drafts or guesses an optional one, whatever the answer above', () => {
-    for (const current of [{ kind: 'empty' as const }, { kind: 'selected' as const, labels: ['No'] },
-      { kind: 'selected' as const, labels: ['Yes'] }]) {
-      const out = planOf([{ ...asked, current }, optional], { ai });
-      expect(asks(out)).not.toContain(optional.key);
-      expect(fieldOf(out, optional)).toMatchObject({ write: undefined, row: { status: 'skipped',
-        reason: 'conditional-question', needsUserAction: false } });
+  it('never drafts or guesses one whose answer above is not the one it follows', () => {
+    const no = planOf([{ ...asked, current: { kind: 'selected', labels: ['No'] } }, required], { ai });
+    expect(asks(no)).not.toContain(required.key);
+    expect(fieldOf(no, required)).toMatchObject({ write: undefined, row: { status: 'flagged',
+      reason: 'conditional-question', needsUserAction: true } });
+    const yes = planOf([{ ...asked, current: { kind: 'selected', labels: ['Yes'] } }, optional], { ai });
+    expect(asks(yes)).not.toContain(optional.key);
+    expect(fieldOf(yes, optional)).toMatchObject({ write: undefined, row: { status: 'skipped',
+      reason: 'conditional-question', needsUserAction: false } });
+  });
+
+  it('leaves one for the person while the answer above is neither given nor asked', () => {
+    const quiet = settingsWith({ llm: { ...DEFAULT_SETTINGS.llm, classify: false, drafts: false, answers: false } });
+    for (const follow of [optional, required]) {
+      const out = planOf([asked, follow], { ai, settings: quiet });
+      expect(asks(out)).toEqual([]);
+      expect(fieldOf(out, follow)).toMatchObject({ write: undefined, row: { reason: 'conditional-question' } });
     }
   });
 
-  it('leaves a required one for the person until the answer above is the one it follows', () => {
-    for (const current of [{ kind: 'empty' as const }, { kind: 'selected' as const, labels: ['No'] }]) {
-      const out = planOf([{ ...asked, current }, required], { ai });
-      expect(asks(out)).not.toContain(required.key);
-      expect(fieldOf(out, required)).toMatchObject({ write: undefined, row: { status: 'flagged',
-        reason: 'conditional-question', needsUserAction: true } });
-    }
-    // The page shows Yes above: it is asked as any question nothing else settles.
+  // 2026-12-11 (the owner: "if send the request at a once, maybe able to say `If so, describe it`"; "write all answer
+  // without human as possible"): once the answer above is the one it follows, an optional one is asked as a required
+  // one is; while TailorIT's AI is asked the answer above, the follow-up is asked with it, under the question above.
+  it('asks one, optional or required, once the page shows the answer it follows', () => {
+    const no = planOf([{ ...asked, current: { kind: 'selected', labels: ['No'] } }, optional], { ai });
+    expect(asks(no)).toContain(optional.key);
     const yes = planOf([{ ...asked, current: { kind: 'selected', labels: ['Yes'] } }, required], { ai });
     expect(asks(yes)).toContain(required.key);
+  });
+
+  it('asks one with the answer above while TailorIT is asked that answer, naming the question it follows', () => {
+    for (const follow of [optional, required]) {
+      const out = planOf([asked, follow], { ai, oneRound: true });
+      expect(asks(out)).toEqual(expect.arrayContaining([asked.key, follow.key]));
+      expect(items(out).find((item) => item.key === follow.key)?.question)
+        .toBe(`${follow.label} (this follows the question: "${asked.label}")`);
+      expect(fieldOf(out, follow)).toMatchObject({ write: undefined, row: { reason: 'conditional-question' } });
+      expect(out.awaiting).toContain(follow.key);
+    }
+  });
+
+  it('writes its answer once the answer above is the one it follows, and never otherwise', () => {
+    const out = planOf([asked, optional, required], { ai: answeredAbove(1, [[optional, 'I joined another team.'],
+      [required, 'Eight']]) });
+    expect(fieldOf(out, asked).write?.value).toMatchObject({ kind: 'option', cleanLabel: 'No' });
+    expect(fieldOf(out, optional).write?.value).toEqual({ kind: 'text', text: 'I joined another team.' });
+    expect(fieldOf(out, required)).toMatchObject({ write: undefined, row: { reason: 'conditional-question' } });
+    expect(out.awaiting).toEqual([]);
+  });
+
+  it('waits, still awaited, with its own answer in while the answer above is asked', () => {
+    const early: PlanAi = { verdicts: new Map(), classifications: unknown([optional]),
+      drafts: draftsOf([[optional, 'I joined another team.']]) };
+    const out = planOf([asked, optional], { ai: early, oneRound: true });
+    expect(asks(out)).toContain(asked.key);
+    expect(asks(out)).not.toContain(optional.key);
+    expect(fieldOf(out, optional)).toMatchObject({ write: undefined, row: { reason: 'conditional-question' } });
+    expect(out.awaiting).toContain(optional.key);
+  });
+
+  it('plans the question above with it, for its answer alone, where a poll plans the follow-up only', () => {
+    const out = planOf([asked, optional], { ai: answeredAbove(1, [[optional, 'I joined another team.']]),
+      planKeys: [optional.key] });
+    expect(out.writes.map((write) => write.key)).toEqual([optional.key]);
+    expect(out.results.map((row) => row.key)).toEqual([optional.key]);
+    expect(asks(out)).toEqual([]);
+    expect(out.awaiting).toEqual([]);
   });
 
   it('reads the answer above from what the same plan writes into it', () => {
@@ -107,5 +175,16 @@ describe('planFrame and a follow-up', () => {
     const out = planOf([sponsorship, why], { ai: both });
     expect(fieldOf(out, sponsorship).write?.value).toMatchObject({ kind: 'option', cleanLabel: 'No' });
     expect(asks(out)).toContain(why.key);
+  });
+});
+
+describe('followUpLabel: a follow-up as TailorIT is asked it', () => {
+  it('names the question it follows after its own words, never the answer given there', () => {
+    expect(followUpLabel('If so, describe it', '  Have you owned\na production incident?  '))
+      .toBe('If so, describe it (this follows the question: "Have you owned a production incident?")');
+    expect(followUpLabel('If so, describe it', '')).toBe('If so, describe it');
+    const long = followUpLabel('If yes, explain', 'x'.repeat(400));
+    expect(long.startsWith('If yes, explain (this follows the question: "')).toBe(true);
+    expect(long.length).toBeLessThan(400);
   });
 });

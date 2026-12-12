@@ -9,7 +9,7 @@
  */
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { EMPTY_AUTOFILL_PROFILE, type AutofillProfile } from '../contract/tailorit';
+import { blankEmployerDetails, EMPTY_AUTOFILL_PROFILE, type AutofillProfile } from '../contract/tailorit';
 import { DEFAULT_SETTINGS, type Settings } from '../core/types/settings';
 import type {
   AgentStatus, AuthStatus, JobCard, LetterOutcome, PageState, PanelAskAnswer, ResumeListAnswer, SiteRequestOutcome,
@@ -103,7 +103,7 @@ export function completeProfile(overrides: Partial<AutofillProfile> = {}): Autof
       degree: { level: 'bachelor', type: 'BS', field: 'Computer Science' }, minor: '', startDate: null, endDate: null,
       current: false, gpa: null, location: { city: '', region: '', country: null } }],
     experience: [{ id: 'exp-1', company: 'Contoso', title: 'Engineer', location: { city: '', region: '', country: null },
-      startDate: null, endDate: null, current: true, description: '' }],
+      startDate: null, endDate: null, current: true, description: '', ...blankEmployerDetails() }],
     ...overrides,
   };
 }

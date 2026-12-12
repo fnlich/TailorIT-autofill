@@ -40,7 +40,11 @@ export function entryKindOfSection(type: string): 'education' | 'experience' | n
   return null;
 }
 
+/** 2026-12-11 (the owner's Paylocity report: "Company Website" was written with the company's name): a school's
+ *  website, address on the web, email, phone or fax is no part of its entry. */
+const ENTRY_CONTACT = /web ?site|\burl\b|home ?page|e-?mail|\bphone\b|telephone|\bfax\b/;
 const EDUCATION_CATEGORIES: ReadonlyArray<readonly [RegExp, FieldCategory]> = [
+  [ENTRY_CONTACT, 'education.summary'],
   [/currently|current|still (attend|study)/, 'education.current'],
   [/school|institut|universit|college|academy/, 'education.school'],
   [/\bminor\b/, 'education.minor'],
@@ -52,15 +56,38 @@ const EDUCATION_CATEGORIES: ReadonlyArray<readonly [RegExp, FieldCategory]> = [
   [/city|location|country|state|region|address/, 'education.city'],
 ];
 const EXPERIENCE_CATEGORIES: ReadonlyArray<readonly [RegExp, FieldCategory]> = [
-  // What an employment row asks beside its parts (Paylocity's "Starting Salary", "Company Phone Number", "May We
-  // Contact for Reference?", "Reason for Leaving"): no part of the entry.
-  [/salary|wage|pay\b|phone|reference|reason|supervisor|manager|contact|industry/, 'experience.detail'],
+  // 2026-12-11 (the owner's Paylocity report, then "Company website on every role"): what an employment row asks
+  // beside its parts that the profile's employer details hold (core/types/profile.ts ExperienceEntry): its supervisor,
+  // whether the employer may be contacted ("May We Contact for Reference?"), why the person left, the employer's
+  // website and phone ("Company Website", "Company Phone Number"); its email or fax no part of the entry.
+  [/(?:supervisor|manager).*(?:\bphone\b|telephone)/, 'experience.supervisorPhone'],
+  [/(?:supervisor|manager).*e-?mail/, 'experience.supervisorEmail'],
+  [/(?:supervisor|manager).*(?:title|position)/, 'experience.supervisorTitle'],
+  [/supervisor|manager|reports? to|reported to/, 'experience.supervisorName'],
+  [/\b(?:may|can|could) we contact\b|\b(?:ok(?:ay)?|permission) to contact\b|\bcontact (?:this |the |your )?(?:employer|company)\b/,
+    'experience.mayContact'],
+  [/\breason\b|why did you leave/, 'experience.reasonForLeaving'],
+  [/web ?site|web address|\burl\b|home ?page/, 'experience.website'],
+  [/\bphone\b|telephone/, 'experience.phone'],
+  [/e-?mail|\bfax\b/, 'experience.detail'],
+  // What else an employment row asks beside its parts (Paylocity's "Starting Salary"): no part of the entry.
+  [/salary|wage|pay\b|reference|contact|industry/, 'experience.detail'],
   [/currently|current|i work here|present/, 'experience.current'],
+  // 2026-12-11 (the owner's Paylocity report: a job's Address Line 1 and 2, County and Zip Code each written with its
+  // whole location, "Issaquah, WA"; "if address 2 or other profile details is not mentioned in the profile, you don't
+  // need to write this"): the employer's street, county or postal code is no part the profile holds; its city, state
+  // or country the place's own part; only a field asking the place whole ("Location", "City, State") the place. Read
+  // before the job's title or company, so "Job Location" or "Company Address" is never the title or the company.
+  [/\baddress\b|\bstreet\b|\bcounty\b|\bzip\b|postal|post ?code|\bapt\b|\bsuite\b|\bunit\b|country code|\bdial/,
+    'experience.detail'],
+  [/\blocation\b|\boffice\b|\b(?:city|town)\b.*\b(?:state|province|region|country)\b/, 'experience.location'],
+  [/\bcity\b|\btown\b/, 'experience.city'],
+  [/\bcountry\b/, 'experience.country'],
+  [/\bstate\b|\bprovince\b|\bregion\b|\bterritory\b|\bprefecture\b/, 'experience.region'],
   [/title|position|role|occupation|designation|job/, 'experience.title'],
   [/company|employer|organi[sz]ation|business/, 'experience.company'],
   [/start|from|begin/, 'experience.startDate'],
   [/\bend\b|\bto\b|until|finish/, 'experience.endDate'],
-  [/location|city|office|country|county|state|region|address|zip|postal/, 'experience.location'],
   [/description|summary|responsibilit|detail|duties|achievement|accomplish/, 'experience.description'],
 ];
 

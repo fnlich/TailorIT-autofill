@@ -10,7 +10,8 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  EMPTY_AUTOFILL_PROFILE, EMPTY_AUTOFILL_SENSITIVE, type AutofillProfile, type AutofillSensitive,
+  blankEmployerDetails, EMPTY_AUTOFILL_PROFILE, EMPTY_AUTOFILL_SENSITIVE, type AutofillProfile,
+  type AutofillSensitive,
 } from '../../contract/tailorit';
 import type { ProfileView } from '../../messaging/schemas';
 import { COPY } from '../../shared/copy';
@@ -28,7 +29,7 @@ const PROFILE: AutofillProfile = {
   contact: { ...EMPTY_AUTOFILL_PROFILE.contact, email: 'morgan@example.test',
     address: { ...EMPTY_AUTOFILL_PROFILE.contact.address, city: 'Austin', country: 'US' } },
   experience: [{ id: 'job1', company: 'Northwind', title: 'Engineer', location: { city: '', region: '', country: null },
-    startDate: '2021-09', endDate: null, current: true, description: '' }],
+    startDate: '2021-09', endDate: null, current: true, description: '', ...blankEmployerDetails() }],
   skills: ['TypeScript', 'PostgreSQL'],
   anythingElse: 'I prefer remote roles.\nI hold a work visa.\nI like small teams.\nMy salary is 150k.',
 };

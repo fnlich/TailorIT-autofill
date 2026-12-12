@@ -15,11 +15,11 @@ import { isAdpAddressDependentLabel, getAdpAddressTarget, matchesAdpAddressTarge
 import { isAdpWorkforceNowPhoneNumberLabel, isAdpWorkforceNowPhoneCountryCodeLabel, formatAnswer, getAdpWorkforceNowPhoneCountryCodeLabel } from "./answer";
 import { enterAdpWorkforceNowApplication } from "./application-entry";
 import { fillAdpWorkforceNowCheckbox, getAdpPersonalCheckboxState } from "./checkbox";
-import { isAdpDateInput, normalizeAdpDateAnswer } from "./date-answer";
+import { adpDatePickerAnswer, isAdpDateInput, normalizeAdpDateAnswer } from "./date-answer";
 import { isAdpInputAccepted } from "./field-validation";
 import { needsAdpJobCountry, loadAdpJobCountry, addAdpJobCountryContext } from "./job-country";
 import { normalizeAdpNumberAnswer, isAdpNumberInputAccepted } from "./number-answer";
-import { adpAddressFieldValue, adpAddressCountryValue, selectAdpNativeAddress, currentAdpAddressOwner, currentAdpAddressControl, isAdpAddressFieldAccepted } from "./native-address";
+import { adpAddressFieldValue, adpAddressCountryValue, selectAdpNativeAddress, currentAdpAddressOwner, currentAdpAddressControl, isAdpAddressFieldAccepted, waitForAdpAddressLookup } from "./native-address";
 import { hasCommittedAdpRadioSelection, fillAdpWorkforceNowPhoneInput, fillAdpWorkforceNowTextInput, isAdpNumericValueCommitted, getCurrentAdpWorkforceNowTextInput, fillAdpWorkforceNowPhoneCountryCode, fillCustomSelectField, fillRadioGroupField, bindCoverLetterAdvanceRecheckObserver, getAdpWorkforceNowAdvanceButton, getCoverLetterFieldStatus, preclickAddButtons, prefillCountry, fillDisabilityStatusIfPresent, getResumeUploadDom, uploadResume, hasCoverLetterUploadSlot, uploadCoverLetter, fillCountry } from "./operations";
 import { getRules, partitionAdpWorkforceNowVsidRaceRules, getFormSnapshot, hasAdpWorkforceNowVsidRaceDependency, isAdpWorkforceNowSelfAttestationRule, isAdpWorkforceNowManualPersonalCheckboxRule, isAdpWorkforceNowVsidRaceRequiredAfterEthnicity, getEnabledAdpWorkforceNowVsidRaceRule, createNextSnapshotHandler } from "./rules";
 import { getMdfLabelSelector } from "./rules-contract";
@@ -112,7 +112,10 @@ export class AdpWorkforceNow extends BaseFiller {
         handler: async (rule, answer) => {
           if (isAdpWorkforceNowPhoneNumberLabel(rule.label)) return fillAdpWorkforceNowPhoneInput(rule.$input, answer, rule.label);
           const isDateInput = isAdpDateInput(rule.$input);
-          const normalizedAnswer = isDateInput ? normalizeAdpDateAnswer(answer) : answer;
+          // 2026-12-11 (TailorIT, engine/README.md "Changes since v4.0"): a date the worker answered year first is
+          // written as ADP's date picker takes it (date-answer.ts adpDatePickerAnswer).
+          const dateAnswer = adpDatePickerAnswer(rule.$input, answer);
+          const normalizedAnswer = isDateInput ? normalizeAdpDateAnswer(dateAnswer) : dateAnswer;
           if (normalizedAnswer === null) return false;
           const isFilled = await fillAdpWorkforceNowTextInput(rule.$input, normalizedAnswer, rule.label, {
             beforeWrite: this.addressFallbackGuards.get(rule)
@@ -203,6 +206,11 @@ export class AdpWorkforceNow extends BaseFiller {
       hasCountry: !!this.currentRunCountry,
       committed: this.currentRunCountryCommitted
     }));
+    // 2026-12-11 (TailorIT, engine/README.md "Changes since v4.0"): Address Line 1 is read once ADP's address lookup
+    // has started for the country chosen (native-address.ts waitForAdpAddressLookup), so the street is the lookup's
+    // rule.
+    await waitForAdpAddressLookup();
+    checkpoint();
     // 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"): the desired salary's pay basis is no longer clicked
     // Annually here, before any rule is read: it is a rule (salary.ts getAdpSalaryControls), which the worker answers,
     // and the amount is asked in the basis it chose.

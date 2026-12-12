@@ -39,10 +39,61 @@ describe("the reference's labels", () => {
     expect(entryCategoryOf('experience', 'Something else')).toBe('experience.detail');
     // Paylocity's employment rows: what they ask beside the entry's parts is no part of it.
     expect(entryCategoryOf('experience', 'Starting Salary')).toBe('experience.detail');
-    expect(entryCategoryOf('experience', 'Company Phone Number')).toBe('experience.detail');
-    expect(entryCategoryOf('experience', 'May We Contact for Reference?')).toBe('experience.detail');
-    expect(entryCategoryOf('experience', 'Zip Code')).toBe('experience.location');
+    // 2026-12-11 (the owner: "Company website on every role"): its phone and its may-we-contact are the profile's.
+    expect(entryCategoryOf('experience', 'Company Phone Number')).toBe('experience.phone');
+    expect(entryCategoryOf('experience', 'May We Contact for Reference?')).toBe('experience.mayContact');
+    expect(entryCategoryOf('experience', 'Zip Code')).toBe('experience.detail');
     expect(entryCategoryOf('experience', 'Currently Working Here')).toBe('experience.current');
+    // 2026-12-11 (the owner's Paylocity report, then "Company website on every role"): an employer's website and
+    // phone are the profile's employer details, never its company; its email or fax no part of the entry; a place whose
+    // name holds "fax" is still the entry's place.
+    for (const label of ['Company Website', 'Company Web Site', 'Company URL', 'Company Homepage']) {
+      expect(entryCategoryOf('experience', label), label).toBe('experience.website');
+    }
+    expect(entryCategoryOf('experience', 'Employer Telephone')).toBe('experience.phone');
+    for (const label of ['Company Email', 'Company E-mail', 'Company Fax']) {
+      expect(entryCategoryOf('experience', label), label).toBe('experience.detail');
+    }
+    expect(entryCategoryOf('experience', 'Supervisor Name')).toBe('experience.supervisorName');
+    expect(entryCategoryOf('experience', 'Supervisor')).toBe('experience.supervisorName');
+    expect(entryCategoryOf('experience', 'Supervisor Title')).toBe('experience.supervisorTitle');
+    expect(entryCategoryOf('experience', 'Supervisor Phone Number')).toBe('experience.supervisorPhone');
+    expect(entryCategoryOf('experience', "Manager's Email")).toBe('experience.supervisorEmail');
+    expect(entryCategoryOf('experience', 'Reason for Leaving')).toBe('experience.reasonForLeaving');
+    expect(entryCategoryOf('experience', 'Ending Salary')).toBe('experience.detail');
+    expect(entryCategoryOf('experience', 'Fairfax Office Location')).toBe('experience.location');
+    expect(entryCategoryOf('experience', 'Company Name')).toBe('experience.company');
+    for (const label of ['School Website', 'University Email', 'School Phone Number']) {
+      expect(entryCategoryOf('education', label), label).toBe('education.summary');
+    }
+    expect(entryCategoryOf('education', 'School Name')).toBe('education.school');
+  });
+
+  // 2026-12-11 (the owner's Paylocity report: a job's Address Line 1 and 2, County and Zip Code each written with its
+  // whole location, "Issaquah, WA"): an employer's street, county or postal code is no part of the entry; its city,
+  // state or country the place's own part; a field asking the place whole the place; and a place is never read as the
+  // job's title or company.
+  it("names an employer's address parts apart, never the whole place", () => {
+    for (const label of ['Address Line 1', 'Address Line 2 (optional)', 'County', 'Zip Code', 'Postal Code',
+      'Street Address', 'Company Address', 'Apt / Suite', 'Business Unit', 'Fairfax County', 'Country Code']) {
+      expect(entryCategoryOf('experience', label), label).toBe('experience.detail');
+    }
+    for (const label of ['City', 'City / Town', 'Employer City']) {
+      expect(entryCategoryOf('experience', label), label).toBe('experience.city');
+    }
+    for (const label of ['State', 'State / Province', 'Province', 'Region', 'Company State']) {
+      expect(entryCategoryOf('experience', label), label).toBe('experience.region');
+    }
+    for (const label of ['Country', 'Country / Region', 'Company Country']) {
+      expect(entryCategoryOf('experience', label), label).toBe('experience.country');
+    }
+    for (const label of ['Location', 'Job Location', 'Work Location', 'Company Location', 'City, State',
+      'City / State', 'City, State, Country']) {
+      expect(entryCategoryOf('experience', label), label).toBe('experience.location');
+    }
+    expect(entryCategoryOf('experience', 'Company Web Address')).toBe('experience.website');
+    expect(entryCategoryOf('experience', 'Job Title')).toBe('experience.title');
+    expect(entryCategoryOf('experience', 'Employer')).toBe('experience.company');
   });
 });
 

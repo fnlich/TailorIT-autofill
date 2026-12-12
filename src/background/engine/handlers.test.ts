@@ -5,7 +5,8 @@
  * read the Sign-up email, none, so a filler types none and never empties a box (engine/README.md). 2026-12-10 (the
  * audit of 2026-12-10): a fill's rules lose their placeholder options as the reference's background took them out
  * (S6-05); the reference's handlers get the tab's window and top address (S4-05); an iCIMS continuation is resumed only
- * by the run that armed it (S4-06); getSiteRules answers null (S6-06).
+ * by the run that armed it (S4-06); getSiteRules answers null (S6-06). 2026-12-11 (the owner's cover-letter setting): an
+ * ask for cover-letter boxes the form leaves all optional writes none under "Only when the application requires it".
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -240,5 +241,56 @@ describe("the reference's iCIMS continuation (S4-06)", () => {
     expect(await restarted('icimsTabContinuation', { action: 'consume', token: 'token-1' }, step('doc-step-1')))
       .toEqual({ success: false, reason: 'no-intent' });
     expect(store.held()).toBe(false);
+  });
+});
+
+/** The handlers with a run for the frame and TailorIT's letters stood in for, under the person's cover-letter setting
+ *  (`mode`; undefined: the profile names none, null: it cannot be read), and the asks TailorIT was sent. */
+function withLetters(mode: 'required' | 'always' | undefined | null) {
+  const asked: Array<{ generate: boolean }> = [];
+  const deps = {
+    profiles: { get: async () => (mode === null ? { ok: false, failure: 'unavailable' }
+      : { ok: true, value: { profile: goldenProfile(), ...(mode === undefined ? {} : { coverLetters: mode }) } }) },
+    server: { coverLetterText: async () => ({ ok: true, value: { text: 'Dear Acme,' } }) },
+    letters: {
+      // None of the person's for the job (the check, 404); the ask that may write has TailorIT's AI write one at once.
+      server: { coverLetter: async (request: { generate: boolean }) => {
+        asked.push(request);
+        return request.generate ? { ok: true, value: { letterId: 'cl-1', state: 'ready', aiWritten: true } }
+          : { ok: false, failure: 'not-found', status: 404 };
+      }, coverLetterState: async () => ({ ok: true, value: { state: 'ready' } }) },
+      timers: { after: () => () => undefined }, now: () => 0,
+    },
+    search: {}, clientSearch: { step: () => ({}) }, countryName: () => '',
+    runOf: () => ({ answer: { runId: 'run-1' }, jobId: 42, resumeId: 'resume-1', company: 'Acme', jobTitle: 'Engineer',
+      jobText: 'A posting.' }),
+    answerRules: async () => ({ fill_data_list: [], profile_data: {} }),
+  } as unknown as EngineHandlerDeps;
+  return { answer: createEngineHandlers(deps), asked };
+}
+
+// 2026-12-11 (the owner: "If Coverletter settings is just Only when the application requires it and coverletter on
+// application is optional, should not make the coverletter and don't have to upload it"): the engine's ask says whether
+// the form requires one of its cover-letter boxes (engine/src/fill/methods/cover-letter.ts, engine/README.md).
+describe("the engine's cover-letter ask (generateAutofillCoverLetter) under the person's cover-letter setting", () => {
+  const LETTER = { data: { coverLetterId: 'cl-1', coverLetterName: 'Cover Letter', markdown: 'Dear Acme,' } };
+
+  it('writes none for boxes the form leaves all optional under "Only when the application requires it"', async () => {
+    for (const mode of ['required', undefined, null] as const) {
+      const { answer, asked } = withLetters(mode);
+      for (const body of [{}, { required: false }, { jobId: 42, userPrompt: 'Write it.' }]) {
+        expect(await answer('generateAutofillCoverLetter', body, FROM), `${mode}`).toEqual({ data: null });
+      }
+      expect(asked, `${mode}`).toEqual([]);
+    }
+  });
+
+  it('asks TailorIT, which may write one, for a box the form requires, and for any box under "Always"', async () => {
+    for (const [mode, body] of [['required', { required: true }], [undefined, { required: true }],
+      ['always', {}], ['always', { required: true }]] as const) {
+      const { answer, asked } = withLetters(mode);
+      expect(await answer('generateAutofillCoverLetter', body, FROM), `${mode}`).toEqual(LETTER);
+      expect(asked.map((request) => request.generate), `${mode}`).toEqual([false, true]);
+    }
   });
 });

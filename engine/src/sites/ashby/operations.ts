@@ -244,6 +244,10 @@ export async function fillInputTextField(input, answer, label = "") {
   const resolvedValue = resolveTextInputValue(input, answerText, label);
   if (isDatePickerInput(input) && !parseDateValue(resolvedValue)) throw new FillError("Date input answer is not a supported calendar date");
   if (input instanceof HTMLInputElement && input.type === "number") {
+    // 2026-12-11 (the owner's Ashby report: Chrome logged 'The specified value "undefined"' and '"About 30%" cannot be
+    // parsed, or is out of range'): a number box is given a number only; anything else is refused before it reaches a
+    // control, even the probe, so the browser has nothing to warn about.
+    if (!PLAIN_NUMBER.test(resolvedValue.trim())) throw new FillError("Numeric input answer is not a number");
     const numberProbe = input.cloneNode(false) as any;
     numberProbe.value = resolvedValue;
     if (!resolvedValue.trim() || !numberProbe.value || !Number.isFinite(numberProbe.valueAsNumber) || !numberProbe.validity.valid) throw new FillError("Numeric input answer does not satisfy field constraints");
@@ -531,6 +535,8 @@ function isDisabledOrReadOnly(control) {
 function assertFieldWritable(control) {
   if (isDisabledOrReadOnly(control)) throw new FillError("Field is disabled or read-only");
 }
+/** A number as an <input type="number"> takes it (the HTML's valid floating-point number). */
+const PLAIN_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?$/;
 function normalizeInputValue(rawValue) {
   return String(rawValue ?? "").replace(/\r\n/g, "\n").trim();
 }

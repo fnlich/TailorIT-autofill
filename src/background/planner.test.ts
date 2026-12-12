@@ -10,7 +10,9 @@ import { planFrame } from '../core/plan/frame';
 import { goldenProfile, specOf, vocab } from '../core/plan/plan.testkit';
 import type { Profile } from '../core/types/profile';
 import type { RunRecord } from '../shared/stored';
+import { unfilledByRun } from '../shared/report';
 import type { AiBatch, AiTasks } from './ai-tasks';
+import type { LetterDeps } from './cover-letters';
 import { createPlanner, keepWithinPostedOf, postingOf, type PlannerDeps } from './planner';
 import type { ProfileCache, ProfileResult } from './profile-cache';
 import type { RunMemo, RunRegistry } from './runs';
@@ -579,6 +581,97 @@ describe('the posting’s pay, years and country, and the pay gate (D1, D1b)', (
       const { items, answer } = await payRun({ payToAiAllowed: async () => true, settings, found: { pay: POSTED } });
       expect(items).toEqual([]);
       expect(answer).toMatchObject({ ok: true, data: { writes: [{ key: SALARY.key }] } });
+    }
+  });
+});
+
+// 2026-12-11 (the owner: "If Coverletter settings is just Only when the application requires it and coverletter on
+// application is optional, should not make the coverletter and don't have to upload it"): the person's cover-letter
+// setting, read from the profile (documents.coverLetters), through the real planFrame and the run's letter over a
+// TailorIT that records each ask.
+describe('the cover-letter setting: a letter only where the application requires one', () => {
+  const FROM = { tabId: 7, frameId: 0, documentId: 'doc-1', url: LEVER_URL };
+  const UPLOAD = specOf('Cover Letter', 'file', { visibility: 'hidden-file-with-visible-control' });
+  const BOX = specOf('Cover Letter', 'textarea');
+
+  /** One plan/request of `spec` under the setting `mode` (undefined: the profile names none, TailorIT's default). */
+  async function letterRun(spec: FieldSpec, mode: 'required' | 'always' | undefined, dryRun = false) {
+    const inputs: PlanInput[] = [];
+    const asked: Array<{ generate: boolean }> = [];
+    const memo = { lookup: goldens.lookup } as unknown as RunMemo;
+    const run = { runId: 'run-letter', tabId: 7, frameId: 0, documentId: 'doc-1', applicationKey: LEVER_KEY, dryRun,
+      sensitive: 'loaded' } as unknown as RunRecord;
+    const letters = {
+      // The person's own letter for the job, ready.
+      server: { coverLetter: async (request: { generate: boolean }) => {
+        asked.push(request);
+        return { ok: true, value: { letterId: 'cl-1', state: 'ready', aiWritten: false } };
+      }, coverLetterState: async () => ({ ok: true, value: { state: 'ready' } }) },
+      timers: { after: () => () => undefined },
+      now: () => START_MS,
+    } as unknown as LetterDeps;
+    const planner = createPlanner({
+      runs: { find: async () => run, memo: () => memo, setSensitive: async () => undefined,
+        noteLetterWritten: async () => undefined } as unknown as RunRegistry,
+      profiles: { get: async (): Promise<ProfileResult> => ({ ok: true, value: { profile: goldenProfile(),
+        sensitiveState: 'loaded', revision: 4, resumeId: null, savedAnswers: [],
+        ...(mode === undefined ? {} : { coverLetters: mode }) } }),
+      loadSensitive: async () => 'loaded' as const } as unknown as ProfileCache,
+      settings: { get: async () => DEFAULT_SETTINGS } as unknown as SettingsStore,
+      core: { planFrame: (input) => {
+        inputs.push(input);
+        return planFrame(input);
+      }, vocab: () => vocab, attachResume: (profile) => profile },
+      chooseResume: async () => ({ id: 'resume-1', fileKind: 'pdf', fileName: 'Alex Rivera.pdf' }),
+      ai: { run: async () => ({ ok: false, why: 'llm-unavailable' }) } as unknown as AiTasks,
+      aiTaskIds: { aiTasks: () => ({ get: async () => null, set: async () => undefined, any: async () => false }) } as
+        unknown as PlannerDeps['aiTaskIds'],
+      letters,
+      now: () => START_MS,
+    });
+    const answer = await planner.request({ v: 1, type: 'plan/request', runId: 'run-letter', pass: 1, specs: [spec],
+      planKeys: [spec.key], canaries: [], notices: [] } as unknown as Parameters<typeof planner.request>[0], FROM);
+    await (memo as { letter?: { idle(): Promise<void> } }).letter?.idle();
+    const rows = answer.ok ? (answer.data as { results: Array<Parameters<typeof unfilledByRun>[0] & { key: string }> })
+      .results : [];
+    return { answer, inputs, asked, memo, row: rows.find((each) => each.key === spec.key) };
+  }
+
+  it('asks TailorIT nothing for an optional upload or text box, and the report never counts it as missing', async () => {
+    for (const mode of ['required', undefined] as const) {
+      for (const spec of [UPLOAD, BOX]) {
+        for (const dryRun of [false, true]) {
+          const { answer, inputs, asked, memo, row } = await letterRun(spec, mode, dryRun);
+          const what = `${mode ?? 'none named'} ${spec.kind}${dryRun ? ' dry run' : ''}`;
+          expect(inputs[0]!.lettersOnlyWhenRequired, what).toBe(true);
+          expect(answer, what).toMatchObject({ ok: true, data: { writes: [], awaiting: [] } });
+          expect(row, what).toMatchObject({ status: 'skipped', reason: 'cover-letter-optional', wrote: false,
+            needsUserAction: false });
+          expect(unfilledByRun(row!), what).toBe(false);
+          // The run's letter was never asked for.
+          expect(asked, what).toEqual([]);
+          expect((memo as { letter?: unknown }).letter, what).toBeUndefined();
+        }
+      }
+    }
+  });
+
+  it('asks for the letter of an upload or text box the form requires, as before', async () => {
+    for (const spec of [{ ...UPLOAD, required: true }, { ...BOX, required: true }]) {
+      const { answer, asked, row } = await letterRun(spec, 'required');
+      expect(answer, spec.kind).toMatchObject({ ok: true, data: { awaiting: [spec.key] } });
+      expect(row, spec.kind).toMatchObject({ status: 'flagged', reason: 'cover-letter-waiting' });
+      expect(asked, spec.kind).toEqual([expect.objectContaining({ jobId: goldens.lookup.job.id, resumeId: 'resume-1',
+        generate: false })]);
+    }
+  });
+
+  it('asks for it for an optional one under "Always", as before', async () => {
+    for (const spec of [UPLOAD, BOX]) {
+      const { answer, inputs, asked } = await letterRun(spec, 'always');
+      expect(inputs[0]!.lettersOnlyWhenRequired, spec.kind).toBeUndefined();
+      expect(answer, spec.kind).toMatchObject({ ok: true, data: { awaiting: [spec.key] } });
+      expect(asked, spec.kind).toHaveLength(1);
     }
   });
 });

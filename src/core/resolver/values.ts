@@ -28,13 +28,17 @@ import { normalize, normalizeLabel } from '../text/normalize';
 import type { FieldSpec } from '../types/field';
 import { COVER_LETTER_TEXT_PATH, type FieldCategory, type NoValuePlaceholder, type ProfilePath, type RuleId,
   type ValueOrigin } from '../types/intent';
-import type { EducationEntry, ExperienceEntry, PhoneDeviceType, Profile, YearMonth, Ymd } from '../types/profile';
+import type {
+  EducationEntry, ExperienceEntry, PhoneDeviceType, Profile, Reference, YearMonth, Ymd,
+} from '../types/profile';
 import type { RepeatableKind } from '../types/run';
 import { keyFor } from '../vocab/lookup';
 import type { Vocab } from '../vocab/types';
 import { none, value, type Choice, type ValueResult } from './candidate';
 import { phoneText } from './format';
-import { EMPLOYED_NOW, entryOf, EXPERIENCE_WITH, IN_TIME_ZONE, NOT_COMPLETED, X_LINK, YEARS_IN } from './labelRules';
+import {
+  EMPLOYED_NOW, entryOf, EXPERIENCE_WITH, IN_TIME_ZONE, namePartAsked, NOT_COMPLETED, referenceField, X_LINK, YEARS_IN,
+} from './labelRules';
 import { nameIdText } from './nameId';
 import {
   currencyOfCountry, currencyOption, expectedPay, isPayPeriod, payAmountOf, payAskOf, payBasisOf, payBoxAsk, payFrameOf,
@@ -63,6 +67,9 @@ export interface ValueContext {
    *  "Keep within the job's posted salary range", the period the section's pay basis takes, the posting's country.
    *  Absent: none known. */
   pay?: PayContext;
+  /** 2026-12-11: a reference field's place among the frame's fields of its kind that name no reference's number
+   *  (plan/frame.ts referencePlaces): the reference it is about. Absent: the first. */
+  referenceAt?: number;
 }
 
 const path = (text: string) => text as ProfilePath;
@@ -422,7 +429,25 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
     case 'experience.description':
     case 'experience.currentCompany':
     case 'experience.currentTitle':
+    case 'experience.website': // 2026-12-11 (the owner's "basic information"): a job entry's employer details.
+    case 'experience.phone':
+    case 'experience.supervisorName':
+    case 'experience.supervisorTitle':
+    case 'experience.supervisorPhone':
+    case 'experience.supervisorEmail':
+    case 'experience.mayContact':
+    case 'experience.reasonForLeaving':
       return experienceValue(category, ctx);
+    // 2026-12-11: the references.
+    case 'reference.name':
+    case 'reference.relationship':
+    case 'reference.company':
+    case 'reference.title':
+    case 'reference.phone':
+    case 'reference.email':
+    case 'reference.yearsKnown':
+    case 'reference.list':
+      return referenceValue(category, ctx);
     case 'experience.totalYears': {
       const years = yearsOfExperience(profile.experience, now);
       if (years === null) return none('no-profile-value', false);
@@ -1105,11 +1130,29 @@ function experienceValue(category: FieldCategory, ctx: ValueContext): ValueResul
   const { spec, profile } = ctx;
   const current = category === 'experience.currentCompany' || category === 'experience.currentTitle';
   const index = entryIndex(spec, profile.experience, 'experience', ctx.blockEntries,
-    current ? (entry) => entry.current : undefined);
+    current ? (entry) => entry.current : EMPLOYER_DETAILS.has(category) ? employerDetailEntry(spec) : undefined);
   if (index === null) return none('no-profile-value', false);
   const entry = profile.experience[index]!;
   const at = `experience[${index}]`;
   switch (category) {
+    // 2026-12-11 (the owner's "basic information"): the entry's employer details, as the person wrote them.
+    case 'experience.website':
+      return textValue(entry.website, `${at}.website`);
+    case 'experience.phone':
+      return textValue(entry.phone, `${at}.phone`);
+    case 'experience.supervisorName':
+      return personNameValue(spec, entry.supervisor?.name, `${at}.supervisor.name`);
+    case 'experience.supervisorTitle':
+      return textValue(entry.supervisor?.title, `${at}.supervisor.title`);
+    case 'experience.supervisorPhone':
+      return textValue(entry.supervisor?.phone, `${at}.supervisor.phone`);
+    case 'experience.supervisorEmail':
+      return textValue(entry.supervisor?.email, `${at}.supervisor.email`);
+    case 'experience.mayContact':
+      return entry.mayContact === undefined ? none('no-profile-value', false)
+        : yesNoValue(spec, entry.mayContact, fromProfile(`${at}.mayContact`));
+    case 'experience.reasonForLeaving':
+      return textValue(entry.reasonForLeaving, `${at}.reasonForLeaving`);
     case 'experience.company':
     case 'experience.currentCompany':
       return textValue(entry.company, `${at}.company`);
@@ -1130,6 +1173,102 @@ function experienceValue(category: FieldCategory, ctx: ValueContext): ValueResul
     case 'experience.current':
       return value({ origin: byRule('experience.current-checkbox', `${at}.current`), confidence: VALUE_EXPLICIT,
         check: entry.current });
+    default:
+      return none('no-profile-value', false);
+  }
+}
+
+/** 2026-12-11: the employer-detail categories, read from one job entry (experienceValue). */
+const EMPLOYER_DETAILS: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['experience.website', 'experience.phone',
+  'experience.supervisorName', 'experience.supervisorTitle', 'experience.supervisorPhone', 'experience.supervisorEmail',
+  'experience.mayContact', 'experience.reasonForLeaving']);
+/** 2026-12-11: a question about a previous employer ("May we contact your previous employers?"). */
+const PREVIOUS_EMPLOYER = /\b(?:previous|prior|former|past|last)\s+(?:employers?|supervisors?|managers?|jobs?|positions?|companies)\b/;
+
+/** 2026-12-11: the entry an employer detail outside a job's block is about: a previous job's where the question names
+ *  one ("May we contact your previous employer?"), else the current job's (else the most recent: entryIndex). */
+function employerDetailEntry(spec: FieldSpec): (entry: ExperienceEntry) => boolean {
+  const previous = PREVIOUS_EMPLOYER.test(normalizeLabel(`${spec.label} ${spec.description}`));
+  return previous ? (entry) => !entry.current : (entry) => entry.current;
+}
+
+/** 2026-12-11: a yes or no the profile holds: chosen by its polarity, ticked for yes, typed as "Yes" or "No" into a
+ *  text box. */
+function yesNoValue(spec: FieldSpec, answer: boolean, origin: ValueOrigin): ValueResult {
+  if (spec.kind === 'text' || spec.kind === 'textarea') {
+    return value({ origin, confidence: VALUE_EXPLICIT, text: answer ? 'Yes' : 'No' });
+  }
+  return value({ origin, confidence: VALUE_EXPLICIT, choice: { intended: { kind: 'boolean', value: answer },
+    domain: 'polarity' }, check: answer });
+}
+
+/** 2026-12-11: another person's name (a supervisor's, a reference's) as the label asks for it: the whole, or its first
+ *  or last word for a "First Name" or "Last Name" box (name.split). */
+function personNameValue(spec: FieldSpec, name: string | undefined, at: string): ValueResult {
+  const whole = name?.trim() ?? '';
+  const words = whole.split(/\s+/).filter((word) => word !== '');
+  const part = namePartAsked(normalizeLabel(spec.label));
+  if (part === 'full' || words.length < 2) return textValue(whole, at);
+  const text = part === 'first' ? words[0]! : words[words.length - 1]!;
+  return textValue(text, at, VALUE_TRANSFORM, 'name.split');
+}
+
+// ── 2026-12-11 (the owner's "basic information"): the references ────────────────────────────────────────────────
+
+/** The reference a field is about: the one its label or section numbers (labelRules referenceField), else its block's,
+ *  else its place among its kind (ValueContext.referenceAt), else the first. */
+function referenceIndex(spec: FieldSpec, ctx: ValueContext): number {
+  return referenceField(normalizeLabel(spec.label), spec.section.id)?.index ?? spec.section.block ?? ctx.referenceAt ?? 0;
+}
+
+/** One reference written out on a line: its name, title, company, relationship, phone and email, as given. */
+function referenceLine(reference: Reference): string {
+  const role = [reference.title, reference.company].filter((part) => part !== undefined).join(', ');
+  return [reference.name, role, reference.relationship, reference.phone, reference.email]
+    .filter((part): part is string => part !== undefined && part !== '').join(' | ');
+}
+
+/** 2026-12-11: a reference's field: its name (or the part the label asks), relationship, company, title, phone, email
+ *  or years known from the profile's reference the field is about; the references written out (reference.list), one
+ *  per line, or the one its label numbers. Nothing when the profile holds no such reference or part: never an AI's. */
+function referenceValue(category: FieldCategory, ctx: ValueContext): ValueResult {
+  const references = ctx.profile.references ?? [];
+  if (references.length === 0) return none('no-profile-value', false);
+  if (category === 'reference.list') {
+    const numbered = referenceField(normalizeLabel(ctx.spec.label), ctx.spec.section.id)?.index ?? null;
+    if (numbered !== null) {
+      const one = references[numbered];
+      return one === undefined ? none('no-profile-value', false)
+        : value({ origin: byRule('compose.text', `references[${numbered}]`), confidence: VALUE_TRANSFORM,
+          text: referenceLine(one) });
+    }
+    const lines = references.map((reference, at) => `${at + 1}. ${referenceLine(reference)}`);
+    const text = ctx.spec.kind === 'textarea' ? lines.join('\n') : lines.join('; ');
+    return value({ origin: byRule('compose.text', 'references'), confidence: VALUE_TRANSFORM, text });
+  }
+  const index = referenceIndex(ctx.spec, ctx);
+  const reference = references[index];
+  if (reference === undefined) return none('no-profile-value', false);
+  const at = `references[${index}]`;
+  switch (category) {
+    case 'reference.name':
+      return personNameValue(ctx.spec, reference.name, `${at}.name`);
+    case 'reference.relationship':
+      return textValue(reference.relationship, `${at}.relationship`);
+    case 'reference.company':
+      return textValue(reference.company, `${at}.company`);
+    case 'reference.title':
+      return textValue(reference.title, `${at}.title`);
+    case 'reference.phone':
+      return textValue(reference.phone, `${at}.phone`);
+    case 'reference.email':
+      return textValue(reference.email, `${at}.email`);
+    case 'reference.yearsKnown': {
+      const years = reference.yearsKnown;
+      if (years === undefined) return none('no-profile-value', false);
+      return value({ origin: fromProfile(`${at}.yearsKnown`), confidence: VALUE_EXPLICIT, text: String(years),
+        choice: { intended: { kind: 'number', value: years, unit: 'years' }, domain: 'number' } });
+    }
     default:
       return none('no-profile-value', false);
   }
@@ -1297,7 +1436,16 @@ const PERSON_SOURCES: ReadonlySet<string> = new Set(['employee-referral', 'frien
  *  source is none that could name someone at the company (a job board, a site, an advertisement, …); otherwise, or
  *  with no source, nothing. */
 function employeeReferredValue(profile: Profile): ValueResult {
+  // 2026-12-11 (the owner: "Are you referred by employee -> Auto-No/leave for you"): the person's own choice decides.
+  const chosen = profile.preferences.referredByEmployee;
+  if (chosen === 'leave') return none('left-for-you', true, true);
+  if (chosen === 'no') {
+    return value({ origin: fromProfile('preferences.referredByEmployee'), confidence: VALUE_EXPLICIT,
+      choice: { intended: { kind: 'boolean', value: false }, domain: 'polarity' }, check: false });
+  }
   const source = profile.referralSource;
+  // A source that names a person (an employee's referral, a friend) is the profile's default for every application,
+  // never proof that an employee of this company referred them: no answer (the AI's guess where the person lets it).
   if (source === undefined || PERSON_SOURCES.has(source.id)
     || (source.category !== undefined && PERSON_SOURCES.has(source.category))) return none('no-profile-value', false);
   return value({ origin: byRule('referral.not-employee', 'referralSource'), confidence: VALUE_TRANSFORM,

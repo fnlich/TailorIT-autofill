@@ -29,6 +29,14 @@ export const ADDRESS_OWNER_SELECTOR = ".personal-step-container";
 /** 2026-12-09 (TailorIT, engine/README.md "Changes since v4.0"): an address's lookup waits at most this long in all, on
  *  the clock, for its page to have focus; then the address is typed plainly. */
 export const ADDRESS_FOCUS_WAIT_MS = 5000;
+// sites/adp-workforcenow/native-address (in waitForAdpAddressLookup)
+/** 2026-12-11 (TailorIT, engine/README.md "Changes since v4.0"): Address Line 1 while ADP's address lookup starts
+ *  (fixtures/adp/jr7-adp1-personal-blank, as loaded: <input id="PersonalAddress_address_line1" aria-required="true"
+ *  class="vdl-textbox" placeholder="Initializing..." readonly="" type="text">), and how long the rules' first reading
+ *  waits for it to open. */
+export const ADDRESS_LINE1_ID = "PersonalAddress_address_line1";
+export const ADDRESS_LOOKUP_STARTING_PLACEHOLDER = "Initializing...";
+export const ADDRESS_LOOKUP_START_WAIT_MS = 5000;
 // sites/adp-workforcenow/number-answer
 export const DECIMAL_NUMBER_SOURCE = "[+-]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)";
 export const PLAIN_NUMBER_REGEX = RegExp(`^${DECIMAL_NUMBER_SOURCE}$`);

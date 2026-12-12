@@ -3,7 +3,7 @@
   "zod": "4.6.7",
   "files": {
     "agent.ts": "38557f9bb5b9d90ef4b025b8ee15fb8fc97de32913537ed64f1c0e04f79e77ad",
-    "ai.ts": "8c1f059ba1e6e9814982d7573efdc217ba92ae70b440b84f47c859c650c39154",
+    "ai.ts": "01509311099640a3bbf927c89b508bc21b2a367a055179f09f521b320b7a675a",
     "answers.ts": "e0d87c386f62dd0d9a8d40eed6a879cd5a9c1e36dfeb9502b5bf4a1deb443607",
     "closed.ts": "7e74eb2aed8205e52f9b088f80eab4e2323bccc16ae2d65f5c3941126bbb47e4",
     "common.ts": "05673a39eb8502311c6d64af95e32fdec21705500734ca11cc843055c4d34935",
@@ -13,7 +13,7 @@
     "forms.ts": "6ad2fc38d6d9b6bde9714c52a1deb7e4403d7f6ec31f821ae7170d9a651d10f3",
     "index.ts": "86cab394a8793ebd0f760d842347b29e2d7eed9fea531b91d8286f7619ed0cad",
     "lookup.ts": "e2fc0d0d5e150e7831ae0b2a970e73343beeeea2d323ed9fb6a0c45e1ce73061",
-    "profile.ts": "fe77af28b23cf240d54d9a09083ba843ca26ce49083583bf8295a17e2a39e44a",
+    "profile.ts": "07bf4db98f6ccc969b1d2478fc178741fcda986e996044cafee1f2995dc4f07a",
     "registry.ts": "db68ba400ff3c4f3a439385f8694ec5ce1dc0c19801da27f60e3372097168432",
     "resumes.ts": "1505b849fa46a4461e0f5d121c954f01041834cde900924b6367df0cadee7f39",
     "sites.ts": "8277ea2ad73f9b4253f89c460af91c4635d3aee2b6f29b94024e5482e3abf3ef",
@@ -107,6 +107,7 @@
     "AutofillAnswerRequest/valid/embedded-form.json": "3de37f26bbb87f03af2aae169ad562285f5e26c14301e20e294b582cc7fffd02",
     "AutofillAnswerRequest/valid/formats.json": "0052bb7a4829d48a7c8e17ae04b5f2f4807d95db113064475fd15a2af09e858a",
     "AutofillAnswerRequest/valid/golden.json": "733701c61af16b788a5820dabfd8406f74239bc432e10c52c71b8cb6bb366b8f",
+    "AutofillAnswerRequest/valid/normalize.json": "716bb23a9ad0c1eedc2a792749c2760ba189205ca11a56f92354f2f34bb35d1c",
     "AutofillAnswerRequest/valid/pay.json": "a8e914dd64e726684424ab52c71bc6f8c7cb3f5f4a969297a0268ebcf3b27e35",
     "AutofillAnswerResult/invalid/answered-without-basis.json": "0b4e9b688f9cd776e38777ecdcd1e8a62cd197e1f134e19f61b8f135df2693a0",
     "AutofillAnswerResult/invalid/basis-without-answer.json": "1d453bc98211f148a59e7ad00801bb92d02d34be05ca4c2206791445b6d480c5",
@@ -118,6 +119,7 @@
     "AutofillAnswerResult/invalid/unknown-reason.json": "bd28892281d537b4ea6cf24e75edce7fa79b74738bd5342370cd5b9ef8654a23",
     "AutofillAnswerResult/valid/classified.json": "3946c4dc84d86902655b5d8b1bfad03899f8864c8659d5cd763e3a2f3c4d7aa2",
     "AutofillAnswerResult/valid/golden.json": "8b5ddb3576a9b5206b1b815c4c0396889e1463fb45e19aa182ac7eb375f600c5",
+    "AutofillAnswerResult/valid/normalized.json": "04453d12b4d697277f5a888113e20093bddacee05cc8fac3c79ecbc79be65b80",
     "AutofillAnswerResult/valid/screened.json": "8aac808cceb4154f755a2a48b80adf52e7b0229fb3a36f9bb120d9ffca17249b",
     "AutofillAnswerTask/invalid/answers-as-drafts.json": "cd32d778d314c354703f1dad10981ac62a247ba9c20ca55e942852fd288b9558",
     "AutofillAnswerTask/invalid/draft-kind.json": "ac3626052f1a15c9e45ca18f95ec0ee0e91deec09df0cc54cc14d56ebe428a62",
@@ -128,16 +130,19 @@
     "AutofillAppliedRequest/valid/job.json": "40a5489ceda63cc16333d361c70453575a9958350f660d4a206d2c71f6cb9701",
     "AutofillClassifyRequest/invalid/label-over-200.json": "ad377b1513238ab9248e12900f6c1a9650a94a8eaf24932c4eea3f53f465b174",
     "AutofillClassifyRequest/invalid/no-items.json": "44f694156fb8025f2a1172af67fb112a8870c23d2e68fb11b9e1109824bb4298",
+    "AutofillClassifyRequest/invalid/normalize-false.json": "989586f8152ebd68af5d2489fff507447d754b0983becffde2b8c8db93947e78",
     "AutofillClassifyRequest/invalid/repeated-key.json": "5d9419a970c289ee249e83377e9e4691e94a0128e539782442b8914f29eaa3f7",
     "AutofillClassifyRequest/invalid/twenty-one-options.json": "330ede17147e1fa1b31da301293680c5de42c9c74f3ae107cd3ffef153667f8f",
     "AutofillClassifyRequest/invalid/unknown-kind.json": "798e49602822cdf8fdd135f824a24bc66b4424d995ad90136cbaa1312fc7624a",
     "AutofillClassifyRequest/invalid/unknown-platform.json": "313a97b85dcb3a99281b6a060a3746038dd120f73ac5e7b04474079e68813b13",
     "AutofillClassifyRequest/valid/golden.json": "07ec85d144451f6489461fddb8446885b9d8e93a759ea961ba1b150784d801b7",
     "AutofillClassifyRequest/valid/new-ats.json": "467c662a9dcfc0fb4cc293fcffb6d97d8533ea7d4e8be7275d0c6c8abf5f9399",
+    "AutofillClassifyRequest/valid/normalize.json": "6c3607c9443969142ea25f3d9a94cfa57f2d55e62796eb275440380aa051441c",
     "AutofillClassifyRequest/valid/text-field.json": "9ef323dcc4389a60a33072d7d20a48473ac69d38067d94d1930ef8c8b52d3a39",
     "AutofillClassifyResult/invalid/no-reason.json": "1568b139d0d8fbf9e9fbd5fe01c027171ff5d7b00c3e8193b02e44c8d41d770c",
     "AutofillClassifyResult/invalid/unknown-category.json": "40d17a74d5e423f8a9000f13a5b03839dd2c49535c809833431b5ad07da4281a",
     "AutofillClassifyResult/valid/golden.json": "b34b10ae5c6b1c08eb2da2c168f9b479eed09233305df055dfa2ed989b36fe89",
+    "AutofillClassifyResult/valid/normalized.json": "954e1ab42ab5d6f384964d191a57e5a9f982038dfea4eb1bf6fba6c87086c298",
     "AutofillClassifyResult/valid/screened-and-refused.json": "c37e6ab00efb7fb013dcf83fef595a22895d76532de5ff394e81b95d3497b0c0",
     "AutofillClassifyTask/invalid/local-time.json": "4a18ec3be3a04fbb455a93b12a3c781ea97cd2e26de59365a5bcce2185ad1283",
     "AutofillClassifyTask/invalid/pick-result.json": "6569699e2338f64c979b460f2fcd210c55919e130f7bba1efa0bd0b8cd88e611",
@@ -335,11 +340,14 @@
     "AutofillProfile/invalid/long-template-id.json": "c99c62405e2d804e45e51c2a7ed40de62cdcad5adac6794c18536339a6a5d2e7",
     "AutofillProfile/invalid/lower-case-country.json": "21547536bc89122ee3194c198b69f9e994a3d6c71ec82f8535cd7a157e43e531",
     "AutofillProfile/invalid/missing-preferences.json": "13c1765cac090a84afcfcda1cfac4987d174247e9e5b7ced38979c65324da016",
+    "AutofillProfile/invalid/referred-by-employee-yes.json": "98b4da222b0149a260c2d3dbbb0cd9653ef2c340c7c2b3cd233a67c5dca0a0ee",
     "AutofillProfile/invalid/school-without-name.json": "7ee29b8c651aeaae8eb7a2695d2148bd619c4d9f0ebfb79557152d641e6b1ba2",
     "AutofillProfile/invalid/script-link.json": "f42b1ed355af753b10de61b55f6f9010669e55bd658f9cc6c663e55b25d9d565",
+    "AutofillProfile/invalid/supervisor-email.json": "ccb050a3fc7d7796d4e82ade005b8a5d8142b76a349cfa0e40b3c4d7bf7ab7df",
     "AutofillProfile/invalid/unknown-degree-level.json": "4d5cbbeb19f56bdcd20cb3c7c0b9a5d8c93d0cd2d1a4be5e42a51599b8d88f53",
     "AutofillProfile/invalid/unknown-phone-type.json": "b4062f2418aa043fc2d77044a32728774c769c330bed33ece8eded888bd5c909",
     "AutofillProfile/invalid/unknown-proficiency.json": "2999e644da0235073072355b40c9224422bd41e1ae41bc50807f134b1b9bb2c8",
+    "AutofillProfile/valid/basic-information.json": "dd43c107c23f83dc7f3098a3100efde8bbd3f417848f46adabdd69523d6ff5e0",
     "AutofillProfile/valid/cover-letters-always.json": "67b8dc0edb83979d228a9b5199370d9417c4229b8f1286a95b724fa07d97b74c",
     "AutofillProfile/valid/cover-letters-required.json": "f566498cc81ac28f7662dad60d90853cb5842b88422181647d1914dde44492df",
     "AutofillProfile/valid/empty.json": "e06ce8cdb23b6ddae85c0e94216798a07576f3189dcd71088346bce49a08b19b",
@@ -493,6 +501,7 @@
     "PutAutofillProfileBody/invalid/protected-but-not-a-veteran.json": "6fe1b9c7b2570a309e5bf793b63577bfb6f6a36323901e90e6f0d999626d9306",
     "PutAutofillProfileBody/invalid/salary-max-below-min.json": "573a557569766392da2efc997ced8ef7a464936886d50db99b7478b19ae29daa",
     "PutAutofillProfileBody/invalid/same-entry-id.json": "7dd8a8dac284dcf92e315173c466eef6ca531cde5aed68c4e06c00ed7bd43af2",
+    "PutAutofillProfileBody/invalid/same-reference-id.json": "70545e78b73aec4ed36e11a288a9befc155c19a6a7baa255f6c6d07a7742edab",
     "PutAutofillProfileBody/invalid/self-describe-without-words.json": "4317f2d4748f52f495f6d007d959d25bc95d0129f1f5aef33a24594b0b47e564",
     "PutAutofillProfileBody/valid/first-save.json": "93ab68904ca9537da802dac4b7d53dfc02f4aea64602b48013a0161344e9a48a",
     "PutAutofillProfileBody/valid/golden.json": "90cdb221bb1a78acf07f8f4fecc7f8068734b86c7fb2555907fbf0f422517b6c",
@@ -1466,6 +1475,83 @@
               "description": {
                 "type": "string",
                 "maxLength": 4000
+              },
+              "website": {
+                "default": "",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": ""
+                  },
+                  {
+                    "type": "string",
+                    "maxLength": 300,
+                    "pattern": "^https?:\\/\\/\\S+$"
+                  }
+                ]
+              },
+              "phone": {
+                "default": "",
+                "type": "string",
+                "maxLength": 30,
+                "pattern": "^[0-9+().\\s-]*$"
+              },
+              "supervisor": {
+                "default": {
+                  "name": "",
+                  "title": "",
+                  "phone": "",
+                  "email": ""
+                },
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[0-9+().\\s-]*$"
+                  },
+                  "email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 254,
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "title",
+                  "phone",
+                  "email"
+                ],
+                "additionalProperties": false
+              },
+              "mayContact": {
+                "default": null,
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "reasonForLeaving": {
+                "default": "",
+                "type": "string",
+                "maxLength": 300
               }
             },
             "required": [
@@ -1476,7 +1562,12 @@
               "startDate",
               "endDate",
               "current",
-              "description"
+              "description",
+              "website",
+              "phone",
+              "supervisor",
+              "mayContact",
+              "reasonForLeaving"
             ],
             "additionalProperties": false
           }
@@ -1622,6 +1713,21 @@
                 "minLength": 1,
                 "maxLength": 100
               }
+            },
+            "referredByEmployee": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "no",
+                    "leave"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -1632,7 +1738,8 @@
             "travelPercent",
             "referralSource",
             "referralSourceCategory",
-            "relocationPlaces"
+            "relocationPlaces",
+            "referredByEmployee"
           ],
           "additionalProperties": false
         },
@@ -1669,6 +1776,79 @@
               "name",
               "issuer",
               "year"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "references": {
+          "default": [],
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,40}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "relationship": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "company": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "phone": {
+                "type": "string",
+                "maxLength": 30,
+                "pattern": "^[0-9+().\\s-]*$"
+              },
+              "email": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": ""
+                  },
+                  {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  }
+                ]
+              },
+              "yearsKnown": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 80
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "relationship",
+              "company",
+              "title",
+              "phone",
+              "email",
+              "yearsKnown"
             ],
             "additionalProperties": false
           }
@@ -1744,6 +1924,7 @@
         "skills",
         "preferences",
         "certifications",
+        "references",
         "documents",
         "anythingElse"
       ],
@@ -3643,6 +3824,83 @@
                   "description": {
                     "type": "string",
                     "maxLength": 4000
+                  },
+                  "website": {
+                    "default": "",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 300,
+                        "pattern": "^https?:\\/\\/\\S+$"
+                      }
+                    ]
+                  },
+                  "phone": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[0-9+().\\s-]*$"
+                  },
+                  "supervisor": {
+                    "default": {
+                      "name": "",
+                      "title": "",
+                      "phone": "",
+                      "email": ""
+                    },
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "phone": {
+                        "type": "string",
+                        "maxLength": 30,
+                        "pattern": "^[0-9+().\\s-]*$"
+                      },
+                      "email": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": ""
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 254,
+                            "format": "email",
+                            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "title",
+                      "phone",
+                      "email"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "mayContact": {
+                    "default": null,
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "reasonForLeaving": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 300
                   }
                 },
                 "required": [
@@ -3653,7 +3911,12 @@
                   "startDate",
                   "endDate",
                   "current",
-                  "description"
+                  "description",
+                  "website",
+                  "phone",
+                  "supervisor",
+                  "mayContact",
+                  "reasonForLeaving"
                 ],
                 "additionalProperties": false
               }
@@ -3799,6 +4062,21 @@
                     "minLength": 1,
                     "maxLength": 100
                   }
+                },
+                "referredByEmployee": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "no",
+                        "leave"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -3809,7 +4087,8 @@
                 "travelPercent",
                 "referralSource",
                 "referralSourceCategory",
-                "relocationPlaces"
+                "relocationPlaces",
+                "referredByEmployee"
               ],
               "additionalProperties": false
             },
@@ -3846,6 +4125,79 @@
                   "name",
                   "issuer",
                   "year"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "references": {
+              "default": [],
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "relationship": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "company": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[0-9+().\\s-]*$"
+                  },
+                  "email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 254,
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      }
+                    ]
+                  },
+                  "yearsKnown": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "relationship",
+                  "company",
+                  "title",
+                  "phone",
+                  "email",
+                  "yearsKnown"
                 ],
                 "additionalProperties": false
               }
@@ -3921,6 +4273,7 @@
             "skills",
             "preferences",
             "certifications",
+            "references",
             "documents",
             "anythingElse"
           ],
@@ -5855,6 +6208,83 @@
                   "description": {
                     "type": "string",
                     "maxLength": 4000
+                  },
+                  "website": {
+                    "default": "",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 300,
+                        "pattern": "^https?:\\/\\/\\S+$"
+                      }
+                    ]
+                  },
+                  "phone": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[0-9+().\\s-]*$"
+                  },
+                  "supervisor": {
+                    "default": {
+                      "name": "",
+                      "title": "",
+                      "phone": "",
+                      "email": ""
+                    },
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "phone": {
+                        "type": "string",
+                        "maxLength": 30,
+                        "pattern": "^[0-9+().\\s-]*$"
+                      },
+                      "email": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": ""
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 254,
+                            "format": "email",
+                            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "title",
+                      "phone",
+                      "email"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "mayContact": {
+                    "default": null,
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "reasonForLeaving": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 300
                   }
                 },
                 "required": [
@@ -5865,7 +6295,12 @@
                   "startDate",
                   "endDate",
                   "current",
-                  "description"
+                  "description",
+                  "website",
+                  "phone",
+                  "supervisor",
+                  "mayContact",
+                  "reasonForLeaving"
                 ],
                 "additionalProperties": false
               }
@@ -6011,6 +6446,21 @@
                     "minLength": 1,
                     "maxLength": 100
                   }
+                },
+                "referredByEmployee": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "no",
+                        "leave"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -6021,7 +6471,8 @@
                 "travelPercent",
                 "referralSource",
                 "referralSourceCategory",
-                "relocationPlaces"
+                "relocationPlaces",
+                "referredByEmployee"
               ],
               "additionalProperties": false
             },
@@ -6058,6 +6509,79 @@
                   "name",
                   "issuer",
                   "year"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "references": {
+              "default": [],
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "relationship": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "company": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[0-9+().\\s-]*$"
+                  },
+                  "email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 254,
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      }
+                    ]
+                  },
+                  "yearsKnown": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "relationship",
+                  "company",
+                  "title",
+                  "phone",
+                  "email",
+                  "yearsKnown"
                 ],
                 "additionalProperties": false
               }
@@ -6133,6 +6657,7 @@
             "skills",
             "preferences",
             "certifications",
+            "references",
             "documents",
             "anythingElse"
           ],
@@ -8026,6 +8551,83 @@
                   "description": {
                     "type": "string",
                     "maxLength": 4000
+                  },
+                  "website": {
+                    "default": "",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 300,
+                        "pattern": "^https?:\\/\\/\\S+$"
+                      }
+                    ]
+                  },
+                  "phone": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[0-9+().\\s-]*$"
+                  },
+                  "supervisor": {
+                    "default": {
+                      "name": "",
+                      "title": "",
+                      "phone": "",
+                      "email": ""
+                    },
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "phone": {
+                        "type": "string",
+                        "maxLength": 30,
+                        "pattern": "^[0-9+().\\s-]*$"
+                      },
+                      "email": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": ""
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 254,
+                            "format": "email",
+                            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "title",
+                      "phone",
+                      "email"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "mayContact": {
+                    "default": null,
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "reasonForLeaving": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 300
                   }
                 },
                 "required": [
@@ -8036,7 +8638,12 @@
                   "startDate",
                   "endDate",
                   "current",
-                  "description"
+                  "description",
+                  "website",
+                  "phone",
+                  "supervisor",
+                  "mayContact",
+                  "reasonForLeaving"
                 ],
                 "additionalProperties": false
               }
@@ -8182,6 +8789,21 @@
                     "minLength": 1,
                     "maxLength": 100
                   }
+                },
+                "referredByEmployee": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "no",
+                        "leave"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -8192,7 +8814,8 @@
                 "travelPercent",
                 "referralSource",
                 "referralSourceCategory",
-                "relocationPlaces"
+                "relocationPlaces",
+                "referredByEmployee"
               ],
               "additionalProperties": false
             },
@@ -8229,6 +8852,79 @@
                   "name",
                   "issuer",
                   "year"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "references": {
+              "default": [],
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "relationship": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "company": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[0-9+().\\s-]*$"
+                  },
+                  "email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 254,
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      }
+                    ]
+                  },
+                  "yearsKnown": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "relationship",
+                  "company",
+                  "title",
+                  "phone",
+                  "email",
+                  "yearsKnown"
                 ],
                 "additionalProperties": false
               }
@@ -8304,6 +9000,7 @@
             "skills",
             "preferences",
             "certifications",
+            "references",
             "documents",
             "anythingElse"
           ],
@@ -10240,6 +10937,83 @@
                   "description": {
                     "type": "string",
                     "maxLength": 4000
+                  },
+                  "website": {
+                    "default": "",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 300,
+                        "pattern": "^https?:\\/\\/\\S+$"
+                      }
+                    ]
+                  },
+                  "phone": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[0-9+().\\s-]*$"
+                  },
+                  "supervisor": {
+                    "default": {
+                      "name": "",
+                      "title": "",
+                      "phone": "",
+                      "email": ""
+                    },
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "phone": {
+                        "type": "string",
+                        "maxLength": 30,
+                        "pattern": "^[0-9+().\\s-]*$"
+                      },
+                      "email": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": ""
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 254,
+                            "format": "email",
+                            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "title",
+                      "phone",
+                      "email"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "mayContact": {
+                    "default": null,
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "reasonForLeaving": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 300
                   }
                 },
                 "required": [
@@ -10250,7 +11024,12 @@
                   "startDate",
                   "endDate",
                   "current",
-                  "description"
+                  "description",
+                  "website",
+                  "phone",
+                  "supervisor",
+                  "mayContact",
+                  "reasonForLeaving"
                 ],
                 "additionalProperties": false
               }
@@ -10396,6 +11175,21 @@
                     "minLength": 1,
                     "maxLength": 100
                   }
+                },
+                "referredByEmployee": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "no",
+                        "leave"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -10406,7 +11200,8 @@
                 "travelPercent",
                 "referralSource",
                 "referralSourceCategory",
-                "relocationPlaces"
+                "relocationPlaces",
+                "referredByEmployee"
               ],
               "additionalProperties": false
             },
@@ -10443,6 +11238,79 @@
                   "name",
                   "issuer",
                   "year"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "references": {
+              "default": [],
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,40}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "relationship": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "company": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[0-9+().\\s-]*$"
+                  },
+                  "email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 254,
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      }
+                    ]
+                  },
+                  "yearsKnown": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "relationship",
+                  "company",
+                  "title",
+                  "phone",
+                  "email",
+                  "yearsKnown"
                 ],
                 "additionalProperties": false
               }
@@ -10518,6 +11386,7 @@
             "skills",
             "preferences",
             "certifications",
+            "references",
             "documents",
             "anythingElse"
           ],
@@ -10629,6 +11498,83 @@
               "description": {
                 "type": "string",
                 "maxLength": 4000
+              },
+              "website": {
+                "default": "",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": ""
+                  },
+                  {
+                    "type": "string",
+                    "maxLength": 300,
+                    "pattern": "^https?:\\/\\/\\S+$"
+                  }
+                ]
+              },
+              "phone": {
+                "default": "",
+                "type": "string",
+                "maxLength": 30,
+                "pattern": "^[0-9+().\\s-]*$"
+              },
+              "supervisor": {
+                "default": {
+                  "name": "",
+                  "title": "",
+                  "phone": "",
+                  "email": ""
+                },
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[0-9+().\\s-]*$"
+                  },
+                  "email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 254,
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "title",
+                  "phone",
+                  "email"
+                ],
+                "additionalProperties": false
+              },
+              "mayContact": {
+                "default": null,
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "reasonForLeaving": {
+                "default": "",
+                "type": "string",
+                "maxLength": 300
               }
             },
             "required": [
@@ -10639,7 +11585,12 @@
               "startDate",
               "endDate",
               "current",
-              "description"
+              "description",
+              "website",
+              "phone",
+              "supervisor",
+              "mayContact",
+              "reasonForLeaving"
             ],
             "additionalProperties": false
           }
@@ -12550,6 +13501,10 @@
             ],
             "additionalProperties": false
           }
+        },
+        "normalize": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -12619,6 +13574,32 @@
                       "referral_source",
                       "resume_upload",
                       "cover_letter_upload",
+                      "eeo_gender",
+                      "eeo_race",
+                      "eeo_hispanic_latino",
+                      "eeo_veteran",
+                      "eeo_disability",
+                      "eeo_sexual_orientation",
+                      "eeo_transgender",
+                      "pronouns",
+                      "relatives_employed",
+                      "employee_referred",
+                      "referrer_name",
+                      "employer_website",
+                      "employer_phone",
+                      "supervisor_name",
+                      "supervisor_title",
+                      "supervisor_phone",
+                      "supervisor_email",
+                      "may_contact_employer",
+                      "reason_for_leaving",
+                      "reference_name",
+                      "reference_relationship",
+                      "reference_company",
+                      "reference_title",
+                      "reference_phone",
+                      "reference_email",
+                      "reference_years_known",
                       "sensitive_eeo",
                       "sensitive_legal",
                       "sensitive_compensation",
@@ -12740,6 +13721,32 @@
                               "referral_source",
                               "resume_upload",
                               "cover_letter_upload",
+                              "eeo_gender",
+                              "eeo_race",
+                              "eeo_hispanic_latino",
+                              "eeo_veteran",
+                              "eeo_disability",
+                              "eeo_sexual_orientation",
+                              "eeo_transgender",
+                              "pronouns",
+                              "relatives_employed",
+                              "employee_referred",
+                              "referrer_name",
+                              "employer_website",
+                              "employer_phone",
+                              "supervisor_name",
+                              "supervisor_title",
+                              "supervisor_phone",
+                              "supervisor_email",
+                              "may_contact_employer",
+                              "reason_for_leaving",
+                              "reference_name",
+                              "reference_relationship",
+                              "reference_company",
+                              "reference_title",
+                              "reference_phone",
+                              "reference_email",
+                              "reference_years_known",
                               "sensitive_eeo",
                               "sensitive_legal",
                               "sensitive_compensation",
@@ -13623,6 +14630,10 @@
             "isolvedhire",
             "avature"
           ]
+        },
+        "normalize": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -13764,6 +14775,32 @@
                           "referral_source",
                           "resume_upload",
                           "cover_letter_upload",
+                          "eeo_gender",
+                          "eeo_race",
+                          "eeo_hispanic_latino",
+                          "eeo_veteran",
+                          "eeo_disability",
+                          "eeo_sexual_orientation",
+                          "eeo_transgender",
+                          "pronouns",
+                          "relatives_employed",
+                          "employee_referred",
+                          "referrer_name",
+                          "employer_website",
+                          "employer_phone",
+                          "supervisor_name",
+                          "supervisor_title",
+                          "supervisor_phone",
+                          "supervisor_email",
+                          "may_contact_employer",
+                          "reason_for_leaving",
+                          "reference_name",
+                          "reference_relationship",
+                          "reference_company",
+                          "reference_title",
+                          "reference_phone",
+                          "reference_email",
+                          "reference_years_known",
                           "sensitive_eeo",
                           "sensitive_legal",
                           "sensitive_compensation",
@@ -13966,6 +15003,32 @@
                                   "referral_source",
                                   "resume_upload",
                                   "cover_letter_upload",
+                                  "eeo_gender",
+                                  "eeo_race",
+                                  "eeo_hispanic_latino",
+                                  "eeo_veteran",
+                                  "eeo_disability",
+                                  "eeo_sexual_orientation",
+                                  "eeo_transgender",
+                                  "pronouns",
+                                  "relatives_employed",
+                                  "employee_referred",
+                                  "referrer_name",
+                                  "employer_website",
+                                  "employer_phone",
+                                  "supervisor_name",
+                                  "supervisor_title",
+                                  "supervisor_phone",
+                                  "supervisor_email",
+                                  "may_contact_employer",
+                                  "reason_for_leaving",
+                                  "reference_name",
+                                  "reference_relationship",
+                                  "reference_company",
+                                  "reference_title",
+                                  "reference_phone",
+                                  "reference_email",
+                                  "reference_years_known",
                                   "sensitive_eeo",
                                   "sensitive_legal",
                                   "sensitive_compensation",
@@ -14335,6 +15398,32 @@
                                   "referral_source",
                                   "resume_upload",
                                   "cover_letter_upload",
+                                  "eeo_gender",
+                                  "eeo_race",
+                                  "eeo_hispanic_latino",
+                                  "eeo_veteran",
+                                  "eeo_disability",
+                                  "eeo_sexual_orientation",
+                                  "eeo_transgender",
+                                  "pronouns",
+                                  "relatives_employed",
+                                  "employee_referred",
+                                  "referrer_name",
+                                  "employer_website",
+                                  "employer_phone",
+                                  "supervisor_name",
+                                  "supervisor_title",
+                                  "supervisor_phone",
+                                  "supervisor_email",
+                                  "may_contact_employer",
+                                  "reason_for_leaving",
+                                  "reference_name",
+                                  "reference_relationship",
+                                  "reference_company",
+                                  "reference_title",
+                                  "reference_phone",
+                                  "reference_email",
+                                  "reference_years_known",
                                   "sensitive_eeo",
                                   "sensitive_legal",
                                   "sensitive_compensation",
@@ -14744,6 +15833,32 @@
                                       "referral_source",
                                       "resume_upload",
                                       "cover_letter_upload",
+                                      "eeo_gender",
+                                      "eeo_race",
+                                      "eeo_hispanic_latino",
+                                      "eeo_veteran",
+                                      "eeo_disability",
+                                      "eeo_sexual_orientation",
+                                      "eeo_transgender",
+                                      "pronouns",
+                                      "relatives_employed",
+                                      "employee_referred",
+                                      "referrer_name",
+                                      "employer_website",
+                                      "employer_phone",
+                                      "supervisor_name",
+                                      "supervisor_title",
+                                      "supervisor_phone",
+                                      "supervisor_email",
+                                      "may_contact_employer",
+                                      "reason_for_leaving",
+                                      "reference_name",
+                                      "reference_relationship",
+                                      "reference_company",
+                                      "reference_title",
+                                      "reference_phone",
+                                      "reference_email",
+                                      "reference_years_known",
                                       "sensitive_eeo",
                                       "sensitive_legal",
                                       "sensitive_compensation",
@@ -14998,6 +16113,32 @@
                             "referral_source",
                             "resume_upload",
                             "cover_letter_upload",
+                            "eeo_gender",
+                            "eeo_race",
+                            "eeo_hispanic_latino",
+                            "eeo_veteran",
+                            "eeo_disability",
+                            "eeo_sexual_orientation",
+                            "eeo_transgender",
+                            "pronouns",
+                            "relatives_employed",
+                            "employee_referred",
+                            "referrer_name",
+                            "employer_website",
+                            "employer_phone",
+                            "supervisor_name",
+                            "supervisor_title",
+                            "supervisor_phone",
+                            "supervisor_email",
+                            "may_contact_employer",
+                            "reason_for_leaving",
+                            "reference_name",
+                            "reference_relationship",
+                            "reference_company",
+                            "reference_title",
+                            "reference_phone",
+                            "reference_email",
+                            "reference_years_known",
                             "sensitive_eeo",
                             "sensitive_legal",
                             "sensitive_compensation",
@@ -15349,6 +16490,32 @@
                                           "referral_source",
                                           "resume_upload",
                                           "cover_letter_upload",
+                                          "eeo_gender",
+                                          "eeo_race",
+                                          "eeo_hispanic_latino",
+                                          "eeo_veteran",
+                                          "eeo_disability",
+                                          "eeo_sexual_orientation",
+                                          "eeo_transgender",
+                                          "pronouns",
+                                          "relatives_employed",
+                                          "employee_referred",
+                                          "referrer_name",
+                                          "employer_website",
+                                          "employer_phone",
+                                          "supervisor_name",
+                                          "supervisor_title",
+                                          "supervisor_phone",
+                                          "supervisor_email",
+                                          "may_contact_employer",
+                                          "reason_for_leaving",
+                                          "reference_name",
+                                          "reference_relationship",
+                                          "reference_company",
+                                          "reference_title",
+                                          "reference_phone",
+                                          "reference_email",
+                                          "reference_years_known",
                                           "sensitive_eeo",
                                           "sensitive_legal",
                                           "sensitive_compensation",
@@ -15758,6 +16925,32 @@
                                               "referral_source",
                                               "resume_upload",
                                               "cover_letter_upload",
+                                              "eeo_gender",
+                                              "eeo_race",
+                                              "eeo_hispanic_latino",
+                                              "eeo_veteran",
+                                              "eeo_disability",
+                                              "eeo_sexual_orientation",
+                                              "eeo_transgender",
+                                              "pronouns",
+                                              "relatives_employed",
+                                              "employee_referred",
+                                              "referrer_name",
+                                              "employer_website",
+                                              "employer_phone",
+                                              "supervisor_name",
+                                              "supervisor_title",
+                                              "supervisor_phone",
+                                              "supervisor_email",
+                                              "may_contact_employer",
+                                              "reason_for_leaving",
+                                              "reference_name",
+                                              "reference_relationship",
+                                              "reference_company",
+                                              "reference_title",
+                                              "reference_phone",
+                                              "reference_email",
+                                              "reference_years_known",
                                               "sensitive_eeo",
                                               "sensitive_legal",
                                               "sensitive_compensation",
@@ -16557,6 +17750,32 @@
                 "referral_source",
                 "resume_upload",
                 "cover_letter_upload",
+                "eeo_gender",
+                "eeo_race",
+                "eeo_hispanic_latino",
+                "eeo_veteran",
+                "eeo_disability",
+                "eeo_sexual_orientation",
+                "eeo_transgender",
+                "pronouns",
+                "relatives_employed",
+                "employee_referred",
+                "referrer_name",
+                "employer_website",
+                "employer_phone",
+                "supervisor_name",
+                "supervisor_title",
+                "supervisor_phone",
+                "supervisor_email",
+                "may_contact_employer",
+                "reason_for_leaving",
+                "reference_name",
+                "reference_relationship",
+                "reference_company",
+                "reference_title",
+                "reference_phone",
+                "reference_email",
+                "reference_years_known",
                 "sensitive_eeo",
                 "sensitive_legal",
                 "sensitive_compensation",
@@ -18443,6 +19662,32 @@
                       "referral_source",
                       "resume_upload",
                       "cover_letter_upload",
+                      "eeo_gender",
+                      "eeo_race",
+                      "eeo_hispanic_latino",
+                      "eeo_veteran",
+                      "eeo_disability",
+                      "eeo_sexual_orientation",
+                      "eeo_transgender",
+                      "pronouns",
+                      "relatives_employed",
+                      "employee_referred",
+                      "referrer_name",
+                      "employer_website",
+                      "employer_phone",
+                      "supervisor_name",
+                      "supervisor_title",
+                      "supervisor_phone",
+                      "supervisor_email",
+                      "may_contact_employer",
+                      "reason_for_leaving",
+                      "reference_name",
+                      "reference_relationship",
+                      "reference_company",
+                      "reference_title",
+                      "reference_phone",
+                      "reference_email",
+                      "reference_years_known",
                       "sensitive_eeo",
                       "sensitive_legal",
                       "sensitive_compensation",

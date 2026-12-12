@@ -8,7 +8,13 @@ import { MESSAGE_EVENTS } from "../../constants/core-enums";
 import { getFirstOrderedNode } from "../../core/xpath";
 import { cleanObject } from "../../utils/string";
 import { CHOICE_ALIASES } from "../../constants/fill/methods";
+/** A number as an <input type="number"> takes it (the HTML's valid floating-point number). */
+const PLAIN_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?$/;
 export async function fillInputTextField(input, value) {
+  // 2026-12-11 (the owner's Ashby report: Chrome logged 'The specified value "undefined" cannot be parsed'): no value is
+  // nothing to fill, and a number box is given a number only, never assigned anything else (not even its probe).
+  if (value == null) return false;
+  if (input?.type === "number" && !PLAIN_NUMBER.test(String(value).trim())) return false;
   let expectedValueAsNumber;
   const originalName = input?.name;
   const originalForm = input?.form;

@@ -71,6 +71,11 @@ describe('one round: the worker (v5 p2-stream)', () => {
     // With no item asking its category, the request names no platform.
     expect(answerBatches([choice(3)], CONTEXT, [], vocab).batches.map((batch) => batch.body.platform))
       .toEqual([undefined]);
+    // 2026-12-11 (`normalize`): a request whose items ask their category asks TailorIT's finer categories too, so an
+    // item the profile answers comes back with its category and no answer; one with no such item asks for none.
+    expect(batches.map((batch) => batch.body.normalize)).toEqual([true]);
+    expect(answerBatches([choice(3)], CONTEXT, [], vocab).batches.map((batch) => batch.body.normalize))
+      .toEqual([undefined]);
   });
 
   it('reads each classification as a classify task’s, and a missing one as missing', () => {

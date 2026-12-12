@@ -208,6 +208,124 @@ describe('getGptResults, answered from TailorIT', () => {
     expect(employment[0]!['Start Month']).toBe('June');
   });
 
+  // 2026-12-11 (the owner's Paylocity report: "company website is written with company name"): a field the planner left
+  // whose label names the company's website, email or phone takes no part of the entry, never the company's name.
+  it("never answers a company's website, email or phone the planner left with the entry's company", async () => {
+    const { planner } = fakePlanner({});
+    const answer = await answerRules(deps(planner), runOf(), [
+      { type: 'employment', label: 'Employment', options: [{ type: 'text', label: 'Company Name' },
+        { type: 'text', label: 'Company Website' }, { type: 'text', label: 'Company Email' },
+        { type: 'text', label: 'Company Phone Number' }] },
+    ]);
+    const employment = answer.profile_data.Employment as Array<Record<string, unknown>>;
+    expect(employment[0]).toMatchObject({ 'Company Name': 'Quillfeather Labs' });
+    for (const label of ['Company Website', 'Company Email', 'Company Phone Number']) {
+      expect(employment[0]![label], label).toBeUndefined();
+    }
+  });
+
+  // 2026-12-11 (the owner: "Company website on every role"): the employer details the profile holds for each job are
+  // that job's row's, whether the planner answered them or left them; its email still no part of the entry.
+  describe("an employment row's employer details, from the profile", () => {
+    const detailed = (): Profile => {
+      const golden = goldenProfile();
+      const [first, ...rest] = golden.experience;
+      return { ...golden, experience: [{ ...first!, website: 'https://quillfeather.example', phone: '+1 512 555 0100',
+        supervisor: { name: 'Dana Whitlock', title: 'Engineering Director', phone: '+1 512 555 0101',
+          email: 'dana@quillfeather.example' }, mayContact: true, reasonForLeaving: 'Seeking a larger role' },
+      ...rest] };
+    };
+    const ROW: EngineRule[] = [
+      { type: 'employment', label: 'Employment', options: [{ type: 'text', label: 'Company Name' },
+        { type: 'text', label: 'Company Website' }, { type: 'text', label: 'Company Email' },
+        { type: 'text', label: 'Company Phone Number' }, { type: 'text', label: 'Supervisor Name' },
+        { type: 'text', label: 'Supervisor Title' }, { type: 'select', label: 'May We Contact for Reference?',
+          options: ['Yes', 'No'] }, { type: 'text', label: 'Reason for Leaving' }] },
+    ];
+    const expected = { 'Company Name': 'Quillfeather Labs', 'Company Website': 'https://quillfeather.example',
+      'Company Phone Number': '+1 512 555 0100', 'Supervisor Name': 'Dana Whitlock',
+      'Supervisor Title': 'Engineering Director', 'May We Contact for Reference?': 'Yes',
+      'Reason for Leaving': 'Seeking a larger role' };
+
+    it('fills them where the planner left them', async () => {
+      const { planner } = fakePlanner({});
+      const answer = await answerRules(deps(planner), { ...runOf(), profile: detailed() }, ROW);
+      const employment = answer.profile_data.Employment as Array<Record<string, unknown>>;
+      expect(employment[0]).toMatchObject(expected);
+      expect(employment[0]!['Company Email']).toBeUndefined();
+      // The second job holds none: nothing of the first job's is written there.
+      expect(employment[1]!['Company Website']).toBeUndefined();
+      expect(employment[1]!['Supervisor Name']).toBeUndefined();
+    });
+
+    it('fills them as the planner answers them', async () => {
+      const profile = detailed();
+      const { planner } = realPlanner(profile);
+      const answer = await answerRules(deps(planner), { ...runOf(), profile }, ROW);
+      const employment = answer.profile_data.Employment as Array<Record<string, unknown>>;
+      expect(employment[0]).toMatchObject(expected);
+      expect(employment[0]!['Company Email']).toBeUndefined();
+      expect(employment[1]!['Company Website']).toBeUndefined();
+    });
+  });
+
+  // 2026-12-11 (the owner's Paylocity work history: Costco's Address Line 1, Address Line 2, County and Zip Code each
+  // written "Issaquah, WA", JPMorgan's "Columbus, OH"; "if address 2 or other profile details is not mentioned in the
+  // profile, you don't need to write this"): a job's street, county and zip are left where the profile holds none, its
+  // City, State and Country are its place's own parts, and only a field asking the place whole takes the place.
+  describe("an employment row's address, from the profile's place for the job", () => {
+    const PAYLOCITY_JOB: EngineRule[] = [
+      { type: 'employment', label: 'Work History', options: [{ type: 'text', label: 'Company Name' },
+        { type: 'text', label: 'Company Website' }, { type: 'text', label: 'Company Phone' },
+        { type: 'select', label: 'Country', options: ['Canada', 'United States'] },
+        { type: 'select', label: 'State', options: ['OH', 'TX', 'WA'] }, { type: 'text', label: 'City' },
+        { type: 'text', label: 'Address Line 1' }, { type: 'text', label: 'Address Line 2 (optional)' },
+        { type: 'text', label: 'County' }, { type: 'text', label: 'Zip Code' }, { type: 'text', label: 'Job Location' }] },
+    ];
+    const LEFT = ['Address Line 1', 'Address Line 2 (optional)', 'County', 'Zip Code', 'Company Website', 'Company Phone'];
+
+    const expectRows = (employment: Array<Record<string, unknown>>) => {
+      expect(employment[0]).toMatchObject({ 'Company Name': 'Quillfeather Labs', Country: 'United States', State: 'TX',
+        City: 'Austin', 'Job Location': 'Austin, TX' });
+      for (const label of LEFT) expect(employment[0]![label], label).toBeUndefined();
+      // The second job's place is empty: none of its parts, nor the first job's, is written there.
+      expect(employment[1]).toMatchObject({ 'Company Name': 'Marrowgate Systems' });
+      for (const label of [...LEFT, 'Country', 'State', 'City', 'Job Location']) {
+        expect(employment[1]![label], label).toBeUndefined();
+      }
+    };
+
+    it('leaves what the profile does not hold where the planner left it, and writes the parts it holds', async () => {
+      const { planner } = fakePlanner({});
+      const answer = await answerRules(deps(planner), runOf(), PAYLOCITY_JOB);
+      expectRows(answer.profile_data.Employment as Array<Record<string, unknown>>);
+    });
+
+    it('answers as the planner answers', async () => {
+      const { planner } = realPlanner();
+      const answer = await answerRules(deps(planner), runOf(), PAYLOCITY_JOB);
+      expectRows(answer.profile_data.Employment as Array<Record<string, unknown>>);
+    });
+
+    it("types a state box's code, else its name, and chooses a state by its name or its code", async () => {
+      const golden = goldenProfile();
+      const [first, ...rest] = golden.experience;
+      const named: Profile = { ...golden, experience: [{ ...first!, location: { text: 'Issaquah, Washington',
+        city: 'Issaquah', region: { name: 'Washington' }, country: 'US' } }, ...rest] };
+      const { planner } = fakePlanner({});
+      const rows = async (profile: Profile, state: EngineRule) => {
+        const answer = await answerRules(deps(planner), { ...runOf(), profile }, [{ type: 'employment',
+          label: 'Work History', options: [{ type: 'text', label: 'Company Name' }, state] }]);
+        return (answer.profile_data.Employment as Array<Record<string, unknown>>)[0]!.State;
+      };
+      expect(await rows(goldenProfile(), { type: 'text', label: 'State' })).toBe('TX');
+      expect(await rows(goldenProfile(), { type: 'select', label: 'State', options: ['Ohio', 'Texas'] })).toBe('Texas');
+      expect(await rows(named, { type: 'text', label: 'State' })).toBe('Washington');
+      expect(await rows(named, { type: 'select', label: 'State', options: ['Ohio', 'Washington'] })).toBe('Washington');
+      expect(await rows(named, { type: 'select', label: 'State', options: ['Alaska', 'Oregon'] })).toBeUndefined();
+    });
+  });
+
   it("refuses when the planner refuses the run", async () => {
     const planner: AnswererDeps['planner'] = {
       request: async () => ({ ok: false, error: 'stale-run' }) as never,
@@ -416,6 +534,24 @@ describe("a number box's layout and pay units, from the reference's instructions
       const ask = payAskOf(specs[0]!);
       expect([ask.period, [...ask.currencies]]).toEqual(['month', ['USD']]);
     });
+
+  // 2026-12-11 (the owner's Ashby report: Chrome logged 'The specified value "About 30%" cannot be parsed, or is out of
+  // range'): Ashby's extractor marks an <input type="number"> with the description "number" alone.
+  it("reads Ashby's number box as one, and never sends a number box words it cannot parse", async () => {
+    const ashby = (label: string): EngineRule => ({ type: 'text', label, description: 'number' });
+    const { planner, requests } = fakePlanner({
+      'What percentage of your time is hands-on coding?': { kind: 'text', text: 'About 30%' },
+      'How many direct reports have you managed?': { kind: 'text', text: '4' },
+      'Years of Go': { kind: 'text', text: 'undefined' },
+    });
+    const answer = await answerRules(deps(planner), runOf(), [ashby('What percentage of your time is hands-on coding?'),
+      ashby('How many direct reports have you managed?'), ashby('Years of Go')]);
+    const specs = requests[0]!.specs as unknown as FieldSpec[];
+    // Asked as a number box, the marker no page's words.
+    expect(specs.map((spec) => [spec.constraints.format, spec.description])).toEqual([['number', ''], ['number', ''],
+      ['number', '']]);
+    expect(answer.fill_data_list).toEqual([{ name: 'How many direct reports have you managed?', value: '4' }]);
+  });
 });
 
 // 2026-12-09 (the owner, on ADP Workforce Now's last step: "And if I select this selectbox, full name input field is

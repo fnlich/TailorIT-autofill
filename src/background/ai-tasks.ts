@@ -122,11 +122,13 @@ import { hasTripwire } from '../core/guard/tripwire';
 import {
   allowanceOf, namesUnanswerableTopic, type AnswerDiscard, type AnswerItem, type AnswerScope, type AnswerVerdict,
 } from '../core/plan/answers';
+import { antecedentOf, conditionOf } from '../core/plan/conditional';
 import type { DraftDiscard, DraftItem, DraftVerdict } from '../core/plan/drafts';
 import type { AnsweredVerdict, PlanAi, PlanAsk } from '../core/plan/types';
 import type { RepeatableRequest } from '../core/steps/blocks';
 import {
-  namesSensitiveAnswer, namesSensitivePickValue, namesSensitiveTopic, openTopicsOfTexts, type ClassifyItem,
+  namesSensitiveAnswer, namesSensitivePickValue, namesSensitiveTopic, onlySelfIdentification, openTopicsOfTexts,
+  type ClassifyItem,
   type ClassifyVerdict,
 } from '../core/resolver/classify';
 import { sha256Hex } from '../core/text/sha256';
@@ -240,10 +242,12 @@ export function pickBatches(items: readonly TiebreakItem[], revision = 0):
   return { batches, withheld };
 }
 
-/** The classify item TailorIT is sent, or null when its screen fails again (it is then needs-user, never sent). */
+/** The classify item TailorIT is sent, or null when its screen fails again (it is then needs-user, never sent).
+ *  2026-12-11 (`normalize`): a self-identification question's words may go (core/resolver/classify.ts
+ *  screenForClassify), so TailorIT names its question; any other sensitive topic never does. */
 export function classifyItemOfCore(item: ClassifyItem): AutofillClassifyItem | null {
   const max = AUTOFILL_AI_LIMITS.classify.text;
-  if ([item.label, item.hint, item.section, ...item.options].some(namesSensitiveTopic)) return null;
+  if (!onlySelfIdentification([item.label, item.hint, item.section, ...item.options])) return null;
   if (codePoints(item.key) > AUTOFILL_AI_LIMITS.key) return null;
   const cut = (text: string) => cutAtWord(text, max);
   return { key: item.key, kind: item.kind, label: cut(item.label), hint: cut(item.hint), section: cut(item.section),
@@ -281,7 +285,8 @@ export function classifyBatches(items: readonly ClassifyItem[]): { batches: Clas
     let size = 0;
     const flush = () => {
       if (chunk.length === 0) return;
-      batches.push({ kind: 'classify', body: { platform, items: chunk.map(({ sent }) => sent) },
+      // 2026-12-11 (`normalize`): TailorIT's finer categories, which the core answers from the profile itself.
+      batches.push({ kind: 'classify', body: { platform, items: chunk.map(({ sent }) => sent), normalize: true },
         items: chunk.map(({ item }) => item) });
       chunk = [];
       size = 0;
@@ -511,8 +516,11 @@ export function answerBatches(items: readonly AnswerItem[], context: DraftContex
       let size = sharedText;
       const flush = () => {
         if (chunk.length === 0) return;
+        // 2026-12-11 (`normalize`): the items that ask their category are classified first, with the finer
+        // categories, and one the profile answers is never asked of TailorIT's AI (core/plan/frame.ts asks it again,
+        // without its category, where the profile holds nothing).
         batches.push({ kind: 'answer', body: { items: chunk.map(({ sent }) => sent), scope, ...shared,
-          ...(platform === null ? {} : { platform }) }, items: chunk.map(({ item }) => item),
+          ...(platform === null ? {} : { platform, normalize: true as const }) }, items: chunk.map(({ item }) => item),
         // 2026-12-09 (D1): a batch holding the person's pay is named by the profile's revision instead.
         ...(chunk.some(({ sent }) => sent.pay !== undefined) ? { revision } : {}) });
         chunk = [];
@@ -1088,6 +1096,14 @@ export function claimedVerdict(verdict: AnswerVerdict, from: AnswerItem, to: Ans
  *  field asks for several (tiebreakId). */
 const fieldKeyOf = (item: { id: string }): string => item.id.split('#')[0]!;
 
+/** 2026-12-11: the key of the question a follow-up follows ("If so, describe it": core/plan/conditional.ts), in the
+ *  scan it was asked from; null for any other field. */
+function aboveOf(key: FieldKey, context: AskContext): FieldKey | null {
+  const spec = context.specs.find((candidate) => candidate.key === key);
+  if (spec === undefined || conditionOf(spec.label) === null) return null;
+  return antecedentOf(spec, context.specs)?.key ?? null;
+}
+
 /** Creates a run's questions over the task client and the run's task ids; `vocab` screens a rewrite's current text
  *  (draftBatches). v5 p2-stream: `onReady` hears the keys whose answers came in (an item on its task's stream, or a
  *  batch's end), so the frame is told to plan them now. */
@@ -1099,10 +1115,19 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
   const classifications = new Map<string, ClassifyVerdict>();
   const drafts = new Map<string, DraftVerdict>();
   const answers = new Map<string, AnswerVerdict>();
-  /** The batch each waiting key is answered by (null: answered at once), and the scan it was asked from. */
-  const waiting = new Map<FieldKey, { batch: string | null; context: AskContext }>();
+  /** The keys waited for: the batch each is answered by (null: answered at once) and what it was asked from; for a
+   *  follow-up ("If so, describe it": core/plan/conditional.ts), the key of the question it follows (`above`). */
+  const waiting = new Map<FieldKey, { batch: string | null; context: AskContext; above?: FieldKey }>();
   /** Batches by hash, and whether each has ended. */
   const batches = new Map<string, { done: boolean }>();
+  /** Whether a waited key's own answer is in: answered at once, on its batch's stream, or its batch ended. */
+  const ownState = (entry: { batch: string | null } | undefined, key?: FieldKey): AwaitState => {
+    if (entry === undefined) return 'unknown';
+    if (entry.batch === null) return 'done';
+    // v5 p2-stream: an answer or draft that came on its own batch's stream is in before that batch ends (H1).
+    if (key !== undefined && streamed.get(key) === entry.batch) return 'done';
+    return batches.get(entry.batch)?.done === true ? 'done' : 'waiting';
+  };
   /** The batch that last answered each key, so Edit with AI can ask it again (forget). */
   const answeredBy = new Map<FieldKey, string>();
   // v5 p2-stream (two at once): the batches waiting for a place, those in flight, and who waits for all to end.
@@ -1401,15 +1426,20 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
           answeredBy.set(key as FieldKey, hash);
         }
       }
-      for (const key of awaiting) waiting.set(key, { batch: owner.get(key) ?? null, context });
+      for (const key of awaiting) {
+        const above = aboveOf(key, context);
+        waiting.set(key, { batch: owner.get(key) ?? null, context, ...(above === null ? {} : { above }) });
+      }
     },
     state(key) {
       const entry = waiting.get(key);
       if (entry === undefined) return 'unknown';
-      if (entry.batch === null) return 'done';
-      // v5 p2-stream: an answer or draft that came on its own batch's stream is in before that batch ends (H1).
-      if (streamed.get(key) === entry.batch) return 'done';
-      return batches.get(entry.batch)?.done === true ? 'done' : 'waiting';
+      // 2026-12-11 (the owner: "if send the request at a once, maybe able to say `If so, describe it`"): a follow-up
+      // asked with the answer above it waits for that answer too, so the two are planned again together and the
+      // follow-up is written only once the answer above is the one it follows (core/plan/frame.ts heldFollowUps). The
+      // question above is no follow-up itself (conditional.ts antecedentOf): one step, never a loop.
+      if (entry.above !== undefined && ownState(waiting.get(entry.above), entry.above) === 'waiting') return 'waiting';
+      return ownState(entry, key);
     },
     contextOf: (key) => waiting.get(key)?.context,
     settle(keys) {

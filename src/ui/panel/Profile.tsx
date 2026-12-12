@@ -60,8 +60,8 @@
  */
 import { useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
-  ASIAN_SUBGROUPS, AutofillProfileSaveSchema, AutofillSensitiveSaveSchema, AUTOFILL_ANYTHING_ELSE_MAX, CLEARANCE_LEVELS,
-  DEGREE_LEVELS, EXPECTED_SALARY_PERIODS, GENDER_IDENTITIES, LANGUAGE_PROFICIENCIES, PHONE_DEVICE_TYPES, POLYGRAPH_KINDS,
+  ASIAN_SUBGROUPS, AutofillProfileSaveSchema, AutofillSensitiveSaveSchema, AUTOFILL_ANYTHING_ELSE_MAX,
+  blankEmployerDetails, CLEARANCE_LEVELS, DEGREE_LEVELS, EXPECTED_SALARY_PERIODS, GENDER_IDENTITIES, LANGUAGE_PROFICIENCIES, PHONE_DEVICE_TYPES, POLYGRAPH_KINDS,
   RACE_CATEGORIES,
   REFERRAL_CATEGORIES, SEXUAL_ORIENTATIONS, WORK_ARRANGEMENTS, WORK_STATUSES, type AutofillCertification,
   type AutofillEducation, type AutofillExperience, type AutofillProfile, type AutofillSensitive, type SensitiveAnswer,
@@ -284,7 +284,7 @@ const newEducation = (): AutofillEducation => ({
 
 const newExperience = (): AutofillExperience => ({
   id: newId(), company: '', title: '', location: nowhere(), startDate: null, endDate: null, current: false,
-  description: '',
+  description: '', ...blankEmployerDetails(),
 });
 
 const newAuthorization = (): AutofillSensitive['workAuthorization'][number] => ({

@@ -82,6 +82,14 @@ export const FIELD_CATEGORIES = [
   'languages.preferred',
   // jr7 RULES-7 R2 (RBP7-08): whether the person lives in one of the states a question lists.
   'location.inListedRegion',
+  // 2026-12-11 (the owner's "basic information"): a job entry's employer details, the profile's (its website and phone,
+  // the supervisor's name, title, phone and email, whether the employer may be contacted, the reason for leaving); a
+  // reference's name, relationship, company, title, phone, email and the years they have known the person, and the
+  // references written out in one box ("References").
+  'experience.website', 'experience.phone', 'experience.supervisorName', 'experience.supervisorTitle',
+  'experience.supervisorPhone', 'experience.supervisorEmail', 'experience.mayContact', 'experience.reasonForLeaving',
+  'reference.name', 'reference.relationship', 'reference.company', 'reference.title', 'reference.phone',
+  'reference.email', 'reference.yearsKnown', 'reference.list',
   'unknown',
 ] as const;
 export type FieldCategory = (typeof FIELD_CATEGORIES)[number];
@@ -157,7 +165,7 @@ export type NoValuePlaceholder = (typeof NO_VALUE_PLACEHOLDERS)[number];
 export type ProfilePath = string & { readonly __brand: 'ProfilePath' };
 // s2 core-gh: the profile's certifications (snapshot round 2) are a root of their own.
 export const PROFILE_PATH_PATTERN =
-  /^(identity|contact|address|location|links|workAuthorization|eeo|screening|education|experience|languages|skills|preferences|referralSource|resume|coverLetter|certifications)(\.[A-Za-z0-9]+|\[\d+\])*$/;
+  /^(identity|contact|address|location|links|workAuthorization|eeo|screening|education|experience|languages|skills|preferences|referralSource|resume|coverLetter|certifications|references)(\.[A-Za-z0-9]+|\[\d+\])*$/;
 
 /** Where a value came from. A value without one cannot exist: the Guard blocks it as a bug. */
 export type ValueOrigin =

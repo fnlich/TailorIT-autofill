@@ -412,6 +412,8 @@ export const LOG_CODES = [
   'engine.unanswered',
   'engine.plan-refused',
   'engine.answers-timed-out',
+  // 2026-12-11 (the owner's Ashby report): an answer for a number box that is no number, left unwritten.
+  'engine.answer-not-a-number',
   'engine.answered',
   'engine.resume-unavailable',
   'engine.run-started',

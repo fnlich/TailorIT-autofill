@@ -1,0 +1,28 @@
+{
+  "answers": [
+    {
+      "key": "paylocity|work-history-2|company-website|none|0",
+      "optionSetHash": null,
+      "index": null,
+      "text": null,
+      "basis": null,
+      "reason": "no_answer",
+      "classification": {
+        "category": "employer_website",
+        "reason": "classified"
+      }
+    },
+    {
+      "key": "paylocity|main|relatives-employed|2c4e6a8b0d1f3579|0",
+      "optionSetHash": "2c4e6a8b0d1f3579",
+      "index": null,
+      "text": null,
+      "basis": null,
+      "reason": "sensitive",
+      "classification": {
+        "category": "relatives_employed",
+        "reason": "classified"
+      }
+    }
+  ]
+}

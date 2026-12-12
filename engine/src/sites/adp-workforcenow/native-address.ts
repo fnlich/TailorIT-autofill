@@ -1,11 +1,12 @@
 import { sendToBackground } from "../../platform/messaging";
 import { cancellableDelay, checkpoint } from "../../fill/methods/cancellation";
+import { waitForCondition } from "../../fill/methods/observer";
 import { resolveAddressClientSearch } from "../address-client-search";
-import { isAdpAddressCountryCompatible, getAdpAddressTargetValue, matchesAdpNativeAddressOption, matchesAdpAddressTargetValue } from "./address";
+import { isAdpAddressCountryCompatible, getAdpAddressSearchText, getAdpAddressTargetValue, matchesAdpNativeAddressOption, matchesAdpAddressTargetValue } from "./address";
 import { isAdpInputAccepted } from "./field-validation";
 import { getAdpSdfCommittedTexts } from "./operations";
 import { isAdpWfnDropdown, readAdpWfnDropdownDisplay } from "./wfn-dropdown";
-import { ADDRESS_FOCUS_WAIT_MS, ADDRESS_OWNER_SELECTOR } from "../../constants/sites/adp-workforcenow";
+import { ADDRESS_FOCUS_WAIT_MS, ADDRESS_LINE1_ID, ADDRESS_LOOKUP_START_WAIT_MS, ADDRESS_LOOKUP_STARTING_PLACEHOLDER, ADDRESS_OWNER_SELECTOR } from "../../constants/sites/adp-workforcenow";
 function isVisible(element) {
   return element.isConnected && element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible";
 }
@@ -43,6 +44,26 @@ export function currentAdpAddressControl(control, owner) {
   if (control.isConnected && control.closest(ADDRESS_OWNER_SELECTOR) === owner) return control;
   const currentControl = control.id && control.ownerDocument.getElementById(control.id);
   return currentControl instanceof HTMLElement && currentControl.tagName === control.tagName && currentControl.closest(ADDRESS_OWNER_SELECTOR) === owner ? currentControl : null;
+}
+// 2026-12-11 (TailorIT, engine/README.md "Changes since v4.0"): ADP draws Address Line 1 read-only, "Initializing...",
+// while its address lookup starts, which it does once a country is chosen (fixtures/adp/jr7-adp1-personal-blank as
+// loaded; jr7-adp1-personal-filled, the country chosen: "pac-target-input", "Enter a location"), and the rules skip a
+// read-only box (rules.ts extractTextRule). Read as soon as runPreFillForm had chosen the country, the street was no
+// rule, so the lookup never ran (index.ts prepareAddressRules) and a later round typed the street plainly. With a
+// country chosen, the rules' first reading now waits at most ADDRESS_LOOKUP_START_WAIT_MS for the box to open; with
+// none, or past that, it reads the page as it is, as the reference did. Whether the box is open.
+export async function waitForAdpAddressLookup(doc = document) {
+  const isStarting = () => {
+    const streetInput = doc.getElementById(ADDRESS_LINE1_ID);
+    return streetInput instanceof HTMLInputElement && streetInput.readOnly && streetInput.placeholder === ADDRESS_LOOKUP_STARTING_PLACEHOLDER;
+  };
+  const owner = doc.getElementById(ADDRESS_LINE1_ID)?.closest(ADDRESS_OWNER_SELECTOR);
+  if (!isStarting() || !owner || !adpAddressCountryValue(owner)) return !isStarting();
+  return waitForCondition(() => !isStarting(), {
+    timeout: ADDRESS_LOOKUP_START_WAIT_MS,
+    interval: 100,
+    observeTarget: owner
+  });
 }
 function getEnabledPacItems(menu) {
   return Array.from(menu.querySelectorAll(".pac-item")).filter(pacItem => isVisible(pacItem) && pacItem.getAttribute("aria-disabled") !== "true");
@@ -116,7 +137,12 @@ export async function selectAdpNativeAddress(streetInput, addressTarget, depende
   if (!isAdpAddressCountryCompatible(initialCountry, addressTarget.country)) return "unconfirmed";
   const input = currentAdpAddressControl(streetInput, owner);
   const addressLine = addressTarget.addressLine;
-  const searchQuery = [addressLine, addressTarget.city, [addressTarget.state, addressTarget.postalCode].filter(Boolean).join(" "), addressTarget.country].filter(Boolean).join(", ");
+  // 2026-12-11 (TailorIT, engine/README.md "Changes since v4.0"; the owner: "write whole address on Address Line1, and
+  // select"): the whole address as the profile holds it, street, city and state (address.ts getAdpAddressSearchText),
+  // is what the worker types first. The reference handed its backend "street, city, state postal code, country" for its
+  // AI to rephrase; the worker types an answer as it is, and ADP's State / Territory option made that "4417
+  // Quillfeather Lane, Austin, TX - Texas 78701, United States".
+  const searchQuery = getAdpAddressSearchText(addressTarget);
   if (!(input instanceof HTMLInputElement) || !addressLine || !isEditableInput(input)) return "unavailable";
   const ownerDocument = input.ownerDocument;
   const getPacContainers = () => Array.from(ownerDocument.querySelectorAll(".pac-container"));
@@ -234,9 +260,15 @@ export async function selectAdpNativeAddress(streetInput, addressTarget, depende
           row: candidateRow,
           index: candidateIndex
         }) => [candidateRow, menuSnapshot.text[candidateIndex]]));
+        // 2026-12-11 (TailorIT, engine/README.md "Changes since v4.0"): only the suggestions that are the person's
+        // address (matchesAdpNativeAddressOption, as commitCandidate checks it) are offered. The reference's backend
+        // chose among them with an AI; the worker chooses by their words (src/background/engine/match.ts bestPlace),
+        // and one it chose that the check refused (the street without the house's number, another town's street of that
+        // number) ended the lookup (address-client-search.ts: commit-failed), so the address was typed plainly. A list
+        // without the address is read with nothing offered, and the worker names its next search.
         return {
           status: "ready",
-          candidates: freshCandidates.map(({
+          candidates: freshCandidates.filter(matchesTarget).map(({
             option
           }) => option)
         };

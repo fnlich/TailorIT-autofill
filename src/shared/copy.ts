@@ -244,8 +244,13 @@ const REASONS = {
   // v3 Phase 3b: drafts for the owner's review.
   'resume-not-attached': 'You chose to apply without a resume, so none was attached.',
   'resume-held-no-input': "The page shows a resume and gives no way to add yours, so yours wasn't uploaded.",
+  // 2026-12-11: a draft for the owner's review.
+  'left-for-you': 'Your TailorIT profile says you answer this yourself, so it was left for you.',
   'cover-letter-typed': 'Your cover letter for this job was typed in from TailorIT.',
   'cover-letter-too-long': "Your cover letter for this job is longer than this box allows, so it wasn't typed in or cut short.",
+  // 2026-12-11 (the owner's cover-letter setting, "Only when the application requires it"): a draft for the owner's
+  // review.
+  'cover-letter-optional': 'This cover letter is optional, and your cover letter setting in TailorIT says to write one only when the application requires it, so it was left empty.',
   // The Phase 7a review: a draft for the owner's review.
   'conditional-question': "This question follows up an answer above that doesn't call for it, so it was not filled.",
   // The audit of 2026-11-06 (S-2, S-3): a draft for the owner's review.
@@ -1399,7 +1404,10 @@ const OPTIONS = {
       'use-aiHelp': 'The notice shows, and filling goes on with the AI.',
     },
     // 2026-12-09 (the owner's D1b: the notice "changes to say what is sent now"): pay answers no longer never go.
-    never: 'Your EEO, authorization, sponsorship and criminal record answers never go to the AI; for a pay question it gets your target pay range and experience. Self-identification and consent questions are never sent to it.',
+    // 2026-12-11 (`normalize`, the owner: "server AI runs and then normalize the question so that extension can answer
+    // itself with basic profile info"): a self-identification question's words go, never an answer, so the AI names it.
+    // The disclosure (version 20) promises only that such answers never go, so it stands as it is.
+    never: 'Your EEO, authorization, sponsorship and criminal record answers never go to the AI; for a pay question it gets your target pay range and experience. A self-identification question goes to it only by its words, never with your answer, so it can say what it asks; consent questions are never sent to it.',
     // 2026-12-09 (the owner's D1, settings version 13): beside the AI answer settings. A draft for the owner's review.
     withinPostedRange: "Keep within the job's posted salary range",
     withinPostedRangeHelp: 'Your expected salary answer stays inside the pay range the job posts, even when your own range is lower or higher.',
@@ -2047,7 +2055,9 @@ const TAILOR = {
   start: { resume: 'Tailor Resume', coverLetter: 'Generate Cover Letter' } satisfies Record<TailorKind, string>,
   help: {
     resume: 'TailorIT writes a resume for this job on your template; Autofill attaches it from then on.',
-    coverLetter: 'TailorIT writes a resume and a cover letter for this job; Autofill attaches both from then on.',
+    // 2026-12-11 (the owner's cover-letter setting): under "Only when the application requires it" an optional
+    // cover-letter field is left empty, this letter too (core/plan/frame.ts optionalLetter).
+    coverLetter: 'TailorIT writes a resume and a cover letter for this job; Autofill attaches both from then on, the letter as your cover letter setting says.',
   } satisfies Record<TailorKind, string>,
   /** TailorIT's steps, when it sends no line of its own (TAILOR_STEPS). */
   steps: { waiting: 'Waiting for TailorIT…', analyzing: 'Reading the job…', writing: 'Writing…',

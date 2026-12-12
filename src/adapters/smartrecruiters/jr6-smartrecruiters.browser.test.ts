@@ -915,8 +915,16 @@ describe('P2 SR-3, SR-7, SR-9, SR-12, smartrecruiters-new-2 (RULES): what each s
     // An ordinary free-text question (owner Q5 (a), which would leave it for the person, is not built): a draft asked.
     expect(outcome(essay)).toEqual({ category: 'freeText.other', status: 'flagged', reason: 'free-text-requires-user',
       value: null, origin: null });
+    // 2026-12-11 (the owner: "if send the request at a once, maybe able to say `If so, describe it`"): the optional
+    // follow-up to "Personal Relationships", a question the AI is asked to classify, is drafted in the same round
+    // under the question it follows, and waits for that answer (written only if it is Yes).
+    const follow = planned.of('If yes, please list the names of the individual(s) and relationship.');
     expect(planned.out.ask?.drafts?.map((item) => planned.labelOf(item.key))).toEqual([essay.field.label,
-      planned.of('Is there anything else you’d like us to know about you', true).field.label]);
+      follow.field.label, planned.of('Is there anything else you’d like us to know about you', true).field.label]);
+    expect(planned.out.ask?.drafts?.find((item) => item.key === follow.field.key)?.question).toMatch(
+      /^If yes, please list the names of the individual\(s\) and relationship\. \(this follows the question: "Personal Relationships: Do you have/);
+    expect(outcome(follow)).toMatchObject({ reason: 'conditional-question', value: null });
+    expect(planned.out.awaiting).toContain(follow.field.key);
     // The salary and the right to work are the AI's answers (the `all` scope), as the step's other questions are again.
     expect(planned.out.ask?.answers?.map((item) => planned.labelOf(item.key))).toEqual([SCREENING.salary,
       SCREENING.rightToWork]);

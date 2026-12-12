@@ -13,6 +13,21 @@ function toText(value) {
 function normalizeKey(value) {
   return toText(value).replace(/[^a-z0-9]/gi, "").toLowerCase();
 }
+// 2026-12-11 (TailorIT, engine/README.md "Changes since v4.0"; the owner, on ADP's Address Line 1: "Maybe write whole
+// address on Address Line1, and select"): what ADP's address lookup is asked first, the street, the city and the state
+// as the profile holds them ("4417 Quillfeather Lane, Austin, TX"; typed so, the owner's own address drew Google's one
+// suggestion of it, where its street alone drew five). The reference handed its backend the street, city, "state postal
+// code" and country, and its AI chose what to type; the worker types this text as it is, then the street alone
+// (src/background/engine/search.ts searchTerms), and reads the suggestions against it. A state in ADP's own form ("TX -
+// Texas", the State / Territory option the worker answered) is its code; one whose code and name disagree is left out,
+// as normalizeRegion leaves it.
+export function getAdpAddressSearchText(target) {
+  const stateText = toText(target.state);
+  const prefixMatch = stripDiacritics(stateText).match(/^([a-z]{2,3})\s*\p{Pd}\s*(\S.*)$/iu);
+  const regionCode = prefixMatch ? resolveRegionCode(prefixMatch[1]) : "";
+  const state = !regionCode ? stateText : regionCode === resolveRegionCode(prefixMatch[2]) ? regionCode : "";
+  return [toText(target.addressLine), toText(target.city), state].filter(Boolean).join(", ");
+}
 function findAnswerByLabels(answers, labels) {
   if (!answers || typeof answers !== "object") return "";
   const record = answers;

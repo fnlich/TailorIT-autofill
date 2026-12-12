@@ -3,7 +3,9 @@
  * cover-letter upload gets it attached (docs/SPEC-AMENDMENTS.md §12 Decision 7): it waits for the letter and its words,
  * writes them through guardWrite (provenance profile, path coverLetter.text, which nothing but a cover-letter text box
  * takes), never an AI-written letter where the AI may not write, keeps a box that holds text, and a dry run reads no
- * words. And "Apply without resume" (PlanInput.withoutResume): the resume upload is left for the person.
+ * words. And "Apply without resume" (PlanInput.withoutResume): the resume upload is left for the person. 2026-12-11 (the
+ * owner): under the person's cover-letter setting "Only when the application requires it"
+ * (PlanInput.lettersOnlyWhenRequired), a box the form leaves optional takes no letter (frame.ts optionalLetter).
  */
 import { describe, expect, it } from 'vitest';
 import { checkCategoryPolicy, checkProvenanceShape } from '../guard/provenance';
@@ -90,6 +92,49 @@ describe('planFrame: a cover-letter text box takes the run’s letter, typed in 
     expect(checkProvenanceShape(asFile).ok).toBe(false);
     const asText = { key: 'k', value: { kind: 'text', text: WORDS }, origin } as unknown as PlannedWrite;
     expect(checkProvenanceShape(asText).ok).toBe(true);
+  });
+});
+
+// 2026-12-11 (the owner: "If Coverletter settings is just Only when the application requires it and coverletter on
+// application is optional, should not make the coverletter and don't have to upload it").
+describe('planFrame: a cover-letter text box under "Only when the application requires it"', () => {
+  const ONLY = { lettersOnlyWhenRequired: true };
+  const REQUIRED = { ...BOX, required: true };
+
+  it('leaves an optional box empty: no letter waited for, no words read, no draft asked, skipped', () => {
+    for (const coverLetter of [undefined, { state: 'waiting' } as const, ready(false), ready(false, WORDS),
+      ready(true, WORDS)]) {
+      const out = planOf([BOX], { ...ONLY, ...(coverLetter === undefined ? {} : { coverLetter }) });
+      expect(out.coverLetter, coverLetter?.state).toBeUndefined();
+      expect(out.ask?.drafts ?? [], coverLetter?.state).toEqual([]);
+      expect(fieldOf(out, BOX), coverLetter?.state).toMatchObject({ write: undefined, row: {
+        category: 'freeText.coverLetter', status: 'skipped', reason: 'cover-letter-optional', provenance: null,
+        required: false, needsUserAction: false } });
+    }
+    // A dry run reads and promises none; a profile-only run or AI-written answers off leave it skipped, not flagged.
+    for (const asked of [{ dryRun: true }, { noAi: true }, { settings: DRAFTS_OFF }]) {
+      const out = planOf([BOX], { ...ONLY, ...asked, coverLetter: ready(true, WORDS) });
+      expect(out.coverLetter).toBeUndefined();
+      expect(fieldOf(out, BOX).row).toMatchObject({ status: 'skipped', reason: 'cover-letter-optional' });
+    }
+  });
+
+  it('keeps the text a box holds, and still rewrites it with Edit with AI at the person’s click', () => {
+    const held = { ...BOX, current: { kind: 'text' as const, text: 'My own letter' } };
+    expect(fieldOf(planOf([held], { ...ONLY, coverLetter: ready(false, WORDS) }), held)).toMatchObject({
+      write: undefined, row: { reason: 'prefill-kept' } });
+    const asked = planOf([held], { ...ONLY, planKeys: [held.key], rewrite: held.key });
+    expect(asked.awaiting).toEqual([held.key]);
+    expect(asked.ask?.drafts?.map((item) => item.key)).toEqual([held.key]);
+  });
+
+  it('types the letter into a box the form requires, as before', () => {
+    expect(planOf([REQUIRED], ONLY).coverLetter).toEqual({ keys: [REQUIRED.key], generate: true, text: true });
+    expect(fieldOf(planOf([REQUIRED], { ...ONLY, coverLetter: ready(false, WORDS) }), REQUIRED)).toMatchObject({
+      write: { value: { kind: 'text', text: WORDS } }, row: { status: 'verified', reason: 'cover-letter-typed' } });
+    // Under "Always" (no flag) an optional box takes it too.
+    expect(planOf([BOX]).coverLetter).toEqual({ keys: [BOX.key], generate: true, text: true });
+    expect(fieldOf(planOf([BOX], { coverLetter: ready(false, WORDS) }), BOX).row.reason).toBe('cover-letter-typed');
   });
 });
 

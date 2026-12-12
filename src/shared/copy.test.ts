@@ -117,10 +117,11 @@ describe('the copy', () => {
     // The plan's sentence, as the owner's decision of 2026-11-01 left it: the answers never go, and since then the
     // legal, pay and attention-check questions the profile does not answer may (docs/SPEC-AMENDMENTS.md §11). 2026-12-09
     // (the owner's D1b: the notice "changes to say what is sent now"): for a pay question the AI gets the target range
-    // and experience.
+    // and experience. 2026-12-11 (`normalize`, the owner: "server AI runs and then normalize the question"): a
+    // self-identification question's words go, never an answer, so the AI says what it asks.
     expect(COPY.options.ai.never).toBe('Your EEO, authorization, sponsorship and criminal record answers never go to the '
-      + 'AI; for a pay question it gets your target pay range and experience. Self-identification and consent questions '
-      + 'are never sent to it.');
+      + 'AI; for a pay question it gets your target pay range and experience. A self-identification question goes to it '
+      + 'only by its words, never with your answer, so it can say what it asks; consent questions are never sent to it.');
     expect([COPY.policyFillAnyway, COPY.policyCancel]).toEqual(['Fill anyway', 'Cancel']);
     // Phase 6: the page's card and the panel's say the same line when only TailorIT's saved copy held the statement.
     expect(COPY.policyFromStoredCopy).toBe(COPY.notices['policy-stored-copy']);

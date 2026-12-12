@@ -17,9 +17,9 @@
  * - What goes out is visible text only (classifyItemOf): the label, never one known only from aria-label; the
  *   description; the section's slug; the first 20 usable options' clean labels, injected text cut. Each passes
  *   asUntrusted. Fields nothing could be learnt from (a file, a field with no label the LLM may see) are not sent.
- * - SERVER_CATEGORY_MAP maps each of TailorIT's 47 categories onto ours, by the field's section where one needs it: an
- *   employer, a job title, a location, the dates and the role's description in an employment entry are that entry's; a
- *   start date elsewhere is when the person can start. The six needs-user categories map to needs-user; a free-text
+ * - SERVER_CATEGORY_MAP maps each of TailorIT's 73 categories (2026-12-11: its 26 finer `normalize` ones among them) onto
+ *   ours, by the field's section where one needs it: an employer, a job title, a location, the dates and the role's
+ *   description in an employment entry are that entry's; a start date elsewhere is when the person can start. The six needs-user categories map to needs-user; a free-text
  *   question among them is read as freeText.other on a box that can hold one (the owner's amendments,
  *   docs/SPEC-AMENDMENTS.md: it takes the run's draft or AI answer).
  * - judgeClassification accepts a category only when the field's kind can hold it and its class lets an LLM
@@ -43,7 +43,7 @@ import type { FieldKey, FieldSpec, SectionRef } from '../types/field';
 import type { ReasonCode } from '../types/fill';
 import type { FieldCategory } from '../types/intent';
 import type { UntrustedText, VisibleText } from '../types/text';
-import { EEO_QUESTIONS, type Vocab } from '../vocab/types';
+import { EEO_QUESTIONS, type EeoQuestion, type Vocab } from '../vocab/types';
 import { CLASS_POLICIES, kindAllowed, policyClassOf, USER_ONLY_CATEGORIES } from './categories';
 import { MILITARY_TRAINING, namesRestrictiveAgreement, sectionKindOf, type SectionKind } from './labelRules';
 
@@ -102,6 +102,37 @@ export const SERVER_CATEGORY_MAP: Readonly<Record<ServerCategory, ServerCategory
   referral_source: 'referral.source',
   resume_upload: 'file.resume',
   cover_letter_upload: 'file.coverLetter',
+  // 2026-12-11 (`normalize`, the owner's "basic information"): TailorIT's finer categories, each one of ours the profile
+  // answers. A self-identification question, pronouns and relatives at the company are answered from the sensitive part
+  // as a rule's are (judgeClassification takes them only where the field's own options or words agree); an employer's
+  // details and a supervisor's are a job entry's (outside one, the most recent job's); a reference's are the
+  // references'.
+  eeo_gender: 'eeo.gender',
+  eeo_race: 'eeo.race',
+  eeo_hispanic_latino: 'eeo.hispanicLatino',
+  eeo_veteran: 'eeo.veteran',
+  eeo_disability: 'eeo.disability',
+  eeo_sexual_orientation: 'eeo.sexualOrientation',
+  eeo_transgender: 'eeo.transgender',
+  pronouns: 'identity.pronouns',
+  relatives_employed: 'screening.relatives',
+  employee_referred: 'referral.employeeReferred',
+  referrer_name: 'referral.referrerName',
+  employer_website: 'experience.website',
+  employer_phone: 'experience.phone',
+  supervisor_name: 'experience.supervisorName',
+  supervisor_title: 'experience.supervisorTitle',
+  supervisor_phone: 'experience.supervisorPhone',
+  supervisor_email: 'experience.supervisorEmail',
+  may_contact_employer: 'experience.mayContact',
+  reason_for_leaving: 'experience.reasonForLeaving',
+  reference_name: 'reference.name',
+  reference_relationship: 'reference.relationship',
+  reference_company: 'reference.company',
+  reference_title: 'reference.title',
+  reference_phone: 'reference.phone',
+  reference_email: 'reference.email',
+  reference_years_known: 'reference.yearsKnown',
   sensitive_eeo: 'needs-user',
   sensitive_legal: 'needs-user',
   sensitive_compensation: 'needs-user',
@@ -109,6 +140,12 @@ export const SERVER_CATEGORY_MAP: Readonly<Record<ServerCategory, ServerCategory
   attention_check: 'needs-user',
   free_text_question: 'needs-user',
 };
+
+/** 2026-12-11 (`normalize`): whether TailorIT settled an answer item by the category it classified it as, without
+ *  asking its AI (its answer task's normalizeItems): a category the profile answers, any but its needs-user ones. */
+export function settledByCategory(verdict: ClassifyVerdict | undefined): boolean {
+  return verdict !== undefined && verdict.category !== null && SERVER_CATEGORY_MAP[verdict.category] !== 'needs-user';
+}
 
 /** Our category for a server category, by the field's section, or needs-user. */
 export function mapServerCategory(category: ServerCategory, section: SectionRef): FieldCategory | 'needs-user' {
@@ -562,13 +599,34 @@ export function namesSensitiveAnswer(text: string, vocab: Vocab): boolean {
 /** Why a field may not enter a classify batch, or null when it may: a sensitive topic in its label, description,
  *  section's words or options, or an option that is an EEO answer ("How do you identify?" with Man, Woman and
  *  Non-binary: the review, R4) ('sensitive'); or a decline option among its options ('decline'). Such a field is
- *  needs-user. */
-export function screenForClassify(spec: Pick<FieldSpec, 'label' | 'description' | 'section' | 'options'>, vocab: Vocab):
-  'sensitive' | 'decline' | null {
+ *  needs-user. 2026-12-11 (`normalize`, the owner: "EEO-relevant question is a little different … so autofill is not
+ *  applying for this"): with `normalize`, a field whose only sensitive topic is self-identification (its words, an EEO
+ *  answer or a decline among its options) may go, so TailorIT names its question (eeo_veteran, pronouns, …) and the
+ *  person's own answer fills it (judgeClassification, resolve.ts); any other topic still keeps it, and so does a field
+ *  whose own words and options could bear out none of those categories (closedPossible): its words would go for nothing.
+ *  */
+export function screenForClassify(spec: Pick<FieldSpec, 'label' | 'description' | 'section' | 'options'>, vocab: Vocab,
+  normalize = false): 'sensitive' | 'decline' | null {
   const options = screenedOptions(spec);
-  if ([spec.label, spec.description, sectionWords(spec.section), ...options].some(namesSensitiveTopic)) return 'sensitive';
+  const texts = [spec.label, spec.description, sectionWords(spec.section), ...options];
+  if (normalize) return onlySelfIdentification(texts) && closedPossible(spec, vocab) ? null : 'sensitive';
+  if (texts.some(namesSensitiveTopic)) return 'sensitive';
   if (options.some((label) => isEeoAnswer(label, vocab))) return 'sensitive';
   return options.some((label) => isDeclinePhrase(label, vocab)) ? 'decline' : null;
+}
+
+/** 2026-12-11 (`normalize`; the e2e's "Which perk matters most?", whose option "Military leave" named the only
+ *  sensitive topic): whether a field's own words or options could bear out a closed category TailorIT may name
+ *  (closedAgrees), the only verdict judgeClassification takes for a field the standard screen keeps; a field that could
+ *  bear out none stays screened, never sent. */
+function closedPossible(spec: Pick<FieldSpec, 'label' | 'description' | 'options'>, vocab: Vocab): boolean {
+  return [...NORMALIZED_CLOSED_CATEGORIES].some((category) => closedAgrees(spec, category, vocab));
+}
+
+/** 2026-12-11 (`normalize`): whether texts name no sensitive topic but self-identification (TailorIT's classify screen
+ *  under `normalize` reads them the same way: classifyIsSensitive). */
+export function onlySelfIdentification(texts: readonly string[]): boolean {
+  return texts.every((text) => [...sensitiveTopicsOf(text)].every((topic) => topic === 'self_identification'));
 }
 
 /**
@@ -700,12 +758,58 @@ export type LlmClassification =
 export const SCREENED: LlmClassification = { kind: 'needs-user', category: 'unknown', reason: 'llm-disabled-for-category' };
 
 /**
+ * 2026-12-11 (`normalize`, the owner's "basic information"): the closed categories TailorIT's finer classification
+ * names (SERVER_CATEGORY_MAP) whose answer then comes from the person's own sensitive answers, exactly as a rule's
+ * reading does (resolve.ts answerFromLlm): a self-identification question, pronouns, and relatives at the company.
+ * Each is taken only where the field's own words or options agree (closedAgrees), never on a lone box.
+ */
+export const NORMALIZED_CLOSED_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['eeo.gender',
+  'eeo.race', 'eeo.hispanicLatino', 'eeo.veteran', 'eeo.disability', 'eeo.sexualOrientation', 'eeo.transgender',
+  'identity.pronouns', 'screening.relatives']);
+
+/** The words a closed category's question is asked in, read in the field's label and description (normalized). */
+const CLOSED_WORDS: Readonly<Partial<Record<FieldCategory, RegExp>>> = {
+  'eeo.gender': /\b(?:gender|sex|man|woman|male|female)\b/,
+  'eeo.race': /\b(?:race|races|racial|ethnic\w*|ethnicit\w*)\b/,
+  'eeo.hispanicLatino': /\b(?:hispanic|latin[oax]\w*)\b/,
+  'eeo.veteran': /\b(?:veterans?|military|armed\s+forces|uniformed\s+services?|service\s+members?)\b/,
+  // The ADA's own definition too, as the screen reads it (SELF_IDENTIFICATION_TERMS): "a condition that substantially
+  // limits a major life activity".
+  'eeo.disability': /\b(?:disabilit\w*|disabled|handicap\w*|impairments?|substantially\s+limit(?:s|ed|ing)?|major\s+life\s+activit(?:y|ies))\b/,
+  'eeo.sexualOrientation': /\b(?:sexual\s+orientation|orientation|sexuality|lgbt\w*|queer|gay|lesbian|bisexual|heterosexual|straight)\b/,
+  'eeo.transgender': /\b(?:transgender|trans|cisgender|gender\s+identity|assigned\s+at\s+birth)\b/,
+  'identity.pronouns': /\bpronouns?\b/,
+  'screening.relatives': /\b(?:relatives?|related|family|spouses?|partners?|siblings?|parents?|children|in\s+laws?|cousins?|household|relationship)\b/,
+};
+
+/** The vocabulary's EEO question each self-identification category asks. */
+const EEO_QUESTION_OF: Readonly<Partial<Record<FieldCategory, EeoQuestion>>> = {
+  'eeo.gender': 'gender', 'eeo.race': 'race', 'eeo.hispanicLatino': 'hispanicLatino', 'eeo.veteran': 'veteran',
+  'eeo.disability': 'disability', 'eeo.sexualOrientation': 'sexualOrientation', 'eeo.transgender': 'transgender',
+};
+
+/** Whether a field's own words name a closed category's topic, or one of its options is an answer the vocabulary
+ *  knows for that very question (yes and no aside, which answer every question). */
+function closedAgrees(spec: Pick<FieldSpec, 'label' | 'description' | 'options'>, category: FieldCategory,
+  vocab: Vocab): boolean {
+  if (CLOSED_WORDS[category]?.test(normalizeLabel(`${spec.label} ${spec.description}`)) === true) return true;
+  const question = EEO_QUESTION_OF[category];
+  if (question === undefined) return false;
+  const { yes, no } = vocab.answers.polarity;
+  const keys = new Set(vocab.answers.eeo[question].values.flatMap((one) => one.surfaces.map((surface) => surface.key))
+    .filter((key) => key !== '' && !yes.has(key) && !no.has(key)));
+  return cleanOptions(spec).some((label) => keys.has(normalize(label, 'answer').key));
+}
+
+/**
  * Validates a classification in code (§8.4): the category maps onto ours, the field's kind can hold it, its class lets
  * an LLM classification fill (the profile class only), and the field is not a lone checkbox and offers no decline
- * option. Anything else is needs-user or nothing.
+ * option. Anything else is needs-user or nothing. 2026-12-11 (`normalize`): a closed category TailorIT's finer
+ * classification names (NORMALIZED_CLOSED_CATEGORIES) is taken where the field's own words or options agree, a decline
+ * option or not (a self-identification question offers one): the person's own answer fills it, never an AI's.
  */
-export function judgeClassification(spec: Pick<FieldSpec, 'kind' | 'section' | 'options'>, verdict: ClassifyVerdict,
-  vocab: Vocab): LlmClassification {
+export function judgeClassification(spec: Pick<FieldSpec, 'kind' | 'section' | 'options' | 'label' | 'description'>,
+  verdict: ClassifyVerdict, vocab: Vocab): LlmClassification {
   if (verdict.category === null) {
     return verdict.why === 'llm-disabled-for-category' ? SCREENED : { kind: 'none', reason: verdict.why };
   }
@@ -721,6 +825,10 @@ export function judgeClassification(spec: Pick<FieldSpec, 'kind' | 'section' | '
       reason: NEEDS_USER_REASONS[verdict.category] ?? 'llm-disabled-for-category' };
   }
   if (target === 'unknown' || !kindAllowed(target, spec.kind)) return { kind: 'none', reason: 'unknown-field' };
+  if (NORMALIZED_CLOSED_CATEGORIES.has(target)) {
+    return spec.kind !== 'checkbox' && closedAgrees(spec, target, vocab) ? { kind: 'category', category: target }
+      : { kind: 'needs-user', category: target, reason: 'llm-disabled-for-category' };
+  }
   const fills = CLASS_POLICIES[policyClassOf(target)].llmClassified === 'fill-flagged' && !USER_ONLY_CATEGORIES.has(target);
   // A lone box would be ticked on the LLM's word alone; a decline option says the question is one only the person
   // answers (the design's rule for an LLM-only category).

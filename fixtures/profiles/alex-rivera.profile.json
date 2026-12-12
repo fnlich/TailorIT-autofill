@@ -72,7 +72,17 @@
       "startDate": "2021-06",
       "endDate": null,
       "current": true,
-      "description": "Leads the Quillfeather ledger platform team. QUILLFEATHER-DESC-F7Q2"
+      "description": "Leads the Quillfeather ledger platform team. QUILLFEATHER-DESC-F7Q2",
+      "website": "",
+      "phone": "",
+      "supervisor": {
+        "name": "",
+        "title": "",
+        "phone": "",
+        "email": ""
+      },
+      "mayContact": null,
+      "reasonForLeaving": ""
     },
     {
       "id": "exp-marrowgate",
@@ -86,7 +96,17 @@
       "startDate": "2019-07",
       "endDate": "2021-05",
       "current": false,
-      "description": "Built the Marrowgate billing service. MARROWGATE-DESC-F7Q2"
+      "description": "Built the Marrowgate billing service. MARROWGATE-DESC-F7Q2",
+      "website": "",
+      "phone": "",
+      "supervisor": {
+        "name": "",
+        "title": "",
+        "phone": "",
+        "email": ""
+      },
+      "mayContact": null,
+      "reasonForLeaving": ""
     }
   ],
   "languages": [
@@ -104,6 +124,7 @@
     "PostgreSQL",
     "Kubernetes"
   ],
+  "references": [],
   "preferences": {
     "earliestStartDate": null,
     "noticePeriodWeeks": null,
@@ -112,6 +133,7 @@
     "travelPercent": null,
     "referralSource": "LinkedIn",
     "referralSourceCategory": null,
+    "referredByEmployee": null,
     "relocationPlaces": []
   },
   "certifications": [],

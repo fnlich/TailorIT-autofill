@@ -60,7 +60,7 @@ import type { VisibleText } from '../types/text';
 import type { Vocab } from '../vocab/types';
 import { none, NOTE_REASONS, SHAPE_OF_KIND, value, type Candidate, type Choice, type ValueResult } from './candidate';
 import { policyClassOf } from './categories';
-import { screenForClassify, type LlmClassification } from './classify';
+import { NORMALIZED_CLOSED_CATEGORIES, screenForClassify, type LlmClassification } from './classify';
 import { classifyByRules, consentChoice, consentChoiceOption, type RuleClassification } from './classifyRules';
 import { dateIso, dateText, type DateParts } from './format';
 import { asksToAgree, EEO_DECLINE_BOX_RULE, statementPolarity, type NeedsUserCause } from './labelRules';
@@ -101,6 +101,9 @@ export interface ResolveContext {
   postingCompany?: string;
   /** The profile entry each block of an assigned repeatable section is filled from (steps/blocks.ts, Phase 5). */
   blockEntries?: BlockEntries;
+  /** 2026-12-11: a reference field's place among the frame's fields of its kind that name no reference's number
+   *  (plan/frame.ts referencePlaces): the reference it is about (values.ts). */
+  referenceAt?: number;
   /** jr7 RULES-7 (ICIMS7-05): the field's block shows an "I currently work here" box (values.ts currentEndDate). */
   currentBox?: boolean;
   /** The run used no AI at all (a profile-only frame, and no AI asked for its application before): an "I did not use
@@ -569,6 +572,7 @@ function valueOf(category: FieldCategory, rules: RuleClassification, spec: Field
       }
       return profileValue(category, { spec, profile, vocab, now, separatePhoneCountry: ctx.separatePhoneCountry ?? false,
         ...(ctx.blockEntries ? { blockEntries: ctx.blockEntries } : {}),
+        ...(ctx.referenceAt !== undefined ? { referenceAt: ctx.referenceAt } : {}),
         ...(ctx.currentBox === true ? { currentBox: true } : {}),
         // 2026-12-09 (D1, D6): a pay field's context.
         ...(PAY_CATEGORIES.has(category) ? { pay: payContextOf(category, spec, ctx)! } : {}) });
@@ -627,6 +631,45 @@ function statementText(spec: FieldSpec, rules: RuleClassification | null): strin
   return words.join(' ');
 }
 
+/** What answerFromLlm's resolutions share. */
+type LlmBase = Pick<Resolution, 'key' | 'category' | 'classifiedBy' | 'rule' | 'confidence' | 'policy' | 'awaiting'>;
+
+/**
+ * 2026-12-11 (`normalize`): a closed category TailorIT's finer classification named (classify.ts
+ * NORMALIZED_CLOSED_CATEGORIES), resolved as a rule's reading of it is (valueOf: the sensitive part's own answer, its
+ * decline, the decline default where the sensitive part is not shared), scored CLASSIFY_LLM at most, so always flagged.
+ * Never a lone box ticked (judgeClassification never takes one).
+ */
+function closedFromLlm(spec: FieldSpec, ctx: ResolveContext, base: LlmBase): ResolvedField {
+  const { category } = base;
+  const gate = sensitiveGate(category, ctx.sensitiveState);
+  if (gate === 'fetch') {
+    return { resolution: withoutValue(base, spec, 'no-profile-value', true, false), shaped: null, needsSensitive: true };
+  }
+  const asRule: RuleClassification = { category, confidence: CLASSIFY_LLM, classifiedBy: 'label-rule',
+    rule: 'llm.classify', reason: 'ok' };
+  const declined = gate !== 'ready' && policyClassOf(category) === 'eeo' && ctx.sensitiveState === 'not-shared'
+    ? eeoDeclineDefault(category, spec, ctx.settings) : null;
+  const result = gate === 'ready' ? valueOf(category, asRule, spec, ctx) : declined ?? gate;
+  if (!result.ok) {
+    const { reason, flagged, needsUser } = result.none;
+    return { resolution: withoutValue(base, spec, reason, flagged, needsUser === true), shaped: null,
+      needsSensitive: false };
+  }
+  const { candidate } = result;
+  const shaped = shapeFor(spec, candidate, ctx.vocab);
+  if (shaped === null || shaped.shaped.shape === 'check') {
+    return { resolution: withoutValue(base, spec, shaped === null ? 'format-unsupported' : 'llm-disabled-for-category',
+      true, shaped !== null), shaped: null, needsSensitive: false };
+  }
+  const confidence = round(Math.min(CLASSIFY_LLM, CLASSIFY_LLM * candidate.confidence));
+  const action = actionFor(confidence, true);
+  const note = candidate.note !== undefined && NOTE_REASONS.has(candidate.note) ? candidate.note : undefined;
+  return { resolution: { ...base, confidence, intended: intendedOf(shaped.shaped), origin: candidate.origin, action,
+    reason: action === 'leave-blank' ? 'low-confidence' : candidate.flag ?? note ?? 'llm-classified-needs-review' },
+  shaped: action === 'leave-blank' ? null : shaped.shaped, needsSensitive: false };
+}
+
 /**
  * Step 5 (§8.4): a field only the LLM classified (classify.ts judged its answer). An accepted category scores
  * CLASSIFY_LLM (0.70) at most and is always flagged; a field the person must answer (a needs-user category, a screened
@@ -647,12 +690,17 @@ function answerFromLlm(spec: FieldSpec, ctx: ResolveContext, llm: LlmClassificat
   if (llm.kind === 'needs-user') {
     return answer({ ...base, intended: null, origin: null, action: 'needs-user', reason: llm.reason });
   }
+  // 2026-12-11 (`normalize`): a self-identification question, pronouns or relatives at the company TailorIT named
+  // (judgeClassification took it where the field's own words or options agree) takes the person's own answer from the
+  // sensitive part, as a rule's reading does (valueOf), and nothing else: flagged as an LLM's classification.
+  if (NORMALIZED_CLOSED_CATEGORIES.has(category)) return closedFromLlm(spec, ctx, base);
   // judgeClassification lets only the profile class through, whose values need no sensitive part; checked again.
   if (sensitiveGate(category, ctx.sensitiveState) !== 'ready' || policyClassOf(category) !== 'profile') {
     return answer(withoutValue(base, spec, 'llm-disabled-for-category', true, true));
   }
   const result = profileValue(category, { spec, profile: ctx.profile, vocab: ctx.vocab, now: ctx.now,
-    separatePhoneCountry: ctx.separatePhoneCountry ?? false, ...(ctx.blockEntries ? { blockEntries: ctx.blockEntries } : {}) });
+    separatePhoneCountry: ctx.separatePhoneCountry ?? false, ...(ctx.blockEntries ? { blockEntries: ctx.blockEntries } : {}),
+    ...(ctx.referenceAt !== undefined ? { referenceAt: ctx.referenceAt } : {}) });
   if (!result.ok) {
     const { reason, flagged, needsUser } = result.none;
     return answer(withoutValue(base, spec, reason, flagged, needsUser === true));

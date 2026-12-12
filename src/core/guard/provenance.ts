@@ -74,7 +74,9 @@ const OPEN_FOR_FOLLOW_UP: readonly PolicyClass[] = ['profile', 'free-text', 'unk
  * policy violation). guard.revert restores a field's own earlier value, so it fits any category the extension writes.
  */
 export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => boolean>> = {
-  'name.split': (category) => IDENTITY_NAMES.includes(category),
+  // 2026-12-11: a supervisor's or a reference's first or last name too.
+  'name.split': (category) => IDENTITY_NAMES.includes(category) || category === 'experience.supervisorName'
+    || category === 'reference.name',
   'phone.format': (category) => category === 'contact.phone' || category === 'contact.phoneCountry',
   'date.format': (category) => DATES.includes(category),
   'location.compose': (category) => category === 'location.current' || category === 'experience.location',
@@ -157,7 +159,9 @@ const YES_NO_LEGAL: readonly FieldCategory[] = ['workAuth.authorized', 'workAuth
   // jr6 RULES R2 (WD-30).
   'workAuth.opt'];
 const COMPOSED: readonly FieldCategory[] = ['address.full', 'preferences.relocationPlaces', 'skills.certifications',
-  'education.summary'];
+  'education.summary',
+  // 2026-12-11: the references written out.
+  'reference.list'];
 
 /** The value a profile path names ('contact.email', 'education[0].institution'), or undefined. Only the profile's own
  *  data is read (the review, CORE-16): a name is an own property of an object that is no list, an index an own entry

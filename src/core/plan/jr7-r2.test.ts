@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldSpec, SectionRef } from '../types/field';
 import type { Profile } from '../types/profile';
-import { fieldOf, goldenProfile, inOrder, planOf, specOf } from './plan.testkit';
+import { DEFAULT_SETTINGS } from '../types/settings';
+import { fieldOf, goldenProfile, inOrder, planOf, settingsWith, specOf } from './plan.testkit';
 import type { PlanInput } from './types';
 
 const golden = goldenProfile();
@@ -219,7 +220,7 @@ describe('RBP7-15 + J7-GH-2: BambooHR’s Date Available, Greenhouse’s US stat
 });
 
 describe('DF7-11: Dayforce’s records', () => {
-  it('ticks Not Completed only for a school still in progress, and leaves the extras empty, asking no AI', () => {
+  it('ticks Not Completed only for a school still in progress, and leaves the extras empty, asking the AI only why the person left', () => {
     const notDone = specOf('Not Completed', 'checkbox', { section: DAYFORCE_SCHOOL, platform: 'dayforce' });
     expect(planned([notDone], notDone).write).toBeUndefined();
     const studying: Profile = { ...golden, education: [{ ...golden.education[0]!, inProgress: true,
@@ -234,7 +235,12 @@ describe('DF7-11: Dayforce’s records', () => {
     ]);
     const output = planOf(extras);
     expect(output.writes).toEqual([]);
-    expect(asked(extras)).toEqual(nothingAsked);
+    // 2026-12-11 (the owner: "make all answer ... If user set it (guess all/leave all)"): the department is left; the
+    // supervisor is the job's (the profile holds none: left, never an AI's); why the person left is the AI's guess where
+    // the person lets it guess, and left where they leave what the profile does not hold.
+    expect(asked(extras)).toEqual({ ...nothingAsked, answers: [extras[2]!.key] });
+    expect(asked(extras, { settings: settingsWith({ modes: { ...DEFAULT_SETTINGS.modes, ai: 'profile' } }) }))
+      .toEqual(nothingAsked);
   });
 });
 

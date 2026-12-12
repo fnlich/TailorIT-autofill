@@ -15,11 +15,12 @@
  *   is an assertion, which holds only when the person's explicit answer agrees.
  */
 import { MATCH_EXACT, MATCH_EXACT_QUALIFIERS_IGNORED } from '../confidence';
+import { normalize } from '../text/normalize';
 import type { Qualifier } from '../text/qualifiers';
 import { removeStopwords } from '../text/tokens';
 import type { Vocab } from '../vocab/types';
 import { bracketsAgree, type GuardSide } from './guardTokens';
-import { chooseable } from './prepare';
+import { chooseable, domainContext } from './prepare';
 import { classifyQualifiers, type QualifierClass } from './qualifierClass';
 import { rankHits, stageHit, type Ranked, type StageHit } from './rank';
 import type { IntendedSurface, Scope } from './scope';
@@ -116,6 +117,12 @@ export function bracketVariant(scope: Scope, option: PreparedOption): string {
 
 const REFUSED: BracketCheck = { ok: false, otherIgnored: false, variant: '' };
 
+/** Whether a bracket names one country and nothing else ("(United States of America)", "(Canada)"). */
+function namesCountry(qualifier: Qualifier, vocab: Vocab): boolean {
+  const key = normalize(qualifier.text, domainContext('country')).key;
+  return key !== '' && vocab.lookup('country', key).some((hit) => !hit.ambiguous);
+}
+
 /** Checks the brackets of a main-key match between `option` and `surface` (null for a vocabulary spelling without
  *  brackets). */
 export function bracketCheck(scope: Scope, surface: IntendedSurface | null, option: PreparedOption): BracketCheck {
@@ -129,6 +136,9 @@ export function bracketCheck(scope: Scope, surface: IntendedSurface | null, opti
       // An assertion the person's explicit answer agrees with is part of the answer, not a bracket to ignore.
       const asserted = domain === 'eeo.race' ? hispanicAssertion(qualifier, vocab) : null;
       if (asserted !== null && asserted === scope.input.hispanicLatino) continue;
+      // 2026-12-11 (the owner's Workday report): a country in brackets says where the form is, not what the answer is
+      // ("I am not a Veteran (United States of America)", Workday's self-identification lists).
+      if (namesCountry(qualifier, vocab)) continue;
       return REFUSED;
     }
     kinds.push(kind);

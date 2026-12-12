@@ -89,8 +89,10 @@ export const TUTORIAL_COPY = {
         body: 'On an application Autofill works on, its panel opens by itself; this TailorIT button at the right edge brings it back, so choose it now.' },
       2: { title: 'See The Job At A Glance',
         body: "The panel shows the job you're applying for and how well your resume matches it." },
+      // 2026-12-11 (the owner's cover-letter setting): under "Only when the application requires it" an optional
+      // cover-letter field is left empty, so "if the form asks" no longer held.
       3: { title: 'Check Your Resume And Letter',
-        body: "Autofill attaches the resume shown here, and a cover letter if the form asks; TailorIT's AI writes one when you have none." },
+        body: "Autofill attaches the resume shown here, and a cover letter as your cover letter setting says; TailorIT's AI writes one when you have none." },
       4: { title: 'Try Autofill', body: 'Autofill fills the form from your TailorIT profile; choose it to try.' },
       5: { title: 'Watch It Fill',
         body: 'The list ticks each field as it fills; an empty circle marks one left for you, and choosing its row finds it on the page.' },

@@ -158,6 +158,21 @@ What a fill asks the worker (`fill/methods/answer.ts`):
   the stream, however late or failed the config answer" (a config answered after 1.5 s, and one that fails, both lead to
   `getGptResults`, and no port is opened).
 
+What a fill asks of its cover letter (`fill/methods/cover-letter.ts`), 2026-12-11, the owner: "If Coverletter settings
+is just Only when the application requires it and coverletter on application is optional, should not make the
+coverletter and don't have to upload it":
+
+- `startAutofillCoverLetterRequest`'s ask (`generateAutofillCoverLetter`) says `required: true` where one of the
+  cover-letter boxes it is for is a rule the form requires (`rule.required === true`); the reference's ask said nothing
+  of it. On the worker's side, under the person's cover-letter setting in TailorIT "Only when the application requires
+  it" (the profile's `documents.coverLetters`, TailorIT's default, taken too when the profile cannot be read), an ask
+  without it is answered with no letter and TailorIT is not asked (`src/background/engine/handlers.ts
+  generateAutofillCoverLetter`), and the planner gives such a box no answer (`src/core/plan/frame.ts optionalLetter`),
+  so the filler leaves it empty and its row reads missed, which an optional field never counts as; under "Always", and
+  for a box the form requires, as before. Tests: engine-fixes "says in its cover-letter ask when the form requires one of
+  its cover-letter boxes, and only then"; `src/background/engine/handlers.test.ts` "writes none for boxes the form
+  leaves all optional", "asks TailorIT, which may write one, for a box the form requires".
+
 ADP Workforce Now (`sites/adp-workforcenow`), 2026-12-09, the owner: "currency type is not applied automatically on adp
 ... fix it too", and the decision on pay ("Pay basis (Annually/Hourly): the profile's period, else the posting's, else
 Annually; the amount is written in that basis"; the currency "the profile's expected-salary currency, else the
@@ -194,6 +209,38 @@ it should be applied automatically too" (this replaces the decision of 2026-11-0
   (`rules.ts extractSelfAttestationRules`), so the consent rules read what the person attests (an employer's "I did not
   use AI" is never ticked in a run that used AI). Tests: engine-fixes "answers ADP's self-attestation box"; engine-wfn
   "sends the box with what the person attests".
+
+ADP Workforce Now's address and dates, 2026-12-11, the owner (Address Line 1 typed plainly and drawn red, Google's
+suggestions under it): "you should follow how to write the answer on refer-source (check again). Maybe write whole
+address on Address Line1, and select". The reference's backend steered the address lookup's search with an AI; the
+worker steers it by words (`src/background/engine/search.ts`), and three things the reference left to that AI, or to
+its timing, are the filler's now:
+
+- `native-address.ts selectAdpNativeAddress` asks the search with the street, the city and the state as the profile
+  holds them (`address.ts getAdpAddressSearchText`: "4417 Quillfeather Lane, Austin, TX", ADP's own "TX - Texas" read as
+  its code), which the worker types first, then the street alone; the reference asked with "street, city, state postal
+  code, country", which the worker typed as it was ("..., TX - Texas 78701, United States"). And it offers the worker
+  only the suggestions that are the address (`readCurrentCandidates`: `matchesAdpNativeAddressOption`, the check its
+  commit makes): a suggestion the worker chose by its words that the check refused (the street without the house's
+  number, another town's street of that number) ended the lookup, and the address was typed plainly; a list without the
+  address is now read with nothing offered, and the worker names its next search. As before, the City, State / Territory
+  and Zip Code the chosen suggestion leaves empty are then typed from the answers, and one it filled otherwise reads
+  missed (`index.ts reconcileAddressRules`). Tests: engine-adp-address "types the whole address and chooses the one
+  suggestion Google gives for it", "offers the worker only the suggestions that are the address", "chooses nothing where
+  no suggestion is the address".
+- `native-address.ts waitForAdpAddressLookup`, from `index.ts runPreFillForm` after the country is chosen: ADP draws
+  Address Line 1 read-only, "Initializing...", while its lookup starts, which it does once a country is chosen
+  (`fixtures/adp/jr7-adp1-personal-blank` as loaded), and the rules skip a read-only box, so read at once the street was
+  no rule and the lookup never ran (a later round typed the street plainly). With a country chosen the rules are now
+  read once the box opens, at most `ADDRESS_LOOKUP_START_WAIT_MS` (5 s) later; with none, or past that, as the page is.
+  Tests: engine-address "reads Address Line 1 once the lookup has started", "waits for nothing where the box is open",
+  "reads the page as it is once the lookup has not started".
+- `date-answer.ts adpDatePickerAnswer` (the text handler, `index.ts getFieldHandlers`): the worker answers a date year
+  first ("2027-01-15": `src/background/engine/answerer.ts yearFirst`), where the reference's backend answered ADP's date
+  boxes as they take one ("01/15/2027", all `normalizeAdpDateAnswer` reads), so a start-date question was left empty;
+  such a date is now written MM/DD/YYYY in ADP's date picker (`input.vdl-date-time-picker__input`, whose placeholder
+  reads "MM/DM/YYYY" on `fixtures/adp/jr6-questions2-blank`). Tests: engine-adp-address "writes a date the worker
+  answered year first as the picker takes it", "fills ADP's start-date question with the worker's date".
 
 iCIMS (`sites/icims`), 2026-12-09 (the gate's email was emptied by the engine's own run):
 
@@ -295,6 +342,44 @@ after a page turn, with Next and After page turn on Auto):
   own page check ended", "is the driver's own reading of every end"; `src/background/engine/service.test.ts` "says a
   content run's step 'moved'"; `src/content/engine-once.browser.test.ts` "follows the step the page shows when the
   filler ended its own fill", "stops at once at the person's Cancel the worker told the filler".
+
+A number box, 2026-12-11, the owner's Ashby report (Chrome's console on an Ashby application: 'The specified value
+"undefined" cannot be parsed, or is out of range', and the same for "About 30%"):
+
+- `fill/methods/dom.ts fillInputTextField` (the base fillers' text boxes): no value (`undefined`, `null`) is nothing to
+  fill, and a number box (`<input type="number">`) is given a number only (`PLAIN_NUMBER`, the HTML's valid
+  floating-point number); anything else is refused (`false`) before any value is assigned, its probe copy included. The
+  reference assigned the value to the probe copy first, so `undefined` reached it as the text "undefined" (and a text box
+  could be typed "undefined"). Test: engine-fixes "gives the shared fill nothing to write for no value, and no words for
+  a number box".
+- `sites/ashby/operations.ts fillInputTextField`: the same for Ashby's own text boxes; a number box's answer that is not
+  a number is a `FillError` before any value is assigned (the reference assigned it to a probe copy, then refused it, so
+  Chrome warned first). On the worker's side, Ashby's number box, which Ashby sends as a text rule described "number", is
+  planned as a number (`src/background/engine/answerer.ts numberFormatOf`, `NUMBER_MARKER`), so the AI is asked for one
+  number; an answer that is still not one is never sent (the log's `engine.answer-not-a-number`), and the row reads
+  missed. Tests: engine-fixes "refuses words in Ashby's number box before any value is written"; answerer.test "reads
+  Ashby's number box as one, and never sends a number box words it cannot parse".
+
+Workable's Education and Experience editors (`sites/workable.ts`, `sites/workable/operations.ts`), 2026-12-11, the
+owner's report: Submit answered "You have unsaved changes. Please save them, in order to proceed.", which Workable says
+while an entry's editor is open (data-ui=editor, its Update data-ui=save-section and Cancel data-ui=cancel-section on
+`fixtures/workable/labella-education-editor.html`):
+
+- `operations.ts preclickAddButtons` opens each section's editor before the rules are read, as the reference did, and
+  now remembers the sections whose editor its own "+ Add" opened (`editorsOpenedByFill`; an editor the person had open is
+  never one). Where the answers hold no entry for such a section, `workable.ts fillEducationAndEmployment` presses that
+  editor's Cancel (`closeUnusedEducationEditor`, `closeUnusedExperienceEditor`); nothing was written to it. The
+  reference left it open, so a profile with no education or no experience stopped Submit. An editor the fill put an
+  entry in (`addEducation`, `addExperience`) is never closed so.
+- An entry with a field the fill could not write (a month box given a year alone, an end date of "now" without "I
+  currently work here") is still saved, and the next entries are added; that field's row reads missed, and the section
+  missed. The reference left the editor open and added no more entries. An entry Workable refuses to save (a required
+  field empty) stays open, as before, for the person to finish; its row reads missed.
+- Nothing is pressed after Stop: the Cancel, as every press of the section, goes through `withSkip`, which checks first.
+  Tests: engine-fixes "closes the editor it opened for a section the answers hold no entry for", "saves an entry with a
+  field it could not write, and adds the next", "leaves an entry Workable will not save in its editor, for the person",
+  "presses nothing once the person has stopped"; `src/adapters/workable/engine-editors.browser.test.ts` (the capture's
+  own buttons).
 
 On the worker's side (`src/background/engine`), beside these: the autofill information carries the job site's email
 as the reference's `regenerationEmail` (the Sign-up Information email, else the profile's; none where the worker gives

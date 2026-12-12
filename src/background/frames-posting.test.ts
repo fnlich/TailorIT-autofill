@@ -69,10 +69,17 @@ const POSTINGS: ReadonlyArray<readonly [page: string, same: string]> = [
   [`${SNAP}/details/${SNAP_SLUG}`, `${SNAP}/job/Los-Angeles-California/${SNAP_SLUG}`],
 ];
 
+/** 2026-12-11 (TailorIT's API 11, pulled): the posting pages TailorIT's parseAtsUrl reads itself now, Paycor's
+ *  JobIntroduction and Workday's view from a search's list; it still reads Pinpoint's other locales, HiBob's and
+ *  ClearCompany's posting overviews by their application alone. */
+const READ_BY_API11: ReadonlySet<string> = new Set([POSTINGS[0]![0], POSTINGS[6]![0], POSTINGS[7]![0]]);
+
 describe('2026-12-10: a posting TailorIT reads by its application, not by the page’s own address', () => {
-  it('is no address TailorIT reads itself, and its application is', () => {
+  it('is no address TailorIT reads itself (but API 11’s), and its application is', () => {
+    expect([...READ_BY_API11].map((page) => new URL(page).hostname)).toEqual(['recruitingbypaycor.com',
+      'aep.wd1.myworkdayjobs.com', 'wd1.myworkdaysite.com']);
     for (const [page] of POSTINGS) {
-      expect(parseAtsUrl(page), page).toBeNull();
+      expect(parseAtsUrl(page) !== null, page).toBe(READ_BY_API11.has(page));
       expect(applicationOf(new URL(page))?.page, page).toBe('posting');
       expect(parseAtsUrl(tailoritAddressOf(page)), page).not.toBeNull();
     }

@@ -212,8 +212,9 @@ describe('plan/request and plan/poll with the LLM', () => {
     expect((await request(worker, runId, [text])).data?.awaiting).toEqual([text.key]);
     await vi.waitFor(() => expect(worker.tailorit.count(CLASSIFY)).toBe(1));
     const sent = JSON.parse(worker.tailorit.requests.find((call) => call.path === '/api/autofill/ai/classify')!.body!);
+    // 2026-12-11 (`normalize`): with TailorIT's finer categories, which the core answers from the profile itself.
     expect(sent).toEqual({ platform: 'lever', items: [{ key: text.key, kind: 'text', label: 'Where do you work today?',
-      hint: '', section: '', options: [] }] });
+      hint: '', section: '', options: [] }], normalize: true });
     let answer: Answer = { ok: false };
     await vi.waitFor(async () => {
       answer = await poll(worker, runId, [text.key]);

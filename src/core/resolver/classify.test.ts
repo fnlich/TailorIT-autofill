@@ -8,6 +8,7 @@ import {
   classifyItemOf, judgeClassification, mapServerCategory, namesSensitivePickValue, namesSensitiveTopic,
   screenForClassify, SHARED_SENSITIVE_TERMS, SERVER_CATEGORY_MAP, type ClassifyVerdict, type ServerCategory,
 } from './classify';
+import { classifyField } from './resolve';
 
 /** The phrase fixture TailorIT's tests hold the same copy of (apps/api/test/fixtures/sensitive-phrases.json): 23 that
  *  must be screened and 24 that must not, each a question's text or a pick's value of the category named. */
@@ -130,37 +131,68 @@ describe('a pick’s value, screened by its category (the Phase 4 review, T-F4)'
   });
 });
 
+// 2026-12-11 (`normalize`, the owner: "EEO-relevant question is a little different ... so autofill is not applying for
+// this"): such a question is screened from every answer of an AI's as before, but sent to TailorIT for its category
+// alone (screenForClassify with normalize: its only topic is self-identification); the person's own answer fills it
+// only under a closed category its words or options bear out, and any other verdict holds it back as before.
 describe('an EEO question with no listed word and no decline option (the Phase 4 review, R4)', () => {
-  it('is held back by its options: EEO answers as the vocabulary words them', () => {
+  /** The plan once TailorIT named `category` for the field. */
+  const classifiedAs = (spec: ReturnType<typeof specOf>, category: string) => planOf([spec], { ai: {
+    verdicts: new Map(), classifications: new Map([[spec.key as string, verdict(spec.key, category as never)]]) } });
+  const sentForCategoryOnly = (spec: ReturnType<typeof specOf>) => {
+    const plan = planOf([spec]);
+    expect(plan.awaiting, spec.label).toEqual([spec.key]);
+    expect(plan.ask?.classify.map((item) => item.key), spec.label).toEqual([spec.key]);
+    expect(plan.ask?.answers ?? [], spec.label).toEqual([]);
+    expect(plan.writes, spec.label).toEqual([]);
+  };
+
+  it('is held back from any answer by its options, and sent for its category only', () => {
     const gender = specOf('How do you identify?', 'radio', { optionLabels: ['Man', 'Woman', 'Non-binary'] });
     const race = specOf('Which best describes you?', 'select', { optionLabels: ['Asian', 'White',
       'Black or African American'] });
     for (const spec of [gender, race]) {
       expect(screenForClassify(spec, vocab), spec.label).toBe('sensitive');
-      const plan = planOf([spec]);
-      expect(plan.awaiting, spec.label).toEqual([]);
-      expect(plan.results[0], spec.label).toMatchObject({ status: 'flagged', reason: 'llm-disabled-for-category' });
+      expect(screenForClassify(spec, vocab, true), spec.label).toBeNull();
+      sentForCategoryOnly(spec);
     }
+    // The category its options bear out: the profile's answer, flagged for a look.
+    const gendered = classifiedAs(gender, 'eeo_gender').results[0]!;
+    expect(gendered).toMatchObject({ category: 'eeo.gender', status: 'flagged' });
+    expect(gendered.confidence).toBeLessThanOrEqual(CLASSIFY_LLM);
+    // One they do not: held back, as before.
+    expect(classifiedAs(race, 'eeo_veteran').results[0]).toMatchObject({ status: 'flagged',
+      reason: 'llm-disabled-for-category' });
+    expect(classifiedAs(race, 'city').results[0]).toMatchObject({ status: 'flagged', reason: 'llm-disabled-for-category' });
   });
 
-  it('is held back by its section’s words or its hint', () => {
+  it('is held back from any answer by its section’s words or its hint, and never sent where its own words bear out no '
+    + 'category', () => {
     const bySection = specOf('Please select one', 'radio', { optionLabels: ['Yes', 'No'],
       section: { id: 'voluntary-self-identification' } });
     const byHint = { ...specOf('Please select one', 'radio', { optionLabels: ['Yes', 'No'] }),
       description: 'Do you identify as LGBTQ+?' };
     for (const spec of [bySection, byHint]) {
       expect(screenForClassify(spec, vocab)).toBe('sensitive');
-      expect(planOf([spec]).awaiting).toEqual([]);
+      expect(planOf([spec]).ask?.answers ?? []).toEqual([]);
     }
+    // Its hint names its topic, which the rules read themselves: nothing is sent.
+    expect(classifyField(byHint, vocab)).toMatchObject({ by: 'rules', rules: { asks: 'eeo.sexualOrientation' } });
+    expect(planOf([byHint]).ask?.classify ?? []).toEqual([]);
+    // Its section alone names none: no category TailorIT named could be taken, so its words never go (closedPossible).
+    const held = planOf([bySection]);
+    expect([held.awaiting, held.ask?.classify ?? []]).toEqual([[], []]);
+    expect(held.results[0]).toMatchObject({ status: 'flagged', reason: 'llm-disabled-for-category' });
+    expect(classifiedAs(bySection, 'eeo_veteran').writes).toEqual([]);
   });
 
-  it('is held back by the words that define a disability, with no "disab" in them', () => {
+  it('is held back from any answer by the words that define a disability, with no "disab" in them', () => {
     const spec = specOf('Do you have a condition that substantially limits a major life activity?', 'radio',
       { optionLabels: ['Yes', 'No'] });
     expect(screenForClassify(spec, vocab)).toBe('sensitive');
-    const plan = planOf([spec]);
-    expect(plan.awaiting).toEqual([]);
-    expect(plan.results[0]).toMatchObject({ status: 'flagged', reason: 'llm-disabled-for-category' });
+    sentForCategoryOnly(spec);
+    // The judge reads the same definition as the disability question's, so the profile's answer may fill it.
+    expect(classifiedAs(spec, 'eeo_disability').results[0]).toMatchObject({ category: 'eeo.disability' });
   });
 
   it('still lets a plain Yes or No question through: yes and no answer far more than EEO questions', () => {
@@ -330,16 +362,23 @@ describe('planFrame with LLM classification (§8.4)', () => {
 
   it('asks about the fields nothing classified, and holds the screened ones back as needs-user', () => {
     const out = planOf(specs);
+    // 2026-12-11 (`normalize`): a decline option ("Prefer not to say") and military leave name self-identification
+    // alone, but no words or options of theirs could bear out a closed category, so neither is sent (closedPossible).
     expect(out.awaiting).toEqual([at(0).key, at(1).key, at(2).key]);
     expect(out.ask?.classify.map((item) => item.key)).toEqual(out.awaiting);
     expect(out.ask?.tiebreaks).toEqual([]);
+    expect(out.ask?.answers ?? []).toEqual([]);
     expect(out.writes).toEqual([]);
-    for (const index of [3, 4]) {
-      expect(out.results.find((row) => row.key === at(index).key)).toMatchObject({ status: 'flagged',
-        reason: 'llm-disabled-for-category', needsUserAction: true, provenance: null });
-    }
     // Until the answer, an awaited field stands as unknown.
     expect(out.results.find((row) => row.key === at(0).key)).toMatchObject({ reason: 'unknown-field', provenance: null });
+    // Whatever category is named for them, they are held back as needs-user, as before.
+    const classifications = new Map<string, ClassifyVerdict>([[at(3).key, verdict(at(3).key, 'location')],
+      [at(4).key, verdict(at(4).key, 'eeo_veteran')]]);
+    const named = planOf(specs, { ai: { verdicts: new Map(), classifications } });
+    for (const index of [3, 4]) {
+      expect(named.results.find((row) => row.key === at(index).key)).toMatchObject({ status: 'flagged',
+        reason: 'llm-disabled-for-category', needsUserAction: true, provenance: null });
+    }
   });
 
   it('asks nothing, and screens nothing, with classification off', () => {
@@ -356,6 +395,7 @@ describe('planFrame with LLM classification (§8.4)', () => {
       [at(2).key, { key: at(2).key, category: null, why: 'llm-unavailable' }],
     ]);
     const out = planOf(specs, { ai: { verdicts: new Map(), classifications } });
+    // The two screened ones wait for nothing (2026-12-11, `normalize`: neither could bear out a closed category).
     expect(out.awaiting).toEqual([]);
     const where = out.results.find((row) => row.key === at(0).key)!;
     expect(where).toMatchObject({ category: 'experience.currentCompany', status: 'flagged', provenance: 'profile',

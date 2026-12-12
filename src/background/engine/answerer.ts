@@ -23,7 +23,7 @@ import { classifyField } from '../../core/resolver/resolve';
 import { assignOrdinals, baseKey, fieldKey, labelSlug, OPTION_SET_NONE, optionSetHash } from '../../core/text/keys';
 import type { FieldKey, FieldSpec } from '../../core/types/field';
 import type { FieldCategory, WriteValue } from '../../core/types/intent';
-import type { Profile } from '../../core/types/profile';
+import type { ExperienceEntry, Profile } from '../../core/types/profile';
 import { FieldSpecSchema, type ContentMessage } from '../../messaging/schemas';
 import type { Answer } from '../../messaging/envelope';
 import { log } from '../../shared/log';
@@ -200,8 +200,17 @@ const INSTRUCTION = /^(return|select the country calling code|answer|provide|out
  *  (format.ts reads those). */
 function pageDescription(rule: EngineRule): string {
   const description = text(rule.description).trim();
-  return INSTRUCTION.test(description) ? '' : description.slice(0, 2000);
+  return INSTRUCTION.test(description) || NUMBER_MARKER.test(description) ? '' : description.slice(0, 2000);
 }
+
+/** 2026-12-11 (the owner's Ashby report: Chrome logged "The specified value "About 30%" cannot be parsed, or is out of
+ *  range"): the description Ashby's extractor gives an <input type="number"> (engine/src/sites/ashby/rules.ts
+ *  getInputTypeDescription), its mark of a number box, never the page's words. */
+const NUMBER_MARKER = /^\s*number\s*$/i;
+/** A number as a number box takes it (the HTML's valid floating-point number). */
+const PLAIN_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/;
+/** The formats a number box is planned with (numberFormatOf). */
+const NUMBER_FORMATS: ReadonlySet<string> = new Set(['number', 'integer', 'currency']);
 
 /**
  * 2026-12-09 (salary FX5; the owner's decision on pay, D1: "Pay may be converted between hourly, weekly, monthly and
@@ -232,7 +241,9 @@ const PAY_WORDS = /\b(?:salary|salaries|compensation|pay|wages?|remuneration|ear
  */
 function numberFormatOf(rule: EngineRule, label: string): FieldFormat | undefined {
   const description = text(rule.description);
-  if (text(rule.type).toLowerCase() !== 'number' && !NUMBER_LAYOUT.test(description)) return undefined;
+  if (text(rule.type).toLowerCase() !== 'number' && !NUMBER_MARKER.test(description) && !NUMBER_LAYOUT.test(description)) {
+    return undefined;
+  }
   if (/\b(?:whole number|integer)\b/i.test(description)) return 'integer';
   return PAY_WORDS.test(`${label} ${description}`) ? 'currency' : 'number';
 }
@@ -431,19 +442,77 @@ const ENTRY_PARTS: Readonly<Partial<Record<FieldCategory, string>>> = {
   'experience.description': 'Description',
 };
 
+/** 2026-12-11 (the owner: "Company website on every role"): an employment entry's employer details a child field's
+ *  label can name (shared/engine-rows.ts entryCategoryOf), as the profile holds them; may-we-contact as "Yes" or "No". */
+const EMPLOYER_DETAIL_PARTS: Readonly<Partial<Record<FieldCategory, (entry: ExperienceEntry) => string | undefined>>> = {
+  'experience.website': (entry) => entry.website,
+  'experience.phone': (entry) => entry.phone,
+  'experience.supervisorName': (entry) => entry.supervisor?.name,
+  'experience.supervisorTitle': (entry) => entry.supervisor?.title,
+  'experience.supervisorPhone': (entry) => entry.supervisor?.phone,
+  'experience.supervisorEmail': (entry) => entry.supervisor?.email,
+  'experience.mayContact': (entry) => (entry.mayContact === undefined ? undefined : entry.mayContact ? 'Yes' : 'No'),
+  'experience.reasonForLeaving': (entry) => entry.reasonForLeaving,
+};
+
+/** A job's place part as the profile holds it: typed as `text`, chosen as the first of `choices` a list offers. */
+interface PlacePart {
+  text: string;
+  choices: string[];
+}
+
+/** 2026-12-11 (the owner's Paylocity report: a job's Address Line 1 and 2, County and Zip Code each written with its
+ *  whole location, "Issaquah, WA"): a job's City, State or Country is its place's own part, as the planner answers it
+ *  (core/resolver/values.ts entryPlaceValue: the state typed by its code, else its name; the country by its name), never
+ *  the whole place; its street, county or postal code is none (shared/engine-rows.ts entryCategoryOf). */
+const PLACE_PARTS: Readonly<Partial<Record<FieldCategory, (entry: ExperienceEntry, countryName: CountryName) =>
+  PlacePart | undefined>>> = {
+  'experience.city': (entry) => {
+    const city = entry.location?.city?.trim() ?? '';
+    return city === '' ? undefined : { text: city, choices: [city] };
+  },
+  'experience.region': (entry) => {
+    const region = entry.location?.region;
+    if (region === undefined) return undefined;
+    const code = region.code?.trim() ?? '';
+    const name = region.name.trim();
+    return code === '' && name === '' ? undefined : { text: code || name, choices: [name, code] };
+  },
+  'experience.country': (entry, countryName) => {
+    const alpha2 = entry.location?.country?.trim() ?? '';
+    if (alpha2 === '') return undefined;
+    const name = countryName(alpha2);
+    return { text: name || alpha2, choices: [name, alpha2] };
+  },
+};
+
 /** The part of the profile's entry a child field's label names (a text, or the option most like it), else undefined:
  *  never for a checkbox or a date, which the fillers read from the record's own names. */
-function entryPartOf(kind: 'education' | 'experience', rule: EngineRule, profile: Profile, index: number): unknown {
+function entryPartOf(kind: 'education' | 'experience', rule: EngineRule, profile: Profile, index: number,
+  countryName: CountryName): unknown {
   if (/checkbox|radio|date|month|year/i.test(text(rule.type))) return undefined;
-  const name = ENTRY_PARTS[entryCategoryOf(kind, text(rule.label))];
-  if (name === undefined) return undefined;
+  const category = entryCategoryOf(kind, text(rule.label));
+  const detail = kind === 'experience' ? EMPLOYER_DETAIL_PARTS[category] : undefined;
+  const place = kind === 'experience' ? PLACE_PARTS[category] : undefined;
+  const name = ENTRY_PARTS[category];
+  if (name === undefined && detail === undefined && place === undefined) return undefined;
   const entry = kind === 'education' ? profile.education[index] : profile.experience[index];
   if (entry === undefined) return undefined;
+  const options = Array.isArray(rule.options) ? rule.options.filter((option): option is string => typeof option === 'string') : [];
+  if (place !== undefined) {
+    const part = place(entry as ExperienceEntry, countryName);
+    if (part === undefined) return undefined;
+    if (options.length === 0) return part.text;
+    for (const choice of part.choices) {
+      const best = choice === '' ? null : bestOption(choice, options);
+      if (best !== null) return best;
+    }
+    return undefined;
+  }
   const record = kind === 'education' ? educationRecord(entry as Profile['education'][number])
     : employmentRecord(entry as Profile['experience'][number]);
-  const value = record[name];
+  const value = detail !== undefined ? detail(entry as ExperienceEntry) : record[name!];
   if (typeof value !== 'string' || value === '') return undefined;
-  const options = Array.isArray(rule.options) ? rule.options.filter((option): option is string => typeof option === 'string') : [];
   return options.length === 0 ? value : bestOption(value, options) ?? undefined;
 }
 
@@ -588,7 +657,8 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
       if (entry.block !== null) {
         const records = entry.block.kind === 'education' ? education : employment;
         const record = records[entry.block.index];
-        const part = record === undefined ? undefined : entryPartOf(entry.block.kind, entry.rule, profile, entry.block.index);
+        const part = record === undefined ? undefined
+          : entryPartOf(entry.block.kind, entry.rule, profile, entry.block.index, deps.countryName);
         if (record !== undefined && part !== undefined) putKey(record, text(entry.rule.label), part);
       }
       continue;
@@ -597,6 +667,13 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
     // 2026-12-09 (the owner's decision on AI answers, D3): a one-line box's answer on one line.
     const value = oneLine(formatAnswer(entry.rule, raw, profile, deps.countryName), entry.spec.kind, entry.rule);
     if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) continue;
+    // 2026-12-11 (the owner's Ashby report): a number box takes a number or nothing, never words it cannot parse.
+    const format = entry.spec.constraints.format;
+    if (format !== undefined && NUMBER_FORMATS.has(format) && !(typeof value === 'number'
+      || (typeof value === 'string' && PLAIN_NUMBER.test(value.trim())))) {
+      log('engine.answer-not-a-number');
+      continue;
+    }
     if (entry.block === null) {
       fillDataList.push({ name: text(entry.rule.label), value });
       continue;

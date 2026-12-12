@@ -83,6 +83,10 @@ export const REASON_CODES = [
   // the review of v3 Phase 3b: the letter is longer than the cover-letter text box takes, so it was neither typed nor
   // cut (said plainly, in place of a field's maxlength-exceeded)
   'cover-letter-too-long',
+  // 2026-12-11 (the owner: "If Coverletter settings is just Only when the application requires it and coverletter on
+  // application is optional, should not make the coverletter and don't have to upload it"): a cover-letter upload or
+  // text box the form leaves optional, under that setting: no letter asked, written or put in; skipped, never a gap
+  'cover-letter-optional',
   // the Phase 7a review: a follow-up to the answer above ("If yes, please explain") that is optional, or required while
   // the answer above is not the one it follows (core/plan/conditional.ts): never drafted or guessed, left as it is
   'conditional-question',
@@ -112,6 +116,9 @@ export const REASON_CODES = [
   // v1.5 X (PLAN decision 4): a field filled with the answer TailorIT prepared for this job ahead of time (provenance
   // prebuilt), where the profile, the policy and the person's own earlier answer to this job left a gap
   'prebuilt-answer',
+  // 2026-12-11 (the owner: "Are you referred by employee -> Auto-No/leave for you"): a question the person chose in
+  // their profile to answer themselves (preferences.referredByEmployee `leave`): left for them, never asked of an AI
+  'left-for-you',
   // a bug
   'internal-error',
 ] as const;

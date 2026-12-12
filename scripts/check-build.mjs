@@ -83,8 +83,12 @@ const MANIFEST_KEY = readFileSync(join(ROOT, 'keys', 'manifest-key.txt'), 'utf8'
  *  address reader (the contract's parseAtsUrl, about 25 KB) in it, 1,120,466 bytes; the worker reads that posting now
  *  (background/frames.ts ownPostingOfPage), and with the fixes made since the budget's last raise (the adapters' address
  *  readers and hosts among them) it is 1,095,555 bytes in production and 1,098,401 in the e2e variant.
- *  1 MiB and 56 KiB: about 10 KiB to spare. */
-const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 56 * 1024;
+ *  1 MiB and 56 KiB: about 10 KiB to spare. Later on 2026-12-11 (the owner's "basic information" and its follow-ups:
+ *  the label rules for a job's employer details, its supervisor, may-we-contact and its address and pay, the references
+ *  and their values, the EEO questions worded otherwise, the `normalize` screen, the follow-ups asked with their question
+ *  and the cover letters only when required): 1,106,236 bytes in production and 1,109,082 in the e2e variant, 10,681
+ *  more. 1 MiB and 64 KiB: about 7.7 KiB to spare (4.9 KiB in the e2e variant). */
+const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 64 * 1024;
 /** v5 p1-shell: the sidebar's bundle (src/entrypoints/sidebar-app.ts: React and react-dom, the side panel's views with
  *  P1-panel's sheet and modals, the in-page card's views, their stylesheets and words, and the zod schemas the views
  *  parse with) must stay under this. The worker runs it in a tab's top frame only when the sidebar or a card opens, never

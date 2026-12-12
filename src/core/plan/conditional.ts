@@ -2,11 +2,14 @@
  * Conditional follow-ups (the Phase 7a review): a question whose label opens with "If you answered…", "If you
  * selected…", "If yes", "If no" or "If so" asks for something only when the question before it was answered that way
  * ("If yes, please mention your CloudFactory email"; 27 such questions in 14 of the capture's 120 Workable forms). The
- * planner never drafts or guesses an optional one: what it asks may not apply, and an answer there would say something
- * the person did not. A required one is drafted or guessed only once the answer above, as written now (what the page
- * shows, or what this plan writes into it), is the one it follows; until then it is left for the person
- * (conditional-question). The question before is the nearest earlier field of the same section that is no follow-up
- * itself. Labels are page text: nothing here reads a profile value.
+ * planner drafts or guesses one only once the answer above, as written now (what the page shows, or what this plan
+ * writes into it), is the one it follows: what it asks may not apply before, and an answer there would say something
+ * the person did not; until then it is left (conditional-question). 2026-12-11 (the owner: "if send the request at a
+ * once, maybe able to say `If so, describe it`"; "write all answer without human as possible"): once it applies, an
+ * optional one is answered as a required one is; where TailorIT's AI is asked the answer above, the follow-up is asked
+ * in the same round, under its own words and the question it follows (followUpLabel), and written only once that
+ * answer is in and is the one it follows. The question before is the nearest earlier field of the same section that
+ * is no follow-up itself. Labels are page text: nothing here reads a profile value.
  */
 import { sectionKey } from '../text/keys';
 import type { FieldSpec } from '../types/field';
@@ -95,6 +98,20 @@ const NOT_APPLICABLE_OPTION = /^(?:not\s+applicable|n\s*a|does\s+not\s+apply|non
 export function notApplicableOption(labels: readonly string[]): number | null {
   const found = labels.flatMap((label, at) => (NOT_APPLICABLE_OPTION.test(wordsOf(label)) ? [at] : []));
   return found.length === 1 ? found[0]! : null;
+}
+
+/** How much of the question above a follow-up's question names, in code points. */
+const ABOVE_MAX = 300;
+
+/** 2026-12-11 (the owner: "if send the request at a once, maybe able to say `If so, describe it`"): a follow-up's
+ *  question as TailorIT's AI is asked it: its own words first, then the question it follows ("If so, describe it (this
+ *  follows the question: "Have you owned a production incident?")"), never the answer given there. Page text only. */
+export function followUpLabel(label: string, above: string): string {
+  const question = above.replace(/\s+/g, ' ').trim();
+  if (question === '') return label;
+  const points = [...question];
+  const named = points.length > ABOVE_MAX ? `${points.slice(0, ABOVE_MAX).join('').trimEnd()}…` : question;
+  return `${label.trim()} (this follows the question: "${named}")`;
 }
 
 /** Whether an answer is the one a follow-up waits for. */

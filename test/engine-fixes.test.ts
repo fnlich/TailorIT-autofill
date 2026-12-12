@@ -35,6 +35,8 @@ const META_RESOLVE = '../engine/src/background/meta-careers-location-resolve.ts'
 const META_HANDLER = '../engine/src/background/handlers/resolveCapturedMetaCareersLocation.ts';
 const STREAM_CONFIG = '../engine/src/core/autofill-stream-config.ts';
 const STREAM_READ = 'fill/methods/autofill-stream-config.ts';
+/** 2026-12-11: what a fill asks of its cover letter. */
+const COVER_LETTER = 'fill/methods/cover-letter.ts';
 
 /** The function `head` starts in `file` (up to the next top-level function), as JavaScript, given `scope` as the names
  *  it reads from its module. */
@@ -543,6 +545,8 @@ async function lookUpAddress(page: AddressPage, search: AddressSearch): Promise<
       currentAdpAddressControl: (control: object) => control,
       currentAdpAddressOwner: (owner: object) => owner,
       getAdpAddressTargetValue: () => '',
+      // 2026-12-11: what the lookup asks first (test/engine-adp-address.test.ts reads it, and the lookup, as they are).
+      getAdpAddressSearchText: () => '1 Main St, Springfield, IL',
       sendToBackground: async () => ({}),
       resolveAddressClientSearch: async (_query: string, _options: unknown, hooks: Parameters<AddressSearch>[1]) => {
         page.searches += 1;
@@ -768,5 +772,201 @@ describe("TailorIT's changes of the audit of 2026-12-10 (engine/README.md)", () 
     } finally {
       delete (globalThis as Record<string, unknown>).chrome;
     }
+  });
+});
+
+describe("TailorIT's changes of 2026-12-11 (engine/README.md)", () => {
+  // The owner: "If Coverletter settings is just Only when the application requires it and coverletter on application is
+  // optional, should not make the coverletter and don't have to upload it".
+  it('says in its cover-letter ask when the form requires one of its cover-letter boxes, and only then', async () => {
+    const FIELD_TYPE = { COVER_LETTER: 'cover-letter' };
+    const findCoverLetterRules = functionOf(COVER_LETTER, 'function findCoverLetterRules(', { FIELD_TYPE });
+    const asked: unknown[] = [];
+    const start = functionOf<(options: Record<string, unknown>) => Promise<unknown> | null>(COVER_LETTER,
+      'function startAutofillCoverLetterRequest(', {
+        findCoverLetterRules, hasCoverLetterMarkdown: () => false, getCurrentAutofillJobId: (jobId: unknown) => jobId,
+        DEFAULT_AUTOFILL_COVER_LETTER_PROMPT: 'Write a cover letter.',
+        parseAutofillCoverLetterResumeId: (resumeId: unknown) => resumeId,
+        requestAutofillCoverLetter: async () => null, notifyCoverLetterGenerated: () => undefined,
+      });
+    const ask = async (rules: unknown[]) => {
+      await start({ rules, jobId: 42, resumeId: 'resume-1', generateCoverLetter: async (payload: unknown) => {
+        asked.push(payload);
+        return null;
+      } });
+      return asked.at(-1);
+    };
+    const box = (required?: boolean) => ({ type: 'cover-letter', label: 'Cover Letter',
+      ...(required === undefined ? {} : { required }) });
+    const plain = { jobId: 42, userPrompt: 'Write a cover letter.', resumeId: 'resume-1' };
+    // Optional, or saying nothing of it: the ask says nothing either.
+    expect(await ask([box(false)])).toEqual(plain);
+    expect(await ask([box()])).toEqual(plain);
+    // Another rule the form requires says nothing of the letter.
+    expect(await ask([{ type: 'text', label: 'First name', required: true }, box(false)])).toEqual(plain);
+    // One box the form requires, among others or within a section's rules: required.
+    expect(await ask([box(false), box(true)])).toEqual({ ...plain, required: true });
+    expect(await ask([{ type: 'section', label: 'Documents', children: [box(true)] }])).toEqual({ ...plain,
+      required: true });
+    // No cover-letter box: nothing is asked.
+    expect(start({ rules: [{ type: 'text', label: 'First name', required: true }], jobId: 42 })).toBeNull();
+    expect(asked).toHaveLength(5);
+  });
+});
+
+// 2026-12-11 (the owner's Ashby report: Chrome logged 'The specified value "undefined" cannot be parsed, or is out of
+// range' and the same for "About 30%"): a number box is given a number only, never words, not even through its probe.
+describe('a number box, never given words', () => {
+  /** The module constant `name` of `file`, as its source writes it (a regular expression literal). */
+  const constantOf = (file: string, name: string): RegExp => {
+    const source = readFileSync(join(SRC, file), 'utf8');
+    const literal = new RegExp(String.raw`const ${name} = (\/.+\/[a-z]*);`).exec(source)?.[1];
+    expect(literal, name).toBeDefined();
+    return new Function(`return ${literal};`)() as RegExp;
+  };
+  /** A number box that records every value written to it or to a copy of it. */
+  function numberBox(writes: string[]) {
+    class Box {
+      type = 'number';
+      placeholder = '';
+      current = '';
+      get value() { return this.current; }
+      set value(text: string) { writes.push(String(text)); this.current = /^-?\d+(?:\.\d+)?$/.test(String(text)) ? String(text) : ''; }
+      get valueAsNumber() { return this.current === '' ? Number.NaN : Number(this.current); }
+      get validity() { return { valid: true }; }
+      cloneNode() { return new Box(); }
+      blur() { return undefined; }
+    }
+    return { Box, input: new Box() };
+  }
+
+  it("refuses words in Ashby's number box before any value is written", async () => {
+    const writes: string[] = [];
+    const { Box, input } = numberBox(writes);
+    class FillError extends Error {}
+    const fill = functionOf<(input: object, answer: unknown, label?: string) => Promise<void>>('sites/ashby/operations.ts',
+      'async function fillInputTextField(', {
+        HTMLInputElement: Box, FillError, PLAIN_NUMBER: constantOf('sites/ashby/operations.ts', 'PLAIN_NUMBER'),
+        assertFieldWritable: () => undefined, resolveTextInputValue: (_input: object, text: string) => text,
+        isDatePickerInput: () => false, parseDateValue: () => null,
+        setTextInputValue: async (box: { value: string }, text: string) => { box.value = text; },
+        document: { querySelector: () => null, body: {} }, textField: { datepickerPopperCss: () => '', commitDelayMs: () => 0 },
+        dispatchTextInputEvents: () => undefined, delay: async () => undefined,
+        verifyTextInputValue: async (box: { value: string }, text: string) => box.value === text,
+      });
+    for (const answer of [['About 30%'], ['undefined'], 'About 30%', ['1,000'], ['']]) {
+      await expect(fill(input, answer, 'Q'), JSON.stringify(answer)).rejects.toThrow(FillError);
+    }
+    expect(writes).toEqual([]);
+    await fill(input, ['30'], 'Q');
+    expect(writes.at(-1)).toBe('30');
+    expect(writes.every((text) => text === '30')).toBe(true);
+  });
+
+  it('gives the shared fill nothing to write for no value, and no words for a number box', async () => {
+    const writes: string[] = [];
+    const { input } = numberBox(writes);
+    const filled: unknown[] = [];
+    const fill = functionOf<(input: object, value: unknown) => Promise<boolean>>('fill/methods/dom.ts',
+      'async function fillInputTextField(', {
+        PLAIN_NUMBER: constantOf('fill/methods/dom.ts', 'PLAIN_NUMBER'),
+        fillDefaultInputField: async (box: { value: string }, value: unknown) => {
+          filled.push(value);
+          box.value = String(value);
+          return true;
+        },
+      });
+    for (const value of [undefined, null, 'About 30%', 'undefined']) {
+      expect(await fill(input, value), String(value)).toBe(false);
+    }
+    expect([writes, filled]).toEqual([[], []]);
+    expect(await fill(input, '30')).toBe(true);
+    expect(filled).toEqual(['30']);
+  });
+});
+
+// 2026-12-11 (the owner's Workable report: Submit answered "You have unsaved changes. Please save them, in order to
+// proceed."): the filler leaves no editor of its own open where it can close or save it.
+describe("Workable's entries, never left in an open editor", () => {
+  const WORKABLE = 'sites/workable.ts';
+  class SkippedError extends Error {}
+  class CancelledError extends Error {}
+
+  /** sites/workable.ts fillEducationAndEmployment, run on `answer` with the page's presses stood in for: `failing`
+   *  names the entries ("education 0") with a field the fill could not write, `refused` those Workable will not save,
+   *  and `stopped` is a Stop asked before the section's presses. Answers what was pressed and read, in order. */
+  async function fill(answer: { education: unknown[]; workExperience: unknown[] },
+    { failing = [] as string[], refused = [] as string[], stopped = false } = {}) {
+    const log: string[] = [];
+    const counts: Record<string, number> = { education: 0, experience: 0 };
+    const withSkip = async (task: () => unknown) => {
+      if (stopped) throw new CancelledError();
+      return await task();
+    };
+    const section = (name: string) => ({
+      add: async () => (log.push(`add ${name}`), true),
+      rules: async () => [{ label: name, section: name }],
+      save: async () => {
+        log.push(`save ${name}`);
+        return !refused.includes(`${name} ${(counts[name] ?? 0) - 1}`);
+      },
+      close: async () => (log.push(`cancel ${name}`), true),
+    });
+    const education = section('education');
+    const experience = section('experience');
+    const closeUnusedEditor = functionOf(WORKABLE, 'async function closeUnusedEditor(', { withSkip, SkippedError });
+    const run = methodOf<(this: unknown, rules: unknown[]) => Promise<void>>(WORKABLE, 'async fillEducationAndEmployment(', {
+      createSequentialSectionResultReporter: (type: string) => ({
+        forRecord: () => ({ onSectionResultChanged: () => undefined }),
+        markRecordMissed: (index: number) => void log.push(`${type} ${index} missed`),
+        setRecordFocus: () => undefined, clearRecordFocus: () => undefined,
+      }),
+      createTrackedSectionOperationConfig: (_config: unknown, rules: Array<{ section: string }>) => {
+        const name = rules[0]!.section;
+        const index = counts[name]!;
+        counts[name] = index + 1;
+        return { operationConfig: {}, hasFailed: () => failing.includes(`${name} ${index}`), hasIncomplete: () => false };
+      },
+      withSkip, SkippedError, updateCurrentField: () => undefined, closeUnusedEditor,
+      addEducation: education.add, getEduRules: education.rules, saveEducation: education.save,
+      closeUnusedEducationEditor: education.close, getEducationOperations: () => [],
+      getLatestSavedEducationFocusRule: () => ({}),
+      addExperience: experience.add, getExpRules: experience.rules, saveExperience: experience.save,
+      closeUnusedExperienceEditor: experience.close, getEmploymentOperations: () => [],
+      getLatestSavedExperienceFocusRule: () => ({}), sortCurrentWorkCheckboxFirst: (rules: unknown) => rules,
+    });
+    const filler = {
+      answer, operationConfig: {}, taskQueue: { add: () => undefined, run: async () => undefined },
+      progressTracker: {
+        updateMissedProgress: (label: string) => void log.push(`${label} missed`),
+        updateFilledProgress: (label: string) => void log.push(`${label} filled`),
+      },
+    };
+    await run.call(filler, []);
+    return log;
+  }
+
+  it('closes the editor it opened for a section the answers hold no entry for', async () => {
+    expect(await fill({ education: [], workExperience: [] })).toEqual(['cancel education', 'cancel experience']);
+    expect(await fill({ education: [{}], workExperience: [] })).toEqual(['add education', 'save education',
+      'Education filled', 'cancel experience']);
+  });
+
+  it('saves an entry with a field it could not write, and adds the next', async () => {
+    expect(await fill({ education: [{}, {}], workExperience: [{}, {}] },
+      { failing: ['education 0', 'experience 1'] })).toEqual(['add education', 'save education', 'add education',
+      'save education', 'Education missed', 'add experience', 'save experience', 'add experience', 'save experience',
+      'Employment missed']);
+  });
+
+  it('leaves an entry Workable will not save in its editor, for the person', async () => {
+    expect(await fill({ education: [{}, {}], workExperience: [{}] },
+      { failing: ['education 0'], refused: ['education 0'] })).toEqual(['add education', 'save education',
+      'education 0 missed', 'Education missed', 'add experience', 'save experience', 'Employment filled']);
+  });
+
+  it('presses nothing once the person has stopped', async () => {
+    await expect(fill({ education: [], workExperience: [] }, { stopped: true })).rejects.toThrow(CancelledError);
+    await expect(fill({ education: [{}], workExperience: [] }, { stopped: true })).rejects.toThrow(CancelledError);
   });
 });

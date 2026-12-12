@@ -31,7 +31,9 @@ const PROFILE_FAMILIES = ['identity.', 'contact.', 'address.', 'location.', 'lin
   // jr6 RULES R3 (ICIMS-26): the person's time zone, from their state.
   'preferences.timeZone',
   // jr6 RULES R4 (ADP-18): how the résumé is given, from the run's résumé.
-  'application.'];
+  'application.',
+  // 2026-12-11 (the owner's "basic information"): the person's references, as the profile lists them.
+  'reference.'];
 
 describe('CATEGORY_CLASS (§8.2)', () => {
   it('covers exactly the field categories', () => {
@@ -193,7 +195,10 @@ describe('USER_ONLY_CATEGORIES', () => {
 // jr6 fix (revD-04): the `all` scope's categories are pinned, so any widening is a deliberate change of this list.
 describe('AI_OPENED_CATEGORIES and GUESS_ONLY_CATEGORIES', () => {
   it('opens exactly the owner’s legal, pay and attention-check questions and jr6’s screening questions', () => {
-    expect([...AI_OPENED_CATEGORIES].sort()).toEqual(['attentionCheck', 'salary.currency', 'salary.expected',
+    // 2026-12-11 (the owner: "make all answer ... If user set it (guess all/leave all)"): whether an employer may be
+    // contacted, why the person left a job, and whether an employee referred them, where the profile holds none.
+    expect([...AI_OPENED_CATEGORIES].sort()).toEqual(['attentionCheck', 'experience.mayContact',
+      'experience.reasonForLeaving', 'referral.employeeReferred', 'salary.currency', 'salary.expected',
       'screening.criminalHistory', 'screening.governmentService', 'screening.militaryTraining', 'screening.over18',
       'screening.relatives', 'screening.restrictiveAgreement', 'workAuth.authorized', 'workAuth.clearance',
       'workAuth.opt', 'workAuth.sponsorship', 'workAuth.sponsorshipFuture', 'workAuth.sponsorshipNow',
@@ -203,12 +208,14 @@ describe('AI_OPENED_CATEGORIES and GUESS_ONLY_CATEGORIES', () => {
     for (const category of AI_OPENED_CATEGORIES) expect(policyClassOf(category), category).not.toBe('eeo');
   });
 
-  it('always marks as a guess the opened legal questions no résumé can settle', () => {
-    expect([...GUESS_ONLY_CATEGORIES].sort()).toEqual(['screening.militaryTraining', 'screening.relatives',
+  it('always marks as a guess the opened questions no résumé can settle', () => {
+    expect([...GUESS_ONLY_CATEGORIES].sort()).toEqual(['experience.mayContact', 'experience.reasonForLeaving',
+      'referral.employeeReferred', 'screening.militaryTraining', 'screening.relatives',
       'screening.restrictiveAgreement']);
     for (const category of GUESS_ONLY_CATEGORIES) {
       expect(AI_OPENED_CATEGORIES.has(category), category).toBe(true);
-      expect(policyClassOf(category), category).toBe('legal');
+      // The legal ones, and (2026-12-11) the person's own answers about a job or a referral.
+      expect(['legal', 'profile'], category).toContain(policyClassOf(category));
     }
   });
 });

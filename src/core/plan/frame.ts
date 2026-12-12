@@ -91,7 +91,9 @@
  *   `awaiting`) until the worker has asked TailorIT, TailorIT's AI allowed to write it only where it may write any
  *   answer and never in a dry run; once ready (PlanInput.coverLetter) it is the profile's own document, planned and
  *   guarded as an upload, marked as the AI's when TailorIT's AI wrote it (during the run, or before it and never
- *   edited since).
+ *   edited since). 2026-12-11 (the owner): under the person's cover-letter setting "Only when the application
+ *   requires it" (PlanInput.lettersOnlyWhenRequired), a cover-letter upload or text box the form leaves optional is
+ *   left empty (optionalLetter): nothing is waited for, asked or written for it.
  */
 import { accepts, COVER_LETTER_FILE } from '../accept';
 import {
@@ -116,9 +118,11 @@ import { parseSelectionHints, selectionLimits } from '../multiselect/hints';
 import { planMultiSelect, type MultiSelectValue } from '../multiselect/plan';
 import { NOTE_REASONS, type Choice } from '../resolver/candidate';
 import { phoneShownNationally } from '../resolver/format';
-import { classifiable, classifyItemOf, judgeClassification, SCREENED, screenForClassify, type ClassifyItem,
+import { classifiable, classifyItemOf, judgeClassification, mapServerCategory, NORMALIZED_CLOSED_CATEGORIES, SCREENED,
+  screenForClassify, settledByCategory, type ClassifyItem, type ClassifyVerdict,
   type LlmClassification } from '../resolver/classify';
 import { namesAnotherPerson, SIGNATURE_CONTEXT, typedNameAsSignature } from '../resolver/classifyRules';
+import { referenceField } from '../resolver/labelRules';
 import { actionFor, classifyField, resolveField, type FieldClassification, type ResolvedField, type Shaped } from
   '../resolver/resolve';
 import { planRepeatables } from '../steps/blocks';
@@ -132,7 +136,7 @@ import type { FieldCategory, PolicyClass, ValueOrigin, VocabDomain, WriteValue }
 import { intendedDecline } from '../matcher/intended';
 import type { Match, MatchFlag, Resolution } from '../types/match';
 import type { UntrustedText, VisibleText } from '../types/text';
-import { CLASS_POLICIES, GUESS_ONLY_CATEGORIES, policyClassOf } from '../resolver/categories';
+import { ABOUT_OTHERS_CATEGORIES, CLASS_POLICIES, GUESS_ONLY_CATEGORIES, policyClassOf } from '../resolver/categories';
 import {
   convertPay, isPayPeriod, PAY_YEARS_MAX, payAnswerText, payAskOf, payBasisOf, payBoundsOf, payBoxAsk, payFrameOf,
   postedPeriodOf, type AnyPayPeriod, type PayContext, type PayFit, type PayFrame, type PlacedPay, type PostedPay,
@@ -148,7 +152,7 @@ import { answerItemOf, answerRefusal, answerText, answerWaitsForOptions, type An
 import { holdsNoAiAttestation } from './attestation';
 import { noMatchMode, noMatchOtherAllowed, REFERRAL_LISTS } from './noMatch';
 import {
-  answerWords, antecedentOf, conditionHolds, conditionOf, conditionOpposed, notApplicableOption,
+  answerWords, antecedentOf, conditionHolds, conditionOf, conditionOpposed, followUpLabel, notApplicableOption,
 } from './conditional';
 import { settleDeclineBoxes } from './eeoDeclineBox';
 import {
@@ -981,6 +985,36 @@ function savableField(spec: FieldSpec, row: FillResult, vocab: PlanInput['vocab'
     && row.status !== 'blocked' && screenForClassify(spec, vocab) === null;
 }
 
+/** 2026-12-11 (the owner's "basic information"): the reference categories a field of one reference takes (the
+ *  references written out aside). */
+const ONE_REFERENCE: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['reference.name', 'reference.relationship',
+  'reference.company', 'reference.title', 'reference.phone', 'reference.email', 'reference.yearsKnown']);
+
+/**
+ * 2026-12-11: the reference each reference field is about where neither its label nor its section numbers one
+ * (labelRules referenceField) and it has no block of its own: its place, in page order, among the frame's fields of its
+ * kind that number none (the second "Reference Name" box is the second reference's). A field's kind is the rules'
+ * category, else the one TailorIT's classification named for it. The rest are absent.
+ */
+function referencePlaces(fields: ReadonlyArray<{ spec: FieldSpec; classification: FieldClassification }>,
+  verdicts: ReadonlyMap<string, ClassifyVerdict> | undefined): Map<string, number> {
+  const seen = new Map<FieldCategory, number>();
+  const places = new Map<string, number>();
+  const ordered = [...fields].sort((a, b) => a.spec.domOrder - b.spec.domOrder);
+  for (const { spec, classification } of ordered) {
+    const verdict = classification.by === 'none' ? verdicts?.get(spec.key) : undefined;
+    const named = verdict?.category === undefined || verdict.category === null ? null
+      : mapServerCategory(verdict.category, spec.section);
+    const category = categoryOf(classification) ?? (named === 'needs-user' ? null : named);
+    if (category === null || !ONE_REFERENCE.has(category) || spec.section.block !== undefined
+      || referenceField(normalizeLabel(spec.label), spec.section.id)?.index != null) continue;
+    const place = seen.get(category) ?? 0;
+    places.set(spec.key, place);
+    seen.set(category, place + 1);
+  }
+  return places;
+}
+
 /** The category a classification gives, for the planner's look across the frame's fields. */
 function categoryOf(classification: FieldClassification): FieldCategory | null {
   return classification.by === 'rules' ? classification.rules.category ?? null : null;
@@ -998,8 +1032,9 @@ const READ_FIRST_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kind
  *  never the profile's own value. Any other verdict stands. */
 function withoutOwnDetail(spec: FieldSpec, judged: LlmClassification): LlmClassification {
   if (judged.kind !== 'category' || policyClassOf(judged.category) !== 'profile') return judged;
-  return namesAnotherPerson(spec) || conditionOf(spec.label) !== null ? { kind: 'none', reason: 'unknown-field' }
-    : judged;
+  // 2026-12-11: the person's own record about someone else (a supervisor, a reference) is what such a field asks.
+  const another = namesAnotherPerson(spec) && !ABOUT_OTHERS_CATEGORIES.has(judged.category);
+  return another || conditionOf(spec.label) !== null ? { kind: 'none', reason: 'unknown-field' } : judged;
 }
 // s2 core-gh end
 
@@ -1301,8 +1336,35 @@ interface LetterPlan {
   /** The frame is profile-only (its posting forbids AI, or it holds an "I did not use AI" attestation). */
   aiOff: boolean;
   canWrite: boolean;
+  /** 2026-12-11 (the owner): the person's cover-letter setting is "Only when the application requires it"
+   *  (PlanInput.lettersOnlyWhenRequired): a field the form leaves optional takes no letter (optionalLetter). */
+  onlyWhenRequired: boolean;
   /** `text`: a ready letter's words are what it waits for (v3 Phase 3b). */
   wait(key: FieldKey, text?: boolean): void;
+}
+
+/**
+ * 2026-12-11 (the owner: "If Coverletter settings is just Only when the application requires it and coverletter on
+ * application is optional, should not make the coverletter and don't have to upload it"): under that setting
+ * (LetterPlan.onlyWhenRequired), a cover-letter upload or text box the form leaves optional takes no letter. None is
+ * waited for, asked, written or put in for it, not even one the run already holds for a field that requires one, so
+ * TailorIT's AI writes none for it and a dry run promises none: it is left empty, skipped as cover-letter-optional,
+ * which the person's counts leave out (shared/report.ts unfilledByRun). The field's own refusal stands (a trap, a field
+ * hidden from people, a label aimed at AI tools: planField's row, left out as before), and one that already holds a
+ * file or text keeps it (prefill-kept), as any cover-letter field does. Null: the field is planned as before (the
+ * setting is "Always", or the form requires the letter). Edit with AI, the person's own click, is planned before this
+ * (planOne's rewrite), and so still rewrites the box.
+ */
+function optionalLetter(spec: FieldSpec, field: ResolvedField, ctx: FieldPlanContext, how: LetterPlan):
+  FieldPlan | null {
+  if (!how.onlyWhenRequired || spec.required) return null;
+  const { category, confidence } = field.resolution;
+  const standing = planField(spec, field, ctx);
+  if (!checkHoneypot(spec).ok || standing.row.status === 'blocked') return { row: standing.row };
+  const holds = spec.current.kind === 'files' ? spec.current.count > 0
+    : spec.current.kind === 'text' && spec.current.text.trim() !== '';
+  if (holds) return { row: rowWithout(spec, category, 'flagged', 'prefill-kept', confidence) };
+  return { row: rowWithout(spec, category, 'skipped', 'cover-letter-optional', 0) };
 }
 
 /**
@@ -1318,6 +1380,9 @@ interface LetterPlan {
  * fill would have TailorIT's AI write one, is that promise (cover-letter-would-write, as the would-be write's row).
  */
 function planCoverLetter(spec: FieldSpec, field: ResolvedField, ctx: FieldPlanContext, how: LetterPlan): FieldPlan {
+  // 2026-12-11 (the owner): an optional one under "Only when the application requires it" takes no letter.
+  const optional = optionalLetter(spec, field, ctx, how);
+  if (optional !== null) return optional;
   const { resolution } = field;
   const { category } = resolution;
   const standing = planField(spec, field, ctx);
@@ -1370,6 +1435,9 @@ function planCoverLetter(spec: FieldSpec, field: ResolvedField, ctx: FieldPlanCo
  * letter is the would-be write's row.
  */
 function planCoverLetterText(spec: FieldSpec, field: ResolvedField, ctx: FieldPlanContext, how: LetterPlan): FieldPlan {
+  // 2026-12-11 (the owner): an optional one under "Only when the application requires it" takes no letter.
+  const optional = optionalLetter(spec, field, ctx, how);
+  if (optional !== null) return optional;
   const { resolution } = field;
   const { category } = resolution;
   const { letter } = how;
@@ -1468,7 +1536,22 @@ export function planFrame(asked: PlanInput): PlanOutput {
   const currentBoxSections = new Set(classified
     .filter((field) => categoryOf(field.classification) === 'experience.current')
     .map((field) => sectionKey(field.spec.section)));
-  const chosen = classified.filter((field) => wanted === null || wanted.has(field.spec.key));
+  // 2026-12-11 (the owner's "basic information"): each reference field that names no reference's number, by its
+  // place among the frame's fields of its kind (referencePlaces).
+  const referenceAt = referencePlaces(classified, input.ai?.classifications);
+  // 2026-12-11 (the owner: "if send the request at a once, maybe able to say `If so, describe it`"): the question a
+  // planned follow-up follows (conditional.ts), planned with it for its answer only: a poll plans the keys whose answers
+  // came in, the question above among them or not. Its own write, row and asks are no part of this plan's output.
+  const aboveOnly = new Set<string>();
+  if (wanted !== null) {
+    for (const field of classified) {
+      if (!wanted.has(field.spec.key) || conditionOf(field.spec.label) === null) continue;
+      const above = antecedentOf(field.spec, input.specs);
+      if (above !== null && !wanted.has(above.key)) aboveOnly.add(above.key);
+    }
+  }
+  const chosen = classified.filter((field) => wanted === null || wanted.has(field.spec.key)
+    || aboveOnly.has(field.spec.key));
   const specs = chosen.map((field) => field.spec);
   // 2026-12-10 (audit, R4-01): a posted pay with no period (TailorIT's lookup may hand one) in the one its size
   // gives, as TailorIT reads it (pay.ts postedPeriodOf), for its basis, its range and the pay context alike.
@@ -1501,6 +1584,7 @@ export function planFrame(asked: PlanInput): PlanOutput {
     ...(input.submittedAnswers !== undefined && input.submittedAnswers.length > 0
       ? { submitted: input.submittedAnswers } : {}),
     ...(repeatables.length > 0 ? { blockEntries } : {}),
+    ...(referenceAt.has(spec.key) ? { referenceAt: referenceAt.get(spec.key)! } : {}),
     ...(currentBoxSections.has(sectionKey(spec.section)) ? { currentBox: true } : {}),
     ...(postingCountry !== undefined ? { postingCountry } : {}),
     ...(posting.company !== undefined && posting.company.trim() !== '' ? { postingCompany: posting.company } : {}),
@@ -1526,13 +1610,21 @@ export function planFrame(asked: PlanInput): PlanOutput {
     // first; the run's answer, once it has one, decides it.
     if (classification.by !== 'none' || first.resolution.classifiedBy !== 'none' || !input.settings.llm.classify
       || !writable(spec) || !classifiable(spec)) return first;
-    if (screenForClassify(spec, input.vocab) !== null) {
+    // 2026-12-11 (`normalize`): a field the screen keeps from the LLM only for its self-identification topic goes to
+    // TailorIT's classification alone (never asked with an answer), and takes only a closed category it names there
+    // (classify.ts NORMALIZED_CLOSED_CATEGORIES: the person's own answer fills it); any other verdict screens it, as
+    // before.
+    const screened = screenForClassify(spec, input.vocab) !== null;
+    const normalizable = screened && screenForClassify(spec, input.vocab, true) === null;
+    if (screened && !normalizable) {
       decided[at] = { by: 'llm', llm: SCREENED };
       return resolveWith(spec, decided[at]!);
     }
     const verdict = input.ai?.classifications.get(spec.key);
     if (verdict !== undefined) {
-      decided[at] = { by: 'llm', llm: withoutOwnDetail(spec, judgeClassification(spec, verdict, input.vocab)) };
+      const judged = withoutOwnDetail(spec, judgeClassification(spec, verdict, input.vocab));
+      decided[at] = { by: 'llm', llm: screened && !(judged.kind === 'category'
+        && NORMALIZED_CLOSED_CATEGORIES.has(judged.category)) ? SCREENED : judged };
       return resolveWith(spec, decided[at]!);
     }
     // s2 core-gh (decision 14): a list not read yet is read first and classified once, with its options; classified
@@ -1543,8 +1635,9 @@ export function planFrame(asked: PlanInput): PlanOutput {
     }
     const item = classifyItemOf(spec);
     if (item !== null) {
-      // The P2 review (M1): one an answer task held back is classified first, as before one round.
-      if (oneRound && input.ai?.classifyFirst?.has(spec.key) !== true) unclassified.set(spec.key, item);
+      // The P2 review (M1): one an answer task held back is classified first, as before one round; and so is
+      // (2026-12-11) a self-identification question, which no answer task ever takes.
+      if (oneRound && !normalizable && input.ai?.classifyFirst?.has(spec.key) !== true) unclassified.set(spec.key, item);
       else classify.push(item);
     }
     return first;
@@ -1585,6 +1678,8 @@ export function planFrame(asked: PlanInput): PlanOutput {
   const letterKeys: FieldKey[] = [];
   let letterText = false;
   const letterAi = !aiOff && wantedLlm.drafts;
+  // 2026-12-11 (the owner): under "Only when the application requires it", an optional cover-letter field takes none.
+  const lettersOnlyWhenRequired = input.lettersOnlyWhenRequired === true;
   // What this plan writes so far, in DOM order: a follow-up reads the answer above it from here, else from the page
   // (conditional.ts).
   const writing = new Map<FieldKey, WriteValue>();
@@ -1691,13 +1786,24 @@ export function planFrame(asked: PlanInput): PlanOutput {
     return pay ? payFallback(spec, at, standing, off) : off;
   };
   // ── end D1 ──
+  /** The keys this pass asks TailorIT's AI about (a tiebreak, a classification, a draft or an answer), so far in DOM
+   *  order. */
+  const askingNow = new Set<string>();
+  /** 2026-12-11: the follow-ups asked with the answer above while that answer is asked too, each with the row it keeps
+   *  until that answer is in (conditional-question); and those whose own answer came first, still awaited. */
+  const heldFollowUps = new Map<string, { spec: FieldSpec; row: FillResult }>();
+  const keptWaiting = new Set<string>();
   const planOne = (spec: FieldSpec, at: number) => {
     const field = resolved[at]!;
     const classification = decided[at]!;
     const canWrite = writable(spec);
+    // 2026-12-11: a follow-up is asked of TailorIT's AI under its own words and the question it follows
+    // (conditional.ts followUpLabel), so "If so, describe it" says what "it" is; its row keeps its own label.
+    const above = conditionOf(spec.label) === null ? null : antecedentOf(spec, input.specs);
+    const askSpec = above === null ? spec : { ...spec, label: followUpLabel(spec.label, above.label) };
     if (field.resolution.category === 'file.coverLetter' && spec.kind === 'file') {
       return { spec, ...planCoverLetter(spec, field, ctx, { letter: input.coverLetter, aiMay: letterAi, aiOff, canWrite,
-        wait: (key) => letterKeys.push(key) }) };
+        onlyWhenRequired: lettersOnlyWhenRequired, wait: (key) => letterKeys.push(key) }) };
     }
     // v3 Phase 3b: "Apply without resume": a resume upload is left for the person.
     if (input.withoutResume === true && field.resolution.category === 'file.resume' && spec.kind === 'file') {
@@ -1719,26 +1825,33 @@ export function planFrame(asked: PlanInput): PlanOutput {
     // v3 Phase 3b: a cover-letter text box takes the run's letter, typed in, rather than a draft of its own.
     if (field.resolution.category === 'freeText.coverLetter' && (spec.kind === 'textarea' || spec.kind === 'text')) {
       return { spec, ...planCoverLetterText(spec, field, ctx, { letter: input.coverLetter, aiMay: letterAi, aiOff,
-        canWrite, wait: (key, text) => {
+        canWrite, onlyWhenRequired: lettersOnlyWhenRequired, wait: (key, text) => {
           letterKeys.push(key);
           if (text === true) letterText = true;
         } }) };
     }
-    // A follow-up to the answer above ("If yes, …": conditional.ts) is never drafted or guessed while optional, nor while
-    // required until the answer above, as written, is the one it follows; the profile's own answer still stands.
+    // A follow-up to the answer above ("If yes, …": conditional.ts) is never drafted or guessed until the answer above,
+    // as written, is the one it follows; then it is any question, required or not (2026-12-11, the owner: "write all
+    // answer without human as possible"). Where TailorIT's AI is asked the answer above in this same pass, the
+    // follow-up is asked with it (the owner: "if send the request at a once, maybe able to say `If so, describe it`"),
+    // and its answer is written only once the answer above is the one it follows (heldFollowUps). The profile's own
+    // answer still stands.
     const condition = conditionOf(spec.label);
-    if (condition !== null && (!spec.required || !conditionHolds(condition, answerAbove(spec)))) {
+    const said = condition === null ? null : answerAbove(spec);
+    if (condition !== null && !conditionHolds(condition, said)) {
       const standing = planField(spec, field, ctx);
       if (standing.write !== undefined || standing.asked !== undefined || standing.row.status === 'blocked') {
         return { spec, ...standing };
       }
       // jr6 RULES (JV-6): the answer above is the opposite of what it follows, and the list offers one "Not
       // Applicable".
-      const notApplicable = conditionOpposed(condition, answerAbove(spec))
+      const notApplicable = conditionOpposed(condition, said)
         ? planNotApplicable(spec, field.resolution, classification, ctx) : null;
       if (notApplicable !== null) return { spec, ...notApplicable };
-      return { spec, ...standing, row: rowWithout(spec, field.resolution.category,
+      const waiting = { spec, ...standing, row: rowWithout(spec, field.resolution.category,
         spec.required ? 'flagged' : 'skipped', 'conditional-question', standing.row.confidence) };
+      if (condition.kind === 'unknown' || said !== null || above === null || !askingNow.has(above.key)) return waiting;
+      heldFollowUps.set(spec.key, waiting);
     }
     // s2 core-gh (decision 14): a lazy list nothing classified is read before it is classified.
     if (readFirst.has(spec.key)) {
@@ -1750,7 +1863,7 @@ export function planFrame(asked: PlanInput): PlanOutput {
         standing.row.confidence) };
     }
     const wouldDraft = drafting || (aiOff && wantedLlm.drafts && !input.dryRun);
-    const item = wouldDraft ? draftItemOf(spec, classification, field.resolution, canWrite, draftContext) : null;
+    const item = wouldDraft ? draftItemOf(askSpec, classification, field.resolution, canWrite, draftContext) : null;
     if (item !== null) {
       const standing = planField(spec, field, ctx);
       if (aiOff) return { spec, ...standing, row: offAi(standing.row) };
@@ -1766,7 +1879,8 @@ export function planFrame(asked: PlanInput): PlanOutput {
       const unknown = resolveWith(spec, unknownClass);
       const asIfUnknown = planField(spec, unknown, ctx);
       const once = asIfUnknown.write === undefined && asIfUnknown.asked === undefined
-        ? answerItemOf(spec, unknownClass, unknown.resolution, asIfUnknown.row, canWrite, draftContext, answerAll) : null;
+        ? answerItemOf(askSpec, unknownClass, unknown.resolution, asIfUnknown.row, canWrite, draftContext, answerAll)
+        : null;
       if (once !== null) {
         askedOnce.add(spec.key);
         answers.push({ ...once, classify: true, platform: spec.platform });
@@ -1785,11 +1899,11 @@ export function planFrame(asked: PlanInput): PlanOutput {
     if (!wouldAnswer || standing.write !== undefined || standing.asked !== undefined || classifying.has(spec.key)) {
       return { spec, ...(pay ? payFallback(spec, at, standing) : standing) };
     }
-    const question = answerItemOf(spec, classification, field.resolution, standing.row, canWrite, draftContext,
+    const question = answerItemOf(askSpec, classification, field.resolution, standing.row, canWrite, draftContext,
       answerAll);
     if (question === null) {
       // A lazy list it would answer: read first, asked at the next pass with its options (the Phase E review, M7).
-      if (!answerWaitsForOptions(spec, classification, field.resolution, standing.row, canWrite, draftContext,
+      if (!answerWaitsForOptions(askSpec, classification, field.resolution, standing.row, canWrite, draftContext,
         answerAll)) {
         return { spec, ...(pay ? payFallback(spec, at, standing) : standing) };
       }
@@ -1803,8 +1917,13 @@ export function planFrame(asked: PlanInput): PlanOutput {
     // the question to the AI under the scope it was asked in: never for a category the profile fills (its value, or
     // today's own ask where it holds none), nor in another scope (asked again, as before).
     const asked = verdict?.oneRound;
-    const usable = asked === undefined || (asked === question.scope
-      && !(classification.by === 'llm' && classification.llm.kind === 'category'));
+    // 2026-12-11 (`normalize`): a one-round "no answer" TailorIT gave by the question's category alone, without asking
+    // its AI (a category the profile answers: classify.ts settledByCategory), is no answer of the AI's: the question
+    // is asked again, without its category.
+    const byCategory = asked !== undefined && verdict?.kind === 'none' && verdict.why === 'llm-no-answer'
+      && settledByCategory(input.ai?.classifications.get(spec.key));
+    const usable = !byCategory && (asked === undefined || (asked === question.scope
+      && !(classification.by === 'llm' && classification.llm.kind === 'category')));
     if (verdict !== undefined && usable) {
       if (pay) return { spec, ...payAnswered(spec, at, standing, verdict, false) };
       return { spec, ...planAnswer(spec, field.resolution, standing.row, verdict, ctx) };
@@ -1814,9 +1933,23 @@ export function planFrame(asked: PlanInput): PlanOutput {
   };
   // Planned in DOM order, so a follow-up sees what this plan writes above it; kept in the specs' order.
   const planned: Array<ReturnType<typeof planOne>> = new Array(specs.length);
+  const asksNow = (key: string, one: ReturnType<typeof planOne>) => one.asked !== undefined || classifying.has(key)
+    || drafts.some((item) => item.key === key) || answers.some((item) => item.key === key);
+  /** Whether TailorIT's AI already gave a field its draft or answer (one it gave nothing for included). */
+  const answeredFirst = (key: string) => input.ai?.drafts?.has(key) === true || input.ai?.answers?.has(key) === true;
   for (const at of specs.map((_, index) => index).sort((a, b) => specs[a]!.domOrder - specs[b]!.domOrder)) {
-    const one = planOne(specs[at]!, at);
-    if (one.write !== undefined) writing.set(specs[at]!.key, one.write.value);
+    const spec = specs[at]!;
+    let one = planOne(spec, at);
+    // 2026-12-11: a follow-up asked with the answer above keeps its conditional row until that answer is in, asked or
+    // not; its own answer, in first, waits for that answer (keptWaiting), and is written only once the answer above is
+    // the one it follows.
+    const held = heldFollowUps.get(spec.key);
+    if (held !== undefined) {
+      if (!asksNow(spec.key, one) && answeredFirst(spec.key)) keptWaiting.add(spec.key);
+      one = held;
+    }
+    if (one.write !== undefined) writing.set(spec.key, one.write.value);
+    if (asksNow(spec.key, one)) askingNow.add(spec.key);
     planned[at] = one;
   }
   // jr6 RULES (U-09, ADP-17): an EEO decline box ticked only where the list beside it lacks a decline of its own.
@@ -1840,24 +1973,35 @@ export function planFrame(asked: PlanInput): PlanOutput {
   // v5 p2-stream (one round): a field nothing classified whose answer was not asked with it (a draft took it, or the
   // answer step would not ask it) is classified first, as before.
   for (const [key, item] of unclassified) if (!askedOnce.has(key)) classify.push(item);
-  const writes = planned.filter((field) => field.write !== undefined)
+  // 2026-12-11: what the question above planned only for its answer (aboveOnly) wrote, rowed or asked is no part of the
+  // output; it was planned, written and asked in its own plan.
+  const own = (key: string) => !aboveOnly.has(key);
+  if (aboveOnly.size > 0) {
+    for (const list of [classify, drafts, answers] as Array<Array<{ key: string }>>) {
+      for (let at = list.length - 1; at >= 0; at -= 1) if (!own(list[at]!.key)) list.splice(at, 1);
+    }
+    for (let at = letterKeys.length - 1; at >= 0; at -= 1) if (!own(letterKeys[at]!)) letterKeys.splice(at, 1);
+  }
+  const ownPlanned = planned.filter((field) => own(field.spec.key));
+  const writes = ownPlanned.filter((field) => field.write !== undefined)
     .sort((a, b) => a.spec.domOrder - b.spec.domOrder).map((field) => field.write!);
-  const tiebreaks = planned.flatMap((field) => field.asked === undefined ? [] : [field.asked]);
+  const tiebreaks = ownPlanned.flatMap((field) => field.asked === undefined ? [] : [field.asked]);
+  // A follow-up whose answer came before the answer above it is still awaited (keptWaiting).
   const asking = new Set<string>([...classify.map((item) => item.key), ...drafts.map((item) => item.key),
-    ...answers.map((item) => item.key), ...planned.filter((field) => field.asked !== undefined)
-      .map((field) => field.spec.key)]);
-  const awaiting = specs.filter((spec) => asking.has(spec.key)).map((spec) => spec.key);
-  const cacheCandidates = input.dryRun ? [] : planned.flatMap((field) => (field.write === undefined ? []
+    ...answers.map((item) => item.key), ...ownPlanned.filter((field) => field.asked !== undefined)
+      .map((field) => field.spec.key), ...keptWaiting]);
+  const awaiting = specs.filter((spec) => asking.has(spec.key) && own(spec.key)).map((spec) => spec.key);
+  const cacheCandidates = input.dryRun ? [] : ownPlanned.flatMap((field) => (field.write === undefined ? []
     : field.cache ?? []));
-  const savable = planned.filter((field) => savableField(field.spec, field.row, input.vocab))
+  const savable = ownPlanned.filter((field) => savableField(field.spec, field.row, input.vocab))
     .map((field) => field.spec.key);
   // Edit with AI: the planned text boxes the page may offer it on, none still asked about (its answer comes with the
   // poll that brings it); never in a dry run, a profile-only frame, or with AI-written answers off (MINOR 8).
   const aiEditable: FieldKey[] = input.dryRun || aiOff || !input.settings.llm.drafts ? []
-    : planned.flatMap((field, at) => (!asking.has(field.spec.key)
+    : planned.flatMap((field, at) => (own(field.spec.key) && !asking.has(field.spec.key)
     && aiEditableField(field.spec, decided[at]!, resolved[at]!.resolution, field.row,
       writable(field.spec), draftContext) ? [field.spec.key] : []));
-  return { writes: input.dryRun ? [] : writes, results: planned.map((field) => field.row), awaiting,
+  return { writes: input.dryRun ? [] : writes, results: ownPlanned.map((field) => field.row), awaiting,
     ...(savable.length > 0 ? { savable } : {}),
     ...(awaiting.length > 0 ? { ask: { tiebreaks, classify, ...(drafts.length > 0 ? { drafts } : {}),
       ...(answers.length > 0 ? { answers } : {}) } } : {}),

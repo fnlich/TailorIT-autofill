@@ -85,6 +85,62 @@ export const AutofillCertificationSchema = z.object({
 });
 export type AutofillCertification = z.infer<typeof AutofillCertificationSchema>;
 
+// 2026-12-11 (the owner: "You should build so that user can input all basic information data ... Reference, Company
+// website on every role, location, ...."): what a form asks beside the profile's own facts: each role's employer details
+// (its website and phone, the supervisor, whether it may be contacted, the reason for leaving), the person's references,
+// and how "Were you referred by an employee?" is answered. Each one optional in what is sent and with a default, as
+// snapshot round 2's are, so a page or a copy that does not know it still parses, and a save without it keeps the answer
+// already stored (repository.ts: a role's own by its id).
+
+/** A phone number as written ("+1 512 555 0100"), as the person's own is kept. */
+const PhoneTextSchema = z
+  .string()
+  .max(30, 'Use at most 30 characters')
+  .regex(/^[0-9+().\s-]*$/, 'Use digits, spaces and + ( ) - only');
+
+/** An email address, or '' when not known. */
+const EmailOrBlankSchema = z.union([
+  z.literal(''),
+  z.email('Enter a valid email address').max(254, 'Use at most 254 characters'),
+]);
+
+/** A role's supervisor ("Supervisor's Name", "Supervisor Phone"); '' for what is not known. */
+export const AutofillSupervisorSchema = z.object({
+  name: textOf(100),
+  title: textOf(100),
+  phone: PhoneTextSchema,
+  email: EmailOrBlankSchema,
+});
+export type AutofillSupervisor = z.infer<typeof AutofillSupervisorSchema>;
+
+/** A supervisor nobody named. */
+const noSupervisor = (): AutofillSupervisor => ({ name: '', title: '', phone: '', email: '' });
+
+/** A professional reference ("References: Please enter names and contact information"): who, how they know the person,
+ *  where they work and how to reach them. */
+export const AutofillReferenceSchema = z.object({
+  id: EntryIdSchema,
+  name: textOf(100).min(1, 'Required'),
+  /** "Former manager", "Colleague"; '' when not said. */
+  relationship: textOf(100),
+  /** Where the reference works; '' when not said. */
+  company: textOf(200),
+  /** The reference's job title; '' when not said. */
+  title: textOf(200),
+  phone: PhoneTextSchema,
+  email: EmailOrBlankSchema,
+  /** How many years they have known the person; null when not said. */
+  yearsKnown: z.number().int().min(0, 'Use 0 or more').max(80, 'Use at most 80').nullable(),
+});
+export type AutofillReference = z.infer<typeof AutofillReferenceSchema>;
+
+/** The most references a profile keeps. */
+export const AUTOFILL_REFERENCES_MAX = 10;
+
+/** How "Were you referred by an employee?" is answered: `no`, No on every form; `leave`, left for the person. */
+export const EMPLOYEE_REFERRAL_ANSWERS = ['no', 'leave'] as const;
+export type EmployeeReferralAnswer = (typeof EMPLOYEE_REFERRAL_ANSWERS)[number];
+
 /** Where a school or a job is; '' or null for what is not known. */
 export const AutofillPlaceSchema = z.object({
   city: textOf(100),
@@ -136,8 +192,28 @@ export const AutofillExperienceSchema = z.object({
   current: z.boolean(),
   /** Plain text, for forms that ask for a description per role. */
   description: textOf(4000),
+  /** 2026-12-11: the employer's website ("Company Website"); '' when not known. */
+  website: WebUrlSchema.default(''),
+  /** 2026-12-11: the employer's phone ("Company Phone Number"), as written; '' when not known. */
+  phone: PhoneTextSchema.default(''),
+  /** 2026-12-11: the person's supervisor in this role. */
+  supervisor: AutofillSupervisorSchema.default(noSupervisor),
+  /** 2026-12-11: "May we contact this employer?"; null when not said. */
+  mayContact: z.boolean().nullable().default(null),
+  /** 2026-12-11: "Reason for Leaving"; '' when not said. */
+  reasonForLeaving: textOf(300).default(''),
 });
 export type AutofillExperience = z.infer<typeof AutofillExperienceSchema>;
+
+/** 2026-12-11: a role's employer details. */
+export type AutofillEmployerDetails = Pick<AutofillExperience, 'website' | 'phone' | 'supervisor' | 'mayContact' |
+  'reasonForLeaving'>;
+
+/** 2026-12-11: a role's employer details when nothing is known of them, as the schema's defaults give them (a role read
+ *  off a resume, which names none). */
+export function blankEmployerDetails(): AutofillEmployerDetails {
+  return { website: '', phone: '', supervisor: noSupervisor(), mayContact: null, reasonForLeaving: '' };
+}
 
 export const AutofillProfileSchema = z.object({
   name: z.object({
@@ -205,9 +281,17 @@ export const AutofillProfileSchema = z.object({
     referralSourceCategory: z.enum(REFERRAL_CATEGORIES).nullable().default(null),
     /** Snapshot round 2: the places the person would relocate to or work hybrid from ("Boulder, CO"), at most ten. */
     relocationPlaces: z.array(textOf(100).min(1, 'Required')).max(10).default([]),
+    /**
+     * 2026-12-11 (the owner: "Are you referred by employee -> Auto-No/leave for you"): how "Were you referred by an
+     * employee?" is answered: `no`, No; `leave`, left for the person; null, as before by the usual referral source (No
+     * when it is a job board, a site or the like; left when it could name someone at the company).
+     */
+    referredByEmployee: z.enum(EMPLOYEE_REFERRAL_ANSWERS).nullable().default(null),
   }),
   /** Snapshot round 2: the person's certifications, at most twenty. */
   certifications: z.array(AutofillCertificationSchema).max(20).default([]),
+  /** 2026-12-11: the person's professional references, in the order they would give them; at most ten. */
+  references: z.array(AutofillReferenceSchema).max(AUTOFILL_REFERENCES_MAX).default([]),
   /**
    * The resume to attach unless the application tracked for the job names its own; null = TailorIT's best match for
    * each job. The extension attaches the lookup's suggestedResume.
@@ -429,12 +513,21 @@ function checkEntries(list: 'education' | 'experience', entries: readonly DatedE
   });
 }
 
-/** First and last name required; an end never before its start (unless current); a GPA within its scale; unique ids. */
+/** First and last name required; an end never before its start (unless current); a GPA within its scale; unique ids
+ *  (2026-12-11: a reference's too). */
 function checkProfile(profile: AutofillProfile, ctx: z.RefinementCtx): void {
   if (!profile.name.first.trim()) ctx.addIssue({ code: 'custom', path: ['name', 'first'], message: 'Required' });
   if (!profile.name.last.trim()) ctx.addIssue({ code: 'custom', path: ['name', 'last'], message: 'Required' });
   checkEntries('education', profile.education, ctx);
   checkEntries('experience', profile.experience, ctx);
+  // 2026-12-11: each reference its own id too.
+  const referenceIds = new Set<string>();
+  profile.references.forEach((reference, index) => {
+    if (referenceIds.has(reference.id)) {
+      ctx.addIssue({ code: 'custom', path: ['references', index, 'id'], message: 'Each entry needs its own id' });
+    }
+    referenceIds.add(reference.id);
+  });
   profile.education.forEach((entry, index) => {
     if (entry.gpa && entry.gpa.value > entry.gpa.scale) {
       ctx.addIssue({
@@ -612,8 +705,10 @@ export const EMPTY_AUTOFILL_PROFILE: AutofillProfile = {
     referralSource: '',
     referralSourceCategory: null,
     relocationPlaces: [],
+    referredByEmployee: null,
   },
   certifications: [],
+  references: [],
   documents: { resumeId: null, resumeTemplateId: null, coverLetterTemplateId: null, coverLetters: 'required' },
   anythingElse: '',
 };

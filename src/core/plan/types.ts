@@ -103,6 +103,15 @@ export interface PlanInput {
   /** v3 Phase 3b: the person chose "Apply without resume" for the tab: a resume upload is left for them
    *  (resume-not-attached, skipped; needing them only where the form requires one). */
   withoutResume?: boolean;
+  /**
+   * 2026-12-11 (the owner: "If Coverletter settings is just Only when the application requires it and coverletter on
+   * application is optional, should not make the coverletter and don't have to upload it"): the person's cover-letter
+   * setting in TailorIT (the profile's documents.coverLetters) is "Only when the application requires it": a
+   * cover-letter upload or text box the form leaves optional takes no letter (frame.ts optionalLetter: none waited for,
+   * asked, written or attached; the field left empty, cover-letter-optional). Absent: every cover-letter field takes
+   * the run's letter, as under "Always".
+   */
+  lettersOnlyWhenRequired?: boolean;
 }
 
 /** Why a cover-letter upload has no letter (Phase G), as its row says: TailorIT could not write one, or the person's own

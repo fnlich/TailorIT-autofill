@@ -1325,7 +1325,8 @@ const EEO_IDS: Readonly<Record<EeoQuestion, readonly string[]>> = {
   gender: GENDERS,
   race: [...RACES, 'two-or-more-races', 'hispanic-latino'],
   hispanicLatino: ['yes', 'no'],
-  veteran: ['protected-veteran', 'not-protected-veteran', 'veteran', 'not-veteran'],
+  // 2026-12-11 (the owner's Workday report): a veteran who is not a protected one, where a list offers that answer.
+  veteran: ['protected-veteran', 'not-protected-veteran', 'veteran-not-protected', 'veteran', 'not-veteran'],
   disability: ['yes', 'no'],
   sexualOrientation: [],
   transgender: [],

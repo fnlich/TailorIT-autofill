@@ -8,7 +8,7 @@ import { CUSTOM_ERROR_CODES } from "../utils/http-status";
 import { BaseFiller } from "./base-filler";
 import { formatAnswer } from "./workable/answer";
 import { isWorkableMonthInput, isWorkableYearOnlyValue, isWorkableCurrentDateValue } from "./workable/date";
-import { fillReactInputField, fillWorkableCheckboxField, fillWorkablePhoneCountryCode, fillCustomSelectField, fillDateInDetailsSection, blurPage, preFillForm, preclickAddButtons, isWorkableAgreementCheckbox, addEducation, saveEducation, addExperience, saveExperience, getWorkableResumeUploadState, uploadResume, submitObserver } from "./workable/operations";
+import { fillReactInputField, fillWorkableCheckboxField, fillWorkablePhoneCountryCode, fillCustomSelectField, fillDateInDetailsSection, blurPage, preFillForm, preclickAddButtons, isWorkableAgreementCheckbox, addEducation, saveEducation, closeUnusedEducationEditor, addExperience, saveExperience, closeUnusedExperienceEditor, getWorkableResumeUploadState, uploadResume, submitObserver } from "./workable/operations";
 import { resolveWorkablePhoneCountryCode, WORKABLE_PHONE_COUNTRY_CODE_LABEL } from "./workable/phone-country-code";
 import { getWorkableCoverLetterStatus, getSubmitButtonText, getRules, getEduRules, getLatestSavedEducationFocusRule, getExpRules, getLatestSavedExperienceFocusRule, getWorkableSubmitButtonSelector, getFormSnapshot } from "./workable/rules";
 import { FIELD_TYPE } from "../constants/core-enums";
@@ -54,6 +54,19 @@ function createTrackedSectionOperationConfig(operationConfig, sectionRules) {
     hasFailed: () => hasFailure,
     hasIncomplete: () => hasIncompleteValue
   };
+}
+/**
+ * 2026-12-11 (the owner's Workable report: Submit answered "You have unsaved changes. Please save them, in order to
+ * proceed."): closes the editor this fill opened for a section the answers hold no entry for (`close`, the section's
+ * `closeUnused...Editor`), never after Stop (`withSkip` checks first, and a Stop's CancelledError ends the fill as
+ * before); a Skip meanwhile is nothing to skip.
+ */
+async function closeUnusedEditor(close) {
+  try {
+    await withSkip(() => close());
+  } catch (error) {
+    if (!(error instanceof SkippedError)) throw error;
+  }
 }
 function sortCurrentWorkCheckboxFirst(rules) {
   return rules.map(rule => "children" in rule ? {
@@ -180,6 +193,7 @@ export class Workable extends BaseFiller {
     const employmentReporter = createSequentialSectionResultReporter("employment", this.progressTracker, "Employment");
     let isEducationSkipped = false;
     let hasEducationMissed = false;
+    if (this.answer.education.length === 0) await closeUnusedEditor(closeUnusedEducationEditor);
     try {
       for (let educationIndex = 0; educationIndex < this.answer.education.length; educationIndex++) {
         const educationRecord = this.answer.education[educationIndex];
@@ -218,11 +232,10 @@ export class Workable extends BaseFiller {
         if (isEducationSkipped) break;
         if (hasUnfilledEducationField) hasEducationMissed = true;
         if (educationTracker.hasIncomplete()) hasEducationMissed = true;
-        if (educationTracker.hasFailed()) {
-          hasEducationMissed = true;
-          educationReporter.markRecordMissed(educationIndex);
-          break;
-        }
+        // 2026-12-11 (the owner's Workable report, closeUnusedEditor): an entry with a field the fill could not write
+        // is still saved where Workable takes it (that field's row reads missed), and the next entries are added; the
+        // reference left its editor open, and Submit refused. One Workable refuses stays open, for the person.
+        if (educationTracker.hasFailed()) hasEducationMissed = true;
         let isEducationFocusSet = false;
         try {
           try {
@@ -255,6 +268,7 @@ export class Workable extends BaseFiller {
     if (isEducationSkipped || hasEducationMissed) this.progressTracker.updateMissedProgress("Education");else if (this.answer.education.length > 0) this.progressTracker.updateFilledProgress("Education");
     let isEmploymentSkipped = false;
     let hasEmploymentMissed = false;
+    if (this.answer.workExperience.length === 0) await closeUnusedEditor(closeUnusedExperienceEditor);
     try {
       for (let experienceIndex = 0; experienceIndex < this.answer.workExperience.length; experienceIndex++) {
         const experienceRecord = this.answer.workExperience[experienceIndex];
@@ -293,11 +307,8 @@ export class Workable extends BaseFiller {
         if (isEmploymentSkipped) break;
         if (hasUnfilledExperienceField) hasEmploymentMissed = true;
         if (experienceTracker.hasIncomplete()) hasEmploymentMissed = true;
-        if (experienceTracker.hasFailed()) {
-          hasEmploymentMissed = true;
-          employmentReporter.markRecordMissed(experienceIndex);
-          break;
-        }
+        // 2026-12-11: as for an education entry, saved where Workable takes it, and the next entries added.
+        if (experienceTracker.hasFailed()) hasEmploymentMissed = true;
         let isExperienceFocusSet = false;
         try {
           try {

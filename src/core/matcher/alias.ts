@@ -149,12 +149,22 @@ function asksProtectedStatus(scope: Scope, options: PreparedOptions): boolean {
  * answers no service question.
  */
 function veteranPolarity(answer: string, protectedQuestion: boolean): boolean | null {
+  // 2026-12-11: a veteran who is not a protected one (veteran-not-protected) served, and is not protected.
   if (protectedQuestion) {
     if (answer === 'protected-veteran') return true;
-    return answer === 'not-protected-veteran' || answer === 'not-veteran' ? false : null;
+    return answer === 'not-protected-veteran' || answer === 'not-veteran' || answer === 'veteran-not-protected'
+      ? false : null;
   }
-  if (answer === 'veteran' || answer === 'protected-veteran') return true;
+  if (answer === 'veteran' || answer === 'protected-veteran' || answer === 'veteran-not-protected') return true;
   return answer === 'not-veteran' ? false : null;
+}
+
+/** 2026-12-11: an option that says the person never served ("I am not a Veteran"), which is never a veteran's "no" to
+ *  a question about protected status (policy.ts veteranAnswerId). */
+function deniesService(scope: Scope, option: PreparedOption): boolean {
+  const id = scope.entityId;
+  return scope.domain === 'eeo.veteran' && id !== null && id.slice(id.indexOf(':') + 1) === 'veteran-not-protected'
+    && option.entityIds.includes('eeo.veteran:not-veteran');
 }
 
 /** The yes/no value an EEO answer stands for ("Yes" on a Hispanic or Latino question), when it is one. */
@@ -201,7 +211,8 @@ function domainAliasHits(scope: Scope, options: PreparedOptions): StageHit[] {
   if (rules.includes('polarity')) {
     const value = intended.kind === 'boolean' ? intended.value : eeoPolarity(scope, options);
     if (value !== null) {
-      hits.push(...polarityHits(value, options, scope.vocab, scope.input.labelKey).filter(bracketsRead));
+      hits.push(...polarityHits(value, options, scope.vocab, scope.input.labelKey).filter(bracketsRead)
+        .filter((hit) => !deniesService(scope, hit.option)));
     }
   }
   if (rules.includes('range') && intended.kind === 'number') hits.push(...rangeHits(intended, options));

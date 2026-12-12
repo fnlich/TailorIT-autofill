@@ -368,7 +368,8 @@ const PHONE_WITH_CODE = /\b(?:phone|mobile|telephone)\s+(?:number\s+)?(?:with|in
 /** Address line 2's own label ("Apt / Suite", "Unit"); not "business unit", not "Office Suite". */
 // jr7 RULES-7 R3 (DFPC-7 P2, Paycom's "Apt / Suite / Other", snapshot7 paycomonline1): "other" after the line's own
 // nouns too, never alone.
-const ADDRESS2_NOUN = /address\s+line\s*2|^address\s+2$|^(?:apt|apartment|suite|ste|unit|floor|fl|building|bldg|room)(?:\s+(?:apt|apartment|suite|ste|unit|floor|fl|building|bldg|room|number|no|or|and|etc|other))*$/;
+// 2026-12-11: its number alone too ("Address2", "Street Address 2").
+const ADDRESS2_NOUN = /address\s+line\s*2|^(?:street\s+)?address\s*2\b|^(?:apt|apartment|suite|ste|unit|floor|fl|building|bldg|room)(?:\s+(?:apt|apartment|suite|ste|unit|floor|fl|building|bldg|room|number|no|or|and|etc|other))*$/;
 /** A portfolio link's own label; not "What size portfolio have you managed?" */
 const PORTFOLIO_NOUN = /^(?:(?:online|personal|design|work|professional|your)\s+)*portfolio(?:\s+(?:url|link|website|site|web\s+site|address|or\s+website))*$|\b(?:link|url)\s+to\s+(?:your\s+|a\s+|an\s+)?(?:online\s+)?portfolio\b|\bportfolio\s+(?:url|link|website|site)\b/;
 /** A field of study: the design's longer wordings anywhere, but "major" and "discipline" only as the label's own noun
@@ -490,7 +491,9 @@ const HISPANIC_SELF = new RegExp(String.raw`^(?:(?:are|r)\s+you\s+|ethnicity\s+|
 // jr6 RULES (WD-08, Workday's Voluntary Disclosures: fixtures jr6-gnw-, jr6-resolvetech-, jr6-travelers-,
 // jr6-cisive- and jr6-verawholehealth-voluntary-disclosures, danafarber-voluntary-disclosures): "If you identify with
 // one or more ethnic groups please choose from the list below" names ethnic groups, not "ethnicity".
-const RACE_WIDE = /\b(?:your|my)\s+(?:race|races|racial|ethnicity|ethnicities|ethnic)\b|\b(?:race|races|ethnicity|ethnicities)\s+(?:do\s+you|you)\s+(?:most\s+)?identify\b|\b(?:which|what)\s+(?:race|races)\b|\bethnic\s+groups?\b/;
+// 2026-12-11 (the owner: Workday's \"Please select the race which most accurately describes how you identify yourself.\"
+// went unread): a race within eight words of identify, or of describes you, as RACE_SELF reads it.
+const RACE_WIDE = /\b(?:your|my)\s+(?:race|races|racial|ethnicity|ethnicities|ethnic)\b|\b(?:race|races|ethnicity|ethnicities)\s+(?:do\s+you|you)\s+(?:most\s+)?identify\b|\b(?:which|what)\s+(?:race|races)\b|\bethnic\s+groups?\b|\bidentify\b(?:\s+\w+){0,8}?\s+(?:race|races|racial)\b|\b(?:race|races|racial)\b(?:\s+\w+){0,8}?\s+(?:identify|identification|describes?\s+(?:you|yourself)|applies\s+to\s+you)\b/;
 // jr6 RULES (WD-08): a race or an ethnicity within eight words of identify or identification ("Please select the
 // ethnicity which most accurately describes how you identify yourself."), of "describe(s) you/yourself" or "applies to
 // you" ("Please select the race/ethnicity that best applies to you:"), and "race/ethnicity" itself (normalized "race
@@ -503,8 +506,10 @@ const RACE_SELF = /^(?:race|races|ethnicity|ethnicities|racial|ethnic)\b|\b(?:yo
 // danafarber-voluntary-disclosures, jr6-web-voluntary-disclosures): a gender asked to be selected, chosen, indicated or
 // provided (never "gender neutral"); veterans in the plural, and the categories of protected veterans one belongs to.
 // jr7 RULES-7 (EFA-10, Eightfold's twilio "Voluntary Self-Identification of Gender", snapshot7 twillio): the
-// self-identification of a gender or a sex, its noun after.
-const GENDER_WIDE = /^(?!.*\b(?:transgender|cisgender|assigned\s+at\s+birth|sexual\s+orientation)\b)(?:.*\b(?:your|my)\s+(?:gender|sex)\b|.*\b(?:which|what)\s+gender\b|.*\bgender\s+(?:do\s+you|you)\s+(?:\w+\s+)?identify\b|^(?:gender|sex)\s+(?:identity|identification|self\s+identification)$|.*\b(?:select|choose|indicate|provide|specify)\s+(?:a|your)\s+gender\b(?!\s+neutral)|^(?:voluntary\s+)?self\s+identification\s+(?:of\s+)?(?:gender|sex)(?:\s+identity)?$)/;
+// self-identification of a gender or a sex, its noun after. 2026-12-11 (the owner: Workday's "Please select the gender
+// which most accurately describes how you identify yourself." went unread): a gender or a sex within eight words of
+// identify, or of describes you.
+const GENDER_WIDE = /^(?!.*\b(?:transgender|cisgender|assigned\s+at\s+birth|sexual\s+orientation)\b)(?:.*\b(?:your|my)\s+(?:gender|sex)\b|.*\b(?:which|what)\s+gender\b|.*\bgender\s+(?:do\s+you|you)\s+(?:\w+\s+)?identify\b|^(?:gender|sex)\s+(?:identity|identification|self\s+identification)$|.*\b(?:select|choose|indicate|provide|specify)\s+(?:a|your)\s+gender\b(?!\s+neutral)|^(?:voluntary\s+)?self\s+identification\s+(?:of\s+)?(?:gender|sex)(?:\s+identity)?$|.*\b(?:gender|sex)\b(?:\s+\w+){0,8}?\s+(?:identify|describes?\s+(?:you|yourself)|applies\s+to\s+you)\b)/;
 const VETERAN_WIDE = /\b(?:have|did)\s+you\s+(?:ever\s+)?serve[d]?\s+in\s+the\s+(?:us\s+|u\s+s\s+|united\s+states\s+)?(?:military|armed\s+forces|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|national\s+guard|reserves?|space\s+force)\b|\bmilitary\s+status\b|\bveterans\b/;
 const VETERAN_SELF = /^(?:(?:protected|military|us|u\s+s|armed\s+forces)\s+(?:and\s+|or\s+)?)*(?:veterans?|military)(?:\s+(?:and\s+|or\s+)?(?:veterans?|military|protected))*(?:\s+(?:status|self\s+identification|classification|information|service))*$|\b(?:are\s+you|i\s+am|you\s+are)\s+(?:not\s+)?(?:a\s+|an\s+)?(?:(?:protected|military|us|u\s+s|armed\s+forces|disabled|recently\s+separated)\s+)*veteran\b|\bidentify\s+as\s+(?:a\s+|one\s+or\s+more\s+of\s+the\s+classifications\s+of\s+)?(?:protected\s+)?veteran\b|\b(?:veterans?|military)\s+status\b|\bprotected\s+veterans?\b|\b(?:have|did)\s+you\s+(?:ever\s+)?serve[d]?\s+in\s+the\b|\b(?:your|my)\s+(?:veteran|military)\s+(?:status|service)\b|\bbelongs?\s+to\s+(?:any\s+of\s+|one\s+or\s+more\s+of\s+)?the\s+(?:categories|classifications)\s+of\s+protected\s+veterans\b/;
 const DISABILITY_SELF = /^(?:voluntary\s+)?(?:self\s+identification\s+(?:of\s+)?)?disabilit(?:y|ies)(?:\s+(?:status|self\s+identification|disclosure|information|inclusion))*$|\bdisability\s+status\b|\b(?:do|did)\s+you\s+(?:currently\s+)?(?:identify|consider\s+yourself)\s+(?:as\s+|to\s+be\s+)?(?:a\s+)?disabled\b|\b(?:do|did)\s+you\s+(?:currently\s+)?(?:have|consider\s+yourself\s+to\s+have|identify\s+as\s+(?:having|a\s+person\s+with|an?\s+individual\s+with))\s+(?:a\s+|any\s+)?disabilit|\b(?:are\s+you|i\s+am)\s+(?:a\s+|an\s+)?(?:person|individual)\s+with\s+(?:a\s+)?disabilit|\bi\s+(?:have|do\s+not\s+have|dont\s+have)\s+(?:a\s+)?disabilit|\b(?:have\s+you\s+ever\s+had|history\s+of)\s+(?:a\s+)?disabilit|\bself\s+identif\w*(?:\s+\w+){0,4}\s+disabilit|\bdisabilit\w*(?:\s+\w+){0,4}\s+self\s+identif/;
@@ -969,6 +974,24 @@ const NO_MIDDLE_NAME_RULE = { id: 'label.no-middle-name', strength: 'strong' } a
 /** jr7-O4 (Oracle's tile editor "Employer City", "Employer Country", snapshot7 oraclecloud1): the employer's place, the
  *  entry's, never the home address. */
 const EMPLOYER_PLACE = /^(?:employer|company|job|work)\s+(city|state|region|province|country)$/;
+/** 2026-12-11 (the owner: "Company website on every role, location"): the employer's location ("Employer Location") is
+ *  the job entry's place; its address, street address, address line, zip or postal code ("Company Address", "Company
+ *  Zip") an entry detail the profile does not hold, left empty, never the place nor the person's own (the owner: "if
+ *  address 2 or other profile details is not mentioned in the profile, you don't need to write this"; an employment
+ *  row reads it so too, shared/engine-rows.ts EXPERIENCE_CATEGORIES). Captured: location. */
+const EMPLOYER_ADDRESS = /^(?:employer|company|job|work)(?:\s?s)?\s+(?:(location)|address|street\s+address|address\s+line(?:\s+\d)?|zip(?:\s+code)?|postal\s+code|post\s?code)$/;
+/** 2026-12-11: in a job's entry, the job's pay ("Starting Salary", "Ending Salary", "Hourly Rate", "Pay Rate"): an
+ *  entry detail the profile does not hold, never the pay the person expects (`salary.expected`) nor an AI's figure. */
+const ENTRY_PAY = /\b(?:salary|salaries|wages?|pay|pay\s+rate|hourly\s+rate|rate\s+of\s+pay|compensation|earnings)\b/;
+const PAY_WANTED = /\b(?:desired|expected|expectations?|requirements?|requested|target|wish|want)\b/;
+/** 2026-12-11 (the owner's Paylocity report: its work history's "Company Website" was written with the company's
+ *  name): the employer's own website, address on the web, email, phone or fax ("Company Website", "Employer Phone
+ *  Number", "Previous employer's email"), never the person's (their website, phone or email): its website and phone
+ *  the job entry's (employerContactCategory), its email or fax an entry detail. Not "Business Phone" or "Work Email",
+ *  the person's own. */
+const EMPLOYER_CONTACT = new RegExp(String.raw`^(?:${WHEN}\s+)?(?:company|employer|organi[sz]ation|firm|agency)(?:\s?s)?\s+(web\s?site|web\s+address|url|home\s?page|e\s?mail(?:\s+address)?|(?:tele)?phone(?:\s+(?:number|no|num))?|fax(?:\s+(?:number|no|num))?)\b`);
+/** The same employer's website named after the word for it ("Website of your current employer"): never the person's. */
+const EMPLOYER_SITE_AFTER = /\b(?:web\s?site|url|home\s?page)\s+(?:of|for)\s+(?:the\s+|your\s+|this\s+)?(?:(?:current|previous|prior|past|last|former|most\s+recent)\s+)?(?:company|employer|organi[sz]ation|firm|agency)\b/;
 /** UKGR-15 (UKG Ready's work editor "Job title #1", snapshot7 secure7.saashr): a job title numbered by its entry. */
 const NUMBERED_TITLE = /^(?:job\s+|position\s+)?title\s+\d{1,2}$/;
 /** UKGR-15 (UKG Ready's work editor "Present"): the entry is the current job. */
@@ -976,18 +999,64 @@ const PRESENT_JOB = /^(?:present|current|to\s+present|until\s+present|still\s+(?
 /** DF7-11 (Dayforce's education record "Not Completed", snapshot7 dayforce1; Jobright reads `input[id*="notCompleted"]`
  *  as the education's isCurrent: cited): the school entry is not finished yet. */
 export const NOT_COMPLETED = /^(?:not\s+(?:yet\s+)?(?:completed|complete|finished)|incomplete|in\s+progress|still\s+in\s+progress)$/;
-/** DF7-11 (Dayforce's employment record "Division / Dept.", "Reason For Leaving?"): an entry's department and, when
- *  optional, why the person left: no profile answer, and no AI's to invent. */
+/** DF7-11 (Dayforce's employment record "Division / Dept."): an entry's department: no profile answer, and no AI's to
+ *  invent. */
 const ENTRY_DEPARTMENT = /^(?:division|department|dept|business\s+unit)(?:\s+(?:or\s+|and\s+)?(?:division|department|dept))*(?:\s+name)?$/;
-const REASON_FOR_LEAVING = /^(?:reasons?\s+for\s+leaving|why\s+did\s+you\s+leave)$/;
+/** DF7-11 (Dayforce's "Reason For Leaving?"); 2026-12-11 (the owner's "basic information"): why the person left a job
+ *  ("Reason for Leaving", "Reason for leaving this position", "Why did you leave?", "Leaving reason"), in any section:
+ *  the entry's reasonForLeaving (values.ts), else TailorIT's AI's guess where the person lets it (AI_OPENED_CATEGORIES). */
+const REASON_FOR_LEAVING = /^(?:(?:your|the)\s+)?(?:reasons?\s+(?:for|of)\s+(?:leaving|departure|separation)|why\s+did\s+you\s+leave|leaving\s+reason)(?:\s+(?:(?:this|that|the|your)\s+)?(?:(?:current|previous|prior|last|former)\s+)?(?:job|position|role|employer|company|employment|organi[sz]ation))?$/;
+/** 2026-12-11: in a job's entry, the employer's own phone or website by its one word ("Phone", "Phone Number",
+ *  "Website"): an entry's contact is never the person's own (values.ts OWN_CONTACT_CATEGORIES). */
+const ENTRY_PHONE = /^(?:(?:tele)?phone|(?:tele)?phone\s+(?:number|no|num)|contact\s+(?:phone|number|telephone))$/;
+const ENTRY_WEBSITE = /^(?:web\s?site|web\s+address|url|home\s?page)$/;
 const ENTRY_FIELD_RULE = { id: 'label.entry-field', strength: 'normal' } as const;
+
+/** 2026-12-11 (the owner's "basic information"): the person's supervisor at a job, by their own label ("Supervisor",
+ *  "Supervisor's Name", "Manager Name", "Supervisor Title", "Supervisor Phone Number", "Email of your supervisor"):
+ *  the part asked, captured (after the supervisor, or before "of"). Never a hiring manager or a recruiter. */
+const SUPERVISOR_WORD = String.raw`(?:(?:your|immediate|direct|reporting|current|previous|former|last|job)\s+)*(?:supervisors?|managers?)(?:\s+(?:or\s+|and\s+)?(?:supervisors?|managers?))?`;
+const SUPERVISOR_PARTS = String.raw`(full\s+name|first\s+name|last\s+name|name|job\s+title|title|position|(?:tele)?phone(?:\s+(?:number|no|num))?|contact\s+(?:number|phone)|e\s?mail(?:\s+address)?)`;
+const SUPERVISOR_FIELD = new RegExp(String.raw`^${SUPERVISOR_WORD}(?:\s+${SUPERVISOR_PARTS})?$|^${SUPERVISOR_PARTS}\s+of\s+(?:your\s+|the\s+)?${SUPERVISOR_WORD}$`);
+/** 2026-12-11: whether an employer may be contacted ("May we contact your current employer?", "OK to contact this
+ *  employer?", "May we contact your supervisor?", "Contact employer?"), never a consent to contact the person. */
+const CONTACT_TARGET = String.raw`(?:(?:your|this|the|that)\s+)?(?:(?:current|present|previous|prior|former|past|last|most\s+recent)\s+)?(?:employers?|supervisors?|managers?|company|organi[sz]ation)`;
+const MAY_CONTACT = new RegExp(String.raw`\b(?:may|can|could)\s+we\s+contact\s+${CONTACT_TARGET}\b|\b(?:ok(?:ay)?|permission)\s+to\s+contact\s+${CONTACT_TARGET}\b|^(?:may\s+)?contact\s+(?:this\s+|current\s+|previous\s+)?(?:employer|supervisor|manager)$`);
+/** 2026-12-11 (Paylocity's employment row: "May We Contact for Reference?"): in a job's entry, a may-we-contact that
+ *  names no one, the entry's employer. */
+const MAY_CONTACT_IN_JOB = /^(?:(?:may|can|could)\s+we\s+contact|(?:ok(?:ay)?|permission)\s+to\s+contact)(?:\s+(?:them|for\s+(?:a\s+)?references?|as\s+(?:a\s+)?references?))?$/;
+
+/** 2026-12-11: a supervisor's field's category, by the part it asks for: a bare "Supervisor" names the supervisor only
+ *  in a job's entry (`job`) or as "your", "immediate", "direct" or "reporting" supervisor. Null for any other text. */
+function supervisorCategory(text: string, job: boolean): FieldCategory | null {
+  const found = SUPERVISOR_FIELD.exec(text);
+  if (found === null) return null;
+  const part = found[1] ?? found[2];
+  if (part === undefined) return job || /^(?:your|immediate|direct|reporting)\b/.test(text) ? 'experience.supervisorName' : null;
+  if (/name$/.test(part)) return 'experience.supervisorName';
+  if (/title|position/.test(part)) return 'experience.supervisorTitle';
+  return /mail/.test(part) ? 'experience.supervisorEmail' : 'experience.supervisorPhone';
+}
+
+/** 2026-12-11 (the owner: "Company website on every role"): what an employer's contact field asks for: its website
+ *  or phone, the job entry's (the profile's; outside an entry the most recent job's); its email or fax an entry
+ *  detail no profile value or AI fills. Null for any other text. */
+function employerContactCategory(text: string): FieldCategory | null {
+  if (EMPLOYER_SITE_AFTER.test(text)) return 'experience.website';
+  const what = EMPLOYER_CONTACT.exec(text)?.[1];
+  if (what === undefined) return null;
+  if (/^(?:web|url|home)/.test(what)) return 'experience.website';
+  return /phone/.test(what) ? 'experience.phone' : 'experience.detail';
+}
 
 /**
  * jr7 RULES-7 R2 (jr7-O4, UKGR-15, DF7-11, ICIMS7-08): an entry's own field: the employer's city or country (any
  * section); in a job's entry (its block, or a section the adapter names "experience") its duties as its description, a
  * numbered job title, "Present" as its current flag, and its department or an optional reason for leaving as an
  * entry detail no profile value or AI fills (`experience.detail`); in a school's entry "Not Completed" as its
- * in-progress flag. Null for any other field.
+ * in-progress flag. 2026-12-11: the employer's website and phone (EMPLOYER_CONTACT, any section; by their one word in
+ * a job's entry) as the entry's, its email or fax as an entry detail; why the person left a job (any section). Null
+ * for any other field.
  */
 function entryFieldHit(text: string, section: SectionKind, kind: FieldKind, context: LabelContext): LabelRuleHit | null {
   const place = EMPLOYER_PLACE.exec(text)?.[1];
@@ -996,14 +1065,37 @@ function entryFieldHit(text: string, section: SectionKind, kind: FieldKind, cont
       : place === 'country' ? 'experience.country' : 'experience.region';
     return kindAllowed(category, kind) ? hitOf(ENTRY_FIELD_RULE, category) : null;
   }
+  const address = EMPLOYER_ADDRESS.exec(text);
+  if (address !== null) {
+    const category: FieldCategory = address[1] !== undefined ? 'experience.location' : 'experience.detail';
+    return kindAllowed(category, kind) ? hitOf(ENTRY_FIELD_RULE, category) : null;
+  }
+  // 2026-12-11 (the owner's Paylocity report, then "Company website on every role"): the employer's website and phone
+  // are the job entry's; its email or fax is left, never guessed.
+  const contact = employerContactCategory(text);
+  if (contact !== null && kindAllowed(contact, kind)) return hitOf(ENTRY_FIELD_RULE, contact);
+  // 2026-12-11: why the person left a job, in any section (the most recent job's outside an entry).
+  if (REASON_FOR_LEAVING.test(text) && kindAllowed('experience.reasonForLeaving', kind)) {
+    return hitOf(ENTRY_FIELD_RULE, 'experience.reasonForLeaving');
+  }
   const job = section === 'experience' && (context.block !== undefined || context.entry === 'experience');
+  // 2026-12-11: the person's supervisor at the job, and whether the employer may be contacted.
+  const supervisor = supervisorCategory(text, job);
+  if (supervisor !== null && kindAllowed(supervisor, kind)) return hitOf(ENTRY_FIELD_RULE, supervisor);
+  if (MAY_CONTACT.test(text) && kindAllowed('experience.mayContact', kind)) {
+    return hitOf(ENTRY_FIELD_RULE, 'experience.mayContact');
+  }
   const school = section === 'education' && (context.block !== undefined || context.entry === 'education');
   const hits: Array<[boolean, FieldCategory]> = [
     [job && EXPERIENCE_DESCRIPTION.test(text), 'experience.description'],
     [job && NUMBERED_TITLE.test(text), 'experience.title'],
     [job && kind === 'checkbox' && PRESENT_JOB.test(text), 'experience.current'],
-    [job && (ENTRY_DEPARTMENT.test(text) || (REASON_FOR_LEAVING.test(text) && context.required !== true)),
-      'experience.detail'],
+    [job && ENTRY_DEPARTMENT.test(text), 'experience.detail'],
+    [job && MAY_CONTACT_IN_JOB.test(text), 'experience.mayContact'],
+    [job && ENTRY_PAY.test(text) && !PAY_WANTED.test(text), 'experience.detail'],
+    // 2026-12-11: the employer's phone or website by its one word, in a job's entry.
+    [job && ENTRY_PHONE.test(text), 'experience.phone'],
+    [job && ENTRY_WEBSITE.test(text), 'experience.website'],
     [school && kind === 'checkbox' && NOT_COMPLETED.test(text), 'education.current'],
   ];
   const found = hits.find(([matched, category]) => matched && kindAllowed(category, kind));
@@ -1022,6 +1114,82 @@ const LICENCE_WORD = String.raw`(?:(?:professional\s+)?licen[cs]e(?:\s+(?:or\s+|
 const LICENCE_NAME = new RegExp(String.raw`^${LICENCE_WORD}\s+(?:name|type|title)(?:\s+(?:or\s+|and\s+)?(?:name|type|title))*$`);
 const LICENCE_DETAIL = new RegExp(String.raw`^${LICENCE_WORD}\s+(?:number|no|num|id|state|issuing\s+(?:state|authority|body)|country|expiration(?:\s+date)?|expiry(?:\s+date)?|issue\s+date|date\s+(?:issued|obtained))$`);
 const LICENCE_RULE = { id: 'label.licence', strength: 'normal' } as const;
+
+// ── 2026-12-11 (the owner's "basic information": "Reference, Company website on every role, ..."): references ───────
+
+/** A reference's own word, ordered or numbered when it is ("Second reference", "Reference 2", "Referee #1",
+ *  "Professional reference"), "your" or "the" before it. Captured: the order's word, the number (a digit or a word). */
+const REFERENCE_TOKEN = /\b(?:(?:your|the|a|this)\s+)?(?:(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th)\s+)?(?:(?:professional|personal|work|character|business)\s+)?(?:references?|referees?)(?:\s+(?:#\s*)?(\d{1,2}|one|two|three|four|five)(?![\p{L}\p{N}]))?(?![\p{L}\p{N}])/u;
+/** No reference of the person's: a job's or a requisition's reference, a reference number, code or id, a reference
+ *  letter or check, references "available upon request". */
+const REFERENCE_NOT = /\b(?:job|requisition|posting|vacancy|role|position)\s+references?\b|\breferences?\s+(?:number|no|num|code|id|letters?|checks?|checking|available|upon)\b/;
+/** A references section's id as its words ("references", "professional-references", "reference-2"). */
+const REFERENCES_SECTION = /\b(?:references?|referees?)\b/;
+/** The section's number for its reference ("reference-2", "2nd-reference"). */
+const SECTION_REFERENCE_NUMBER = /\b(?:references?|referees?)\s+(\d{1,2}|one|two|three|four|five)\b|\b(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|\d{1,2})\s+(?:references?|referees?)\b/;
+/** An order's or a number's word as a reference's index (0-based). */
+const REFERENCE_ORDER: Readonly<Record<string, number>> = { first: 0, '1st': 0, one: 0, second: 1, '2nd': 1, two: 1,
+  third: 2, '3rd': 2, three: 2, fourth: 3, '4th': 3, four: 3, fifth: 4, '5th': 4, five: 4 };
+/** What part of a reference a label asks for, once the reference's word is taken out ("Reference 2 Phone" → "phone",
+ *  "Name of your first reference" → "name"), or a references section's label as it stands. */
+const REFERENCE_PARTS: ReadonlyArray<readonly [RegExp, FieldCategory]> = [
+  [/^(?:(?:full|first|last|given|family)\s+)?name$|^surname$/, 'reference.name'],
+  [/^(?:relationship|relation|relationship\s+to\s+(?:you|applicant|candidate|the\s+applicant)|how\s+do\s+you\s+know\s+(?:them|this\s+person|him|her|this\s+reference)|nature\s+of\s+(?:the\s+|your\s+)?relationship|capacity\s+known)$/, 'reference.relationship'],
+  [/^(?:company|employer|organi[sz]ation|(?:company|employer|organi[sz]ation|business)\s+name|place\s+of\s+employment)$/, 'reference.company'],
+  [/^(?:(?:job\s+)?title|position|occupation|job\s+position)$/, 'reference.title'],
+  [/^(?:(?:tele)?phone(?:\s+(?:number|no|num))?|contact\s+(?:number|phone)|(?:mobile|cell)(?:\s+(?:phone|number))?|(?:daytime|primary)\s+phone(?:\s+number)?)$/, 'reference.phone'],
+  [/^e\s?mail(?:\s+address)?$/, 'reference.email'],
+  [/^(?:(?:number\s+of\s+)?years?\s+(?:known|acquainted)|how\s+long\s+(?:have\s+you\s+known(?:\s+(?:them|this\s+person|this|him|her))?|known)|length\s+of\s+(?:time\s+)?(?:acquaintance|relationship|time\s+known)|years\s+of\s+acquaintance|time\s+known)$/, 'reference.yearsKnown'],
+];
+/** A request to list or give references, what is left of it once the references' word is taken out ("Please list three
+ *  professional references", "Provide 3 references with their name, phone and email"). */
+const REFERENCE_LIST_ASK = /^(?:please\s+)?(?:list|provide|enter|include|give|share|add)(?:\s+(?:at\s+least\s+|up\s+to\s+)?(?:\d|one|two|three|four|five))?(?:\s+(?:of\s+)?(?:your|the))?(?:\s+(?:with|including|and)\b.*)?$/;
+
+/** A section id as words ("professionalReferences" → "professional references"). */
+function sectionText(sectionId: string): string {
+  return sectionId.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/** The index an order's or a number's word gives (a digit counts from 1), or null. */
+function referenceOrder(word: string | undefined): number | null {
+  if (word === undefined) return null;
+  if (/^\d+$/.test(word)) return Number(word) >= 1 ? Number(word) - 1 : null;
+  return REFERENCE_ORDER[word] ?? null;
+}
+
+/**
+ * 2026-12-11: what a reference's field asks for, and which reference (0-based) where its label or its section numbers
+ * it (null: by its place among its kind, plan/frame.ts referencePlaces): a label that names a reference ("Reference 2
+ * Phone", "Name of your first reference", "Referee email"), or in a references section a label alone ("Name",
+ * "Relationship", "Years known"). "References" alone, or a request to list them, is them all written out
+ * (reference.list); "Reference 2" alone that one. Null for any other field, and for a job's reference, a reference
+ * number, letter or check. The caller checks the kind (CATEGORY_KINDS).
+ */
+export function referenceField(label: string, sectionId: string): { category: FieldCategory; index: number | null }
+  | null {
+  if (label === '' || REFERENCE_NOT.test(label)) return null;
+  const section = sectionText(sectionId);
+  const inSection = REFERENCES_SECTION.test(section) && !REFERENCE_NOT.test(section);
+  const token = REFERENCE_TOKEN.exec(label);
+  if (token === null && !inSection) return null;
+  const raw = (token === null ? label : `${label.slice(0, token.index)} ${label.slice(token.index + token[0].length)}`)
+    .replace(/\s+/g, ' ').trim();
+  const rest = raw.replace(/^(?:please\s+)?(?:(?:provide|enter|give)\s+)?(?:the\s+|your\s+)?/, '')
+    .replace(/^(?:of|for)\s+|\s+(?:of|for|to)(?:\s+(?:your|the|this))?$/g, '').trim();
+  const numbered = section.match(SECTION_REFERENCE_NUMBER);
+  const index = referenceOrder(token?.[1] ?? token?.[2]) ?? referenceOrder(numbered?.[1] ?? numbered?.[2]);
+  if (rest === '') return { category: 'reference.list', index };
+  const part = REFERENCE_PARTS.find(([re]) => re.test(rest));
+  if (part !== undefined) return { category: part[1], index };
+  return token !== null && REFERENCE_LIST_ASK.test(raw) ? { category: 'reference.list', index: null } : null;
+}
+
+/** 2026-12-11: the part of a person's name a label asks for ("Supervisor First Name", "Reference 2 Last Name"):
+ *  the first, the last, or the whole. */
+export function namePartAsked(label: string): 'first' | 'last' | 'full' {
+  if (/\b(?:first|given)\s+name\b/.test(label)) return 'first';
+  return /\b(?:last|family)\s+name\b|\bsurname\b/.test(label) ? 'last' : 'full';
+}
 
 /** UKGR-14 (UKG Ready's "Primary National ID" list and its SSN box, snapshot7 secure7.saashr): a national id's or a
  *  social security number's own label, or the type of one. */
@@ -1062,7 +1230,10 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // a "Phone country" alone.
   'label.phone-country': { also: /\bcountry\s+phone\s+code\b|\bphone\s+country(?:\s+code)?\b/, unless: PHONE_WITH_CODE },
   'label.phone': { only: PHONE_NOUN, ask: true },
-  'label.address2': { only: ADDRESS2_NOUN },
+  // 2026-12-11 (the owner: an Address Line 2 written "San Diego, CA"; "In regards to profile detail, you don't ask to
+  // AI"): an address's second line by its number alone ("Address 2", "Address2", "Street Address 2": Paylocity's,
+  // UltiPro's), which no rule read and TailorIT's AI was asked to place, is the profile's, left where it holds none.
+  'label.address2': { also: /^(?:street\s+)?address\s*2\b/, only: ADDRESS2_NOUN },
   // jr7 RULES-7 (UKGR-16, UKG Ready's required Address "Street", snapshot7 secure7.saashr): the street alone.
   'label.address1': { also: /^(?:street|street\s+name|street\s+and\s+number)$/ },
   // jr7 RULES-7 (J7-GH-1, Greenhouse's "Do you now or will you in the future require any form of immigration sponsorship
@@ -1332,7 +1503,10 @@ const POLICY_RESIDENCE = /^(?:your\s+)?(?:location|country|region)\s+of\s+reside
 /** JV-15 (NinjaOne's "Were you referred to this role by a current NinjaOne employee?"), ADP-19 ("Did any of our
  *  employees inform you about this position?"), U-11 (UltiPro's "Were you referred by a current employee?"): whether
  *  an employee of the company referred the person, asked yes or no. */
-const REFERRED_BY_EMPLOYEE = /\b(?:were|was)\s+you\s+referred\b(?:\s+\w+){0,5}?\s+by\s+(?:an?\s+|any\s+|one\s+of\s+our\s+|our\s+)?(?:current\s+)?(?:\w+\s+){0,2}?employees?\b|\b(?:did|has|have)\s+(?:any(?:one)?\s+(?:of\s+)?)?(?:our|the|its|a|an)\s+(?:current\s+)?employees?\s+(?:\w+\s+){0,2}?(?:inform\w*|tell|told|refer\w*|recommend\w*|notif\w*)\s+you\b/;
+// 2026-12-11 (the owner: "Are you referred by employee"): asked in the present ("Are you referred by an employee?",
+// "Have you been referred by …"), by a current employee referring you ("Did a current employee refer you?"), or as the
+// two words alone on a Yes/No ("Employee Referral", "Referred by an employee", "Is this an employee referral?").
+const REFERRED_BY_EMPLOYEE = /\b(?:are|were|was|have|has)\s+you\s+(?:been\s+|being\s+)?referred\b(?:\s+\w+){0,5}?\s+by\s+(?:an?\s+|any\s+|one\s+of\s+our\s+|our\s+)?(?:current\s+)?(?:\w+\s+){0,2}?employees?\b|\b(?:did|has|have)\s+(?:any(?:one)?\s+(?:of\s+)?)?(?:our|the|its|a|an)\s+(?:current\s+)?employees?\s+(?:\w+\s+){0,2}?(?:inform\w*|tell|told|refer\w*|recommend\w*|notif\w*)\s+you\b|^(?:(?:is\s+this\s+an?\s+)?employee\s+referral|referred\s+by\s+(?:an?\s+)?(?:current\s+)?employee|employee\s+referred)$/;
 /** JV-17 (VHL's "Question 10: If within commutable distance to Boston, MA, are you willing and able to work the Hybrid
  *  schedule …", NinjaOne's "If you live in Illinois, is your address in the City of Chicago?"): a question asked only
  *  of those who live in, or within reach of, a place it names (captured: the place). */
@@ -1408,7 +1582,7 @@ const PREFIX = /^(?:(?:name|your)\s+)?(?:prefix|salutation|honorific)(?:\s+name)
 const GRADUATED = /^(?:did|have)\s+you\s+graduated?(?:\s+from\s+(?:this|the)\s+(?:school|program|institution|university|college))?$|^graduated$/;
 /** jr6 RULES R4 (ADP-14: ADP's "Address Line 3", fixtures/adp/personal; Oracle's, hjf-apply-section): an address's third
  *  line, which the profile never holds. */
-const ADDRESS_LINE3 = /^(?:street\s+)?address\s+(?:line\s*)?3$/;
+const ADDRESS_LINE3 = /^(?:street\s+)?address\s*(?:line\s*)?3$/;
 /** jr6 RULES R4 (ADP-16: ADP's desired-salary Annually | Hourly radios, "<block title> pay basis" by the label contract
  *  of FIXPLAN §3.2): the period the pay is asked in. jr6 fix (RULES-R68-PAY-BASIS-NEAR-MISS): only a label that ends
  *  with it ("… pay basis", "Desired Salary period"); a pay frequency asked for ("Please indicate your preferred pay
@@ -1550,6 +1724,10 @@ const DECLINE_BOX_TOPICS: ReadonlyArray<readonly [RegExp, FieldCategory]> = [
   [/\b(?:race|races|racial)\b/, 'eeo.race'],
   [/\bethnic\s+origin\b|\bhispanic\b|\blatin[oax]\b/, 'eeo.hispanicLatino'],
   [/\bethnic\w*\b/, 'eeo.race'],
+  // 2026-12-11: an ethnicity list holding the Hispanic or Latino answers is that question's (classifyRules
+  // options.hispanic-answers), so a box declining "ethnicity" (ADP's "I decline to identify my race and ethnicity")
+  // belongs to it too.
+  [/\bethnic\w*\b/, 'eeo.hispanicLatino'],
   [/\bgender\b|\bsex\b/, 'eeo.gender'],
   [/\bveterans?\b|\bmilitary\b/, 'eeo.veteran'],
   [/\bdisabilit(?:y|ies)\b/, 'eeo.disability'],
