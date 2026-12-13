@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { DEFAULT_SETTINGS } from '../core/types/settings';
-import { contentHoldsOf, contentSettingsOf, holdReasonsOf } from './settings';
+import { DEFAULT_SETTINGS, type Settings } from '../core/types/settings';
+import type { StorageArea } from '../platform/types';
+import { contentHoldsOf, contentSettingsOf, createSettingsStore, holdReasonsOf } from './settings';
 import { HOLD_REASONS } from '../messaging/page-schemas';
 import { SIGN_IN_HOLD_REASONS } from '../shared/settings';
 import {
@@ -567,4 +568,46 @@ describe('settings', () => {
     // frame/hello reads no profile and asks TailorIT nothing.
     expect(connected.tailorit.requests).toHaveLength(0);
   });
+});
+
+// ── 2026-12-12 (review, round 3) ─────────────────────────────────────────────────────────────────────────────────
+describe('the settings store’s listeners (onSaved)', () => {
+  /** A storage area in memory: the store on its own. */
+  function memoryArea(): StorageArea {
+    const data = new Map<string, unknown>();
+    return {
+      get: async (key) => data.get(key),
+      getMany: async (prefix) => Object.fromEntries([...data].filter(([key]) => key.startsWith(prefix))),
+      async set(entries) {
+        for (const [key, value] of Object.entries(entries)) data.set(key, structuredClone(value));
+      },
+      async remove(keys) {
+        for (const key of keys) data.delete(key);
+      },
+      async restrictToTrustedContexts() {},
+    };
+  }
+
+  // Undo proof: drop save's call of its listeners (settings.ts) and none hears the save: the planner's AI gates read a
+  // step turned off only at a frame's next plan or poll (planner-known-batch.test.ts, the worker's half).
+  it('tells each save to every listener as it was stored; one that throws fails no save, and a refused save is told none',
+    async () => {
+      const store = createSettingsStore(memoryArea());
+      const heard: Settings[] = [];
+      store.onSaved!(() => {
+        throw new Error('A listener’s own failure.');
+      });
+      store.onSaved!((settings) => heard.push(settings));
+      const off = { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, answers: false } };
+      expect(await store.save(off)).toEqual(off);
+      expect(heard).toEqual([off]);
+      // A page's save from what it last read: told merged, as stored.
+      const drafts = await store.save({ ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, drafts: false } },
+        DEFAULT_SETTINGS);
+      expect(drafts.llm).toMatchObject({ answers: false, drafts: false });
+      expect(heard).toEqual([off, drafts]);
+      await expect(store.save({ ...off, panel: 'floating' } as unknown as Settings)).rejects.toThrow();
+      expect(heard).toHaveLength(2);
+      expect(await store.get()).toEqual(drafts);
+    });
 });

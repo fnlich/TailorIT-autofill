@@ -152,6 +152,14 @@ export const RULE_IDS = ['name.split', 'phone.format', 'date.format', 'location.
   // from the job's posted pay, or from the posting's or the address's country; a pay basis from the posting's period,
   // else Annually.
   'salary.fit', 'salary.currency-from-posting', 'salary.currency-from-country', 'salary.period-default',
+  // 2026-12-12 (the owner: "EEO, or profile details information should be deterministic (not using AI)"): a question
+  // the rules hand over, answered from the person's own answers where they settle it (policy.ts handOffValue): being
+  // authorized to work without sponsorship from the authorization and sponsorship answers, holding or needing a work
+  // permit from the authorization and the status, and an age line other than 18 from the over-18 answer.
+  'legal.authorized-without-sponsorship', 'legal.work-permit', 'legal.age-line',
+  // 2026-12-12 (review, round 4: policy.ts joinedValue): a question that joins the age of 18 and a right to work,
+  // answered from the over-18 and the authorized answers (No where one is No, Yes where each is Yes).
+  'legal.joined-answer',
 ] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 

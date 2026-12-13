@@ -213,6 +213,19 @@ describe('the category policy (§7.6, §8.2)', () => {
     expect(allows('identity.firstName')).toEqual(['profile', 'saved', 'rule', 'llm-pick']);
   });
 
+  // 2026-12-12 (review, round 5): the person's Edit with AI writes its rewrite into an unknown question too (drafts.ts
+  // aiEditableField offers it there); never into a profile, sensitive, legal, EEO or consent one. Undo proof: drop
+  // 'llm-draft' from the unknown class's provenances.
+  it('lets a draft fill an unknown question, where Edit with AI is offered, and no profile or sensitive one', () => {
+    for (const category of ['unknown', 'screening.other', 'screening.previouslyEmployed'] as const) {
+      expect(allows(category), category).toContain('llm-draft');
+    }
+    for (const category of ['identity.firstName', 'salary.expected', 'workAuth.authorized', 'eeo.gender',
+      'consent.privacy'] as const) {
+      expect(allows(category), category).not.toContain('llm-draft');
+    }
+  });
+
   it('scopes every rule id', () => {
     expect(Object.keys(RULE_SCOPES).sort()).toEqual([...RULE_IDS].sort());
     expect(RULE_SCOPES['consent.preapproved']('consent.aiAttestation')).toBe(false);

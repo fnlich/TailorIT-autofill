@@ -45,7 +45,9 @@ import type { FieldCategory } from '../types/intent';
 import type { UntrustedText, VisibleText } from '../types/text';
 import { EEO_QUESTIONS, type EeoQuestion, type Vocab } from '../vocab/types';
 import { CLASS_POLICIES, kindAllowed, policyClassOf, USER_ONLY_CATEGORIES } from './categories';
-import { MILITARY_TRAINING, namesRestrictiveAgreement, sectionKindOf, type SectionKind } from './labelRules';
+import {
+  KIN_AT_COMPANY, MILITARY_TRAINING, namesRestrictiveAgreement, RELATIVES_NOT, sectionKindOf, type SectionKind,
+} from './labelRules';
 
 /** One of TailorIT's classification categories (AUTOFILL_FIELD_CATEGORIES). */
 export type ServerCategory = AutofillFieldCategory;
@@ -767,6 +769,26 @@ export const NORMALIZED_CLOSED_CATEGORIES: ReadonlySet<FieldCategory> = new Set<
   'eeo.race', 'eeo.hispanicLatino', 'eeo.veteran', 'eeo.disability', 'eeo.sexualOrientation', 'eeo.transgender',
   'identity.pronouns', 'screening.relatives']);
 
+/** 2026-12-12 (review, round 2): "related to" as kin, never what a subject relates to ("experience related to software
+ *  development", "skills related to …"). 2026-12-12 (review, round 3): only where a person follows it within a few
+ *  words (KIN_PERSON: "any Acme field employees", "any work colleague at Acme", "a current Marrowgate Systems
+ *  employee", "…, or in a relationship with, any Acme employee"), or the applicant ("anyone related to you", "anyone at
+ *  Acme you are related to"): never a thing ("conflicts of interest related to your current employer", "an offense
+ *  related to theft or fraud", "outside employment related to our business", "experience related to the role").
+ *  2026-12-12 (review, round 4): a person up to eight words on ("any current or former Marrowgate Systems employees"),
+ *  associates, contractors, teammates, crew, interns and consultants too ("any current Walmart associates"); or the
+ *  applicant related to what is no thing within four words (RELATED_THING: "Are you related to any elected official
+ *  at Acme?"; never "the field of finance", "the position in any way"). What a thing is related to is never kin ("any
+ *  outstanding debts related to your former employer", "any lawsuits related to …", "any patents related to team
+ *  collaboration software"). 2026-12-12 (review, round 5): nor a conflict of interest's other party: a public or
+ *  government official (an official at the company still a person there), a government, a company, an organization,
+ *  a competitor, a customer, a client, a vendor, a supplier, a political party, a union, litigation, an application,
+ *  a posting, an opening or a foundation ("Are you related to any public official?", "… any competitor of Acme?",
+ *  "Is anyone related to this application?"). */
+const KIN_PERSON = String.raw`(?:anyone|anybody|someone|somebody|employees?|staff|members?|directors?|officers?|managers?|owners?|persons?|people|individuals?|relatives?|colleagues?|co\s+workers?|coworkers?|workers?|personnel|executives?|founders?|partners?|board|ceo|team|holders?|associates?|contractors?|teammates?|team\s+mates?|crew|interns?|consultants?)`;
+const RELATED_THING = String.raw`(?:roles?|positions?|jobs?|fields?|industr(?:y|ies)|experiences?|skills?|requirements?|duties|business(?:es)?|theft|fraud|offen[cs]es?|crimes?|conflicts?|matters?|issues?|(?:public|foreign|political|civil|state|federal|local|municipal)\s+officials?|officials?(?!\s+(?:at|within)\b)|governments?|governmental|compan(?:y|ies)|organi[sz]ations?|competitors?|customers?|clients?|vendors?|suppliers?|part(?:y|ies)|unions?|litigation|applications?|postings?|openings?|foundations?)`;
+const RELATED_TO_KIN = String.raw`(?<!\b(?:experience|skills?|knowledge|background|work|projects?|questions?|courses?|coursework|degrees?|studies|training|duties|tasks|anything|something|roles?|positions?|jobs?|fields?|areas?|interests?|conflicts?|employment|offen[cs]es?|claims?|matters?|issues?|obligations?|agreements?|licen[cs]es?|certifications?|qualifications?|expertise|activit(?:y|ies)|business|debts?|lawsuits?|litigation|proceedings?|patents?|awards?|publications?|papers?|actions?|reasons?|disputes?|complaints?|grievances?|charges?|allegations?|investigations?|violations?|incidents?|injur(?:y|ies)|payments?|products?|software|services?|information|documents?|materials?|research|expenses?)\s+)related\s+to\b(?=\s+you\b|(?:\s+(?:or|and)\s+(?:\w+\s+){0,4}?(?:with|to))?\s+(?:\w+\s+){0,7}?${KIN_PERSON}\b)|\b(?:you|anyone|anybody|someone|somebody|applicants?|candidates?)\s+(?:(?:currently|presently|now|also)\s+)?related\s+to\b(?!(?:\s+\w+){0,3}?\s+${RELATED_THING}\b)|\b(?:you|whom\s+you)\s+(?:are|re|were)\s+related\b|\byoure\s+related\b`;
+
 /** The words a closed category's question is asked in, read in the field's label and description (normalized). */
 const CLOSED_WORDS: Readonly<Partial<Record<FieldCategory, RegExp>>> = {
   'eeo.gender': /\b(?:gender|sex|man|woman|male|female)\b/,
@@ -779,7 +801,13 @@ const CLOSED_WORDS: Readonly<Partial<Record<FieldCategory, RegExp>>> = {
   'eeo.sexualOrientation': /\b(?:sexual\s+orientation|orientation|sexuality|lgbt\w*|queer|gay|lesbian|bisexual|heterosexual|straight)\b/,
   'eeo.transgender': /\b(?:transgender|trans|cisgender|gender\s+identity|assigned\s+at\s+birth)\b/,
   'identity.pronouns': /\bpronouns?\b/,
-  'screening.relatives': /\b(?:relatives?|related|family|spouses?|partners?|siblings?|parents?|children|in\s+laws?|cousins?|household|relationship)\b/,
+  // 2026-12-12: never a business partner, a parent company, a reference's relationship, "related experience" or
+  // working with children: kin only. 2026-12-12 (review C2): kin in any of its words ("related by blood or marriage",
+  // "related to anyone employed", a household, a partner, a significant other), never "experience related to the role".
+  // 2026-12-12 (review, round 2): "related to" whatever its object (RELATED_TO_KIN: "a current Acme employee", "any
+  // Acme team members", "Acme employees", "related to, or in a relationship with, …"). 2026-12-12 (review, round 3):
+  // only a person.
+  'screening.relatives': new RegExp(String.raw`\b(?:relatives?|related\s+by|by\s+(?:blood|marriage)|${RELATED_TO_KIN}|family|spouses?|(?<!business\s)partners?(?!\s+(?:compan|organi|firm|agenc))|significant\s+others?|siblings?|parents?(?!\s+compan)|in\s+laws?|cousins?|household)\b`),
 };
 
 /** The vocabulary's EEO question each self-identification category asks. */
@@ -788,11 +816,34 @@ const EEO_QUESTION_OF: Readonly<Partial<Record<FieldCategory, EeoQuestion>>> = {
   'eeo.disability': 'disability', 'eeo.sexualOrientation': 'sexualOrientation', 'eeo.transgender': 'transgender',
 };
 
+/** 2026-12-12 (review, round 5): the words that make a closed category's question another one, as the label rules read
+ *  them (their `unless`): a relationship with a customer, a client, a vendor, a supplier, a subcontractor or a close
+ *  friend is none the profile's relatives answer settles (owner Q14: labelRules RELATIVES_NOT), "Are you related to any
+ *  of our customers or clients?", "… any vendor, supplier or contractor of Acme?". */
+const CLOSED_NOT: Readonly<Partial<Record<FieldCategory, RegExp>>> = {
+  'screening.relatives': RELATIVES_NOT,
+};
+
+/** 2026-12-12 (review, round 6): the words that still ask a closed category's own question beside another's
+ *  (CLOSED_NOT): relatives at the company itself (labelRules KIN_AT_COMPANY, there since round 7), whose answer the
+ *  value step gives only where the person's own answer entails it (policy.ts relativesValue). */
+const CLOSED_TOO: Readonly<Partial<Record<FieldCategory, RegExp>>> = {
+  'screening.relatives': KIN_AT_COMPANY,
+};
+
 /** Whether a field's own words name a closed category's topic, or one of its options is an answer the vocabulary
- *  knows for that very question (yes and no aside, which answer every question). */
+ *  knows for that very question (yes and no aside, which answer every question). 2026-12-12 (review, round 5): never
+ *  where its words name another question's (CLOSED_NOT). 2026-12-12 (review, round 6): that refusal reads the
+ *  question's own words (its label where that asks a question: never a policy note in its help text, "…
+ *  relationships with employees, customers and suppliers."; a heading's help text too, "Relatives" over "Do you have
+ *  any relatives employed by our customers?"), and spares words that ask the category's own question too
+ *  (CLOSED_TOO). */
 function closedAgrees(spec: Pick<FieldSpec, 'label' | 'description' | 'options'>, category: FieldCategory,
   vocab: Vocab): boolean {
-  if (CLOSED_WORDS[category]?.test(normalizeLabel(`${spec.label} ${spec.description}`)) === true) return true;
+  const words = normalizeLabel(`${spec.label} ${spec.description}`);
+  const own = spec.label.includes('?') ? normalizeLabel(spec.label) : words;
+  if (CLOSED_NOT[category]?.test(own) === true && CLOSED_TOO[category]?.test(own) !== true) return false;
+  if (CLOSED_WORDS[category]?.test(words) === true) return true;
   const question = EEO_QUESTION_OF[category];
   if (question === undefined) return false;
   const { yes, no } = vocab.answers.polarity;

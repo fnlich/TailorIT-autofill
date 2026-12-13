@@ -5,6 +5,8 @@
  * memory, the letter planned again once settled, its PDF sent over the resume port as a resume is (PDF only, its hash
  * checked; checked for again after a restart), nothing generated in a dry run or a profile-only run, the side panel's
  * row (panel/letter), and no letter id, job id or word of a letter in any message to a frame or any log line.
+ * 2026-12-12 (review, round 3): the ask that may write is made only while the run may (its gate: not marked
+ * profile-only, AI-written answers on as last read or saved), read before each try.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AUTOFILL_COVER_LETTER_LIMITS } from '../contract/tailorit';
@@ -76,7 +78,7 @@ const NOT_FOUND = refused('not-found', { status: 404 });
 
 /** Runs fetchLetter over a script, the timers advanced as it waits. */
 async function asked(server: ReturnType<typeof scriptedServer>, ask: LetterAsk = ASK, options: { waitOnLimit?: boolean;
-  onWriting?(): void } = {}) {
+  onWriting?(): void; mayWrite?(): boolean } = {}) {
   const timers = manualTimers();
   const pending = fetchLetter({ server, timers, now: () => 0 }, ask, () => true, options);
   let result: Awaited<typeof pending> | null = null;
@@ -187,6 +189,38 @@ describe('asking TailorIT for the letter', () => {
     expect(writes).toHaveLength(5);
     expect(server.sent).toHaveLength(6);
   });
+
+  // 2026-12-12 (review, round 3): undo proof: drop post()'s read of `mayWrite` (cover-letters.ts) and the ask that may
+  // write is made though the run may not, or made again after ai_busy or a 429: TailorIT's AI starts writing the
+  // letter of a run that turned profile-only, and the run is told so (onWriting marks its record).
+  it('asks nothing that may write once the run may not (mayWrite), first or after ai_busy or a 429: the check’s answer stands',
+    async () => {
+      for (const first of [NOT_FOUND, letter('failed')]) {
+        const onWriting = vi.fn();
+        const server = scriptedServer([first, letter('generating')], [ok({ state: 'ready' })]);
+        expect(await asked(server, ASK, { onWriting, mayWrite: () => false })).toEqual({ state: 'none',
+          reason: first.ok ? 'cover-letter-failed' : 'cover-letter-none' });
+        expect(server.sent).toEqual([CHECK]);
+        expect(onWriting).not.toHaveBeenCalled();
+      }
+      for (const wait of [refused('conflict', { code: 'ai_busy' }), refused('rate-limited', { retryAfterSeconds: 3 })]) {
+        let may = true;
+        const onWriting = vi.fn();
+        // The run turns profile-only (or AI-written answers off) while TailorIT answers the first ask that may write.
+        const server = scriptedServer([NOT_FOUND, () => {
+          may = false;
+          return wait;
+        }, letter('generating')], [ok({ state: 'ready' })]);
+        expect(await asked(server, ASK, { onWriting, mayWrite: () => may }), wait.ok ? '' : wait.failure)
+          .toEqual({ state: 'none', reason: 'cover-letter-none' });
+        expect(server.sent).toEqual([CHECK, letterRequestOf(ASK)]);
+        expect(onWriting).not.toHaveBeenCalled();
+      }
+      // While the run may: asked again past ai_busy, as before.
+      const open = scriptedServer([NOT_FOUND, refused('conflict', { code: 'ai_busy' }), letter('ready', true)]);
+      expect(await asked(open, ASK, { mayWrite: () => true })).toMatchObject({ state: 'ready', aiWritten: true });
+      expect(open.sent).toHaveLength(3);
+    });
 
   it('answers TailorIT’s limit, not a time-out, when a 429’s hint goes past the cap', async () => {
     const posted = scriptedServer([NOT_FOUND, refused('rate-limited', { retryAfterSeconds: LETTER_CAP_MS / 1000 + 1 })]);
@@ -558,6 +592,78 @@ describe('the run’s cover letter: who wrote it, and a worker that restarted (t
     await vi.waitFor(() => expect(port.received).toEqual([{ v: 1, type: 'resume/error', reason: 'resume-unavailable' }]));
     expect(posted(next).slice(2)).toEqual([{ ...JOB_ASK, generate: false }]);
     expect(next.tailorit.count(FILE)).toBe(0);
+  });
+});
+
+describe('the run’s cover letter and the run’s gate (2026-12-12 review, round 3)', () => {
+  /** A worker whose TailorIT has no letter of the person's (the check: 404), answers the first ask that may write
+   *  ai_busy, and starts writing at the next (ready at its first poll). */
+  async function busyWorker(): Promise<TestWorker> {
+    const worker = await startTestWorker({ token: tokenRecord(), core: letterCore() });
+    let writes = 0;
+    worker.tailorit.reply(POST, (request) => {
+      if (!(JSON.parse(request.body!) as { generate: boolean }).generate) return NONE_REPLY;
+      writes += 1;
+      return writes === 1 ? { status: 409, json: { error: { code: 'ai_busy', message: 'Two letters are being written.' } } }
+        : letterJson('generating');
+    });
+    worker.tailorit.reply(STATE, { json: { state: 'ready' } });
+    return worker;
+  }
+  const generated = (worker: TestWorker) => posted(worker).map((body) => body.generate);
+  /** Waits out the first ai_busy (LETTER_BUSY_MS[0]), and one poll more. */
+  async function waitOutBusy(worker: TestWorker): Promise<void> {
+    for (let waited = 0; waited <= LETTER_BUSY_MS[0] + LETTER_POLL_MS; waited += LETTER_POLL_MS) await tick(worker);
+  }
+
+  // Undo proof: give createRunLetter no gate (planner.ts awaitLetter) and the ask that may write is made again after
+  // ai_busy though the run turned profile-only meanwhile: TailorIT's AI starts writing its letter, and the run's record
+  // is marked as one whose letter TailorIT wrote (the round-2 checker's P4).
+  it('asks no more that may write once the run turned profile-only while it waited out ai_busy: none, as for a profile-only run',
+    async () => {
+      const worker = await busyWorker();
+      const runId = await beginRun(worker);
+      await plan(worker, runId);
+      await vi.waitFor(() => expect(generated(worker)).toEqual([false, true]));
+      // A later pass finds the posting forbids AI: its request says noAi, which marks the run profile-only.
+      await plan(worker, runId, [fieldSpec(5)], { noAi: true });
+      await waitOutBusy(worker);
+      await vi.waitFor(async () => expect((await poll(worker, runId)).data?.results).toEqual([expect.objectContaining({
+        key: LETTER.key, reason: 'cover-letter-none' })]));
+      expect(generated(worker)).toEqual([false, true]);
+      expect(worker.tailorit.count(STATE)).toBe(0);
+      expect(await worker.platform.storage.session.get(`runs:${runId}`)).not.toHaveProperty('letterWritten');
+    });
+
+  // Undo proof: drop the planner's subscription to the settings' saves (planner.ts deps.settings.onSaved) and the gate
+  // reads AI-written answers as on until a frame's next plan or poll: the ask that may write is made again.
+  it('asks no more that may write once AI-written answers were turned off in Settings while it waited, no frame polling',
+    async () => {
+      const worker = await busyWorker();
+      const runId = await beginRun(worker);
+      await plan(worker, runId);
+      await vi.waitFor(() => expect(generated(worker)).toEqual([false, true]));
+      expect(await worker.deliver({ v: 1, type: 'settings/save', settings: { ...DEFAULT_SETTINGS,
+        llm: { ...DEFAULT_SETTINGS.llm, drafts: false } } }, pageSender('options.html'))).toMatchObject({ ok: true });
+      await waitOutBusy(worker);
+      expect(generated(worker)).toEqual([false, true]);
+      await vi.waitFor(async () => expect((await poll(worker, runId)).data?.results).toEqual([expect.objectContaining({
+        key: LETTER.key, reason: 'cover-letter-none' })]));
+      expect(generated(worker)).toEqual([false, true]);
+    });
+
+  it('is asked again past ai_busy while the run may, and written: its record marked', async () => {
+    const worker = await busyWorker();
+    const runId = await beginRun(worker);
+    await plan(worker, runId);
+    await vi.waitFor(() => expect(generated(worker)).toEqual([false, true]));
+    await waitOutBusy(worker);
+    await vi.waitFor(() => expect(generated(worker)).toEqual([false, true, true]));
+    await vi.waitFor(async () => expect(await worker.platform.storage.session.get(`runs:${runId}`))
+      .toMatchObject({ letterWritten: true }));
+    await tick(worker);
+    await vi.waitFor(async () => expect((await poll(worker, runId)).data?.results).toEqual([expect.objectContaining({
+      key: LETTER.key, reason: 'cover-letter-written' })]));
   });
 });
 

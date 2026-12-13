@@ -896,8 +896,10 @@ function planAnswer(spec: FieldSpec, resolution: Resolution, standing: FillResul
       key: spec.key, label: spec.label, kind: spec.kind, category, section: sectionKey(spec.section),
       required: spec.required, status: 'verified', provenance: write.origin.provenance, matcherStage: write.match.stage,
       // jr6 fix (revD-04): an answer in a category no résumé can settle is a guess, whatever basis it came with.
-      confidence: LLM_ANSWER, reason: verdict.basis === 'guess' || GUESS_ONLY_CATEGORIES.has(category) ? 'ai-guess'
-        : 'llm-answer-written', wrote: false,
+      // 2026-12-12: so is any legal answer of the AI's (what the person's own answers settle never reaches it:
+      // resolve.ts), so the auto-apply agent's legal-guess rule sees it and it is never shown as a fact.
+      confidence: LLM_ANSWER, reason: verdict.basis === 'guess' || GUESS_ONLY_CATEGORIES.has(category)
+        || policyClassOf(category) === 'legal' ? 'ai-guess' : 'llm-answer-written', wrote: false,
       verification: 'not-checked', needsUserAction: false,
     },
   };
@@ -1869,6 +1871,14 @@ export function planFrame(asked: PlanInput): PlanOutput {
       if (aiOff) return { spec, ...standing, row: offAi(standing.row) };
       const verdict = input.ai?.drafts?.get(spec.key);
       if (verdict !== undefined) return { spec, ...planDraft(spec, field.resolution, verdict, ctx) };
+      // 2026-12-12: a one-line box answered in the round that named it free text (one round) takes that answer, never a
+      // draft as well: TailorIT's AI is not asked twice for one box. One that does not fit the box is drafted, as before.
+      // 2026-12-12 (review E2): a paragraph box too (a role's "What did you enjoy most?" in a work-history block, which
+      // the rules leave to TailorIT's classification): its answer was held to the draft's words.
+      const once = spec.kind === 'text' || spec.kind === 'textarea' ? input.ai?.answers?.get(spec.key) : undefined;
+      if (once?.oneRound !== undefined && once.kind === 'text' && answerRefusal(spec, once.text) === null) {
+        return { spec, ...planAnswer(spec, field.resolution, standing.row, once, ctx) };
+      }
       drafts.push(item);
       return { spec, ...standing };
     }

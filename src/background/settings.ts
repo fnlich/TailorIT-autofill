@@ -23,6 +23,8 @@
  * The audit of 2026-11-06 (M4): a page's save names the settings it last read (`base`), and only what it changed from
  * them is applied to the settings stored now (mergeSettings), so the options page left open never puts back a mode the
  * side panel's gear changed meanwhile.
+ * 2026-12-12 (review, round 3): each save is told to the store's listeners (onSaved) as stored, so the planner's AI
+ * gates shut at once for a step turned off, though no frame polls (planner.ts).
  */
 import {
   DEFAULT_SETTINGS, migrateSettings, migrateSettingsV2, migrateSettingsV3, migrateSettingsV4, migrateSettingsV5,
@@ -53,6 +55,10 @@ export interface SettingsStore {
   save(settings: Settings, base?: Settings): Promise<Settings>;
   /** The part a content script receives. */
   content(): Promise<ContentSettings>;
+  /** 2026-12-12 (review, round 3): hears every save, with the settings as stored, whichever page made it (the options
+   *  page, the side panel, the worker's own): the planner's AI gates read them at once (planner.ts). A listener that
+   *  throws never fails the save. Absent: a store that tells no one. */
+  onSaved?(listener: (settings: Settings) => void): void;
 }
 
 /** How the settings act now, beside what the person chose: Submit stays Manual until the person acknowledged the
@@ -195,6 +201,8 @@ export function createSettingsStore(local: StorageArea): SettingsStore {
   let cached: Settings | null = null;
   /** One save at a time: each merges onto what the one before stored (M4). */
   const saves = createKeyedQueue();
+  /** 2026-12-12 (review, round 3): who hears each save (onSaved). */
+  const listeners: Array<(settings: Settings) => void> = [];
 
   const store: SettingsStore = {
     async get() {
@@ -325,12 +333,22 @@ export function createSettingsStore(local: StorageArea): SettingsStore {
         await local.set({ [SETTINGS_KEY]: checked });
         cached = checked;
         log('settings.saved');
+        for (const listener of listeners) {
+          try {
+            listener(checked);
+          } catch {
+            // The listener's own failure: the settings are stored, and the save answers them.
+          }
+        }
         return checked;
       });
     },
     async content() {
       // Without the worker's word, Sign-in acts as Manual and nothing is typed (index.ts passes the holds it knows).
       return contentSettingsOf(await store.get(), { holdSignIn: true });
+    },
+    onSaved(listener) {
+      listeners.push(listener);
     },
   };
   return store;

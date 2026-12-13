@@ -54,7 +54,11 @@
  * - Profile only: a request that says its run fills from the profile only (plan/request's noAi) is planned with no LLM
  *   step, and so are its fields when they are planned again; nothing is asked of TailorIT's AI. The first such request
  *   marks the run (in memory, by its memo), so its later plans and polls, those of keys asked before the mark included,
- *   ask nothing either, and draft/rewrite is refused (the Phase E review, security MINOR 4).
+ *   ask nothing either, and draft/rewrite is refused (the Phase E review, security MINOR 4). 2026-12-12 (review): nor
+ *   is a batch asked before the mark asked again (its one more ask after a failure, its next try after ai_busy): the
+ *   run's gate (aiOf, RunAi's `allowed`) shuts, as it does for a step the settings last read had off. 2026-12-12
+ *   (review, round 3): or last stored (SettingsStore.onSaved), so it shuts though no frame polls; and the run's cover
+ *   letter has the same gate, read before each ask that may write it (awaitLetter).
  * - Edit with AI (draft/rewrite): the one field is planned as a rewrite (PlanInput.rewrite) over the scan the frame
  *   sent, the run's earlier draft or answer of it forgotten, and its draft asked with what the box holds now; the
  *   answer is plan/request's (the field awaiting), and plan/poll brings the write. Never in a dry run, a profile-only
@@ -92,7 +96,8 @@
  *   written), and the answer items that plan asks (those neither the profile nor an earlier answer covers, across
  *   every step) go to the run's RunAi.prefetch at once, with the frame's posting text and canaries, as one batch (or
  *   as few as the caps allow). A later step's fields take those answers at once (ai-tasks.ts signatureOf). Never in a
- *   dry run, a profile-only run, or with AI-written answers off: the same screens as any plan's.
+ *   dry run, a profile-only run, or with AI-written answers off: the same screens as any plan's. 2026-12-12 (review):
+ *   never an expected salary's item (one with pay context) either: its own step asks it, in its field's pay context.
  */
 import type { z } from 'zod';
 import type { AutofillLookupResponse } from '../contract/tailorit';
@@ -105,7 +110,7 @@ import { ok, refuse, type Answer } from '../messaging/envelope';
 import { PlanAnswerSchema, type ContentMessage } from '../messaging/schemas';
 import { log } from '../shared/log';
 import type { RunRecord } from '../shared/stored';
-import { createRunAi, type AiTasks, type AskContext, type RunAi } from './ai-tasks';
+import { createRunAi, type AiKind, type AiTasks, type AskContext, type RunAi } from './ai-tasks';
 import type { AiNotices } from './ai-notice'; // v2.0 fix wave (REQ-1)
 import { createRunLetter, type LetterDeps } from './cover-letters';
 import { ymdOf, type CoreFunctions } from './core';
@@ -252,8 +257,27 @@ function withEntries(context: AskContext, output: PlanOutput): AskContext {
   return { ...context, repeatables: output.repeatables.map((answer) => ({ kind: answer.kind, entries: answer.entries })) };
 }
 
+/** 2026-12-12 (review): the setting (settings.llm) each kind of AI task belongs to, which a run's gate reads (aiOf). */
+const STEP_OF = { pick: 'tiebreak', classify: 'classify', draft: 'drafts', answer: 'answers' } as const satisfies
+  Record<AiKind, keyof Settings['llm']>;
+
 /** The plan/request and plan/poll handlers. */
 export function createPlanner(deps: PlannerDeps) {
+  /** 2026-12-12 (review): settings.llm as this planner last read them (every plan and every poll reads the settings),
+   *  for the runs' gates, which are read at once (aiOf); null before the first read. 2026-12-12 (review, round 3): and
+   *  as each save stored them (SettingsStore.onSaved: the options page's, the side panel's), so a step turned off shuts
+   *  the gates at once, though no frame polls (a run-start batch whose step awaits nothing). */
+  let llmRead: Settings['llm'] | null = null;
+  deps.settings.onSaved?.((settings) => {
+    llmRead = settings.llm;
+  });
+  /** The settings now, their AI steps kept for the gates. */
+  async function settingsNow(): Promise<Settings> {
+    const settings = await deps.settings.get();
+    llmRead = settings.llm;
+    return settings;
+  }
+
   // v5 p2-stream
   /** The runs whose frame is about to be told (one plan/ready per burst of answers). */
   const ringing = new Set<string>();
@@ -343,7 +367,7 @@ export function createPlanner(deps: PlannerDeps) {
     memo.prestarted = true;
     const form = await waitFor(memo.first, null);
     if (form === null || form.questions.length === 0) return;
-    const settings = await deps.settings.get();
+    const settings = await settingsNow();
     if (!settings.llm.answers) return;
     const specs = knownSpecsOf(form.questions, run.applicationKey.split(':')[0] as Platform);
     if (specs.length === 0) return;
@@ -352,17 +376,23 @@ export function createPlanner(deps: PlannerDeps) {
       ...(asked.posting === undefined ? {} : { posting: asked.posting }) };
     const planned = await planOnce(run, url, context, specs.map((spec) => spec.key), true);
     if ('refusal' in planned) return;
-    const items = planned.output.ask?.answers ?? [];
+    // 2026-12-12 (review): never an item that carries pay context (an expected salary), the sensitive part loaded or
+    // not: its context is its field's (the pay period its help asks; with the part not loaded, no target here), and a
+    // field of another context never takes the answer (ai-tasks.ts claimable) but asks it again. Its step asks it, once.
+    const items = (planned.output.ask?.answers ?? []).filter((item) => item.pay === undefined);
     if (items.length === 0) return;
     aiOf(run).prefetch?.(items, await withDraftContext(run, url, context), settings.llm, planned.revision);
   }
   // v1.3 B end
 
-  /** The run's LLM questions and answers, made at its first need. */
+  /** The run's LLM questions and answers, made at its first need. 2026-12-12 (review): its gate shuts once the run is
+   *  marked profile-only, and for a kind whose step the settings last read had off (settingsNow), so a batch asked
+   *  before is not asked again (its one more ask, its next try after ai_busy). */
   function aiOf(run: RunRecord): RunAi {
     const memo = deps.runs.memo(run.runId);
     memo.ai ??= createRunAi(deps.ai, deps.aiTaskIds.aiTasks(run.applicationKey, run.tabId), deps.core.vocab(),
-      () => ready(run), (refusal) => deps.aiNotices?.note(run.tabId, run.runId, refusal)); // v2.0 fix wave (REQ-1)
+      () => ready(run), (refusal) => deps.aiNotices?.note(run.tabId, run.runId, refusal), // v2.0 fix wave (REQ-1)
+      (kind) => !profileOnly.has(memo) && llmRead?.[STEP_OF[kind]] !== false);
     return memo.ai;
   }
 
@@ -404,7 +434,7 @@ export function createPlanner(deps: PlannerDeps) {
     const tabOf = deps.runs.memo(run.runId).tabId;
     const withoutResume = tabOf !== undefined && deps.withoutResume?.(tabOf, run.applicationKey) === true;
     const ai = aiOf(run);
-    const settings = await deps.settings.get();
+    const settings = await settingsNow();
     // v1.3 B: the run-start batch's plan reads no cache (it may drop nothing, nor be cached).
     const cache = known === true ? undefined : deps.cache;
     await cache?.ready();
@@ -465,6 +495,7 @@ export function createPlanner(deps: PlannerDeps) {
         : run.sensitive === 'not-shared' || run.sensitive === 'unavailable' ? run.sensitive : 'not-loaded';
       let output = plan(state, loaded);
       // v1.3 B: the run-start batch's plan never reads the sensitive part: those questions wait for their step.
+      // 2026-12-12 (review): an expected salary waits for its step too, the part loaded or not (prestart).
       if (output.needsSensitive && state === 'not-loaded' && known === true) output = plan('unavailable', loaded);
       if (output.needsSensitive && state === 'not-loaded') {
         const fetched = await deps.profiles.loadSensitive();
@@ -514,6 +545,8 @@ export function createPlanner(deps: PlannerDeps) {
    * A plan's cover-letter uploads (Phase G): the run's letter is asked for once, by the first plan that has one to
    * fill, and they wait for it as keys the frame polls (planned again with this context once it is settled).
    * TailorIT's AI may write it only when the plan says so, the run is no dry run and it is not marked profile-only.
+   * 2026-12-12 (review, round 3): read again before each ask that may write (its next try after ai_busy too), with
+   * AI-written answers on as the settings last read or stored them.
    * The lookup's job (id, company, title) stays here; without one, the page's own title's names are asked with.
    */
   async function awaitLetter(run: RunRecord, url: string, context: AskContext, output: PlanOutput): Promise<FieldKey[]> {
@@ -521,7 +554,10 @@ export function createPlanner(deps: PlannerDeps) {
     if (wanted === undefined || wanted.keys.length === 0 || deps.letters === undefined) return [];
     const memo = deps.runs.memo(run.runId);
     memo.letter ??= createRunLetter(deps.letters, () => void deps.runs.noteLetterWritten(run.runId).catch(() => undefined),
-      (refusal) => deps.aiNotices?.note(run.tabId, run.runId, refusal)); // v2.0 fix wave (REQ-1)
+      (refusal) => deps.aiNotices?.note(run.tabId, run.runId, refusal), // v2.0 fix wave (REQ-1)
+      // 2026-12-12 (review, round 3): the letter's gate, as planFrame's letterAi reads it: no ask that may write once
+      // the run is marked profile-only, or with AI-written answers off since (llmRead).
+      () => !profileOnly.has(memo) && llmRead?.drafts !== false);
     if (memo.letter.input() === undefined) {
       const resume = await deps.chooseResume(run.runId, url);
       const job = memo.lookup?.job ?? null;
@@ -548,7 +584,7 @@ export function createPlanner(deps: PlannerDeps) {
   async function withAnswers(run: RunRecord, url: string, asked: AskContext, output: PlanOutput, read: number):
     Promise<{ gathered: Gathered } | { refusal: Answer<never> }> {
     const ai = aiOf(run);
-    const settings = await deps.settings.get();
+    const settings = await settingsNow();
     // A profile-only request, or any plan of a run marked profile-only since it was asked, asks nothing.
     const llm = aiOffFor(run, asked)
       ? { ...settings.llm, tiebreak: false, classify: false, drafts: false, answers: false } : settings.llm;
@@ -663,6 +699,9 @@ export function createPlanner(deps: PlannerDeps) {
     async poll(message: PlanPoll, from: FrameRef & { url: string }): Promise<Answer<PlanAnswer>> {
       const run = await deps.runs.find(message.runId, from);
       if (run === null) return refuse('expired');
+      // 2026-12-12 (review): the settings read at every poll too, so a step turned off while a batch flies shuts its
+      // run's gate (aiOf) within the frame's next poll.
+      await settingsNow().catch(() => undefined);
       const { ai, letter } = deps.runs.memo(run.runId);
       const keys = message.keys as unknown as FieldKey[];
       // A key waits for the LLM, or (Phase G) for the run's cover letter.
@@ -708,7 +747,7 @@ export function createPlanner(deps: PlannerDeps) {
       if (run.dryRun) return refuse('bad_message');
       // Edit with AI writes text with the AI: only while AI-written answers are on, and never once the run fills from
       // the profile only (the Phase E review, MINOR 8 and security MINOR 4).
-      if (profileOnly.has(deps.runs.memo(run.runId)) || !(await deps.settings.get()).llm.drafts) {
+      if (profileOnly.has(deps.runs.memo(run.runId)) || !(await settingsNow()).llm.drafts) {
         log('plan.rewrite-refused');
         return refuse('bad_message');
       }

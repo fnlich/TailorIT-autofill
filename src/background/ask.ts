@@ -10,8 +10,10 @@
  *   contract's AUTOFILL_DRAFT_LENGTHS), the card's company and job title, the posting's visible text as the form frame
  *   reads it ('' for a form inside another site's page, and never TailorIT's stored copy: job/postingText), the page's
  *   canaries and the active resume's id. It goes to POST /api/autofill/ai/draft, and a task TailorIT did not finish
- *   within its wait is polled every AUTOFILL_AI_POLL_MS, for at most ASK_CAP_MS.
- * - What comes back is checked again here: a draft holding a canary, or longer than its cap, is 'unusable'.
+ *   within its wait is polled every AUTOFILL_AI_POLL_MS, for at most ASK_CAP_MS. 2026-12-12: a 409 `ai_busy` is asked
+ *   again after each of ASK_BUSY_WAITS_MS before it is 'unavailable', and one temporary poll failure is polled again.
+ * - What comes back is checked again here: a draft holding a canary, or longer than its cap, or (2026-12-12) one whose
+ *   reply TailorIT voided after it streamed (`streamedThenVoided`), is 'unusable'.
  * - It is written by the AI, so it follows the AI-drafts switch (`llm.drafts`, on by default): with it off, the answer is
  *   'ai-off' and nothing is sent (the panel disables the box too).
  * - It works in profile-only mode too, because the person asked; the answer says whether the posting says AI-assisted
@@ -43,6 +45,11 @@ import type { Timers } from './timers';
 
 /** A custom question's task is given up this long after it was submitted (the planner's AI cap). */
 export const ASK_CAP_MS = 120_000;
+/** 2026-12-12: the waits before each new ask after TailorIT's 409 `ai_busy` (two tasks of the kind in flight for the
+ *  account, a run's or Prepare's): growing, then 'unavailable'. */
+export const ASK_BUSY_WAITS_MS = [3_000, 6_000, 12_000] as const;
+/** 2026-12-12: a poll failure worth one more poll (the next may answer). */
+const TEMPORARY: ReadonlySet<string> = new Set(['timeout', 'unreachable', 'server-error', 'rate-limited']);
 /** panel/ask per tab: each is one AI task on TailorIT. */
 export const ASK_LIMIT = { count: 6, windowMs: 60_000 } as const;
 /** The draft item's key: one question per task. */
@@ -126,11 +133,17 @@ export function createAsk(deps: AskDeps): (message: Ask) => Promise<Answer<Panel
     return { text: '', canaries: [], policy: false };
   }
 
-  /** The task once finished: polled within ASK_CAP_MS; null when it never finished. */
+  /** The task once finished: polled within ASK_CAP_MS; null when it never finished. 2026-12-12: one temporary poll
+   *  failure (a timeout, TailorIT unreachable, a 5xx or a 429) is polled again; a second is the answer. */
   async function finished(started: number, taskId: string): Promise<ServerResult<AutofillTaskView> | null> {
+    let missed = false;
     while (deps.now() - started < ASK_CAP_MS) {
       await wait(AUTOFILL_AI_POLL_MS);
       const view = await deps.server.aiTask(taskId);
+      if (!view.ok && !missed && TEMPORARY.has(view.failure)) {
+        missed = true;
+        continue;
+      }
       if (!view.ok) return view;
       if (view.value.status !== 'queued' && view.value.status !== 'running') return view;
     }
@@ -153,7 +166,7 @@ export function createAsk(deps: AskDeps): (message: Ask) => Promise<Answer<Panel
     const maxLength = AUTOFILL_CUSTOM_QUESTION_LENGTHS[message.length];
     const limits = AUTOFILL_AI_LIMITS.draft;
     const started = deps.now();
-    const submitted = await deps.server.aiDraft({
+    const request = {
       // 2026-12-09 (the owner's D3: "the side panel's explicit Short/Medium/Long lengths are unchanged"): the length the
       // person chose goes as the question's own `length`, which keeps its words; without it TailorIT would draft it as
       // an ordinary form question (75 words).
@@ -164,7 +177,16 @@ export function createAsk(deps: AskDeps): (message: Ask) => Promise<Answer<Panel
       resumeId: resume.id,
       canaries: canaries.filter((canary) => canary.length >= 2).map((canary) => canary.slice(0, limits.canary))
         .slice(0, limits.canaries),
-    });
+    };
+    let submitted = await deps.server.aiDraft(request);
+    // 2026-12-12: TailorIT holds two tasks of the kind for the account (a run's, Prepare's): asked again after a
+    // growing wait, a few times, as long as the same connection holds.
+    for (const delay of ASK_BUSY_WAITS_MS) {
+      if (submitted.ok || submitted.failure !== 'conflict' || submitted.code !== 'ai_busy') break;
+      await wait(delay);
+      if (generation !== deps.generation()) return { outcome: 'not-connected' };
+      submitted = await deps.server.aiDraft(request);
+    }
     if (!submitted.ok) return refusedWith(refusalOf(submitted), submitted); // v2.0 fix wave (REQ-1)
     let task: AutofillTaskView;
     if (submitted.value.done) task = submitted.value.task;
@@ -179,7 +201,9 @@ export function createAsk(deps: AskDeps): (message: Ask) => Promise<Answer<Panel
       return refusedWith('unavailable', task.error);
     }
     const draft = (task as AutofillDraftTask).result?.drafts.find((each) => each.key === ASK_KEY);
-    if (draft === undefined) return { outcome: 'unusable' };
+    // 2026-12-12: a draft sent on the stream whose reply TailorIT then voided as a whole is not trusted, as the
+    // planner never takes one it did not stream itself (ai-tasks.ts record).
+    if (draft === undefined || draft.streamedThenVoided === true) return { outcome: 'unusable' };
     if (draft.reason === 'sensitive') return { outcome: 'sensitive' };
     if ((draft.reason !== 'drafted' && draft.reason !== 'trimmed') || draft.text === null) return { outcome: 'unusable' };
     const written = draft.text.trim();

@@ -31,7 +31,16 @@
  * batch's task id is kept by the batch's name (batchHash: its questions and options, and for a pick the profile's
  * revision instead of its values; AiTaskIds: RunState.aiTasks), so a batch asked again after a worker restart or a
  * reload is read by its id within TailorIT's hour; a queued or running one is reattached through TailorIT's dedupe key
- * besides. Every call goes through the server client: its paths, credentials 'omit', the version header and
+ * besides.
+ * 2026-12-12 (the client's fixes): with none of this worker's tasks in flight, ai_busy waits AI_BUSY_WAITS_MS (5 s,
+ * 10 s, then 20 s each), and a 429 met while so waiting waits its Retry-After, within the cap (another 429 ends the
+ * batch, with a notice); a draft's and an answer's name holds the profile's revision too (batchIdentity); a kept id
+ * whose task cannot be read for now (a timeout, unreachable, a 429, a 5xx) is kept and read again, and forgotten only
+ * on TailorIT's 404; at the cap the task is read once more (TailorIT's tasks may run to 300 s), its id kept for a
+ * rerun; a task failed `ai_failed` or `interrupted` is asked once more (the one more ask a cancelled task has); and a
+ * refusal tells the run's notice (ai-notice.ts aiNoticeOf: TailorIT's AI refusals and a shared profile's payer's limit
+ * in its words, a 429 with its Retry-After, a draft's or an answer's resume gone). Every call goes through the server
+ * client: its paths, credentials 'omit', the version header and
  * AbortSignal.timeout(25 s).
  *
  * Drafts (Phase 6, settings.llm.drafts on; core/plan/drafts.ts): a pass's free-text questions go as TailorIT's draft
@@ -67,6 +76,17 @@
  * A run's questions (createRunAi): AI_RUN_TASKS (two since v5) tasks in flight per run, batches in the order they
  * were asked (classify, pick, draft, answer), the answers kept for the run only (memory). Nothing here logs an item,
  * a label or an answer: counts and statuses only.
+ * 2026-12-12 (review): a run asks only while its gate is open (createRunAi's `allowed`, the planner's: the run not
+ * marked profile-only, the kind's step on). It is read at every ask, and before each submit of a batch: its first, its
+ * one more ask, its next try after ai_busy. A batch it stops is neither asked again nor polled on (a stream already
+ * open is read to its end), and it, or one that ends with no result while the gate is shut, ends as AI off gives its
+ * fields (llm-disabled-for-category; a draft drafts-disabled), never llm-unavailable. 2026-12-12 (review, round 3): an
+ * answer batch so ended keeps no verdict for what did not stream: its fields wait no more (unwait), and their next plan
+ * asks them, or not, as the step and the run's mark then allow, so a step turned back on asks them again (the batch's
+ * kept task read first). An item asked with its category is classified first then (classifyFirst), never screened, so
+ * a classification the settings still allow is asked. 2026-12-12 (review, round 4): a pick, a classify and a draft
+ * batch so ended keep no verdict either: what AI off gave their fields (llm-disabled-for-category, drafts-disabled)
+ * stayed for the run, so a step turned back on asked them no more.
  *
  * v5 p2-stream (Jobright parity, Phase 2: each answer fills as it lands). Where TailorIT streams (GET
  * /api/ai/tasks/:id/stream), a batch is asked with `Prefer: respond-async` (202 at once) and its task's stream is read:
@@ -98,12 +118,28 @@
  * v1.3 B (the coordinator's decision 5, the run-start batch): when the job's questions are known (POST /forms/known),
  * the planner plans them once at the run's first plan and hands RunAi.prefetch the answer items that neither the
  * profile nor an earlier answer covers, across every step: they go as answer batches at once, under keys of their own
- * (`known|…`, never a field's). A later plan's answer item whose question, kind, shape, scope, options (by their
- * labels' hashes), cap and layout are the same (signatureOf) takes that answer instead of being asked again: at once
- * when it is in, else with its batch (its stream included); a choice's option index is the field's own option with the
- * same label hash. An answer that failed, or none at all, is asked again as before. The item went through the same
+ * (`known|…`, never a field's). A later plan's answer item whose question, kind, shape, scope and options (by their
+ * labels' hashes) are the same (claimable; 2026-12-12: a known label cut at KNOWN_LABEL_MAX is the start of the field's
+ * longer one, and the field's layout and cap are not compared, a known question having none) takes that answer instead
+ * of being asked again: at once when it is in, else with its batch (its stream included); a choice's option index is
+ * the field's own option with the same label hash. An answer that failed, or none at all, is asked again as before;
+ * 2026-12-12: so is, once it is in, a text that is not one value of the field's layout or is past its cap
+ * (claimedVerdict), and only then. The item went through the same
  * screens as any (answerBatches' own, the core's): a sensitive question, hidden text, a profile-only run and a dry run
  * are never asked, here as anywhere.
+ * 2026-12-12 (review): a box in MM/DD/YYYY or DD/MM/YYYY takes only an answer asked in its own layout (claimable: the
+ * answer's check cannot tell a day from a month); a field whose answer did not fit is asked by its next plan, never from
+ * here (release: the run may have turned profile-only meanwhile, or answers off); and a reply TailorIT voids after it
+ * streamed is told for review on every field that took it, and taken by no later one. A field Edit with AI rewrites
+ * (forget) waits for it no more. 2026-12-12 (review, round 3): one that took it is still told for review, unless a
+ * draft with text came for it since, other than the answer it took (rewritten): then the box holds the draft. One whose
+ * rewrite brought no new text (refused, failed, screened, timed out, or the same text) still holds the voided answer.
+ * 2026-12-12 (review, round 4): a draft with a new text takes its field out of those that took the answer as it comes
+ * (drafted), so a later rewrite that brings none (refused, or still on its way) names it for nothing: its box holds the
+ * earlier draft. A void that comes while the field waits for its draft is held back, and that draft decides: a new
+ * text, nothing; none, or the same words, the field is told then (and at its next Edit with AI, should the draft never
+ * come). So the frame keeps a void told while its Edit with AI waits (orchestrator.ts VoidedReplies): then only the
+ * rewrite's own draft, its reply voided, is told.
  */
 import {
   answerInFormat, ATS_KINDS, AUTOFILL_AI_LIMITS, AUTOFILL_AI_POLL_MS, AUTOFILL_PICK_CATEGORIES, cutAtWord, type AtsKind,
@@ -139,12 +175,20 @@ import type { Settings } from '../core/types/settings';
 import type { VisibleText } from '../core/types/text';
 import type { Vocab } from '../core/vocab/types';
 import { log } from '../shared/log';
-import { aiRefusalOf, type AiRefusal } from './ai-notice'; // v2.0 fix wave (REQ-1)
+import { aiNoticeOf, type AiRefusal } from './ai-notice'; // v2.0 fix wave (REQ-1)
+import { KNOWN_LABEL_MAX } from './known-forms'; // 2026-12-12
 import type { AiStreamOptions, ServerClient, ServerResult } from './server-client';
 import type { Timers } from './timers';
 
 /** A batch's task is given up this long after it was first submitted (docs/ARCHITECTURE.md: the 120 s cap). */
 export const AI_TASK_CAP_MS = 120_000;
+
+/** 2026-12-12: after a 409 ai_busy while none of this worker's own tasks holds a place, the waits before each new ask:
+ *  growing, then the last one each time, within AI_TASK_CAP_MS (TailorIT's minute limit counts every ask). */
+export const AI_BUSY_WAITS_MS = [5_000, 10_000, 20_000] as const;
+
+/** 2026-12-12: a task's error codes worth one more ask (TailorIT: "asking again may work"; its restart). */
+const ASK_AGAIN_ERRORS: ReadonlySet<string> = new Set(['ai_failed', 'interrupted']);
 
 /** v5 p2-stream: the tasks one run has in flight at once (TailorIT's AUTOFILL_AI_MAX_ACTIVE_PER_KIND places, and its
  *  two CLI processes an account runs at once). */
@@ -209,13 +253,15 @@ export interface DraftBatch {
   kind: 'draft';
   body: AutofillDraftRequest;
   items: DraftItem[];
+  /** 2026-12-12: the profile's revision the plan read: the batch's name holds it (batchIdentity). */
+  revision?: number;
 }
 export interface AnswerBatch {
   kind: 'answer';
   body: AutofillAnswerRequest;
   items: AnswerItem[];
   /** 2026-12-09 (D1): the profile's revision an item's pay context was taken from: the batch's name holds it instead
-   *  of the person's pay (batchIdentity). */
+   *  of the person's pay (batchIdentity). 2026-12-12: every answer batch's, so a profile edited since asks again. */
   revision?: number;
 }
 export type AiBatch = PickBatch | ClassifyBatch | DraftBatch | AnswerBatch;
@@ -330,9 +376,10 @@ const DRAFT_DISCARDS: Readonly<Record<Exclude<AutofillDraftReason, 'drafted' | '
  *  cut after a whole word), and the verdicts of those never sent: a question naming a sensitive topic, a rewrite whose
  *  current text names a sensitive answer, a sum, a contact detail or a postal address (namesSensitiveAnswer, over the
  *  vocabulary) or holds text addressed to AI tools (the tripwire: the audit of 2026-11-06, S-10), or a key past
- *  TailorIT's cap. */
+ *  TailorIT's cap. 2026-12-12: `revision`, the profile's revision the plan read, names each batch (batchIdentity). */
 export function draftBatches(items: readonly DraftItem[], context: DraftContext, canaries: readonly string[],
-  vocab: Vocab, rewrite?: { key: string; instruction: string }): { batches: DraftBatch[]; withheld: DraftVerdict[] } {
+  vocab: Vocab, rewrite?: { key: string; instruction: string }, revision = 0):
+  { batches: DraftBatch[]; withheld: DraftVerdict[] } {
   const limits = AUTOFILL_AI_LIMITS.draft;
   const withheld: DraftVerdict[] = [];
   const sendable: DraftItem[] = [];
@@ -361,7 +408,7 @@ export function draftBatches(items: readonly DraftItem[], context: DraftContext,
   const batches: DraftBatch[] = [];
   for (let at = 0; at < sendable.length; at += DRAFT_MAX_QUESTIONS) {
     const chunk = sendable.slice(at, at + DRAFT_MAX_QUESTIONS);
-    batches.push({ kind: 'draft', items: chunk, body: {
+    batches.push({ kind: 'draft', items: chunk, revision, body: {
       questions: chunk.map((item) => ({ key: item.key, question: cutAtWord(item.question, limits.question),
         maxLength: item.maxLength,
         ...(item.current === undefined ? {} : { currentAnswer: cutAtWord(item.current, limits.currentAnswer) }),
@@ -521,8 +568,9 @@ export function answerBatches(items: readonly AnswerItem[], context: DraftContex
         // without its category, where the profile holds nothing).
         batches.push({ kind: 'answer', body: { items: chunk.map(({ sent }) => sent), scope, ...shared,
           ...(platform === null ? {} : { platform, normalize: true as const }) }, items: chunk.map(({ item }) => item),
-        // 2026-12-09 (D1): a batch holding the person's pay is named by the profile's revision instead.
-        ...(chunk.some(({ sent }) => sent.pay !== undefined) ? { revision } : {}) });
+        // 2026-12-09 (D1): a batch holding the person's pay is named by the profile's revision instead. 2026-12-12:
+        // every batch is named with it (batchIdentity).
+        revision });
         chunk = [];
         size = sharedText;
       };
@@ -628,7 +676,9 @@ export function answerVerdicts(items: readonly AnswerItem[], result: AutofillAns
  * (each item's key, category, option-set hash and options), with the profile's revision instead, so a stored name
  * (RunState.aiTasks keeps it for a day) never stands for a value that can be guessed back from it (the review, R7),
  * and a profile edited since asks again. 2026-12-09 (D1): an answer body whose items carry a pay context, the same way:
- * each context as payIdentityOf gives it, with the profile's revision.
+ * each context as payIdentityOf gives it, with the profile's revision. 2026-12-12: a draft or an answer body whole,
+ * with the profile's revision: its task id is kept a day (RunState.aiTasks) and a finished task is read again by it,
+ * so after the person edited their profile a rerun asks again rather than read answers built on the old facts.
  */
 export function batchIdentity(batch: AiBatch): string {
   // 2026-12-09 (D1): an answer body that holds an expected salary's pay context holds the person's pay too: its name
@@ -638,8 +688,11 @@ export function batchIdentity(batch: AiBatch): string {
       (item.pay === undefined ? item : { ...item, pay: payIdentityOf(item.pay) })) });
   }
   // A draft or an answer body holds page text, TailorIT's own company and title, a resume id and the page's canaries:
-  // no profile.
-  if (batch.kind === 'classify' || batch.kind === 'draft' || batch.kind === 'answer') return JSON.stringify(batch.body);
+  // no profile; 2026-12-12: and the profile's revision beside it.
+  if (batch.kind === 'draft' || batch.kind === 'answer') {
+    return JSON.stringify({ ...batch.body, revision: batch.revision ?? 0 });
+  }
+  if (batch.kind === 'classify') return JSON.stringify(batch.body);
   return JSON.stringify({ revision: batch.revision, items: batch.body.items.map((item) => ({ key: item.key,
     category: item.category, optionSetHash: item.optionSetHash, options: item.options })) });
 }
@@ -712,7 +765,8 @@ export function classifyVerdicts(items: readonly ClassifyItem[], result: Autofil
   return verdicts;
 }
 
-/** Every item of a batch given up: what its fields get. */
+/** Every item of a batch given up: what its fields get. 2026-12-12 (review, round 4): a batch its run may no longer
+ *  ask (its gate closed: createRunAi) gets none of these: its fields keep no verdict (record). */
 function failedVerdicts(batch: AiBatch, why: 'llm-unavailable' | 'llm-invalid-output'):
   { picks: TiebreakVerdict[]; classes: ClassifyVerdict[]; drafts: DraftVerdict[]; answers: AnswerVerdict[] } {
   const none = { picks: [], classes: [], drafts: [], answers: [] };
@@ -741,12 +795,15 @@ export type TaskOutcome =
   | { ok: true; taskId: string; result: AutofillPickResult | AutofillClassifyResult | AutofillDraftResult
       | AutofillAnswerResult }
   | { ok: false; why: 'llm-unavailable' | 'llm-invalid-output'; timedOut?: boolean;
-      /** v2.0 fix wave (REQ-1): TailorIT's AI refused it (unavailable, or the person's usage used up), in its words. */
+      /** v2.0 fix wave (REQ-1): TailorIT's AI refused it (unavailable, or the person's usage used up), in its words;
+       *  2026-12-12: or the shared profile's payer's limit, a 429, a resume gone (ai-notice.ts aiNoticeOf). */
       refusal?: AiRefusal };
 
-/** v2.0 fix wave (REQ-1): the refusal's words as a TaskOutcome field, for TailorIT's AI's two refusals alone. */
-const refusalField = (failure: { code?: string | undefined; message?: string | undefined } | null | undefined) => {
-  const refusal = aiRefusalOf(failure);
+/** v2.0 fix wave (REQ-1): the refusal's words as a TaskOutcome field, for TailorIT's AI's refusals alone. 2026-12-12:
+ *  and the notices the extension words (ai-notice.ts aiNoticeOf): a 429, and for a draft or an answer (`resume`) its
+ *  resume gone. */
+const refusalField = (failure: Parameters<typeof aiNoticeOf>[0], resume = false) => {
+  const refusal = aiNoticeOf(failure, resume);
   return refusal === null ? {} : { refusal };
 };
 
@@ -779,7 +836,8 @@ export interface RunHooks {
 /** The task client: runs one batch's task to its end. */
 export interface AiTasks {
   /** Submits a batch (or reads its known task), polls it, and answers how it ended. `active` false stops it (the run
-   *  went), cancelling the task. v5 p2-stream: reads the task's stream first, where TailorIT has one (`hooks`). */
+   *  went; 2026-12-12 (review): or the run may ask no more, createRunAi's gate): nothing more is submitted or polled,
+   *  and the task is left to TailorIT. v5 p2-stream: reads the task's stream first, where TailorIT has one (`hooks`). */
   run(batch: AiBatch, ids: AiTaskIds, active: () => boolean, hooks?: RunHooks): Promise<TaskOutcome>;
   /** v5 p2-stream (one round): whether TailorIT classifies within an answer task, as far as this worker knows. */
   oneRoundUsable?(): boolean;
@@ -806,11 +864,13 @@ export function createAiTasks(deps: AiTasksDeps): AiTasks {
   let streamOff = false;
   const streams = () => deps.server.aiTaskStream !== undefined && !streamOff;
 
-  /** A finished view as an outcome ('cancelled' for a task someone cancelled), or null while it is queued or running. */
-  function settled(batch: AiBatch, view: AutofillTaskView): TaskOutcome | 'cancelled' | null {
+  /** A finished view as an outcome ('cancelled' for a task someone cancelled; 2026-12-12: 'again' for one that failed
+   *  for an error worth one more ask, ASK_AGAIN_ERRORS), or null while it is queued or running. */
+  function settled(batch: AiBatch, view: AutofillTaskView): TaskOutcome | 'cancelled' | 'again' | null {
     if (view.kind !== TASK_KIND[batch.kind]) return { ok: false, why: 'llm-invalid-output' };
     if (view.status === 'queued' || view.status === 'running') return null;
     if (view.status === 'cancelled') return 'cancelled';
+    if (view.status !== 'succeeded' && view.error !== null && ASK_AGAIN_ERRORS.has(view.error.code)) return 'again';
     // v2.0 fix wave (REQ-1): a task TailorIT failed for its AI's refusal keeps its words.
     if (view.status !== 'succeeded') return { ok: false, why: 'llm-unavailable', ...refusalField(view.error) };
     return view.result === null ? { ok: false, why: 'llm-invalid-output' } : { ok: true, taskId: view.id, result: view.result };
@@ -827,11 +887,12 @@ export function createAiTasks(deps: AiTasksDeps): AiTasks {
   // v5 p2-stream
   /**
    * The task's stream, read until its finished task, the cap, or the run's end: its items go to `hooks.onItem` as they
-   * land. Answers the finished task's outcome ('cancelled' for one someone cancelled), 'poll' when the stream ended
-   * without it (or failed), and 'probe' when TailorIT answered it 404 (no stream, or the task gone: the next poll says).
+   * land. Answers the finished task's outcome ('cancelled' for one someone cancelled, 'again' for one to ask once
+   * more), 'poll' when the stream ended without it (or failed), and 'probe' when TailorIT answered it 404 (no stream, or
+   * the task gone: the next poll says).
    */
   async function streamOf(batch: AiBatch, taskId: string, cap: number, hooks: RunHooks):
-    Promise<TaskOutcome | 'cancelled' | 'poll' | 'probe'> {
+    Promise<TaskOutcome | 'cancelled' | 'again' | 'poll' | 'probe'> {
     const left = cap - deps.now();
     const read = deps.server.aiTaskStream;
     if (left <= 0 || read === undefined) return 'poll';
@@ -853,35 +914,53 @@ export function createAiTasks(deps: AiTasksDeps): AiTasks {
     hooks: RunHooks = {}): Promise<TaskOutcome> {
     const hash = batchHash(batch);
     const cap = deps.now() + AI_TASK_CAP_MS;
+    /** 2026-12-12: a draft's or an answer's refusal may say its resume is gone (ai-notice.ts aiNoticeOf). */
+    const resume = batch.kind === 'draft' || batch.kind === 'answer';
     let taskId: string | null = await ids.get(hash);
     /** A task found cancelled is asked once more: TailorIT shares one task between callers that ask the same, and one
-     *  of them (an older extension, another tab) may have cancelled it (the review, T-F2). */
+     *  of them (an older extension, another tab) may have cancelled it (the review, T-F2). 2026-12-12: so is one that
+     *  failed for an error worth it (ai_failed, interrupted): one more ask in all, never more. */
     let askedAgain = false;
-    const askAgain = async (): Promise<boolean> => {
+    const askAgain = async (why: 'cancelled' | 'again'): Promise<boolean> => {
       await ids.forget(hash);
       if (askedAgain) return false;
       askedAgain = true;
-      log('ai.cancelled', { items: batch.items.length, again: true });
+      log('ai.cancelled', { items: batch.items.length, again: true, ...(why === 'again' ? { failed: true } : {}) });
       return true;
     };
+    /** 2026-12-12: the task is an earlier run's (its id kept by the batch's name), and when it was last read. */
+    let reattached = false;
+    let readAt = Number.NEGATIVE_INFINITY;
 
     // A task this batch already has (a restart, a reload): read it again rather than ask again.
     if (taskId !== null) {
       const known = await deps.server.aiTask(taskId);
+      readAt = deps.now();
       const outcome = known.ok ? settled(batch, known.value) : null;
-      if (known.ok && outcome === null) {
+      if (!known.ok) {
+        // 2026-12-12: only a 404 says the task is gone (TailorIT deletes a finished one within two hours): forgotten
+        // and asked again. A temporary failure (a timeout, unreachable, a 429, a 5xx) keeps its id, and the task is
+        // read again below within the cap; any other keeps the id too, and the batch is asked again.
+        if (known.failure === 'not-found') await ids.forget(hash);
+        if (TRANSIENT.has(known.failure)) reattached = true;
+        else taskId = null;
+      } else if (outcome === null) {
+        reattached = true;
         log('ai.reattached', { items: batch.items.length });
-      } else if (outcome !== null && outcome !== 'cancelled' && outcome.ok) {
+      } else if (outcome !== 'cancelled' && outcome !== 'again' && outcome.ok) {
         log('ai.reattached', { items: batch.items.length, finished: true });
         return outcome;
       } else {
-        // Gone (its hour passed), failed or cancelled: ask again (a cancelled one is the one more ask).
-        if (outcome === 'cancelled') await askAgain();
+        // Failed or cancelled: ask again (a cancelled one is the one more ask; 2026-12-12 (review): so is one failed for
+        // an error worth it, ASK_AGAIN_ERRORS, so a rerun asks such a batch once more in all, never twice).
+        if (outcome === 'cancelled' || outcome === 'again') await askAgain(outcome);
         else await ids.forget(hash);
         taskId = null;
       }
     }
 
+    /** 2026-12-12: the waits after ai_busy so far (AI_BUSY_WAITS_MS), the 429s met within them included. */
+    let busyWaits = 0;
     for (;;) {
       while (taskId === null) {
         if (!active()) return { ok: false, why: 'llm-unavailable' };
@@ -889,8 +968,8 @@ export function createAiTasks(deps: AiTasksDeps): AiTasks {
         if (answer.ok) {
           if (answer.value.done) {
             const outcome = settled(batch, answer.value.task);
-            if (outcome === 'cancelled') {
-              if (await askAgain()) continue;
+            if (outcome === 'cancelled' || outcome === 'again') {
+              if (await askAgain(outcome)) continue;
               return { ok: false, why: 'llm-unavailable' };
             }
             if (outcome !== null) {
@@ -908,31 +987,45 @@ export function createAiTasks(deps: AiTasksDeps): AiTasks {
           break;
         }
         const busy = answer.failure === 'conflict' && answer.code === 'ai_busy';
-        if (!busy) {
+        // 2026-12-12: a 429 met while waiting out ai_busy is temporary (TailorIT's minute limit counts every ask): its
+        // Retry-After is waited, within the cap. Any other 429 ends the batch, with its notice.
+        const limited = busyWaits > 0 && answer.failure === 'rate-limited';
+        if (!busy && !limited) {
           log('ai.failed', { items: batch.items.length, ...(answer.status === undefined ? {} : { status: answer.status }) });
           return { ok: false, why: answer.failure === 'bad-answer' ? 'llm-invalid-output' : 'llm-unavailable',
-            ...refusalField(answer) }; // v2.0 fix wave (REQ-1)
+            ...refusalField(answer, resume) }; // v2.0 fix wave (REQ-1)
         }
         // TailorIT holds two of this kind for the account: finish one in flight, then try again.
-        log('ai.busy', { items: batch.items.length });
+        log('ai.busy', { items: batch.items.length, ...(limited ? { limited: true } : {}) });
         const left = cap - deps.now();
-        if (left <= 0) return { ok: false, why: 'llm-unavailable', timedOut: true };
+        const backoff = AI_BUSY_WAITS_MS[Math.min(busyWaits, AI_BUSY_WAITS_MS.length - 1)]!;
+        busyWaits += 1;
         // Only a task that holds a place counts: two that both wait on ai_busy (the places held elsewhere) would
-        // otherwise wait on each other until their caps.
-        const others = [...inFlight].filter((task) => task !== self && !busyWaiting.has(task));
-        const capped = timer(others.length > 0 ? left : Math.min(AUTOFILL_AI_POLL_MS, left));
+        // otherwise wait on each other until their caps. None here: a growing wait (2026-12-12; it was 1.5 s, and the
+        // asks spent TailorIT's minute limit), or the 429's Retry-After.
+        const others = limited ? [] : [...inFlight].filter((task) => task !== self && !busyWaiting.has(task));
+        const hinted = answer.retryAfterSeconds === undefined ? backoff
+          : Math.max(answer.retryAfterSeconds * 1000, AUTOFILL_AI_POLL_MS);
+        const delay = limited ? hinted : others.length > 0 ? left : backoff;
+        if (left <= 0 || (limited && delay >= left)) {
+          return { ok: false, why: 'llm-unavailable', timedOut: true,
+            ...(limited ? refusalField(answer, resume) : {}) };
+        }
+        const capped = timer(Math.min(delay, left));
         busyWaiting.add(self);
         await Promise.race([...others.map((task) => task.then(() => undefined, () => undefined)), capped.done]);
         busyWaiting.delete(self);
         capped.cancel();
       }
 
-      let cancelled = false;
+      let cancelled: 'cancelled' | 'again' | null = null;
+      /** 2026-12-12: an earlier run's task found gone while it was polled: asked anew. */
+      let gone = false;
       // v5 p2-stream: the task's stream first, where TailorIT has one; what it leaves is polled as before.
       let probe = false;
       if (streams() && active()) {
         const streamed = await streamOf(batch, taskId, cap, hooks);
-        if (streamed === 'cancelled') cancelled = true;
+        if (streamed === 'cancelled' || streamed === 'again') cancelled = streamed;
         else if (streamed === 'probe') probe = true;
         else if (streamed !== 'poll') {
           if (streamed.ok) await ids.note(hash, streamed.taskId);
@@ -941,12 +1034,13 @@ export function createAiTasks(deps: AiTasksDeps): AiTasks {
         }
       }
       for (;;) {
-        if (cancelled) break;
+        if (cancelled !== null) break;
         const left = cap - deps.now();
         if (left <= 0 || !active()) break;
         await wait(Math.min(AUTOFILL_AI_POLL_MS, left));
         if (!active()) break;
         const view = await deps.server.aiTask(taskId);
+        readAt = deps.now();
         // v5 p2-stream: the task answers where its stream did not: this TailorIT has none.
         if (probe && view.ok) {
           probe = false;
@@ -955,8 +1049,8 @@ export function createAiTasks(deps: AiTasksDeps): AiTasks {
         }
         if (view.ok) {
           const outcome = settled(batch, view.value);
-          if (outcome === 'cancelled') {
-            cancelled = true;
+          if (outcome === 'cancelled' || outcome === 'again') {
+            cancelled = outcome;
             break;
           }
           if (outcome !== null) {
@@ -966,18 +1060,40 @@ export function createAiTasks(deps: AiTasksDeps): AiTasks {
           continue;
         }
         if (TRANSIENT.has(view.failure)) continue;
-        if (view.failure === 'not-found') await ids.forget(hash);
+        if (view.failure === 'not-found') {
+          await ids.forget(hash);
+          if (reattached) {
+            gone = true;
+            break;
+          }
+        }
         log('ai.failed', { items: batch.items.length, ...(view.status === undefined ? {} : { status: view.status }) });
         return { ok: false, why: view.failure === 'bad-answer' ? 'llm-invalid-output' : 'llm-unavailable' };
       }
-      if (cancelled) {
+      if (gone) {
+        reattached = false;
         taskId = null;
-        if (await askAgain()) continue;
+        continue;
+      }
+      if (cancelled !== null) {
+        taskId = null;
+        if (await askAgain(cancelled)) continue;
         return { ok: false, why: 'llm-unavailable' };
       }
       // The cap, or the run went: the task is left to TailorIT, which prunes it (a cancel would end it for every
-      // caller sharing it), and its id kept, so the batch asked again reads it. Its fields are the person's.
+      // caller sharing it), and its id kept, so the batch asked again (a rerun) reads it. Its fields are the person's.
       const timedOut = active();
+      // 2026-12-12: TailorIT's tasks may run to 300 s: at the cap the task is read once more (one just finished is
+      // taken), unless the last read was at the cap already (the last poll's).
+      if (timedOut && readAt < cap) {
+        const last = await deps.server.aiTask(taskId);
+        const outcome = last.ok ? settled(batch, last.value) : null;
+        if (outcome !== null && outcome !== 'cancelled' && outcome !== 'again') {
+          log('ai.answered', { items: batch.items.length, waited: true, ok: outcome.ok });
+          return outcome;
+        }
+        if (!last.ok && last.failure === 'not-found') await ids.forget(hash);
+      }
       if (timedOut) log('ai.timed-out', { items: batch.items.length });
       return { ok: false, why: 'llm-unavailable', timedOut };
     }
@@ -1049,7 +1165,10 @@ export interface RunAi {
   /** The keys are planned again: they no longer wait. */
   settle(keys: readonly FieldKey[]): void;
   /** Edit with AI: the run's draft and answer of these keys are dropped, so their next plan asks again (a rewrite
-   *  asked twice with the same text reads the same task, by its name). */
+   *  asked twice with the same text reads the same task, by its name). 2026-12-12 (review): so is a run-start answer
+   *  they wait for (v1.3 B). 2026-12-12 (review, round 3): one they took is still told for review should TailorIT void
+   *  it, unless a draft with text came for them since, other than that answer (record's voidedOf). 2026-12-12 (review,
+   *  round 4): a void held back for the draft they waited for, which never came, is told now (drafted). */
   forget(keys: readonly FieldKey[]): void;
   /** Settles when every batch asked so far has ended (for tests and the run's end). */
   idle(): Promise<void>;
@@ -1067,8 +1186,8 @@ export interface RunAi {
   prefetch?(items: readonly AnswerItem[], context: AskContext, llm: Settings['llm'], revision?: number): number;
 }
 
-/** v1.3 B: what makes two answer items one question (module header): never the key, the hint or the section's words,
- *  nor a text's cap (claimedVerdict and capFits check it). */
+/** v1.3 B: what makes two run-start items one (the run-start batch's own, none asked twice): never the key, the hint or
+ *  the section's words, nor a text's cap. */
 export function signatureOf(item: AnswerItem): string {
   // 2026-12-09 (D1): and an expected salary's pay context, so a figure placed by one context never stands for another
   // (the signature stays in the run's memory).
@@ -1076,15 +1195,46 @@ export function signatureOf(item: AnswerItem): string {
     item.options.map((option) => option.labelHash).sort(), item.format, item.classify === true, item.pay ?? null]);
 }
 
-/** v1.3 B: whether a text the prefetched item was asked under any cap of fits the field's: its cap is no larger. */
-export function capFits(from: AnswerItem, to: AnswerItem): boolean {
-  return from.shape !== 'text' || (from.maxLength ?? ANSWER_TEXT_MAX) <= (to.maxLength ?? ANSWER_TEXT_MAX);
+/** 2026-12-12: how far under KNOWN_LABEL_MAX a cut known label may end once its spaces are folded and trimmed. */
+const KNOWN_CUT_SLACK = 30;
+
+/** 2026-12-12: whether a field's question is a known question's: the same once normalized, or, for a field whose label
+ *  is longer than a known one is planned with (KNOWN_LABEL_MAX, known-forms.ts knownSpecsOf), the known one's whole
+ *  words its start (the cut may end inside a word). */
+function sameQuestion(known: string, asked: string): boolean {
+  const cut = normalizeLabel(known);
+  const full = normalizeLabel(asked);
+  if (cut === full) return cut !== '';
+  if (codePoints(asked) <= KNOWN_LABEL_MAX || codePoints(known) < KNOWN_LABEL_MAX - KNOWN_CUT_SLACK) return false;
+  const words = cut.slice(0, cut.lastIndexOf(' '));
+  return words !== '' && full.startsWith(`${words} `);
+}
+
+/** 2026-12-12 (review): the date layouts that read one text two ways ("03/04/2027" is 3 April in one, 4 March in the
+ *  other): a box in one of them takes no answer asked in any other layout, or in none. */
+const AMBIGUOUS_DATES: ReadonlySet<string> = new Set(['MM/DD/YYYY', 'DD/MM/YYYY']);
+
+/** v1.3 B: whether a field's item may take a run-start item's answer (module header): the same question (sameQuestion),
+ *  kind, shape, scope, options (by their labels' hashes), one round and pay context. 2026-12-12: never by its layout or
+ *  its cap (a known question is planned with none): claimedVerdict checks the answer itself against the field's.
+ *  2026-12-12 (review): but a box in MM/DD/YYYY or DD/MM/YYYY takes only an answer asked in its own layout, as that
+ *  check cannot tell a day from a month: it is asked itself, in its layout. */
+export function claimable(pre: AnswerItem, item: AnswerItem): boolean {
+  if (item.format !== null && AMBIGUOUS_DATES.has(item.format) && pre.format !== item.format) return false;
+  const rest = (entry: AnswerItem) => JSON.stringify([entry.kind, entry.shape, entry.scope, entry.optionSetHash,
+    entry.options.map((option) => option.labelHash).sort(), entry.classify === true, entry.pay ?? null]);
+  return rest(pre) === rest(item) && sameQuestion(pre.question, item.question);
 }
 
 /** v1.3 B: a prefetched answer as the field's: its key, and a choice's index the field's own option with the label hash
- *  the answer named; null when the field offers none, or a text is longer than the field takes. */
+ *  the answer named; null when the field offers none, or a text is longer than the field takes or (2026-12-12) not one
+ *  value of its layout (answerInFormat: a number box, a date box), which it is then written in. */
 export function claimedVerdict(verdict: AnswerVerdict, from: AnswerItem, to: AnswerItem): AnswerVerdict | null {
-  if (verdict.kind === 'text' && [...verdict.text].length > (to.maxLength ?? ANSWER_TEXT_MAX)) return null;
+  if (verdict.kind === 'text') {
+    const text = to.format === null ? verdict.text : answerInFormat(verdict.text, to.format);
+    if (text === null || [...text].length > (to.maxLength ?? ANSWER_TEXT_MAX)) return null;
+    return { ...verdict, key: to.key, text };
+  }
   if (verdict.kind !== 'choice') return { ...verdict, key: to.key };
   const option = to.options.find((candidate) => candidate.labelHash === verdict.labelHash);
   const named = from.options.find((candidate) => candidate.index === verdict.index);
@@ -1110,7 +1260,13 @@ function aboveOf(key: FieldKey, context: AskContext): FieldKey | null {
 export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
   onReady?: (keys: readonly FieldKey[]) => void,
   /** v2.0 fix wave (REQ-1): a batch TailorIT's AI refused, with its words (the planner keeps the run's notice). */
-  onRefused?: (refusal: AiRefusal) => void): RunAi {
+  onRefused?: (refusal: AiRefusal) => void,
+  /** 2026-12-12 (review): whether the run may still ask TailorIT's AI a kind (the planner's: not once the run turned
+   *  profile-only, nor with that step's setting off). Read at every ask and prefetch, and before each submit of a
+   *  batch (its first, its one more ask, its next try after ai_busy): a batch it stops ends as AI off gives its
+   *  fields. Absent: always. */
+  allowed?: (kind: AiKind) => boolean): RunAi {
+  const mayAsk = (kind: AiKind) => allowed?.(kind) !== false;
   const verdicts = new Map<string, AnsweredVerdict>();
   const classifications = new Map<string, ClassifyVerdict>();
   const drafts = new Map<string, DraftVerdict>();
@@ -1146,18 +1302,109 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
   const halt = new AbortController();
   // v1.3 B: the run-start batch's items by signature, and the fields that took one while its batch flies.
   const prefetched = new Map<string, { item: AnswerItem; hash: string }>();
-  const claims = new Map<string, Array<{ item: AnswerItem; pre: AnswerItem }>>();
+  type Claim = { item: AnswerItem; pre: AnswerItem };
+  const claims = new Map<string, Claim[]>();
+  /** v1.3 B: the run-start item a field's item may take the answer of (claimable), its own signature's first. */
+  const prefetchedFor = (item: AnswerItem) => prefetched.get(signatureOf(item))
+    ?? [...prefetched.values()].find((entry) => claimable(entry.item, item));
+  /** 2026-12-12 (review): the fields that took each run-start answer (by the run-start item's key), so a reply TailorIT
+   *  then voids is told for them too (record's voidedOf); and the keys whose streamed reply TailorIT voided, whose
+   *  answer no later field takes (usablePrefetched). 2026-12-12 (review, round 3): each with the answer it took, which
+   *  a later draft of the same text leaves in its box (rewritten). */
+  const takenBy = new Map<string, Map<FieldKey, AnswerVerdict>>();
+  const voidedKeys = new Set<string>();
+  const took = (preKey: string, key: FieldKey, verdict: AnswerVerdict) => {
+    const fields = takenBy.get(preKey) ?? new Map<FieldKey, AnswerVerdict>();
+    takenBy.set(preKey, fields.set(key, verdict));
+  };
+  /** 2026-12-12 (review, round 3): whether a draft is a new text for a field that took a run-start answer: a text, and
+   *  not the answer it took (an unchanged rewrite leaves that answer in the box). The same words once spaces are folded
+   *  count as the same. */
+  const rewritten = (draft: DraftVerdict, taken: AnswerVerdict): boolean => {
+    if (draft.text === null) return false;
+    const fold = (text: string) => text.replace(/\s+/g, ' ').trim();
+    return taken.kind !== 'text' || fold(draft.text) !== fold(taken.text);
+  };
+  /** 2026-12-12 (review, round 4): the run-start keys whose reply TailorIT voided while a field that took it waited
+   *  for its draft (an Edit with AI on its way: awaitsDraft), not told yet: that draft decides (drafted). */
+  const held = new Map<FieldKey, Set<string>>();
+  /** 2026-12-12 (review, round 4): whether a field waits for a draft: asked in a draft batch (batchHash names its kind
+   *  first) that has not brought its draft yet. */
+  const awaitsDraft = (key: FieldKey): boolean => {
+    const entry = waiting.get(key);
+    return entry !== undefined && entry.batch !== null && entry.batch.startsWith('draft:')
+      && ownState(entry, key) === 'waiting';
+  };
 
-  /** v1.3 B: a prefetched answer is in for `pre`: each field that took it gets it as its own (module header). */
-  function settleClaims(hash: string, preKey?: string): void {
+  /** 2026-12-12 (review, round 4): a field's draft came (`draft`; null: its batch ended with none for it, its gate
+   *  shut). One with a new text (rewritten) is what its box holds from now on: the field is among those that took a
+   *  run-start answer no more (takenBy), and a void of that answer, held back or to come, names it for nothing. None,
+   *  or the same words, leaves that answer in its box: a void held back for it is told now. */
+  function drafted(key: FieldKey, draft: DraftVerdict | null): void {
+    const voids = held.get(key);
+    held.delete(key);
+    let named = false;
+    for (const [preKey, fields] of takenBy) {
+      const taken = fields.get(key);
+      if (taken === undefined) continue;
+      if (draft !== null && rewritten(draft, taken)) fields.delete(key);
+      else if (voids?.has(preKey) === true) named = true;
+    }
+    if (!named) return;
+    reviews.add(key);
+    ready([key]);
+  }
+
+  /** 2026-12-12 (review, round 3): keys that wait for a batch (`hash`) wait no more, with no answer: the frame is told
+   *  (ready), and their next plan asks them as any field is asked (ask()), or not, as the run's mark and the settings
+   *  then allow. A key asked since in another batch keeps that wait. */
+  function unwait(keys: readonly FieldKey[], hash: string): void {
+    for (const key of keys) {
+      const entry = waiting.get(key);
+      if (entry?.batch === hash) entry.batch = null;
+      if (answeredBy.get(key) === hash) answeredBy.delete(key);
+    }
+  }
+
+  /** 2026-12-12: the fields whose run-start answer came in and did not fit them (claimedVerdict) wait no more for its
+   *  batch (`hash`), with no answer: the frame is told (settleClaims), and their next plan asks them as any field is
+   *  asked (ask()), in their own layout and cap. 2026-12-12 (review): never asked from here, where neither the run's
+   *  profile-only mark nor the settings are read: either may have changed since they took the batch. A field asked
+   *  since in another batch keeps that wait (unwait). Answers their keys. */
+  function release(list: readonly Claim[], hash: string): string[] {
+    const keys = list.map(({ item }) => item.key);
+    unwait(keys, hash);
+    if (keys.length > 0) log('ai.known-batch', { items: keys.length, again: true });
+    return keys;
+  }
+
+  /** v1.3 B: a prefetched answer is in for `pre`: each field that took it gets it as its own (module header);
+   *  2026-12-12: one it does not fit (its layout, its cap) waits no more, and its next plan asks it (release).
+   *  2026-12-12 (review, round 3): `off`, the batch its gate stopped (record): a field whose answer never came waits no
+   *  more either, with none, and its next plan asks it, or not, as the run's mark and the settings then allow. */
+  function settleClaims(hash: string, preKey?: string, off = false): void {
     const list = claims.get(hash);
     if (list === undefined) return;
     const done: string[] = [];
-    const left = list.filter(({ item, pre }) => {
+    const again: Claim[] = [];
+    const stopped: FieldKey[] = [];
+    const left = list.filter((claim) => {
+      const { item, pre } = claim;
       if (preKey !== undefined && pre.key !== preKey) return true;
       const verdict = answers.get(pre.key);
+      if (off && verdict === undefined) {
+        // An item asked with its category is classified first then, as the batch's own are (record).
+        if (item.classify === true) classifyFirst.add(item.key);
+        stopped.push(item.key);
+        return false;
+      }
       const claimed = verdict === undefined ? null : claimedVerdict(verdict, pre, item);
+      if (claimed === null && verdict !== undefined && waiting.has(item.key)) {
+        again.push(claim);
+        return false;
+      }
       answers.set(item.key, claimed ?? { key: item.key, kind: 'none', why: 'llm-invalid-output' });
+      if (claimed !== null) took(pre.key, item.key, claimed);
       const classified = classifications.get(pre.key);
       if (classified !== undefined) classifications.set(item.key, { ...classified, key: item.key });
       if (preKey !== undefined) streamed.set(item.key, hash);
@@ -1166,13 +1413,20 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
     });
     if (left.length === 0) claims.delete(hash);
     else claims.set(hash, left);
+    if (again.length > 0) done.push(...release(again, hash));
+    if (stopped.length > 0) {
+      unwait(stopped, hash);
+      done.push(...stopped);
+    }
     ready(done);
   }
 
-  /** v1.3 B: whether a prefetched answer may stand for another item: in, and no failure (asked again then). */
+  /** v1.3 B: whether a prefetched answer may stand for another item: in, and no failure (asked again then).
+   *  2026-12-12 (review): nor a reply TailorIT voided after it streamed: it stands only where it was written. */
   function usablePrefetched(pre: AnswerItem): boolean {
     const verdict = answers.get(pre.key);
-    return verdict !== undefined && !(verdict.kind === 'none' && verdict.why !== 'llm-no-answer');
+    return verdict !== undefined && !voidedKeys.has(pre.key)
+      && !(verdict.kind === 'none' && verdict.why !== 'llm-no-answer');
   }
 
   /** Tells the run that keys' answers are in (the planner tells the frame). Never throws. */
@@ -1202,7 +1456,10 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
     } else if (batch.kind === 'draft' && item.type === 'draft') {
       const asked = batch.items.find((entry) => entry.key === item.draft.key);
       if (asked === undefined || streamed.get(asked.key) === hash) return;
-      drafts.set(asked.key, draftVerdicts([asked], { drafts: [item.draft] }, taskId).get(asked.key)!);
+      const draft = draftVerdicts([asked], { drafts: [item.draft] }, taskId).get(asked.key)!;
+      drafts.set(asked.key, draft);
+      // 2026-12-12 (review, round 4): what its box holds from now on, the draft for this batch's key (drafted).
+      if (waiting.get(asked.key)?.batch === hash) drafted(asked.key, draft);
       key = asked.key;
     }
     if (key === null) return;
@@ -1216,29 +1473,66 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
   const keysOf = (batch: AiBatch): string[] => batch.items.map((item) => (batch.kind === 'pick'
     ? fieldKeyOf(item as TiebreakItem) : (item as ClassifyItem | DraftItem | AnswerItem).key));
 
-  function record(batch: AiBatch, hash: string, outcome: TaskOutcome): void {
+  /** A batch's end as its keys' verdicts; `off`, a batch its gate stopped or that ended with no result while the gate
+   *  was shut (enqueue): failed as AI off fails it. 2026-12-12 (review, round 3): an answer batch so ended stores
+   *  nothing for what did not stream: those keys wait no more (unwait), and the batch is forgotten, so their next plan,
+   *  with the step on again, asks them afresh (its kept task id read first). An item asked with its category is
+   *  classified first then (classifyFirst, as one TailorIT held back), never screened (llm-disabled-for-category, which
+   *  the core reads so). 2026-12-12 (review, round 4): a pick, a classify and a draft batch the same way: AI off's
+   *  verdict (llm-disabled-for-category, drafts-disabled) stayed for the run, its step on again or not. */
+  function record(batch: AiBatch, hash: string, outcome: TaskOutcome, off = false): void {
     /** Whether this batch's own stream brought the key's verdict (H1: never another batch's). */
     const ownStream = (key: string) => streamed.get(key) === hash;
+    /** 2026-12-12 (review, round 4): a draft that came for a key waiting for this batch (never another's: a rewrite
+     *  asked since waits for its own), at the batch's end: what its box holds from now on (drafted). */
+    const draftCame = (key: FieldKey, draft: DraftVerdict | null) => {
+      if (waiting.get(key)?.batch === hash) drafted(key, draft);
+    };
     /**
      * The P2 review (security 5): the items TailorIT sent on the stream before voiding their reply as a whole. One
      * this run took from its own stream stands as written and is told to the frame for review; one it never took (its
-     * stream lost, the result polled) is not trusted: no answer.
+     * stream lost, the result polled) is not trusted: no answer. 2026-12-12 (review): a run-start answer's fields that
+     * took it are told too (they may be written from it), and no later field takes it (usablePrefetched). 2026-12-12
+     * (review, round 3): but one Edit with AI rewrote since with a new text holds that draft instead. 2026-12-12
+     * (review, round 4): it is among them no more (drafted); and one that waits for its draft now is held back, the
+     * draft deciding (drafted), so a void told while a rewrite waits is its own draft's alone (the frame keeps it).
      */
     const voidedOf = (entries: ReadonlyArray<{ key: string; streamedThenVoided?: true }>) => {
       const voided = new Set<string>();
       for (const entry of entries) {
         if (entry.streamedThenVoided !== true) continue;
         voided.add(entry.key);
-        if (ownStream(entry.key)) reviews.add(entry.key as FieldKey);
+        voidedKeys.add(entry.key);
+        if (!ownStream(entry.key)) continue;
+        reviews.add(entry.key as FieldKey);
+        for (const key of takenBy.get(entry.key)?.keys() ?? []) {
+          if (awaitsDraft(key)) held.set(key, (held.get(key) ?? new Set<string>()).add(entry.key));
+          else reviews.add(key);
+        }
       }
       return voided;
     };
+    if (!outcome.ok && off) {
+      const left = keysOf(batch).filter((key) => !ownStream(key)) as FieldKey[];
+      if (batch.kind === 'answer') {
+        for (const item of batch.items) if (item.classify === true && !ownStream(item.key)) classifyFirst.add(item.key);
+      }
+      // 2026-12-12 (review, round 4): a rewrite whose draft did not come holds what its box held.
+      if (batch.kind === 'draft') for (const key of left) draftCame(key, null);
+      unwait(left, hash);
+      batches.delete(hash);
+      return;
+    }
     if (!outcome.ok) {
       const failed = failedVerdicts(batch, outcome.why);
       for (const verdict of failed.picks) verdicts.set(verdict.id, { verdict, taskId: '' });
       for (const verdict of failed.classes) classifications.set(verdict.key, verdict);
       // v5 p2-stream: what came on this batch's stream before its task failed stands (it may be written already).
-      for (const verdict of failed.drafts) if (!ownStream(verdict.key)) drafts.set(verdict.key, verdict);
+      for (const verdict of failed.drafts) {
+        if (ownStream(verdict.key)) continue;
+        drafts.set(verdict.key, verdict);
+        draftCame(verdict.key, verdict);
+      }
       for (const verdict of failed.answers) if (!ownStream(verdict.key)) answers.set(verdict.key, verdict);
       // v5 p2-stream (one round): an item asked with its category has none either.
       if (batch.kind === 'answer') {
@@ -1260,11 +1554,15 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
       const voided = voidedOf(result.drafts);
       for (const [key, verdict] of draftVerdicts(batch.items, result, outcome.taskId)) {
         if (voided.has(key) && !ownStream(key)) {
-          drafts.set(key, { key: key as FieldKey, text: null, why: 'llm-invalid-output' });
+          const none: DraftVerdict = { key: key as FieldKey, text: null, why: 'llm-invalid-output' };
+          drafts.set(key, none);
+          draftCame(key as FieldKey, none);
           continue;
         }
         if (ownStream(key) && JSON.stringify(drafts.get(key)) !== JSON.stringify(verdict)) differ += 1;
         drafts.set(key, verdict);
+        // 2026-12-12 (review, round 4): one that streamed was told as it came (streamedItem).
+        if (!ownStream(key)) draftCame(key as FieldKey, verdict);
       }
       if (differ > 0) log('ai.stream-differs', { items: differ });
     } else if (batch.kind === 'answer') {
@@ -1311,10 +1609,23 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
     batches.set(hash, entry);
     if (!stopped) submitted = true;
     queue.push(async () => {
-      const outcome = stopped ? { ok: false as const, why: 'llm-unavailable' as const }
-        : await tasks.run(batch, ids, () => !stopped,
-          { signal: halt.signal, onItem: (item, taskId) => streamedItem(batch, hash, item, taskId) });
-      record(batch, hash, outcome);
+      // 2026-12-12 (review): the gate too, before each submit of the batch (tasks.run's `active`): a run that turned
+      // profile-only, or a step turned off, while the batch waited or flew asks it no more.
+      let gated = false;
+      const may = () => {
+        if (stopped) return false;
+        if (!mayAsk(batch.kind)) gated = true;
+        return !gated;
+      };
+      const outcome = may() ? await tasks.run(batch, ids, may,
+        { signal: halt.signal, onItem: (item, taskId) => streamedItem(batch, hash, item, taskId) })
+        : { ok: false as const, why: 'llm-unavailable' as const };
+      // Stopped by its gate, or ended with no result while it is shut (not by the run's end): its fields get what AI
+      // off gives them, never llm-unavailable. 2026-12-12 (review, round 4): no verdict, their next plan asks them as
+      // the step and the run's mark then allow (record).
+      const off = !outcome.ok && !stopped && (gated || !mayAsk(batch.kind));
+      if (off) log('ai.withheld', { items: batch.items.length, off: true });
+      record(batch, hash, outcome, off);
       // v2.0 fix wave (REQ-1): TailorIT's AI refused the batch: the run fills on without it, and its words are told.
       if (!outcome.ok && outcome.refusal !== undefined && !stopped) {
         try {
@@ -1324,8 +1635,9 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
         }
       }
       entry.done = true;
-      // v1.3 B: the fields that took this batch's prefetched answers have them now.
-      settleClaims(hash);
+      // v1.3 B: the fields that took this batch's prefetched answers have them now (2026-12-12 (review, round 3): or,
+      // the batch stopped by its gate, wait no more).
+      settleClaims(hash, undefined, off && batch.kind === 'answer');
       // v5 p2-stream: the batch's other keys are in now: the frame plans them at once (H1: by this batch's stream);
       // the frame is told too when a streamed one waits for review (security 5).
       const wake = keysOf(batch).filter((key) => streamed.get(key) !== hash);
@@ -1354,7 +1666,10 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
 
   return {
     answers: { verdicts, classifications, drafts, answers, classifyFirst },
-    ask(ask, awaiting, context, llm, revision) {
+    ask(ask, awaiting, context, given, revision) {
+      // 2026-12-12 (review): a step the run may no longer ask (its gate) is asked as with its setting off.
+      const llm = { ...given, tiebreak: given.tiebreak && mayAsk('pick'), classify: given.classify && mayAsk('classify'),
+        drafts: given.drafts && mayAsk('draft'), answers: given.answers && mayAsk('answer') };
       const owner = new Map<string, string | null>();
       const picks = llm.tiebreak ? pickBatches(ask.tiebreaks, revision)
         : { batches: [], withheld: ask.tiebreaks.map((item) => verdictOf(item, 'llm-disabled-for-category')) };
@@ -1373,16 +1688,21 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
       const asked = ask.drafts ?? [];
       const written = llm.drafts && context.draft !== undefined
         ? draftBatches(asked, context.draft, context.canaries, vocab, context.rewrite !== undefined
-          && context.instruction !== undefined ? { key: context.rewrite, instruction: context.instruction } : undefined)
+          && context.instruction !== undefined ? { key: context.rewrite, instruction: context.instruction } : undefined,
+        revision)
         : { batches: [], withheld: asked.map((item): DraftVerdict => ({ key: item.key, text: null, why: 'drafts-disabled' })) };
       for (const verdict of written.withheld) {
         drafts.set(verdict.key, verdict);
         owner.set(verdict.key, null);
+        // 2026-12-12 (review, round 4): none came (drafted): the box holds what it held.
+        drafted(verdict.key, verdict);
       }
       // Answers (the owner's amendments): only with the setting on and a context to send them with.
       // v1.3 B: an item the run-start batch asked takes its answer (at once, or with its batch); the rest are asked.
+      // 2026-12-12: whatever its layout and cap, while the batch flies too: one that does not fit is asked once in, by
+      // its next plan (release), here.
       const questions = (ask.answers ?? []).filter((item) => {
-        const pre = llm.answers ? prefetched.get(signatureOf(item)) : undefined;
+        const pre = llm.answers ? prefetchedFor(item) : undefined;
         if (pre === undefined || pre.item.key === item.key) return true;
         const entry = batches.get(pre.hash);
         if (entry?.done === true || streamed.get(pre.item.key) === pre.hash) {
@@ -1390,12 +1710,14 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
           const claimed = claimedVerdict(answers.get(pre.item.key)!, pre.item, item);
           if (claimed === null) return true;
           answers.set(item.key, claimed);
+          // 2026-12-12 (review): told for review should TailorIT void that reply once its batch ends (record).
+          took(pre.item.key, item.key, claimed);
           const classified = classifications.get(pre.item.key);
           if (classified !== undefined) classifications.set(item.key, { ...classified, key: item.key });
           owner.set(item.key, null);
           return false;
         }
-        if (entry === undefined || !capFits(pre.item, item)) return true;
+        if (entry === undefined) return true;
         claims.set(pre.hash, [...(claims.get(pre.hash) ?? []), { item, pre: pre.item }]);
         owner.set(item.key, pre.hash);
         answeredBy.set(item.key, pre.hash);
@@ -1446,10 +1768,27 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
       for (const key of keys) waiting.delete(key);
     },
     forget(keys) {
+      const named: FieldKey[] = [];
       for (const key of keys) {
+        // 2026-12-12 (review, round 4): a void held back for the draft it waited for is told now: no draft came (the
+        // frame waited no more), so its box holds the voided answer as this rewrite begins.
+        if (held.delete(key)) {
+          reviews.add(key);
+          named.push(key);
+        }
         drafts.delete(key);
         answers.delete(key);
         streamed.delete(key);
+        // 2026-12-12 (review): and a run-start answer it waits for is its own no more: it is not given that answer at
+        // the batch's end (settleClaims). 2026-12-12 (review, round 3): one it took stays among the fields that took
+        // it (takenBy): should TailorIT void the reply, the field is told for review unless the rewrite brought a new
+        // text: refused, failed, screened, timed out or the same, its box holds that answer. 2026-12-12 (review, round
+        // 4): one whose earlier rewrite brought a new text left them then (drafted).
+        for (const [hash, list] of claims) {
+          const left = list.filter((claim) => claim.item.key !== key);
+          if (left.length === 0) claims.delete(hash);
+          else claims.set(hash, left);
+        }
         // The batch that answered it, once ended, is enqueued afresh when asked again (its name may be the same: then
         // its task is read again by its id).
         const hash = answeredBy.get(key);
@@ -1457,6 +1796,7 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
         answeredBy.delete(key);
         waiting.delete(key);
       }
+      ready(named);
     },
     idle: () => (flying === 0 && queue.length === 0 ? Promise.resolve()
       : new Promise<void>((resolve) => void quiet.push(resolve))),
@@ -1472,7 +1812,7 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
     },
     // v1.3 B: the run-start batch (module header).
     prefetch(items, context, llm, revision = 0) {
-      if (stopped || !llm.answers || context.draft === undefined || items.length === 0) return 0;
+      if (stopped || !llm.answers || !mayAsk('answer') || context.draft === undefined || items.length === 0) return 0;
       const fresh = items.filter((item) => !prefetched.has(signatureOf(item)));
       const answered = answerBatches(fresh, context.draft, context.canaries, vocab, revision);
       let sent = 0;

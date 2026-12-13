@@ -37,6 +37,7 @@ import {
 import { CONSENT_CATEGORIES, type ConsentCategory, type FieldKind, type WorkStatus } from '../enums';
 import { intendedCountry, intendedDecline, intendedEntity, intendedText, intendedUnknown } from '../matcher/intended';
 import type { MatchDomain } from '../matcher/types';
+import { conditionOf } from '../plan/conditional';
 import type { PlanSensitiveState } from '../plan/types';
 import { normalize } from '../text/normalize';
 import type { FieldSpec } from '../types/field';
@@ -45,9 +46,12 @@ import type { AsianSubgroup, Explicit, Profile, SexualOrientation, WorkAuthoriza
 import type { Settings } from '../types/settings';
 import type { Vocab } from '../vocab/types';
 import { none, value, type Candidate, type Choice, type ValueResult } from './candidate';
-import { USER_ONLY_CATEGORIES } from './categories';
+import { policyClassOf, USER_ONLY_CATEGORIES } from './categories';
 import { prepareOptions } from '../matcher/prepare';
-import { residencePlaceOf, YES_NO_QUESTION } from './labelRules';
+import {
+  KIN_AT_COMPANY, KIN_NAMED, maskAsides, PAST_SPONSORSHIP, RELATIVES_NOT, residencePlaceOf, YES_NO_QUESTION,
+  type NeedsUserCause,
+} from './labelRules';
 import { companiesNamed, companyKey, namesPostingCompany, sameCompany } from './values';
 import { basisClassAt, readBasisOptions, type BasisClass, type BasisOption } from './workBasis';
 import {
@@ -461,16 +465,68 @@ function questionText(spec: FieldSpec): string {
     normalize(spec.description, 'label').key].join(' ');
 }
 
+/** The kinds a yes or no is typed in (asTyped). 2026-12-12 (review C3, E1): a paragraph box too, which a legal
+ *  question the rules hand over on it may take (handOffValue). */
+const TYPED_KINDS: ReadonlySet<FieldKind> = new Set<FieldKind>(['text', 'textarea']);
+
+/** 2026-12-12 (review, round 2): what may lead a question without being a sentence of its own, set aside before the
+ *  question is read: a required marker ("*"), a list number ("1.", "1)", "(1)", "Q1", "Question 4:") and a heading of a
+ *  few words ("Work Authorization:"). A heading that states anything (a verb, a negation, a condition: "Sponsorship is
+ *  not available:") is a sentence, never set aside. 2026-12-12 (review, round 4): a heading starts at its first word, so
+ *  the spaces before it are read once, however many. */
+const REQUIRED_MARK = /^\s*\*+\s*/;
+const LIST_NUMBER = /^\s*(?:(?:q|question)\s*\d{1,3}\s*[.):-]?|\d{1,3}\s*[.)]|\(\d{1,3}\))\s+(?=\S)/i;
+const HEADING = /^\s*([^\s.!?;:][^.!?;:]{0,59}?)\s*:\s+(?=\S)/;
+const HEADING_STATES = /\b(?:is|are|am|was|were|be|been|being|not|no|never|must|will|would|shall|should|can|cannot|may|might|do|does|did|have|has|had|need|needs|require|requires|if|unless|without|only)\b/i;
+const HEADING_WORDS = 5;
+
+/** 2026-12-12 (review, round 2): a question with no verb that starts with what the rules read in it ("Authorized to
+ *  work in the US without sponsorship?", "Under 18?", "Work permit required?"): yes or no where the label asks it (a
+ *  question mark). */
+const VERBLESS_QUESTION = /^(?:(?:legally|currently)\s+)?(?:authori[sz]ed|eligible|able|permitted|entitled)\s+to\s+(?:legally\s+)?work\b|^(?:under|over|at\s+least|older\s+than|younger\s+than|below)\s+(?:the\s+age\s+of\s+)?(?:\d{1,2}|eighteen|twenty\s+one)\b|^(?:\d{1,2}|eighteen|twenty\s+one)\s+(?:years\s+)?(?:of\s+age\s+)?(?:old\s+)?(?:or|and)\s+(?:older|over|above)\b|^(?:hold|have|need|require|possess)\w*\s+(?:an?\s+)?(?:valid\s+|current\s+)?(?:work|working|residence|residency)\s+permits?\b|^(?:work|working|residence|residency)\s+permits?\s+(?:required|needed|held)\b/;
+
+/** 2026-12-12 (review, round 2): a label without what leads its question (a required marker, a list number, a heading
+ *  that states nothing), as written. */
+function withoutLead(label: string): string {
+  let rest = label.replace(REQUIRED_MARK, '').replace(LIST_NUMBER, '');
+  const heading = HEADING.exec(rest);
+  if (heading !== null && !HEADING_STATES.test(heading[1]!)
+    && heading[1]!.trim().split(/\s+/).length <= HEADING_WORDS) rest = rest.slice(heading[0].length);
+  return rest.replace(LIST_NUMBER, '').replace(REQUIRED_MARK, '');
+}
+
+/** 2026-12-12 (review, round 2): a label's text without what leads its question (withoutLead), as the rules read it. */
+const questionKey = (label: string) => normalize(withoutLead(label), 'label').key;
+
+/** 2026-12-12 (review, round 2): whether a label asks yes or no (labelRules YES_NO_QUESTION) once what leads it is set
+ *  aside (withoutLead: "1. Are you …", "Work Authorization: Are you …"), or asks it with no verb (VERBLESS_QUESTION).
+ *  2026-12-12 (review, round 3): never a verbless one that joins another requirement by "and" (joinsAnother: "Over 18 and
+ *  authorized to work in the US without sponsorship?"). */
+function asksYesNo(label: string): boolean {
+  const key = questionKey(label);
+  return YES_NO_QUESTION.test(key) || (label.includes('?') && VERBLESS_QUESTION.test(key) && !joinsAnother(key));
+}
+
+/** 2026-12-12 (review, round 2): a question that asks for more than its yes or no ("…? Please explain.", "(please
+ *  provide details)"). */
+const ASKS_DETAILS = /\b(?:explain\w*|describe|elaborate|specify|details?)\b|\b(?:please|kindly)\s+(?:provide|list|give|share|tell)\b/;
+
 /** A yes/no legal answer as the field takes it: in a text box (decision 11) the words "Yes" or "No", only for a question
- *  asked as yes or no (labelRules YES_NO_QUESTION), the origin's transform legal.yes-no-text where it had none. */
+ *  asked as yes or no (labelRules YES_NO_QUESTION), the origin's transform legal.yes-no-text where it had none.
+ *  2026-12-12 (review, round 2): what leads the question set aside (asksYesNo); flagged where the question asks for
+ *  more than its yes or no (ASKS_DETAILS: "Will you … require sponsorship …? Please explain."), so the person adds what
+ *  it asks. 2026-12-12 (review, round 3): and where its help text asks it ("If yes, please explain."). */
 function asTyped(result: ValueResult, spec: FieldSpec): ValueResult {
-  if (spec.kind !== 'text' || !result.ok) return result;
+  if (!TYPED_KINDS.has(spec.kind) || !result.ok) return result;
   const { candidate } = result;
   const answer = candidate.choice?.intended;
-  if (answer?.kind !== 'boolean' || !YES_NO_QUESTION.test(normalize(spec.label, 'label').key)) return result;
+  if (answer?.kind !== 'boolean' || !asksYesNo(spec.label)) return result;
   const origin = candidate.origin.provenance === 'profile' && candidate.origin.transform === undefined
     ? { ...candidate.origin, transform: 'legal.yes-no-text' as const } : candidate.origin;
-  return value({ ...candidate, origin, text: answer.value ? 'Yes' : 'No' });
+  const details = candidate.flag === undefined
+    && (ASKS_DETAILS.test(labelWords(spec.label)) || ASKS_DETAILS.test(labelWords(spec.description)));
+  return value({ ...candidate, origin, text: answer.value ? 'Yes' : 'No',
+    ...(details ? { flag: 'filled-low-confidence' as const } : {}) });
 }
 
 /** The countries of citizenship ("Country of Origin": decision 11, the first; s2-sandtech-salary-open
@@ -614,6 +670,10 @@ const SERVED_BEFORE = /\bhave\s+you\b|\bever\b|\bpreviously\b|\bformer(?:ly)?\b|
 function governmentServiceValue(spec: FieldSpec, profile: Profile, now: Ymd | undefined): ValueResult {
   const answer = profile.screening.governmentService;
   if (answer === undefined) return none('legal-not-in-profile');
+  // 2026-12-12: kin's service is none of the person's (labelRules KIN_NAMED: "Do you have any relatives employed by the
+  // federal government?", named so by TailorIT's AI), read in the question's own words.
+  const own = spec.label.includes('?') ? spec.label : `${spec.label} ${spec.description}`;
+  if (KIN_NAMED.test(normalize(own, 'label').key)) return none('legal-not-in-profile');
   if (answer.kind === 'decline') return legalAnswer({ kind: 'decline' }, 'screening.governmentService');
   const question = questionText(spec);
   const military = /\b(?:armed\s+forces|military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|national\s+guard|space\s+force)\b/
@@ -639,17 +699,50 @@ function governmentServiceValue(spec: FieldSpec, profile: Profile, now: Ymd | un
   return asTyped(yesNo(yes, fromProfile('screening.governmentService')), spec);
 }
 
+/** 2026-12-12 (review, round 7): the company itself in words that name no company (relativesValue): "the company",
+ *  "the Company", "the organization", "the firm", "the employer", or staff of no one else ("any current employee",
+ *  "current employees", "a company employee"). Never another employer by its kind ("the government", "any current
+ *  employee of the State"), nor what is the company's but not it ("the company's competitors"). Normalized words. */
+const THE_COMPANY = /\bthe\s+(?:company|organi[sz]ation|firm|employer)\b|\b(?:an?|any|our|current)\s+(?:current\s+)?(?:company\s+)?(?:employees?|staff|personnel|workers?|team\s+members?)\b(?!\s+(?:of|at|with|for)\b)/;
+/** 2026-12-12: kin employed or working by, at, for, with, in or of an employer that is not the company itself, by its
+ *  kind, the first named after the verb: a competitor, an affiliate, a subsidiary, a sister or parent company, a
+ *  government or a public body, or the military ("Do you have any relatives employed by a competitor of the Company?",
+ *  "… by Acme's competitors?", "… by any of our affiliates?", "… who work for any government agency?", "… by a federal,
+ *  state or local government?"); never the company "or" one of those ("… by the Company or its competitors?"), and
+ *  never a company's group with its example list (values.ts companiesNamed). Normalized words. */
+const KIN_AWAY = /\b(?:employed|working|works?|employees?|serv(?:e|es|ing))\s+(?:by|at|for|with|in|of)\s+(?:(?!(?:or|and|nor)\b)\w+\s+){0,4}?(?:competitors?|competing\s+(?:compan(?:y|ies)|firms?|businesses|organi[sz]ations?)|affiliat\w*|subsidiar(?:y|ies)|(?:sister|parent)\s+compan(?:y|ies)|(?:(?:federal|state|local|municipal|county|city|tribal|foreign|u\s+s|us)\s+(?:(?:or|and)\s+)?)*(?:governments?|governmental|government\s+(?:agenc(?:y|ies)|entit(?:y|ies)|bod(?:y|ies)|offices?|departments?))|public\s+(?:agenc(?:y|ies)|bod(?:y|ies)|offices?|sector|entit(?:y|ies))|(?:federal|state|local|municipal|county|city)\s+agenc(?:y|ies)|military|armed\s+forces)\b/;
+/** 2026-12-12: the employer by a word for any employer, which names no company ("the Organization", "the Firm", "the
+ *  Employer"), as companyKey reads it. */
+const THE_EMPLOYER = /^(?:organi[sz]ation|firm|employer|business|enterprise|institution)$/;
+/** 2026-12-12: the applicant asked beside their kin ("Have you or a member of your immediate family been employed by
+ *  Acme?", "Have you or any of your relatives ever worked for Acme?"), whose own employment the relatives answer never
+ *  settles. Normalized words. */
+const YOU_TOO = /\b(?:you|yourself)\s+(?:or|and(?:\s+or)?|nor)\s+(?:\w+\s+){0,5}?(?:relatives?|family|spouses?|partners?|household|in\s+laws?|siblings?|parents?|children|cousins?)\b/;
+
 /**
  * A relative at the company (s2-onestream-related-open question_8152427009 "Are you related to anyone currently
  * employed at OneStream?"): yes when the person named the posting's company (values.ts companyKey) among those where a
  * relative works, no otherwise (none named: no everywhere). Only for a question that names the posting's company or
  * points at it ("here", "this company"); without the posting's company there is no answer. No relative's name is held.
+ * 2026-12-12 (review, round 6): a question that asks besides of someone the relatives answer never settles, in its own
+ * words (labelRules RELATIVES_NOT, owner Q14: a close friend, a customer, a client, a vendor, a supplier, a
+ * subcontractor: "Do you have any relatives or close friends who are currently employed by Acme?") takes only the Yes
+ * a relative at a company those words name entails; any other answer the person holds is theirs (low-confidence),
+ * never TailorIT's AI's. Its own words are its label where that asks a question, else its help text too (a heading over
+ * the question: "Relatives" over "Do you have any relatives or close friends employed by Acme?"). 2026-12-12 (review,
+ * round 7): those words ask about the posting's company too where they put the kin at the company itself
+ * (labelRules KIN_AT_COMPANY) in words that name none (THE_COMPANY: "Do you have relatives or close friends working
+ * for the company?", "… of any current employee?") and no company is named ("the Company" names none).
  */
 function relativesValue(spec: FieldSpec, profile: Profile, postingCompany: string | undefined): ValueResult {
   const answer = profile.screening.relativesAt;
   if (answer === undefined) return none('legal-not-in-profile');
   if (answer.kind === 'decline') return legalAnswer({ kind: 'decline' }, 'screening.relativesAt');
-  const question = `${spec.label} ${spec.description}`;
+  const own = spec.label.includes('?') ? spec.label : `${spec.label} ${spec.description}`;
+  const ownKey = normalize(own, 'label').key;
+  // 2026-12-12: the applicant asked besides (YOU_TOO) is someone else the relatives answer never settles too.
+  const others = RELATIVES_NOT.test(ownKey) || YOU_TOO.test(ownKey);
+  const question = others ? own : `${spec.label} ${spec.description}`;
   const company = postingCompany === undefined ? '' : companyKey(postingCompany);
   const posting = company !== '' && namesPostingCompany(question, company);
   // 2026-12-09 (D12, Infor's Pinpoint "Do you have relatives who are currently employed by Infor or a Koch affiliated
@@ -657,15 +750,36 @@ function relativesValue(spec: FieldSpec, profile: Profile, postingCompany: strin
   // posting's (values.ts companiesNamed: the one employer it names, or a company's group and its example list). Yes
   // for a relative at any of them (or in its group), else No; a No over a group's examples is flagged for a look,
   // unless no relative works anywhere.
-  const named = companiesNamed(question);
+  // 2026-12-12: "the Company", "the Organization", "the Firm" or "the Employer" names no company (companyKey '', or
+  // THE_EMPLOYER), so a question that names no other asks about the posting's ("Do you have any relatives employed by
+  // the Company?").
+  const found = companiesNamed(question);
+  const named = { ...found,
+    names: found.names.filter((name) => companyKey(name) !== '' && !THE_EMPLOYER.test(companyKey(name))) };
   // 2026-12-11 (the owner: "Do you have any relatives employed by the Company or its affiliates? -> auto-No"): no
   // relative working anywhere answers No whatever company the question names, or none ("the Company"); a question
-  // naming no company of its own asks about the posting's, when it is known.
-  if (answer.value.length === 0) return asTyped(yesNo(false, fromProfile('screening.relativesAt')), spec);
-  const asksPosting = posting || (named.names.length === 0 && company !== '');
-  if (!asksPosting && named.names.length === 0) return none('legal-not-in-profile');
+  // naming no company of its own asks about the posting's, when it is known. 2026-12-12 (review, round 6): never one
+  // that asks of others besides (`others`): its own words name the company, or it is theirs.
+  if (answer.value.length === 0) {
+    return others ? none('low-confidence', true, true) : asTyped(yesNo(false, fromProfile('screening.relativesAt')), spec);
+  }
+  // 2026-12-12: kin at an employer that is not the company itself, by its kind (KIN_AWAY), are none the person's list
+  // settles, unless the question asks of the company itself besides ("… who work for competitors or for Acme?",
+  // labelRules KIN_AT_COMPANY): then only the Yes a relative there entails.
+  const away = !named.group && KIN_AWAY.test(ownKey);
+  const atCompany = KIN_AT_COMPANY.test(ownKey);
+  if (away && !(atCompany && (posting || THE_COMPANY.test(ownKey)))) return none('low-confidence', true, true);
+  const besides = others || away;
+  // 2026-12-12 (review, round 7): one that asks of others besides asks about the posting's too where its own words put
+  // the kin at the company itself in words that name none, and it names no company ("the Company": companyKey '').
+  const itself = besides && named.names.length === 0 && atCompany && THE_COMPANY.test(ownKey);
+  const asksPosting = posting || (company !== '' && (besides ? itself : named.names.length === 0));
+  // 2026-12-12: the person named relatives, and which company the question asks about is unknown: theirs to say, never
+  // TailorIT's AI's guess past the list they gave (low-confidence is no gap it answers).
+  if (!asksPosting && named.names.length === 0) return none('low-confidence', true, true);
   const related = answer.value.some((name) => (asksPosting && companyKey(name) === company)
     || named.names.some((other) => (named.group ? sameCompany(name, other) : companyKey(name) === companyKey(other))));
+  if (besides && !related) return none('low-confidence', true, true);
   // A No read for a company the question names only as "the Company" (its affiliates too, maybe) is flagged for a look,
   // as one over a group's examples is.
   const sure = related || (!named.group && (posting || named.names.length > 0));
@@ -706,11 +820,473 @@ function rightToWorkValue(spec: FieldSpec, entry: WorkAuthorization, at: string,
 
 // s2 core-gh end
 
+/** 2026-12-12 (review, round 2): a question that names work authorization but asks something other than whether it is
+ *  held: its denial or revocation, its end (an expiry, a lapse, an end date, how long or until when it is valid), what
+ *  it is tied to. The person's authorized answer states none of it ("Have you ever been denied work authorization in the
+ *  US?" is no Yes for one who holds it). 2026-12-12 (review, round 3): a restriction it asks about is RESTRICTION_ASKED. */
+const BEYOND_HELD = new RegExp([
+  String.raw`\b(?:expir\w*|expiry|denied|denial|revok\w*|revocation|rescind\w*|lapse[sd]?|lapsing)\b`,
+  String.raw`\bend\s+date\b|\bhow\s+long\b|\bhow\s+many\s+(?:more\s+)?(?:days|weeks|months|years)\b`,
+  String.raw`\bvalid\s+(?:until|through|thru|till)\b`,
+  String.raw`\bvalid\s+for\s+(?:at\s+least|a\s+minimum\s+of|more\s+than|less\s+than|over|under|the\s+(?:next|duration|length|entire|full|whole)|a\s+(?:year|period)|\d|one|two|three|four|five|six|twelve|eighteen|twenty)\b`,
+  String.raw`\bwhen\s+(?:does|do|did|will|would|is|was)\b`,
+].join('|'));
+/** 2026-12-12 (review, round 3): a negation a few words before a word ("without visa restrictions", "without any type
+ *  of restriction", "with no restrictions", "not limited to a specific employer"). 2026-12-12 (review, round 4): up to
+ *  six words before it, past no verb or condition of its own ("without any sort of visa-related restrictions", "with no
+ *  visa, sponsorship or employer restrictions"). */
+const NEGATED = String.raw`\b(?:without|no|not|free\s+of|free\s+from)(?:\s+(?!(?:is|are|was|were|do|does|did|have|has|had|will|would|can|could|if|but|unless|when|except|whether)\b)\w+){0,6}\s+`;
+/** 2026-12-12 (review, round 4, K): what the right depends on, is tied, linked or specific to, or rests on ("Is your US
+ *  work authorization dependent on your current employer?", "employer-specific", "based on a visa", "sponsored by your
+ *  employer"): a citizen's authorized Yes would say it does ('tied'). Negated ("without any employer-specific
+ *  restrictions", "not tied to one employer"), the right is asked without it ('unrestricted'). */
+const TIED_WORDS = String.raw`(?:\bdepend(?:s|ent|ant)?\s+(?:up)?on\b|\b(?:tied|linked|specific)\s+to\b|\bemployer\s+specific\b|\bbased\s+on\s+(?:an?\s+)?visa\b|\b(?:is|are|was|were)\s+(?:\w+\s+){0,4}?sponsored\s+by\b)`;
+const TIED = new RegExp(String.raw`(?<!${NEGATED})${TIED_WORDS}`);
+const TIED_NAMED = new RegExp(TIED_WORDS);
+/** 2026-12-12 (review, round 3): a restriction, a limit or a condition the question names. Asked about ("Is your work
+ *  authorization restricted to one employer?"), the person's authorized answer states nothing of it
+ *  (RESTRICTION_ASKED); lifted by a negation a few words before it ("without visa restrictions", "without any type of
+ *  restriction", "with no restrictions", "not limited to a specific employer", "without the need for visa sponsorship or
+ *  other employment restrictions"), it asks whether the right is held without one ('unrestricted'). 2026-12-12 (review,
+ *  round 4): the negation up to six words before it (NEGATED), or a list "without …, or (any) (other) …" ("without the
+ *  need for sponsorship or any restrictions"). */
+const RESTRICTION = String.raw`\b(?:restrict\w*|limitations?|limited\s+to|conditions?|conditional)\b`;
+const RESTRICTION_NAMED = new RegExp(RESTRICTION);
+const RESTRICTION_ASKED = new RegExp(String.raw`(?<!${NEGATED}|\bwithout(?:\s+\w+){1,8}\s+or\s+(?:any\s+)?(?:other\s+)?(?:\w+\s+){0,2})${RESTRICTION}`);
+/** 2026-12-12 (review, round 3): a right asked as held without restriction in words of its own ("unrestricted work
+ *  authorization", "for any employer"). 2026-12-12 (review, round 4): unconditional, without limits, unlimited, and any
+ *  employer a few words on ("any U.S. employer", "any US-based employer", "any company in the United States"). */
+const UNRESTRICTED = /\bunrestrict\w*|\bunconditional\w*|\bwithout\s+(?:any\s+)?limit\w*|\bno\s+limit\w*|\bunlimited\b|\bany\s+(?:\w+\s+){0,3}?(?:employers?|compan(?:y|ies)|organi[sz]ations?)\b/;
+/** 2026-12-12 (review, round 4): a restriction lifted beside the question, after it ("…? (without restrictions)") or in
+ *  help text that qualifies it ("i.e., without visa restrictions"): the right asked without one. */
+const LIFTED = /\b(?:restrict\w*|limitations?|limited\s+to)\b/;
+/** 2026-12-12 (review, round 3): how long the right lasts ("Is your US work authorization temporary?", "permanent work
+ *  authorization", "contingent on your current employer"): no authorized answer states it. A permanent resident named
+ *  among who may answer ("e.g., as a citizen or lawful permanent resident") is no such word. */
+const TERM = /\b(?:temporar\w*|permanent(?!\s+residen)\w*|contingent)\b/;
+/** 2026-12-12 (review, round 4): the job's term, never the right's ("for this permanent position", "a temporary
+ *  assignment", "this temporary role"): set aside before TERM is read. */
+const TERM_OF_JOB = /\b(?:temporar\w*|permanent(?!\s+residen)\w*|contingent|seasonal|fixed\s+term|contract)\s+(?:\w+\s+){0,2}?(?:position|role|assignment|job|offer|contract|employment|opportunit(?:y|ies)|hire|placement|project|opening|vacanc(?:y|ies)|engagement)\b(?!\s+(?:authori[sz]ation|eligibility|status|visa|permit))/g;
+/** 2026-12-12 (review, round 4): a condition of the offer, never of the right ("As a condition of employment, are you
+ *  …", "subject to the conditions of employment", "any offer is conditional upon E-Verify", "conditional on
+ *  verification"): set aside before a restriction or a term is read. "Contingent on your current employer" stays.
+ *  And a law's ("Under the conditions of the Immigration Reform and Control Act, are you …"), never a visa's or a
+ *  permit's ("Under the conditions of your visa, …" stays). */
+const CONDITION_OF_OFFER = new RegExp([
+  String.raw`\b(?:under|subject\s+to|pursuant\s+to)\s+(?:the\s+)?(?:terms\s+and\s+)?conditions?\s+of\s+(?:the\s+)?(?:\w+\s+){0,5}?(?:act|acts|law|laws|statutes?|irca)\b`,
+  String.raw`\bas\s+a\s+condition\s+of\s+(?:(?:any|an|the|your|this|our)\s+)?(?:employment|hire|hiring|(?:job\s+)?offers?|offer\s+of\s+employment)\b`,
+  String.raw`\b(?:subject\s+to\s+)?(?:the\s+)?conditions?\s+of\s+(?:(?:any|an|the|your|this|our)\s+)?(?:employment|hire|hiring|(?:job\s+)?offers?)\b`,
+  String.raw`\b(?:employment|offers?|hire|hiring)\s+(?:of\s+employment\s+)?(?:is|are|will\s+be|may\s+be)\s+(?:\w+\s+)?(?:conditional|contingent)\s+(?:up)?on\b`,
+  String.raw`\b(?:conditional|contingent)\s+(?:up)?on\s+(?:(?:the|a|an|your)\s+)?(?:successful\s+)?(?:verification|verifying|e\s?verify|background\s+checks?|proof|passing|drug\s+(?:tests?|screens?|screening)|reference\s+checks?)\b`,
+].join('|'), 'g');
+/** 2026-12-12 (review, round 3): boilerplate that widens a question, never limits it ("including, but not limited to,
+ *  as a citizen, permanent resident, or visa holder", "including without limitation"). */
+const NOT_LIMITING = /\bincluding\s+(?:but\s+)?(?:not\s+limited\s+to|without\s+limitation)\b/g;
+/** An extension or a renewal of it ("Will your current work authorization require an extension in the next year?"),
+ *  where the label names no sponsorship (whose own examples are "a new visa, transfer, renewal, extension"). */
+const RENEWAL = /\b(?:extension|extend\w*|renew\w*)\b/;
+/** 2026-12-12 (review, round 2): a yes or no that asks whether the person knows or accepts a statement ("Do you
+ *  acknowledge that this position requires authorization to work in the US without sponsorship?", "Do you understand
+ *  that you must have a work permit …?"): its Yes is no answer of theirs to what the statement names. Never one that
+ *  asserts their own fact ("Do you certify that you are …": confirm, certify, attest), nor an employment they may take
+ *  ("Are you able to accept employment …?"). 2026-12-12 (review, round 3): accept and agree only as the question opens;
+ *  an employment they may take a word or two later too ("accept full-time employment", "accept US employment"), never
+ *  past "that" ("Do you accept that this role requires …"). */
+const ACKNOWLEDGES = /^(?:are|is|am|was|were|do|does|did|have|has|had|will|would|can|could)\s+(?:you\s+)?(?:\w+\s+){0,3}?(?:understand\w*|understood|acknowledg\w*|accept\w*(?!\s+(?:(?!that\b)\w+\s+){0,2}?(?:employment|work|jobs?|positions?|roles?|offers?)\b)|agree\w*|recogni[sz]\w*|realiz\w*|realis\w*|aware|know\s+that|knew\s+that)\b/;
+/** 2026-12-12 (review, round 3): the knowing anywhere in the question sentence, however far past its opening ("Do you
+ *  confirm that you have read and understand that this position requires …"). 2026-12-12 (review, round 4): aware
+ *  (never "aware of", which ACKNOWLEDGES reads as the question opens), reviewed, noted, clear to you, consent and OK
+ *  with ("Can you confirm that you are aware this role requires …", "Is it clear to you that …"). */
+const ACKNOWLEDGES_ANYWHERE = /\b(?:understand\w*|understood|acknowledg\w*|recogni[sz]\w*|realiz\w*|realis\w*|reviewed|noted|consent\w*)\b|\baware\b(?!\s+of\b)|\bclear\s+to\s+you\b|\bok(?:ay)?\s+with\b|\bread\s+and\b/;
+/** 2026-12-12 (review, round 4): a statement about the role or the applicants inside the question sentence ("… that
+ *  this position requires authorization …", "the requirement that applicants be authorized …", "applicants must …"):
+ *  its Yes is no answer of the person's to what the statement names. A label that is the statement itself ("Applicants
+ *  must be at least 18 years of age to be considered for employment.") asks whether the person meets it, as before. */
+const EMBEDS_STATEMENT = /\b(?:this|the|our)\s+(?:position|role|job|opening|opportunity|posting|employer|company)\s+(?:requires?|required|will\s+require|needs|is\s+only\s+open|is\s+open\s+only)\b|\bthe\s+requirements?\s+(?:that|to|of|for)\b|\b(?:all\s+)?(?:applicants|candidates|individuals|employees|hires)\s+(?:must|be|are\s+required|need\s+to|will\s+need\s+to|should|have\s+to)\b/;
+
+/** 2026-12-12 (review, round 3): whether a label asks whether the person knows or accepts a statement: as its question
+ *  opens (ACKNOWLEDGES), or anywhere in its question sentence (ACKNOWLEDGES_ANYWHERE; a preamble's "We understand …"
+ *  or a statement after the question is no part of it). 2026-12-12 (review, round 4): or embeds a statement about the
+ *  role or the applicants (EMBEDS_STATEMENT). */
+function acknowledges(label: string): boolean {
+  const sentence = normalize(questionSentence(withoutLead(label)), 'label').key;
+  return ACKNOWLEDGES.test(questionKey(label)) || ACKNOWLEDGES_ANYWHERE.test(sentence)
+    || (EMBEDS_STATEMENT.exec(sentence)?.index ?? 0) > 0;
+}
+
+/** 2026-12-12 (review, round 3): a label's question sentence as written: its text after the last sentence end before
+ *  its last question mark (a dotted "U.S." or "e.g." ends none: labelRules afterPreamble), up to that mark; a label
+ *  that asks no question, whole. A preamble ("As a condition of employment, you will be required to provide proof …")
+ *  is no part of it. 2026-12-12 (review, round 4): nor does a ":" or ";" inside a parenthetical or a bracket ("(for
+ *  example: H-1B, TN)": labelRules maskAsides). */
+function questionSentence(label: string): string {
+  const end = label.lastIndexOf('?');
+  if (end < 0) return label;
+  const masked = maskAsides(label.slice(0, end));
+  let start = 0;
+  for (const found of masked.matchAll(SENTENCE_ENDS)) start = found.index + found[0].length;
+  return label.slice(start, end);
+}
+
+/** 2026-12-12 (review, round 5): a clause that leads a question and names no requirement of its own, a comma segment's
+ *  whole words (fromOpener): "To be considered for this position", "At the time of hire", "In compliance with federal
+ *  law", "In accordance with federal and state law", "As required by law". */
+const LEAD_IN = new RegExp([
+  String.raw`^(?:in\sorder\s)?to\sbe\sconsidered(?:\sfor\s(?:this|the|a|any|our)\s(?:\w+\s){0,2}?(?:position|role|job|opportunity|opening|vacancy|employment))?$`,
+  String.raw`^for\s(?:this|the)\s(?:position|role|job|opportunity|opening)$`,
+  String.raw`^at\sthe\stime\sof\s(?:your\s)?(?:hire|hiring|application|applying|offer|employment|start)$`,
+  String.raw`^in\s(?:compliance|accordance|keeping|line)\swith\s(?:\w+\s){0,6}?(?:laws?|regulations?|requirements?|statutes?|acts?|polic(?:y|ies)|irca)$`,
+  String.raw`^(?:as\s)?(?:required|mandated)\sby\s(?:\w+\s){0,4}?(?:laws?|regulations?|statutes?|acts?)$`,
+  String.raw`^(?:per|under|pursuant\sto|by)\s(?:\w+\s){0,4}?(?:laws?|regulations?|statutes?)$`,
+  String.raw`^for\s(?:legal|compliance|verification|eligibility)\s(?:reasons|purposes)$`,
+].join('|'));
+/** 2026-12-12 (review, round 5): how far past a comma the question's opening is looked for, and how many comma
+ *  segments may lead it (fromOpener). */
+const OPENER_CHARS = 40;
+const OPENER_LEADS = 4;
+
+/** 2026-12-12 (review, round 5): a question sentence from its opener: without the comma segments before it that name
+ *  no requirement, a condition of the offer or a law's alone (CONDITION_OF_OFFER: "As a condition of employment, are you
+ *  …") or a clause that leads it (LEAD_IN) where the question opens right after ("To be considered for this position,
+ *  are you …": SECOND_QUESTION, PART_LEAD), a few at most (OPENER_LEADS). A segment that names anything else ends the
+ *  search: no requirement in it is set aside. */
+function fromOpener(sentence: string): string {
+  const masked = maskAsides(sentence);
+  let start = 0;
+  for (let comma = masked.indexOf(','), leads = 0; comma >= 0 && leads < OPENER_LEADS;
+    comma = masked.indexOf(',', comma + 1), leads += 1) {
+    const lead = normalize(sentence.slice(start, comma), 'label').key.replace(CONDITION_OF_OFFER, ' ').trim();
+    if (lead !== '') {
+      if (!LEAD_IN.test(lead)) break;
+      const next = normalize(sentence.slice(comma + 1, comma + 1 + OPENER_CHARS), 'label').key;
+      if (!SECOND_QUESTION.test(next) && !PART_LEAD.test(next)) break;
+    }
+    start = comma + 1;
+  }
+  return sentence.slice(start);
+}
+
+/** 2026-12-12 (review, round 3): whether a plain question joins another requirement by "and" in its question sentence
+ *  (joinsAnother: "Are you at least 18 years old and legally authorized to work in the US?", "Are you over 18 and
+ *  willing to submit to a background check?"): the person's answer to one is no answer to both. Its parentheticals
+ *  join none ("(e.g., citizens and permanent residents)"). 2026-12-12 (review, round 4): nor do commas between two
+ *  requirements ("Are you over 18, authorized to work in the US?": PART_START); joinedValue reads its parts. A condition
+ *  of the offer or a law's is set aside first: the "and" in "Under the conditions of the Immigration Reform and Control
+ *  Act, are you …" joins no requirement (CONDITION_OF_OFFER). 2026-12-12 (review, round 5): read from its opener
+ *  (fromOpener): the "and" in "In accordance with federal and state law, are you …" joins none either. */
+function joinedQuestion(label: string): boolean {
+  const sentence = fromOpener(questionSentence(withoutLead(label)));
+  const words = normalize(sentence, 'label').key.replace(CONDITION_OF_OFFER, ' ').replace(/\s+/g, ' ').trim();
+  if (joinsAnother(words)) return true;
+  const segments = sentence.replace(/\([^()]*\)/g, ' ').split(',')
+    .map((segment) => normalize(segment, 'label').key).filter((segment) => segment !== '');
+  return segments.length > 1 && segments.every((segment) => PART_START.test(segment));
+}
+
+/** What a work-authorization label asks of the right (authorizationAsked). */
+type AuthorizationAsked = 'held' | 'unrestricted' | 'term' | 'tied' | 'beyond';
+
+/** 2026-12-12 (review, round 4): the label's words after its last question mark, and help text that qualifies the
+ *  question (helpQualifies), each without what limits nothing or conditions the offer: where a lifted restriction
+ *  beside the question is read (LIFTED, UNRESTRICTED). */
+function besideQuestion(spec: FieldSpec): string[] {
+  const end = spec.label.lastIndexOf('?');
+  const help = labelWords(spec.description).trim();
+  return [end < 0 ? '' : labelWords(spec.label.slice(end + 1)), help !== '' && helpQualifies(help) ? help : '']
+    .map((words) => words.replace(NOT_LIMITING, ' ').replace(CONDITION_OF_OFFER, ' ').trim())
+    .filter((words) => words !== '');
+}
+
+/** 2026-12-12 (review, round 2): whether a work-authorization label asks something other than whether authorization is
+ *  held (BEYOND_HELD, RENEWAL); the profile holds no answer to such a question: as any it does not hold
+ *  (legal-not-in-profile), never the authorized answer, in any kind. 2026-12-12 (review, round 3): read in its question
+ *  sentence alone (questionSentence, with its parentheticals): a preamble's "condition" or a statement after the
+ *  question asks nothing. 'beyond' also for a restriction it asks about (RESTRICTION_ASKED); 'term' for how long the
+ *  right lasts (TERM: theirs where they hold an answer for the country); 'unrestricted' for the right held without
+ *  restriction (a lifted RESTRICTION, UNRESTRICTED: answered only where the entry states it, unrestrictedRight); else
+ *  'held'. "Including, but not limited to" limits nothing (NOT_LIMITING). 2026-12-12 (review, round 4): nor does a
+ *  condition of the offer (CONDITION_OF_OFFER) or the job's term (TERM_OF_JOB); a restriction lifted after the question
+ *  or in help text that qualifies it is 'unrestricted' too (besideQuestion), never 'beyond'; 'tied' for what the right
+ *  is tied to (TIED), 'unrestricted' where that is negated. */
+function authorizationAsked(spec: FieldSpec): AuthorizationAsked {
+  const words = labelWords(questionSentence(spec.label)).replace(NOT_LIMITING, ' ').replace(CONDITION_OF_OFFER, ' ')
+    .replace(TERM_OF_JOB, ' ');
+  if (BEYOND_HELD.test(words) || RESTRICTION_ASKED.test(words)
+    || (RENEWAL.test(words) && !/\bsponsor/.test(labelWords(spec.label)))) return 'beyond';
+  if (TIED.test(words)) return 'tied';
+  if (TERM.test(words)) return 'term';
+  if (RESTRICTION_NAMED.test(words) || UNRESTRICTED.test(words) || TIED_NAMED.test(words)) return 'unrestricted';
+  return besideQuestion(spec).some((more) => LIFTED.test(more) || UNRESTRICTED.test(more)) ? 'unrestricted' : 'held';
+}
+
+/** 2026-12-12 (review, round 3): whether an entry states a right to work without restriction: a citizen's or a
+ *  permanent resident's; with no status, one whose citizenships include the country, or who needs no sponsorship now
+ *  nor later. A visa, another status or a declined one does not say (an H-1B is tied to its employer). */
+function unrestrictedRight(entry: WorkAuthorization, citizen: boolean): boolean {
+  const status = entry.status;
+  if (status !== undefined) {
+    return status.kind === 'value' && (status.value === 'citizen' || status.value === 'permanent-resident');
+  }
+  return citizen || stated(combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture)) === false;
+}
+
+/** 2026-12-12 (review, round 3): whether an entry holds any answer a question about the right may read. */
+const entryHeld = (entry: WorkAuthorization) => anyHeld([entry.authorized, entry.status, entry.sponsorshipNow,
+  entry.sponsorshipFuture]);
+
+// ── 2026-12-12 (review, round 4): the words of a right to work and of an age, as the templates below and a joined
+// question's parts read them (a label's normalized words: lower case, no punctuation, one space between) ─────────────
+
+/** Legally or lawfully, before a right or the work it is to. */
+const LAWFULLY = String.raw`(?:(?:legally|lawfully)\s)?`;
+/** A right held ("authorized", "eligible", "permitted", "entitled", "allowed", "able"), or two for the one right
+ *  ("authorized and eligible"). */
+const RIGHT_WORD = String.raw`(?:authori[sz]ed|eligible|permitted|entitled|allowed|able)`;
+const RIGHT_HELD = String.raw`${LAWFULLY}${RIGHT_WORD}(?:\s(?:and\s)?${LAWFULLY}${RIGHT_WORD})?`;
+/** To work, or to live and work ("to live and work", "to work and reside"). */
+const TO_WORK = String.raw`to\s(?:(?:live|reside)\s(?:and\s)?)?${LAWFULLY}work(?:\s(?:and\s)?(?:live|reside))?`;
+/** The right to work ("the legal right to work", "the right to live and work"). */
+const RIGHT_TO_WORK = String.raw`the\s(?:legal\s)?right\s${TO_WORK}`;
+/** The place a right is held in, a few words countryAt reads as one country ("in the United States"). */
+const IN_PLACE = String.raw`(?:\s(?:in|within)\s(?<place>(?:\w+\s){0,4}?\w+))?`;
+/** Years of age after an age ("18 years of age", "21 years old", "18 of age"). */
+const AGE_YEARS = String.raw`(?:\syears(?:\sof\sage|\sold)?|\sof\sage)?`;
+
+/** 2026-12-12 (review, round 4; the review's nit to round 3): how long the right lasts, asked in a plain wording of its
+ *  own ("Do you have permanent work authorization in the US?", "Is your US work authorization temporary?", "Are you
+ *  permanently authorized to work in the US?"): termValue's. */
+const TERM_ASKED: readonly RegExp[] = [
+  new RegExp(String.raw`^(?<opener>(?:do|does)\syou\s)(?:currently\s)?(?:have|hold|possess)\s(?:an?\s)?(?:(?:valid|current)\s)?(?<term>permanent|temporary)\s(?:(?<adj>us|usa|uk)\s)?(?:work|employment)\s(?:authori[sz]ation|eligibility|status)${IN_PLACE}$`),
+  new RegExp(String.raw`^(?<opener>is\syour\s)(?:current\s)?(?:(?<adj>us|usa|uk)\s)?(?:work|employment)\s(?:authori[sz]ation|eligibility|status)${IN_PLACE}\s(?<term>permanent|temporary)$`),
+  new RegExp(String.raw`^(?<opener>are\syou\s)?(?<term>permanently|temporarily)\s(?:authori[sz]ed|eligible|allowed|permitted)\s${TO_WORK}${IN_PLACE}$`),
+];
+
+/**
+ * 2026-12-12 (review, round 3): how long the right lasts is theirs where they hold an answer for the country.
+ * 2026-12-12 (review, round 4; the review's nit to round 3): asked in a wording of its own (TERM_ASKED: one question, no
+ * other words beside it), a permanent right is Yes for an authorized citizen or permanent resident (their status, else
+ * with none a citizenship of the country) and No for a person not authorized; a temporary one, No for that citizen or
+ * permanent resident. Never from the sponsorship answers: a person who needs none may hold a temporary right (an EAD).
+ */
+function termValue(spec: FieldSpec, profile: Profile, vocab: Vocab, entry: WorkAuthorization, at: string,
+  fromPosting: boolean, located: boolean): ValueResult {
+  const asked = handOffKey(spec, [FORM_ASIDE]);
+  const term = asked === null ? undefined : templateOf(asked, spec.label, TERM_ASKED, vocab)?.groups?.term;
+  if (term === undefined) return unsettled(entryHeld(entry));
+  const authorized = stated(entry.authorized);
+  const status = entry.status;
+  const lasting = authorized === true && (status === undefined ? citizenOf(profile, entry.country)
+    : status.kind === 'value' && (status.value === 'citizen' || status.value === 'permanent-resident'));
+  const permanent = term.startsWith('permanent');
+  const answer = permanent ? (authorized === false ? false : lasting ? true : null) : (lasting ? false : null);
+  if (answer === null) return unsettled(entryHeld(entry));
+  const from = authorized === false || status !== undefined ? `${at}.${authorized === false ? 'authorized' : 'status'}`
+    : 'screening.citizenships';
+  return asTyped(legalAnswer({ kind: 'value', value: answer }, from, 'legal.work-status', fromPosting, located), spec);
+}
+
+/** 2026-12-12 (review, round 4): an instruction for the answer ("If you require a work permit, please answer No.",
+ *  "Select No if you hold a temporary work permit.", "Applicants who need a work permit should answer No.") that turns
+ *  on what the person's answer to the question does not say (INSTRUCTION_TURNS_ON: a permit, a visa, sponsorship, a
+ *  restriction, a status, a time, an age). "Answer Yes or No." instructs nothing. ANSWER_NO: one that directs a No.
+ *  2026-12-12 (review, round 5): "chose" too, as it is often written for "choose" ("Please chose No."); ANSWER_YES: one
+ *  that directs a Yes. */
+const ANSWER_VERB = String.raw`(?:answer|select|choose|chose|mark|respond|check|tick|pick|click|indicate|reply|say)`;
+const ANSWER_INSTRUCTION = new RegExp(String.raw`\b${ANSWER_VERB}\s(?:with\s)?(?:an?\s)?(?:yes|no)\b(?!\s(?:or|and)\s(?:yes|no)\b)|\b(?:yes|no)\s(?:if|only|unless|when)\b|\bshould\s${ANSWER_VERB}\b`);
+const ANSWER_NO = new RegExp(String.raw`\b${ANSWER_VERB}\s(?:with\s)?(?:an?\s)?no\b(?!\s(?:or|and)\s(?:yes|no)\b)|\bno\s(?:if|only|unless|when)\b|\bshould\s${ANSWER_VERB}\s(?:with\s)?(?:an?\s)?no\b`);
+const ANSWER_YES = new RegExp(String.raw`\b${ANSWER_VERB}\s(?:with\s)?(?:an?\s)?yes\b(?!\s(?:or|and)\s(?:yes|no)\b)|\byes\s(?:if|only|unless|when)\b|\bshould\s${ANSWER_VERB}\s(?:with\s)?(?:an?\s)?yes\b`);
+const INSTRUCTION_TURNS_ON = /\b(?:permits?|visas?|sponsor\w*|restrict\w*|limit\w*|conditions?|status|citizen\w*|residen\w*|green\s+card|opt|cpt|ead|temporar\w*|permanent\w*|currently|current|future|time|employers?|minors?|under|age|\d{1,2})\b/;
+
+/** 2026-12-12 (review, round 5): the words of a question that help text may restate in an instruction (instructs): the
+ *  question's own (`asked`: "18 years of age or older", "currently authorized to work") and the question negated
+ *  (`negated`: "under the age of 18", "minors", "not currently authorized to work"). Each read by replace alone. */
+interface Restates {
+  asked: RegExp;
+  negated: RegExp;
+}
+const OVER_18_RESTATES: Restates = {
+  asked: new RegExp(String.raw`\b(?:(?:at\sleast|over|older\sthan|above)\s(?:the\sage\sof\s)?(?:18|eighteen)${AGE_YEARS}(?:\s(?:or|and)\s(?:older|over|above))?|(?:18|eighteen)${AGE_YEARS}\s(?:or|and)\s(?:older|over|above)|(?:18|eighteen)\s(?:years\s(?:of\sage|old)|of\sage))\b`, 'g'),
+  negated: new RegExp(String.raw`\b(?:(?:under|younger\sthan|below|less\sthan)\s(?:the\sage\sof\s)?(?:18|eighteen)${AGE_YEARS}|not\s(?:yet\s)?(?:at\sleast\s|over\s)?(?:18|eighteen)${AGE_YEARS}|(?:17|seventeen)${AGE_YEARS}\sor\s(?:younger|under|below)|minors?)\b`, 'g'),
+};
+const AUTHORIZED_RESTATES: Restates = {
+  asked: /\b(?:(?:currently|presently|now)\s)?(?:(?:legally|lawfully)\s)?(?:authori[sz]ed|eligible|permitted|entitled)\sto\s(?:(?:legally|lawfully)\s)?work\b/g,
+  negated: /\b(?:not\s(?:(?:currently|presently|yet|now)\s)?(?:(?:legally|lawfully)\s)?(?:authori[sz]ed|eligible|permitted|entitled)|unauthori[sz]ed|ineligible)(?:\sto\s(?:(?:legally|lawfully)\s)?work)?\b/g,
+};
+
+/** 2026-12-12 (review, round 5): a time an instruction may turn on in words INSTRUCTION_TURNS_ON does not read ("on your
+ *  start date", "by the date of hire", "before you begin"). */
+const INSTRUCTION_TIME = /\b(?:start\w*|dates?|hire|hired|hiring|begin\w*|commenc\w*|until|before|after|within|by\s(?:the|your))\b/;
+
+/** 2026-12-12 (review, round 5): whether help text's instruction only restates the question (`restates`): it directs
+ *  one answer alone, a No on the question negated ("If you are under 18, please select No.", "If you are not currently
+ *  authorized to work in the U.S., please select No.") or a Yes on the question itself ("Select Yes if you are 18 or
+ *  older."), and turns on nothing else once those words are set aside (INSTRUCTION_TURNS_ON, INSTRUCTION_TIME: "If you
+ *  are under 18 or need a work permit, select No." and "If you will be under 18 on your start date, select No." still
+ *  instruct). */
+function restatesQuestion(words: string, restates: Restates): boolean {
+  const no = ANSWER_NO.test(words);
+  if (no === ANSWER_YES.test(words)) return false;
+  const rest = words.replace(no ? restates.negated : restates.asked, ' ');
+  return !INSTRUCTION_TURNS_ON.test(rest) && !INSTRUCTION_TIME.test(rest);
+}
+
+/** 2026-12-12 (review, round 4): whether the label (beside its question too) or its help text instructs the answer
+ *  (ANSWER_INSTRUCTION; `directsNo`, a No: ANSWER_NO): the person's own answer is then no answer to the question so
+ *  instructed, theirs where they hold it. 2026-12-12 (review, round 5): never help text that only restates the question
+ *  (`restates`: restatesQuestion). */
+function instructs(spec: FieldSpec, directsNo = false, restates?: Restates): boolean {
+  const instruction = directsNo ? ANSWER_NO : ANSWER_INSTRUCTION;
+  return [labelWords(spec.label), labelWords(spec.description)]
+    .some((words, at) => instruction.test(words) && INSTRUCTION_TURNS_ON.test(words)
+      && !(at === 1 && restates !== undefined && restatesQuestion(words, restates)));
+}
+
+/** 2026-12-12 (review, round 4): a comma segment that starts a requirement of its own (joinedQuestion): a right to
+ *  work, an age line ("Are you over 18, authorized to work in the US?"). */
+const PART_START = new RegExp(String.raw`^(?:and\s)?(?:(?:(?:are|r)\syou|do\syou|you\sare|i\sam|im)\s)?(?:currently\s)?(?:${LAWFULLY}${RIGHT_WORD}\sto\b|(?:have\s)?the\s(?:legal\s)?right\sto\b|(?:over|at\sleast|older\sthan|above|under|younger\sthan|below)\s(?:the\sage\sof\s)?(?:\d|eighteen|twenty)|(?:\d{1,2}|eighteen|twenty\sone)\s(?:years|or|and)\b)`);
+/** 2026-12-12 (review, round 4): what a joined question's parts may not hold: a second question after the first ("…,
+ *  and do you …"), an alternative or a condition ("or", "if", "unless", "either", "but"); and what a No may not read: a
+ *  part about another person ("anyone who …"). PART_LEAD: the opening a part's own words follow. */
+const SECOND_QUESTION = /^(?:are|is|do|does|did|have|has|will|would|can|could|should|may)\s+you\b/;
+const NOT_A_PART = /\bor\b(?!\s+(?:older|over|above)\b)|\b(?:nor|if|unless|otherwise|except|whether|either|but|instead|rather)\b/;
+const OTHER_PERSON = /\b(?:who|whom|whose|which|that|anyone|anybody|someone|somebody|relatives?|family|spouse|partner|child|children)\b/;
+const PART_LEAD = /^(?:(?:are|r)\s+you|do\s+you|you\s+are|i\s+am|im)\s+/;
+/** 2026-12-12 (review, round 4): the parts joinedValue reads: the age of 18 ("at least 18 years old", "18 years of age
+ *  or older", "over the age of 18") and a right to work ("legally authorized to work in the US", "have the right to
+ *  work in the UK"). */
+const OVER_18_PART = new RegExp(String.raw`^(?:(?:over|at\sleast|older\sthan|above)\s(?:the\sage\sof\s)?(?:18|eighteen)${AGE_YEARS}(?:\s(?:or|and)\s(?:older|over|above))?|(?:18|eighteen)${AGE_YEARS}\s(?:or|and)\s(?:older|over|above)|(?:18|eighteen)\s(?:years\s(?:of\sage|old)|of\sage))$`);
+const RIGHT_PART = new RegExp(String.raw`^(?:currently\s)?(?:${RIGHT_HELD}\s${TO_WORK}|(?:have\s)?${RIGHT_TO_WORK})${IN_PLACE}$`);
+
+/** 2026-12-12 (review, round 4): a joined question's parts (joinedQuestion), each its own words without its opening
+ *  (PART_LEAD): its question sentence without parentheticals, cut at its commas and at each "and" that joins another
+ *  requirement (JOINED_AND). Null where a part asks a second question or an alternative (SECOND_QUESTION, NOT_A_PART).
+ *  2026-12-12 (review, round 5): read from its opener (fromOpener), each segment without a condition of the offer or a
+ *  law's (CONDITION_OF_OFFER), as joinedQuestion reads it. */
+function joinedParts(label: string): string[] | null {
+  const sentence = fromOpener(questionSentence(withoutLead(label))).replace(/\([^()]*\)/g, ' ');
+  if (/[()[\]]/.test(sentence)) return null;
+  const parts: string[] = [];
+  for (const segment of sentence.split(',')) {
+    const key = normalize(segment, 'label').key.replace(CONDITION_OF_OFFER, ' ').replace(/\s+/g, ' ').trim()
+      .replace(AND_OF_ONE, '').replace(/^and\s/, '');
+    if (key === '') continue;
+    let start = 0;
+    for (const found of key.matchAll(JOINED_AND_EACH)) {
+      parts.push(key.slice(start, found.index).trim());
+      start = found.index + found[0].length;
+    }
+    parts.push(key.slice(start).trim());
+  }
+  if (parts.length < 2 || parts.some((part, at) => part === '' || NOT_A_PART.test(part)
+    || (at > 0 && SECOND_QUESTION.test(part)))) return null;
+  return parts.map((part) => part.replace(PART_LEAD, ''));
+}
+
+/** A joined question's part as the person's answers read it: the answer, its profile path, and whether it was read for
+ *  the posting's or the located country (flagged). 2026-12-12 (review, round 5): and a right's entry (`entry`, null for
+ *  an age), which says whether the right is held without restriction (joinedValue). */
+interface PartRead {
+  answer: Explicit<boolean> | undefined;
+  at: string;
+  flagged: boolean;
+  entry: WorkAuthorization | null;
+}
+
+/** 2026-12-12 (review, round 4): a part the person's answers read (OVER_18_PART, RIGHT_PART: a right in the country it
+ *  names, else in the one the question reads, authorizationEntry), or null. "Able to work" names a right only with a
+ *  place or "legally". */
+function readPart(part: string, spec: FieldSpec, profile: Profile, vocab: Vocab, legal: LegalContext): PartRead | null {
+  if (OVER_18_PART.test(part)) {
+    return { answer: profile.screening.over18, at: 'screening.over18', flagged: false, entry: null };
+  }
+  const right = RIGHT_PART.exec(part);
+  if (right === null) return null;
+  const place = right.groups?.place;
+  if (place === undefined) {
+    if (/^(?:currently\s)?(?:able|allowed)\b/.test(part)) return null;
+    const found = authorizationEntry(spec, profile, vocab, legal);
+    if ('reason' in found) return { answer: undefined, at: '', flagged: false, entry: null };
+    const entry = profile.workAuthorization[found.index]!;
+    return { answer: entry.authorized, at: `workAuthorization[${found.index}].authorized`,
+      flagged: found.fromPosting || found.located === true, entry };
+  }
+  const country = countryAt(place, spec.label, vocab);
+  if (country === null) return null;
+  const index = profile.workAuthorization.findIndex((entry) => entry.country === country);
+  const entry = index < 0 ? null : profile.workAuthorization[index]!;
+  return { answer: entry?.authorized, at: `workAuthorization[${index}].authorized`, flagged: false, entry };
+}
+
+/** 2026-12-12 (review, round 5): what a joined question beside its parts asks of the right (joinedValue): a sponsorship,
+ *  a restriction or an employer named in a parenthetical its parts drop ("(without restrictions)", "(without
+ *  sponsorship)", "(for any employer)", "(no sponsorship required)"), after its question mark or in help text that
+ *  qualifies it ("i.e., without visa restrictions"); what limits nothing or conditions the offer is set aside. */
+const RIGHT_QUALIFIER = /\b(?:sponsor\w*|restrict\w*|unrestrict\w*|limit\w*|unlimited|conditions?|conditional|unconditional\w*|employers?)\b/;
+
+/** 2026-12-12 (review, round 5): how a joined question asks of the right its parts read: 'held' (whether it is held),
+ *  'unrestricted' (held without restriction: authorizationAsked's, or a qualifier beside the parts, RIGHT_QUALIFIER),
+ *  or 'beyond' (what the right is tied to, its term, or anything else authorizationAsked reads beyond it). */
+function joinedRightAsked(spec: FieldSpec): 'held' | 'unrestricted' | 'beyond' {
+  const asked = authorizationAsked(spec);
+  if (asked !== 'held') return asked === 'unrestricted' ? 'unrestricted' : 'beyond';
+  const asides = [...questionSentence(withoutLead(spec.label)).matchAll(/\(([^()]*)\)/g)]
+    .map((found) => labelWords(found[1]!).replace(NOT_LIMITING, ' ').replace(CONDITION_OF_OFFER, ' '));
+  return [...asides, ...besideQuestion(spec)].some((words) => RIGHT_QUALIFIER.test(words)) ? 'unrestricted' : 'held';
+}
+
+/**
+ * 2026-12-12 (review, round 4; the review's nit to round 3, and G): a plain question that joins requirements
+ * (joinedQuestion: "Are you at least 18 years old and legally authorized to work in the US?", "Are you legally
+ * authorized to work in the United States and over the age of 18?"), answered from its parts (readPart): No where a part
+ * the person holds is No, the first part theirs and none about anyone else (a minor's "Are you 18 years of age or older
+ * and able to provide proof of age?"); Yes where every part is read and each is Yes. Else theirs where they hold an
+ * answer it reads (`held`, or a part's), else as before (legal-not-in-profile). 2026-12-12 (review, round 5): a right
+ * asked beside its parts without restriction (joinedRightAsked: "… and legally authorized to work in the United States
+ * (without restrictions)?", "…? (without sponsorship)") is a Yes only where the entry states it is unrestricted
+ * (unrestrictedRight); asked beyond whether it is held, never a Yes. A No stays the No.
+ */
+function joinedValue(spec: FieldSpec, profile: Profile, vocab: Vocab, legal: LegalContext, held: boolean,
+  own: string): ValueResult {
+  const parts = joinedParts(spec.label);
+  if (parts === null) return unsettled(held);
+  const read = parts.map((part) => readPart(part, spec, profile, vocab, legal));
+  const known = read.filter((part): part is PartRead => part !== null);
+  const no = known.find((part) => stated(part.answer) === false);
+  const asked = known.some((part) => part.entry !== null) ? joinedRightAsked(spec) : 'held';
+  const sure = ({ answer, entry }: PartRead) => stated(answer) === true && (entry === null || asked === 'held'
+    || (asked === 'unrestricted' && unrestrictedRight(entry, citizenOf(profile, entry.country))));
+  const yes = known.length === read.length && known.every(sure);
+  const used = no !== undefined && read[0] !== null && !parts.some((part) => OTHER_PERSON.test(part)) ? [no]
+    : yes ? known : [];
+  if (used.length === 0) return unsettled(held || known.some((part) => part.answer !== undefined));
+  const flagged = used.some((part) => part.flagged);
+  const at = (used.find((part) => part.at.startsWith(own)) ?? used[0]!).at;
+  return asTyped(yesNo(used[0] !== no, fromProfile(at, 'legal.joined-answer'),
+    VALUE_TRANSFORM * (flagged ? POSTING_COUNTRY_FACTOR : 1), flagged ? { flag: 'filled-low-confidence' } : {}), spec);
+}
+
 /** The value of a legal question (§8.7): authorization, sponsorship, status and age from explicit answers only. */
 export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Profile, vocab: Vocab,
   legal: LegalContext): ValueResult {
   if (category === 'screening.criminalHistory') return criminalValue(spec, profile);
-  if (category === 'screening.over18') return legalAnswer(profile.screening.over18, 'screening.over18');
+  // 2026-12-12 (review, round 2): never the authorized answer to what it does not state (authorizationAsked).
+  // 2026-12-12 (review, round 3): nor read for a basis set, whose options state the restriction (workBasisValue).
+  const asked = category === 'workAuth.authorized' && readBasisOptions(spec, vocab) === null
+    ? authorizationAsked(spec) : 'held';
+  // 2026-12-12 (review, round 4, K): nor what the right is tied to (TIED), which no answer of theirs states.
+  if (asked === 'beyond' || asked === 'tied') return none('legal-not-in-profile');
+  // 2026-12-12 (review E1): typed "Yes" or "No" where a hand-off on a box of text takes it (handOffValue).
+  // 2026-12-12 (review, round 3): an age joined to another requirement is theirs where they hold it (joinedQuestion).
+  // 2026-12-12 (review, round 4): answered from its parts where they settle it (joinedValue); an acknowledgement or an
+  // instruction for the answer is theirs where they hold the answer (acknowledges, instructs).
+  // 2026-12-12 (review, round 5): help text that only restates the question instructs nothing ("If you are under 18,
+  // please select No.": OVER_18_RESTATES).
+  if (category === 'screening.over18') {
+    const held = profile.screening.over18 !== undefined;
+    if (acknowledges(spec.label) || instructs(spec, false, OVER_18_RESTATES)) return unsettled(held);
+    if (joinedQuestion(spec.label)) return joinedValue(spec, profile, vocab, legal, held, 'screening.over18');
+    return asTyped(legalAnswer(profile.screening.over18, 'screening.over18'), spec);
+  }
   // s2 core-gh: the snapshot round's legal answers (decision 11 and the gh study's §1).
   switch (category) {
     case 'workAuth.citizenship':
@@ -753,15 +1329,47 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
   if (basis !== null) return basis;
   switch (category) {
     // s2 core-gh (decision 11): a text box asked yes or no takes the words (asTyped).
-    case 'workAuth.authorized':
+    case 'workAuth.authorized': {
+      // 2026-12-12 (review, round 3): how long the right lasts is theirs where they hold an answer for the country.
+      // 2026-12-12 (review, round 4): answered where its own wording settles it (termValue).
+      if (asked === 'term') return termValue(spec, profile, vocab, entry, at, fromPosting, located);
+      // 2026-12-12 (review, round 2): an acknowledgement ("Do you understand that you must be legally authorized to
+      // work in the US?") is theirs where they hold the answer it names, as a hand-off's is (oneQuestion).
+      if (acknowledges(spec.label)) return unsettled(entry.authorized !== undefined);
+      // 2026-12-12 (review, round 4, B): and so one whose label or help instructs the answer ("Do you have the right
+      // to work in the UK? If you require a work permit, please answer No."), where they hold any answer for the
+      // country. 2026-12-12 (review, round 5): never help that only restates the question ("If you are not currently
+      // authorized to work in the U.S., please select No.": AUTHORIZED_RESTATES), naming no other country.
+      const helpPlaces = placesNamed(spec.description, vocab);
+      const ownHelp = !helpPlaces.ambiguous && helpPlaces.countries.every((country) => country === entry.country);
+      if (instructs(spec, false, ownHelp ? AUTHORIZED_RESTATES : undefined)) return unsettled(entryHeld(entry));
+      // 2026-12-12 (review, round 3): and so one joined to another requirement ("… and willing to relocate?").
+      // 2026-12-12 (review, round 4): answered from its parts where they settle it (joinedValue).
+      if (joinedQuestion(spec.label)) {
+        return joinedValue(spec, profile, vocab, legal, entry.authorized !== undefined, 'workAuthorization');
+      }
+      // 2026-12-12 (review, round 3): held without restriction ("without visa restrictions"): their Yes only where the
+      // entry states the right is unrestricted (unrestrictedRight); a visa holder's is theirs, in two sentences too.
+      if (asked === 'unrestricted' && stated(entry.authorized) === true
+        && !unrestrictedRight(entry, citizenOf(profile, entry.country))) return unsettled(true);
       return rightToWorkValue(spec, entry, at, flagged, vocab)
         ?? asTyped(legalAnswer(entry.authorized, `${at}.authorized`, undefined, fromPosting, located), spec);
+    }
+    // 2026-12-12 (review, round 4): an acknowledgement ("Can you confirm that you are aware this role does not offer
+    // sponsorship?") or an instruction for the answer is theirs where they hold the answer it reads; a combined
+    // question's instruction only where it directs a No (one that directs a Yes, "… planning to ask for sponsorship in
+    // the future should answer Yes", is the combined answer's own Yes).
     case 'workAuth.sponsorshipNow':
+      if (acknowledges(spec.label) || instructs(spec)) return unsettled(entry.sponsorshipNow !== undefined);
       return asTyped(legalAnswer(entry.sponsorshipNow, `${at}.sponsorshipNow`, undefined, fromPosting, located), spec);
     case 'workAuth.sponsorshipFuture':
+      if (acknowledges(spec.label) || instructs(spec)) return unsettled(entry.sponsorshipFuture !== undefined);
       return asTyped(legalAnswer(entry.sponsorshipFuture, `${at}.sponsorshipFuture`, undefined, fromPosting, located),
         spec);
     case 'workAuth.sponsorship':
+      if (acknowledges(spec.label) || instructs(spec, true)) {
+        return unsettled(anyHeld([entry.sponsorshipNow, entry.sponsorshipFuture]));
+      }
       return asTyped(legalAnswer(combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture), at,
         'legal.sponsorship-combined', fromPosting, located), spec);
     case 'workAuth.status': {
@@ -786,6 +1394,583 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
   }
 }
 
+// ── 2026-12-12 (the owner: "EEO, or profile details information should be deterministic (not using AI), AI is used
+// for only matching"): a question the rules hand over, answered where the person's own answers settle it ─────────────
+
+/** A condition on the answer ("If not, …", "otherwise"): its Yes is no one answer of the person's. */
+const NOT_ONE_QUESTION = /\bif\s+(?:not|no|so|yes)\b|\botherwise\b/;
+/** An option of a yes or no question ("Yes", "No", "Yes, I am", "No - I will need sponsorship"). */
+const YES_NO_OPTION = /^(?:yes|no|y|n)\b/;
+/** 2026-12-12 (review C1): a dotted abbreviation ("U.S.", "e.g."), read as one word; and a sentence ended before more of
+ *  the label. */
+const DOTTED_ABBREVIATION = /\b(?:[A-Za-z]\.){2,}/g;
+const SENTENCE_THEN_MORE = /[.!;:]\s+\S/;
+/** 2026-12-12 (review, round 3): each sentence end before more of the label (questionSentence). */
+const SENTENCE_ENDS = /[.!;:]\s+(?=\S)/g;
+/** 2026-12-12 (review, round 3): a second requirement joined by "and" ("Are you authorized to work in the US without
+ *  sponsorship and willing to relocate to Austin, TX?", "Are you 18 years of age or older and authorized to work …?"):
+ *  the person's answer to one is no answer to both. Never the joined sponsorship clause itself ("… and do not require
+ *  sponsorship", "… and will not require sponsorship now or in the future", "… and without the need for sponsorship"),
+ *  a time ("now and in the future") or an age ("18 and over"). 2026-12-12 (review, round 4, G): "and over" ("and
+ *  older", "and above", "and up") is an age's own only right after it ("18 and over", "18 years of age and older"),
+ *  never after another requirement ("… authorized to work in the United States and over the age of 18?"). */
+const JOINED_AND = /\band\b(?!\s+(?:in\s+(?:the\s+)?)?(?:future|later|going\s+forward)\b)(?!(?<=\b(?:\d{1,2}|eighteen|one|years|age|old)\s+and)\s+(?:older|over|above|up)\b)(?!\s+(?:(?:do|does|will|would|shall|also)\s+)?(?:not|never|dont|wont|doesnt|no\s+longer)\s+(?:\w+\s+){0,6}?(?:need|require)\w*(?:\s+\w+){0,4}?\s+sponsor)(?!\s+(?:without|no)\b(?:\s+\w+){0,5}?\s+sponsor)/;
+/** 2026-12-12 (review, round 4): each "and" that joins another requirement (joinedParts). */
+const JOINED_AND_EACH = new RegExp(JOINED_AND.source, 'g');
+/** 2026-12-12 (review, round 3): an "and" that joins no other requirement: in a country's name ("Trinidad and Tobago",
+ *  "Bosnia and Herzegovina"), between two words for the one right ("live and work", "work and reside", "authorized
+ *  and eligible to work"), or before the right the age of majority gives (jr6 RULES WD-12: "Are you at least the age
+ *  of majority … and have the right to contract in your own name?"). */
+const AND_OF_ONE = /(?<=\b(?:trinidad|bosnia|antigua|kitts|tome|turks|vincent|britain|england)\s)and\s(?=(?:the\s)?(?:tobago|herzegovina|barbuda|nevis|principe|caicos|grenadines|northern\sireland|wales)\b)|(?<=\b(?:live|living|reside|residing|stay|remain)\s)and\s(?=work\b)|(?<=\bwork\s)and\s(?=(?:live|reside|stay|remain)\b)|(?<=\b(?:authori[sz]ed|eligible|entitled|permitted|able|allowed)\s)and\s(?=(?:legally\s)?(?:authori[sz]ed|eligible|entitled|permitted|able|allowed)\sto\b)|\band\s(?=(?:have|has|having)\s(?:the\s)?(?:legal\s)?(?:right|capacity)\sto\s(?:enter\s(?:into\s)?)?contracts?\b)/g;
+
+/** 2026-12-12 (review, round 3): whether a question's words join another requirement by "and" (JOINED_AND), past an
+ *  "and" that joins none (AND_OF_ONE). */
+const joinsAnother = (words: string) => JOINED_AND.test(words.replace(AND_OF_ONE, ''));
+/** A place or a date of birth, or a national or ethnic origin: no citizenship answers it. */
+const NOT_CITIZENSHIP = /\bbirth\w*|\bborn\b|\b(?:national|ethnic)\s+origin\b/;
+/** The kinds whose own decline option a decline may choose (the matcher). */
+const DECLINE_KINDS: ReadonlySet<FieldKind> = new Set<FieldKind>(['select', 'radio', 'combobox']);
+/** The hand-offs answered from the person's yes or no answers alone (handOffValue). */
+const YES_NO_CAUSES: ReadonlySet<NeedsUserCause> = new Set<NeedsUserCause>(['authorization-and-sponsorship',
+  'work-permit', 'unclear-time', 'age']);
+
+/** 2026-12-12 (review, round 5): how a field takes a hand-off's yes or no (takesYesNo): as one ('yes-no'), as one of a
+ *  list of several Yes and No answers ('several'), or not at all ('none'). */
+type YesNoTaken = 'yes-no' | 'several' | 'none';
+/** 2026-12-12 (review, round 5): an option that leads with a Yes. */
+const YES_OPTION = /^(?:yes|y)\b/;
+
+/** Whether the field takes a yes or no: a lone box, a text box asked as yes or no (asTyped), or a list whose every
+ *  option it may choose starts with a Yes or a No. 2026-12-12 (review E1): a paragraph box asked as yes or no too.
+ *  2026-12-12 (review, round 2): what leads the question set aside (asksYesNo). 2026-12-12 (review, round 3): a decline
+ *  beside the Yes and the No ("Yes" / "No" / "Prefer not to say") is no answer of its own: the matcher chooses the Yes or
+ *  the No for a settled answer, and the decline for a declined one (declineOf). 2026-12-12 (review, round 5): a list
+ *  only as a plain pair, one Yes and one No (an "N/A" beside them is no answer of its own either); in a longer list each
+ *  Yes and each No means something of its own (Ashby's "Yes - … as a Citizen or US Permanent Resident" / "Yes - … via a
+ *  non-immigrant visa" / "No - I am not currently authorized to work in the US", UKG's "Yes - Without sponsorship" /
+ *  "Yes - Sponsorship needed now" / "Yes - Future sponsorship needed" / "No"), which no one yes or no of the person's
+ *  chooses ('several'). */
+function takesYesNo(spec: FieldSpec, vocab: Vocab): YesNoTaken {
+  if (spec.kind === 'checkbox') return 'yes-no';
+  if (TYPED_KINDS.has(spec.kind)) return asksYesNo(spec.label) ? 'yes-no' : 'none';
+  if (spec.options === 'lazy') return 'none';
+  const read = prepareOptions(spec.options, 'generic', vocab).list
+    .filter((option) => !option.unusable && !option.placeholder && !option.decline)
+    .map((option) => ({ key: normalize(option.clean, 'label').key, exclusive: option.exclusive }));
+  if (read.length < 2 || !read.every(({ key }) => YES_NO_OPTION.test(key))) return 'none';
+  const answers = read.filter(({ exclusive }) => !exclusive);
+  return answers.length === 2 && answers.filter(({ key }) => YES_OPTION.test(key)).length === 1 ? 'yes-no'
+    : 'several';
+}
+
+/** A label's words as the rules read them: its text, then its parentheticals. */
+function labelWords(label: string): string {
+  const read = normalize(label, 'label');
+  return [read.key, ...read.qualifiers.map((qualifier) => qualifier.tokens.join(' '))].join(' ');
+}
+
+/** 2026-12-12 (review, round 3): help text that speaks to the person's answer ("Answer for your status at this time.",
+ *  "Select Yes if …") or says what the question means ("We mean today, not in the future."). 2026-12-12 (review, round
+ *  4): or that is short ("Current status only.", "Under 21 in some states.": HELP_WORDS words at most) or has no verb
+ *  ("i.e., without visa restrictions"): helpQualifies. A company's own statement ("We do not sponsor visas at this
+ *  time.") does none of these. HELP_NAMES: a time, an age, a permit, sponsorship, a status or a restriction, which help
+ *  that qualifies the question reads in it (helpReads); "full-time" names no time. 2026-12-12 (review, round 4): a time
+ *  in other words too ("(at the moment)", "at this point", "as of the application date", "within a year"). */
+const HELP_SPEAKS = /\b(?:you|your|yours|yourself|answer\w*|select\w*|indicate\w*|respond\w*|response|only|if|mean|means|meant|refers?|referring|question|asks?|asked|asking)\b/;
+const HELP_NAMES = /\b(?:now|currently|current|presently|present|today|future|later|moments?|point|stage|dates?|days?|weeks?|months?|years?|period|immediate\w*|soon|yet|still|anymore|ongoing|upcoming|next|until|duration|expir\w*|extend\w*|extensions?|renew\w*|transfer\w*|sponsor\w*|visas?|permits?|restrict\w*|limit\w*|condition\w*|status|citizen\w*|residen\w*|nationalit\w*|immigra\w*|opt|cpt|ead|stem|h\s?1\s?b|green\s+cards?|daca|tps|asyl\w*|refugees?|temporar\w*|permanent\w*|ever|before|previously|past|ages?|aged|minors?|older|younger|majority|birth\w*|\d{1,3}|eighteen|nineteen|twenty)\b|(?<!\b(?:full|part)\s)\btimes?\b/;
+const HELP_VERB = /\b(?:is|are|am|was|were|be|been|being|do|does|did|have|has|had|will|would|can|could|may|might|must|shall|should|needs?|requires?|offers?|sponsors?|provides?|supports?|accepts?|considers?|hires?|apply|applies)\b/;
+const HELP_WORDS = 6;
+
+/** 2026-12-12 (review, round 4): whether help text's words qualify the question (HELP_SPEAKS, a few words, no verb). */
+function helpQualifies(words: string): boolean {
+  return HELP_SPEAKS.test(words) || words.split(/\s+/).length <= HELP_WORDS || !HELP_VERB.test(words);
+}
+
+/** 2026-12-12 (review, round 6): an answer help text names without directing it (helpReads): what an answer leads to
+ *  ("If you select No, you will not be able to continue.", "If you answer yes, we will verify your eligibility with
+ *  E-Verify.") or the form's own Yes/No pair ("Please select Yes/No.", "Answer Yes / No"). */
+const ANSWER_NAMED = new RegExp(String.raw`\bif\syou\s${ANSWER_VERB}\s(?:with\s)?(?:an?\s)?(?:yes|no)\b|\b${ANSWER_VERB}\s(?:with\s)?(?:an?\s)?(?:yes|no)\s(?:(?:or|and)\s)?(?:yes|no)\b`, 'g');
+/** 2026-12-12 (review, round 7): where help text's parts end, read apart before their words lose their marks
+ *  (helpReads): a sentence end or a line break ("Individuals on F-1 OPT should choose No. No exceptions will be
+ *  made."), a comma or a dash ("TN holders should select No, no exceptions."). A Yes/No pair is two answers with
+ *  nothing but a space, a slash, "or" or "and" between them. */
+const HELP_PART_END = /[.!?;,\r\n\u2013\u2014]|\s-\s/;
+
+/** 2026-12-12 (review, round 4): whether a hand-off's help text reads its question (`question`, its words): help that
+ *  qualifies it (helpQualifies) and names a time, an age, a permit, sponsorship, a status or a restriction
+ *  (HELP_NAMES). Help that repeats the question reads nothing more. 2026-12-12 (review, round 5): and help that
+ *  directs an answer, in any verb and whatever it names (ANSWER_NO, ANSWER_YES: "Individuals on F-1 OPT should choose
+ *  No.", "Candidates on a TN or E-3 visa should mark No.", "TN holders must check No."): the person's answer is then
+ *  no answer to the question so instructed. 2026-12-12 (review, round 6): only an answer it directs, never one it
+ *  names (ANSWER_NAMED). 2026-12-12 (review, round 7): named within one part of the help (HELP_PART_END), never across
+ *  a sentence end: "should choose No. No exceptions will be made." still directs a No. */
+function helpReads(description: string, question: string): boolean {
+  const help = labelWords(description).trim();
+  if (help === '' || question.includes(help)) return false;
+  const directs = description.split(HELP_PART_END).map((part) => labelWords(part).replace(ANSWER_NAMED, ' ')).join(' ');
+  return ANSWER_NO.test(directs) || ANSWER_YES.test(directs) || (HELP_NAMES.test(help) && helpQualifies(help));
+}
+
+/** 2026-12-12 (review, round 4): the asides a hand-off's question may hold and still be read (handOffKey), each a
+ *  parenthetical's normalized words. VISA_LIST: the sponsorship it means, by its visas ("(e.g., H-1B, TN)", "(such as
+ *  an employment visa)"); never OPT, CPT, an EAD or a student visa, which name a status. TIME_ASIDE: both times ("(now
+ *  or in the future)"). FORM_ASIDE: the form's own words ("(required)", "(Yes/No)"). */
+const VISA_NAMED = String.raw`(?:h\s?1\s?b1?(?:\s(?:visa|transfer|status))?|tn(?:\s(?:visa|status))?|l\s?1[ab]?|e\s?[23]|o\s?1|h\s?2b|green\scard|(?:employment|work|employer\ssponsored|employment\sbased)\svisas?|visas?(?:\s(?:status|sponsorship|transfer))?)`;
+const VISA_LIST = new RegExp(String.raw`^(?:(?:eg|e\sg|ie|i\se|such\sas|for\sexample|for\sinstance|including|like)\s)?(?:an?\s)?${VISA_NAMED}(?:\s(?:(?:or|and)\s)?(?:an?\s)?${VISA_NAMED}){0,7}(?:\s(?:etc|and\sothers|or\sothers|or\ssimilar))?$`);
+const TIME_ASIDE = /^(?:(?:either|both)\s)?(?:now|currently|presently)\s(?:or|and)\s(?:(?:in\s(?:the\s)?)?future|later|going\sforward|at\sany\s(?:time|point)(?:\sin\s(?:the\s)?future)?)$/;
+const FORM_ASIDE = /^(?:required|optional|yes\s(?:or\s)?no|y\s(?:or\s)?n)$/;
+/** 2026-12-12 (review, round 4): what may follow a hand-off's question mark besides one harmless parenthetical:
+ *  FORM_TRAILER, the form's own ask ("Please select one.", "Answer Yes or No."); MINORS_PERMIT, an age line's own
+ *  statement ("Applicants under 18 must have a work permit."). */
+const FORM_TRAILER = /^(?:please\s)?(?:select|choose|answer|pick|check|mark)\s(?:one|yes\sor\sno|one\soption|an\soption)$|^(?:required|optional)$/;
+const MINORS_PERMIT = new RegExp(String.raw`^(?:all\s)?(?:applicants|candidates|minors|individuals|persons|people|employees|workers|those|anyone)(?:\s(?:who\sare\s)?under\s(?:the\sage\sof\s)?(?:18|eighteen)${AGE_YEARS})?\s(?:must|should|need\sto|needs\sto|have\sto|has\sto|will\sneed\sto|are\srequired\sto|is\srequired\sto|will\sbe\srequired\sto)\s(?:have|hold|provide|obtain|present|submit|show)\s(?:an?\s)?(?:valid\s)?work(?:ing)?\spermits?(?:\s(?:before|prior\sto)\s(?:starting|start|beginning|employment|work|hire|their\sfirst\sday))?$`);
+
+/** 2026-12-12 (review, round 4): a hand-off's question as a template reads it (templateOf): its normalized words
+ *  without what leads it (withoutLead) or its harmless asides, whether the label asks it with a question mark, and
+ *  whether an aside named both times. */
+interface HandOffKey {
+  key: string;
+  asked: boolean;
+  times: boolean;
+}
+
+/**
+ * 2026-12-12 (review, round 4; three rounds of refusal patterns had not converged): a hand-off's question as one
+ * sentence a template may read whole, or null where anything else stands in the label: a second question mark, a
+ * bracket, a sentence before the question, a parenthetical other than `asides`, more after the question mark than one
+ * such parenthetical or a known trailer (`trailers`), or help text that reads its time, age, permit, sponsorship, status
+ * or restriction (helpReads) and is no such aside itself. A label with no question mark is read up to its full stop ("I
+ * am authorized to work in the US and do not require sponsorship.").
+ */
+function handOffKey(spec: FieldSpec, asides: readonly RegExp[], trailers: readonly RegExp[] = [FORM_TRAILER]):
+  HandOffKey | null {
+  const label = withoutLead(spec.label).trim();
+  const end = label.indexOf('?');
+  if (/[[\]]/.test(label) || (end >= 0 && label.indexOf('?', end + 1) >= 0)) return null;
+  let stop = end < 0 ? label.length : end;
+  while (end < 0 && stop > 0 && /[\s.!]/.test(label[stop - 1]!)) stop -= 1;
+  let times = false;
+  const harmless = (text: string): boolean => {
+    const key = normalize(text, 'label').key;
+    const read = asides.some((aside) => aside.test(key));
+    if (read && TIME_ASIDE.test(key)) times = true;
+    return read;
+  };
+  let read = true;
+  const question = label.slice(0, stop).replace(/\(([^()]*)\)/g, (_aside, inner: string) => {
+    read = read && harmless(inner);
+    return ' ';
+  });
+  if (!read || /[()]/.test(question) || SENTENCE_THEN_MORE.test(maskAsides(question))) return null;
+  const rest = end < 0 ? '' : label.slice(end + 1).replace(/\*/g, ' ').trim();
+  const enclosed = /^\(([^()]*)\)\s*[.!]?$/.exec(rest);
+  if (rest !== '' && (enclosed !== null ? !harmless(enclosed[1]!)
+    : !trailers.some((trailer) => trailer.test(normalize(rest, 'label').key)))) return null;
+  const key = normalize(question, 'label').key;
+  // Help text that is itself a harmless aside ("(now or in the future)") reads as that aside does.
+  const help = /^\s*\(([^()]*)\)\s*[.!]?\s*$/.exec(spec.description)?.[1] ?? spec.description;
+  if (key === '' || (helpReads(spec.description, key) && !harmless(help))) return null;
+  return { key, asked: end >= 0, times };
+}
+
+/** 2026-12-12 (review, round 4): the one country a template's place names in full ("the United States", "the U.S.",
+ *  "Canada"), as its ISO alpha-2 code; null for a region, a city, a name a country shares with a region ("Georgia"),
+ *  several places, or more words than the country's. A short form counts only in capitals in `raw` (phraseAt). */
+function countryAt(words: string, raw: string, vocab: Vocab): string | null {
+  const tokens = normalize(words, 'country').core;
+  if (tokens.length === 0) return null;
+  const found = phraseAt(vocab.phrases('country'), tokens, 0, raw);
+  if (found.id === null || found.length !== tokens.length) return null;
+  if (phraseAt(vocab.phrases('region'), tokens, 0, raw).length >= found.length) return null;
+  const entity = vocab.entity(found.id);
+  return entity?.kind === 'country' ? entity.alpha2 : null;
+}
+
+/** 2026-12-12 (review, round 4): the first of `templates` that reads the whole question (handOffKey), or null. One with
+ *  no opening of its own ("Authorized to work in the US without sponsorship?", "Under 18?") reads only a question asked
+ *  with a question mark; the one place it names must be a country (countryAt). */
+function templateOf(asked: HandOffKey, raw: string, templates: readonly RegExp[], vocab: Vocab):
+  RegExpExecArray | null {
+  for (const template of templates) {
+    const found = template.exec(asked.key);
+    if (found === null || (found.groups?.opener === undefined && !asked.asked)) continue;
+    const places = [found.groups?.place, found.groups?.adj].filter((place): place is string => place !== undefined);
+    if (places.length > 1 || places.some((place) => countryAt(place, raw, vocab) === null)) continue;
+    return found;
+  }
+  return null;
+}
+
+/** 2026-12-12 (review, round 4): sponsorship as the templates name it ("sponsorship", "visa sponsorship", "employer
+ *  sponsorship", "an employer-sponsored visa", "a visa sponsor", "a sponsor"). */
+const SPONSORSHIP = String.raw`(?:(?:(?:visa|employer|employment|company|immigration|work|job|h\s?1\s?b|employer\ssponsored|employment\sbased)\s){0,2}sponsorship|(?:an?\s)?(?:employer\s)?sponsor(?:ed)?\svisa|(?:an?\s)?visa\ssponsor(?:ship)?|(?:an?\s)?(?:(?:visa|employer)\s)?sponsor)`;
+/** Both times, or any time ("now or in the future", "currently or in the future", "at any time in the future"). */
+const BOTH_TIMES = String.raw`(?:\s(?:(?:either|both)\s)?(?:now|currently|presently)\s(?:or|and)\s(?:(?:in\s(?:the\s)?)?future|later|going\sforward|at\sany\s(?:time|point)(?:\sin\s(?:the\s)?future)?)|\sat\sany\s(?:time|point)(?:\sin\s(?:the\s)?future)?)?`;
+/** Without sponsorship ("without needing sponsorship", "without the need for visa sponsorship", "without requiring
+ *  employer sponsorship", "without any sponsorship"). */
+const NO_SPONSORSHIP = String.raw`without\s(?:(?:needing|requiring)\s|(?:(?:the|a|any)\s)?(?:need|requirement|necessity)\s(?:for|of)\s)?(?:any\s)?${SPONSORSHIP}`;
+/** "… or (any) other restrictions": the right asked without restriction too (unrestrictedRight). */
+const NO_OTHER_RESTRICTION = String.raw`(?<restricted>\sor\s(?:any\s)?(?:other\s)?(?:(?:employment|work|visa|immigration|legal)\s)?(?:restrictions?|limitations?))?`;
+/** A need denied ("do not require sponsorship", "will not need visa sponsorship now or in the future", "not in need of
+ *  sponsorship"). */
+const NEEDS_NONE = String.raw`(?:(?:(?:(?:do|will|would|shall)\s)?(?:not|never)|dont|wont|do\snot\sand\swill\snot|dont\sand\swont)\s(?:now\sor\sin\sthe\sfuture\s)?(?:need|require)|not\sin\sneed\sof)\s(?:any\s)?${SPONSORSHIP}${BOTH_TIMES}`;
+/** For the posting's employer ("for us", "for this company"). */
+const FOR_US = String.raw`(?:\sfor\s(?:us|this\s(?:company|employer|organi[sz]ation)|our\s(?:company|organi[sz]ation)))?`;
+/** An employment the person may accept ("full-time employment", "US employment", "an offer of employment", "a job
+ *  offer", "a position", "this job"). */
+const EMPLOYMENT = String.raw`(?:(?:an?|this|the)\s)?(?:offer\sof\s)?(?:(?:full|part)\stime\s|paid\s)?(?:(?<adj>us|usa|uk)\s)?(?:employment|work|(?:job|employment)\soffer|job|position|role)`;
+/** The rest of a without-sponsorship question after the right: its place, both times, without sponsorship, and other
+ *  restrictions. */
+const WITHOUT = String.raw`${FOR_US}${IN_PLACE}${BOTH_TIMES}\s${NO_SPONSORSHIP}${NO_OTHER_RESTRICTION}${BOTH_TIMES}`;
+
+/** 2026-12-12 (review, round 4): the wordings a without-sponsorship hand-off settles, each read whole, as the combined
+ *  need (both times): asked of the right ("Are you (legally) authorized to work in the US without sponsorship?", "Do you
+ *  certify that you are …", with no verb "Authorized to work in the US without sponsorship?"), of the right to (live
+ *  and) work, of work one can do or will be able to do ("Will you now and in the future be able to …"), of employment
+ *  one may accept ("Can you accept a job offer in the US without sponsorship?"), joined to a need denied ("… and do not
+ *  require sponsorship", "… and not in need of sponsorship"), and stated on a lone box ("I am legally authorized to work
+ *  in the United States and do not require sponsorship now or in the future"). */
+const WITHOUT_SPONSORSHIP_ASKED: readonly RegExp[] = [
+  new RegExp(String.raw`^(?<opener>are\syou\s|do\syou\s(?:certify|confirm|attest)\s(?:that\s)?you\sare\s)?${RIGHT_HELD}\s${TO_WORK}${WITHOUT}$`),
+  new RegExp(String.raw`^(?<opener>do\syou\shave\s)?${RIGHT_TO_WORK}${WITHOUT}$`),
+  new RegExp(String.raw`^(?<opener>(?:can|could)\syou\s)${LAWFULLY}work${WITHOUT}$`),
+  new RegExp(String.raw`^(?<opener>(?:will|would)\syou\s(?:(?:now|currently)\s(?:and|or)\sin\sthe\sfuture\s)?be\s)${RIGHT_HELD}\s${TO_WORK}${WITHOUT}$`),
+  new RegExp(String.raw`^(?<opener>are\syou\s|(?:will|would)\syou\sbe\s)?${RIGHT_HELD}\sto\saccept\s${EMPLOYMENT}${WITHOUT}$`),
+  new RegExp(String.raw`^(?<opener>(?:can|could)\syou\s)${LAWFULLY}accept\s${EMPLOYMENT}${WITHOUT}$`),
+  new RegExp(String.raw`^(?<opener>are\syou\s)?${RIGHT_HELD}\s${TO_WORK}${FOR_US}${IN_PLACE}${BOTH_TIMES}\sand\s${NEEDS_NONE}$`),
+  new RegExp(String.raw`^(?<opener>i\sam\s|im\s)${RIGHT_HELD}\s${TO_WORK}${FOR_US}${IN_PLACE}${BOTH_TIMES}(?:\sand(?:\si)?|\si)?\s${NEEDS_NONE}$`),
+  new RegExp(String.raw`^(?<opener>i\sam\s|im\s)${RIGHT_HELD}\s${TO_WORK}${WITHOUT}$`),
+  new RegExp(String.raw`^(?<opener>i\shave\s)${RIGHT_TO_WORK}${FOR_US}${IN_PLACE}${BOTH_TIMES}(?:\sand(?:\si)?|\si)?\s${NEEDS_NONE}$`),
+  new RegExp(String.raw`^(?<opener>i\shave\s)${RIGHT_TO_WORK}${WITHOUT}$`),
+];
+/** 2026-12-12 (review, round 4): the future need alone ("Will you be able to work in the US in the future without
+ *  sponsorship?", "… without needing sponsorship in the future", "Will you in the future be able to …"). */
+const LATER = String.raw`\sin\s(?:the\s)?future`;
+const LATER_WITHOUT_SPONSORSHIP_ASKED: readonly RegExp[] = [
+  new RegExp(String.raw`^(?<opener>(?:will|would)\syou\sbe\s)${RIGHT_HELD}\s${TO_WORK}${FOR_US}${IN_PLACE}(?:${LATER}\s${NO_SPONSORSHIP}|\s${NO_SPONSORSHIP}${LATER})$`),
+  new RegExp(String.raw`^(?<opener>(?:will|would)\syou\sin\sthe\sfuture\sbe\s)${RIGHT_HELD}\s${TO_WORK}${FOR_US}${IN_PLACE}\s${NO_SPONSORSHIP}$`),
+];
+/** 2026-12-12 (review, round 4): a plain work permit, needed ("Do you need a work permit to work in Canada?", "Will you
+ *  require a work permit for Canada?", "Work permit required?"; a permit of a kind, "a temporary work permit", only a
+ *  citizen's or permanent resident's No) or held ("Do you hold a valid work permit for Canada?", "Do you have a work
+ *  permit valid for the UK?"). */
+const PERMIT_PLACE = String.raw`(?:\s(?:to\s${LAWFULLY}work\s)?(?:in|within|for)\s(?<place>(?:\w+\s){0,4}?\w+))?`;
+const PERMIT_NEEDED_ASKED: readonly RegExp[] = [
+  new RegExp(String.raw`^(?<opener>(?:do|will|would)\syou\s)?(?:need|require)\s(?:an?\s)?(?:(?<kind>temporary|open|new)\s)?(?:valid\s)?work(?:ing)?\spermit${PERMIT_PLACE}$`),
+  new RegExp(String.raw`^work(?:ing)?\spermit\s(?:required|needed)${PERMIT_PLACE}$`),
+];
+const PERMIT_HELD_ASKED: readonly RegExp[] = [
+  new RegExp(String.raw`^(?<opener>(?:do|does)\syou\s)?(?:currently\s)?(?:hold|have|possess)\s(?:an?\s)?(?:(?:valid|current)\s){0,2}(?:(?<adj>us|usa|uk)\s)?work(?:ing)?\spermit(?:\s(?:valid\s)?(?:for|in)\s(?<place>(?:\w+\s){0,4}?\w+))?(?:\sincluding\s(?:but\snot\slimited\sto\s)?(?:an?\s)?(?:ead|employment\sauthori[sz]ation\sdocument))?$`),
+];
+/** 2026-12-12 (review, round 4): a sponsorship question whose time labelRules cannot read, in a wording that asks
+ *  sponsorship at either time ("Do you currently, or will you, require sponsorship to work in the US?", "Will you (now
+ *  or in the future) require sponsorship?"): No answers it at any time. */
+const UNCLEAR_TIME_ASKED: readonly RegExp[] = [
+  new RegExp(String.raw`^(?<opener>(?:will|would)\syou\s|do\syou\s(?:currently|now|presently)\sor\swill\syou\s(?:in\s(?:the\s)?future\s)?)(?:(?:now\sor\sin\sthe\sfuture|at\sany\stime)\s)?(?:need|require)\s(?:any\s)?${SPONSORSHIP}(?:\s(?:to\s${LAWFULLY}work|for\semployment)(?:\s(?:in|within|for)\s(?<place>(?:\w+\s){0,4}?\w+))?)?${BOTH_TIMES}$`),
+];
+/** 2026-12-12 (review, round 4): the age lines an over-18 answer settles, each its wording read whole: under 18 (the
+ *  over-18 answer's opposite), under 21 and 21 or older (only for a person under 18). AGE_18: 18 named, a line the
+ *  over-18 answer reads; OTHER_AGE: another age, which a minor's answer reads too. */
+const AGE_LINES: ReadonlyArray<{ asked: RegExp; answer: (adult: boolean) => boolean | null }> = [
+  { asked: new RegExp(String.raw`^(?<opener>are\syou\s)?(?:under|younger\sthan|below)\s(?:the\sage\sof\s)?(?:18|eighteen)${AGE_YEARS}$`),
+    answer: (adult) => !adult },
+  { asked: new RegExp(String.raw`^(?<opener>are\syou\s)?(?:under|younger\sthan|below)\s(?:the\sage\sof\s)?(?:21|twenty\sone)${AGE_YEARS}$`),
+    answer: (adult) => (adult ? null : true) },
+  { asked: new RegExp(String.raw`^(?<opener>are\syou\s)?(?:(?:over|at\sleast|older\sthan|above)\s(?:the\sage\sof\s)?(?:21|twenty\sone)${AGE_YEARS}|(?:21|twenty\sone)${AGE_YEARS}\s(?:or|and)\s(?:older|over|above))$`),
+    answer: (adult) => (adult ? null : false) },
+];
+const AGE_18 = /\b(?:18|eighteen)\b/;
+const OTHER_AGE = /\b(?:19|2\d|nineteen|twenty(?:\s+(?:one|two|three|four|five))?)\b/;
+
+/** 2026-12-12 (review C1; review, round 2; review, round 3): whether a label is one yes or no question, as
+ *  kindMismatchValue types it: one question mark at most, no condition ("If not, …"), asked as yes or no (asksYesNo),
+ *  no acknowledgement (acknowledges), and no sentence ended before it (a dotted "U.S." or "e.g." is a word). */
+function isOneQuestion(spec: FieldSpec): boolean {
+  const label = withoutLead(spec.label);
+  const end = label.lastIndexOf('?');
+  const question = end < 0 ? label : label.slice(0, end);
+  return (spec.label.match(/\?/g)?.length ?? 0) <= 1 && !NOT_ONE_QUESTION.test(labelWords(spec.label))
+    && asksYesNo(spec.label) && !acknowledges(spec.label)
+    && !SENTENCE_THEN_MORE.test(question.replace(DOTTED_ABBREVIATION, 'X'));
+}
+
+/** 2026-12-12 (review, round 2): a follow-up's own words that ask more than a yes or no: a wh-question ("how many
+ *  months …", "please indicate which …"), or a request for details ("please explain", "provide details"). "Please
+ *  confirm whether …" asks a yes or no. 2026-12-12 (review, round 3): so does "please tell us whether …", "please
+ *  specify whether …", "tell us if …": a request whose object is whether, if or that. 2026-12-12 (review, round 4):
+ *  and "please explain whether …", "describe if …" anywhere in it; details asked still ask more. */
+const ASKS_MORE = /^(?:(?:please|kindly)\s+)?(?:(?:also\s+)?(?:indicate|state|tell\s+us|let\s+us\s+know|confirm|select|answer|note|share|specify)\s+)?(?:how|what|which|when|where|why|who|whom|whose)\b|^(?:(?:please|kindly)\s+)?(?:also\s+)?(?:explain|describe|list|provide|specify|enter|elaborate|give|share|detail|tell)\b(?!\s+(?:us\s+|me\s+)?(?:whether|if|that)\b)|\bdetails?\b|\b(?:explain\w*|describe|elaborate)\b(?!\s+(?:to\s+)?(?:us\s+|me\s+)?(?:whether|if|that)\b)/;
+
+/** 2026-12-12 (review C3, E1): a follow-up (conditional.ts conditionOf) whose own question, after its condition, asks
+ *  more than a yes or no ("If no, how many months is your current work authorization valid for?", "If yes, please
+ *  explain"): no yes or no of the person's answers it, and the plan holds it until the answer above is the one it
+ *  follows. 2026-12-12 (review, round 2): read by what it asks (ASKS_MORE), not by its first word: "If no, please
+ *  confirm whether you will require sponsorship" asks a yes or no, which a hand-off's template leaves to the person
+ *  where they hold the answer. */
+function followUpAsksMore(label: string): boolean {
+  if (conditionOf(label) === null) return false;
+  const comma = label.indexOf(',');
+  const own = comma < 0 ? label.replace(/^\s*if\s+(?:yes|no|so)\b/i, '') : label.slice(comma + 1);
+  return ASKS_MORE.test(normalize(own, 'label').key);
+}
+
+/** The entry a work-authorization question reads (authorizationEntry), or why there is none. */
+function entryAsked(spec: FieldSpec, profile: Profile, vocab: Vocab, legal: LegalContext):
+  { entry: WorkAuthorization; at: string; fromPosting: boolean; located: boolean }
+  | { reason: 'work-auth-country-unknown' | 'legal-not-in-profile' } {
+  const found = authorizationEntry(spec, profile, vocab, legal);
+  if ('reason' in found) return found;
+  return { entry: profile.workAuthorization[found.index]!, at: `workAuthorization[${found.index}]`,
+    fromPosting: found.fromPosting, located: found.located === true };
+}
+
+/** An explicit yes or no of the person's own, or null. */
+const stated = (answer: Explicit<boolean> | undefined): boolean | null => answer?.kind === 'value' ? answer.value : null;
+
+/** The person's answers a hand-off reads: each explicit, declined, or absent. */
+type HeldAnswers = ReadonlyArray<Explicit<unknown> | undefined>;
+const anyHeld = (answers: HeldAnswers) => answers.some((answer) => answer !== undefined);
+const allHeld = (answers: HeldAnswers) => answers.every((answer) => answer !== undefined);
+
+/** 2026-12-12 (review C3, E1; the owner: "the AI never guesses over an answer the profile holds"): a hand-off the
+ *  person's own answers do not settle. Theirs where they hold an answer it reads (low-confidence: no gap TailorIT's AI
+ *  answers), else as before (legal-not-in-profile: TailorIT's AI's guess under the `all` scope, where they let it). */
+function unsettled(held: boolean): ValueResult {
+  return held ? none('low-confidence', true, true) : none('legal-not-in-profile');
+}
+
+/** A hand-off's yes or no from the person's own answers: on a field that takes one (takesYesNo), that answer; on one
+ *  that does not, theirs (format-unsupported). 2026-12-12 (review, round 5): on a list of several Yes and No answers,
+ *  theirs as an answer they hold that does not settle it (low-confidence). */
+const settledAs = (result: ValueResult, takes: YesNoTaken): ValueResult => (takes === 'yes-no' ? result
+  : none(takes === 'several' ? 'low-confidence' : 'format-unsupported', true, true));
+
+/** 2026-12-12 (review C4): the first declined answer a hand-off reads (each with its profile path), where the others do
+ *  not settle it: on a list, the decline (its decline option, else decline-option-missing: the matcher); on any other
+ *  field, theirs (decline-option-missing). Never TailorIT's AI's guess. Null when none is declined. */
+function declineOf(spec: FieldSpec, answers: ReadonlyArray<readonly [Explicit<unknown> | undefined, string]>,
+  fromPosting = false, located = false): ValueResult | null {
+  const at = answers.find(([answer]) => answer?.kind === 'decline')?.[1];
+  if (at === undefined) return null;
+  return DECLINE_KINDS.has(spec.kind) ? legalAnswer({ kind: 'decline' }, at, undefined, fromPosting, located)
+    : none('decline-option-missing', true, true);
+}
+
+/** "Are you authorized to work in the US without sponsorship?": Yes when the person is authorized and needs no
+ *  sponsorship at the time asked, No when they are not authorized or need it. 2026-12-12 (review C1, C4): any other
+ *  wording is theirs where they hold an answer it may read; a declined answer it reads, where the others do not settle
+ *  it, is the decline. 2026-12-12 (review, round 3): asked without other restrictions too ("… without sponsorship or
+ *  other restrictions?"), a Yes only where the entry states the right is unrestricted (unrestrictedRight). 2026-12-12
+ *  (review, round 4; three rounds of refusal patterns had not converged): settled only for a wording a template reads
+ *  whole (WITHOUT_SPONSORSHIP_ASKED, the combined need; LATER_WITHOUT_SPONSORSHIP_ASKED, the future need, where a
+ *  person not authorized now is theirs), with nothing beside it but a harmless aside and no help text that reads it
+ *  (handOffKey). */
+function withoutSponsorshipValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, vocab: Vocab,
+  legal: LegalContext, unrestricted = false): ValueResult {
+  const asked = entryAsked(spec, profile, vocab, legal);
+  if ('reason' in asked) return none(asked.reason);
+  const { entry, at, fromPosting, located } = asked;
+  const question = handOffKey(spec, [VISA_LIST, TIME_ASIDE, FORM_ASIDE]);
+  const both = question === null ? null : templateOf(question, spec.label, WITHOUT_SPONSORSHIP_ASKED, vocab);
+  const later = question === null || both !== null || question.times ? null
+    : templateOf(question, spec.label, LATER_WITHOUT_SPONSORSHIP_ASKED, vocab);
+  const found = both ?? later;
+  if (found === null) return unsettled(anyHeld([entry.authorized, entry.sponsorshipNow, entry.sponsorshipFuture]));
+  const need = later !== null ? entry.sponsorshipFuture
+    : combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture);
+  const needAt = later !== null ? `${at}.sponsorshipFuture` : at;
+  const authorized = stated(entry.authorized);
+  const needed = stated(need);
+  const answer = needed === true || (authorized === false && later === null) ? false
+    : authorized === true && needed === false ? true : null;
+  if (answer === true && (unrestricted || found.groups?.restricted !== undefined)
+    && !unrestrictedRight(entry, citizenOf(profile, entry.country))) return unsettled(true);
+  if (answer !== null) {
+    return settledAs(asTyped(legalAnswer({ kind: 'value', value: answer }, at, 'legal.authorized-without-sponsorship',
+      fromPosting, located), spec), takes);
+  }
+  return declineOf(spec, [[entry.authorized, `${at}.authorized`], [need, needAt]], fromPosting, located)
+    ?? unsettled(allHeld([entry.authorized, need]));
+}
+
+/** A work or residence permit: needed (Yes for a person not authorized, No for a citizen or permanent resident who is
+ *  not denied it) or held (No for a person not authorized, Yes for an authorized one on a work visa). 2026-12-12 (review
+ *  C1, C4): any other wording is theirs where they hold an answer it may read; a declined answer it reads, where the
+ *  others do not settle it, is the decline. 2026-12-12 (review, round 4): settled only for a plain permit in a wording
+ *  a template reads whole (PERMIT_NEEDED_ASKED, PERMIT_HELD_ASKED, handOffKey): a permit of a kind ("an open work
+ *  permit", "LMIA-based", "(Open work permits only)") is theirs, but for a citizen's or permanent resident's No to one
+ *  needed. 2026-12-12 (review, round 5): theirs wherever they hold either answer it reads, as before round 4
+ *  (anyHeld); and a new permit is a plain one (Yes for a person not authorized, No for a citizen or permanent
+ *  resident, theirs for a visa holder, who may need one). */
+function permitValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, vocab: Vocab, legal: LegalContext):
+  ValueResult {
+  const asked = entryAsked(spec, profile, vocab, legal);
+  if ('reason' in asked) return none(asked.reason);
+  const { entry, at, fromPosting, located } = asked;
+  const question = handOffKey(spec, [FORM_ASIDE]);
+  const needed = question === null ? null : templateOf(question, spec.label, PERMIT_NEEDED_ASKED, vocab);
+  const held = question === null || needed !== null ? null
+    : templateOf(question, spec.label, PERMIT_HELD_ASKED, vocab);
+  if (needed === null && held === null) return unsettled(anyHeld([entry.authorized, entry.status]));
+  const authorized = stated(entry.authorized);
+  const status = entry.status?.kind === 'value' ? entry.status.value : null;
+  const permanent = status === 'citizen' || status === 'permanent-resident';
+  const kind = needed?.groups?.kind;
+  const plain = kind === undefined || kind === 'new';
+  const answer = needed !== null
+    ? authorized === false ? (plain ? true : null) : permanent ? false : null
+    : authorized === false ? false : authorized === true && status === 'work-visa' ? true : null;
+  if (answer !== null) {
+    return settledAs(asTyped(legalAnswer({ kind: 'value', value: answer }, at, 'legal.work-permit', fromPosting,
+      located), spec), takes);
+  }
+  return declineOf(spec, [[entry.authorized, `${at}.authorized`], [entry.status, `${at}.status`]], fromPosting, located)
+    ?? unsettled((plain ? allHeld : anyHeld)([entry.authorized, entry.status]));
+}
+
+/** A sponsorship question whose time cannot be read: No when the person needs none now nor later, whatever the time.
+ *  The past tense reads no answer the person holds. 2026-12-12 (review C3, C4): any other is theirs where they hold
+ *  either answer (which one it reads cannot be told); a declined one is the decline. 2026-12-12 (review, round 4):
+ *  settled only for a wording a template reads whole (UNCLEAR_TIME_ASKED, handOffKey): "Are you currently located in
+ *  the US, and will you require sponsorship?" asks two things, and is theirs. */
+function unclearTimeValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, vocab: Vocab, legal: LegalContext):
+  ValueResult {
+  const asked = entryAsked(spec, profile, vocab, legal);
+  if ('reason' in asked) return none(asked.reason);
+  const { entry, at, fromPosting, located } = asked;
+  const answers = [entry.sponsorshipNow, entry.sponsorshipFuture];
+  const question = handOffKey(spec, [VISA_LIST, TIME_ASIDE, FORM_ASIDE]);
+  // The past tense alone reads no answer of theirs; joined to a need ("Have you been sponsored before, and will you
+  // require sponsorship?"), it is theirs where they hold either answer. 2026-12-12 (review, round 5): so too joined
+  // by a condition ("…, if yes will you require a transfer?", "…, if so will you need sponsorship again?":
+  // NOT_ONE_QUESTION), and a declined need is the decline.
+  if (question !== null && PAST_SPONSORSHIP.test(question.key)) {
+    if (!/\b(?:and|or)\b/.test(question.key) && !NOT_ONE_QUESTION.test(question.key)) {
+      return none('legal-not-in-profile');
+    }
+    return declineOf(spec, [[combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture), at]], fromPosting,
+      located) ?? unsettled(anyHeld(answers));
+  }
+  if (question === null || templateOf(question, spec.label, UNCLEAR_TIME_ASKED, vocab) === null) {
+    return unsettled(anyHeld(answers));
+  }
+  const need = combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture);
+  if (stated(need) === false) {
+    return settledAs(asTyped(legalAnswer(need, at, 'legal.sponsorship-combined', fromPosting, located), spec), takes);
+  }
+  return declineOf(spec, [[need, at]], fromPosting, located) ?? unsettled(anyHeld(answers));
+}
+
+/** An age line other than 18: under 18 is the over-18 answer's opposite; under or over 21 is settled only for a person
+ *  under 18. A date of birth, an age or its range is as before (the profile holds none of them). 2026-12-12 (review
+ *  C1, C4): a declined over-18 answer is the decline for any of them; 21 for an adult is as before (the profile holds no
+ *  answer to it). 2026-12-12 (review, round 4): settled only for a line a template reads whole (AGE_LINES, handOffKey:
+ *  "Are you under 18?", "Are you 21 years of age or older?", followed only by "Applicants under 18 must have a work
+ *  permit."); any other that names 18 (or, for a minor, another age: "(under 19 in Alabama and Nebraska)") is theirs. */
+function ageLineValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, vocab: Vocab): ValueResult {
+  const declined = declineOf(spec, [[profile.screening.over18, 'screening.over18']]);
+  if (declined !== null) return declined;
+  const adult = stated(profile.screening.over18);
+  if (adult === null) return none('legal-not-in-profile');
+  const question = handOffKey(spec, [FORM_ASIDE], [FORM_TRAILER, MINORS_PERMIT]);
+  const line = question === null ? undefined
+    : AGE_LINES.find(({ asked }) => templateOf(question, spec.label, [asked], vocab) !== null);
+  if (line === undefined) {
+    const words = `${labelWords(spec.label)} ${labelWords(spec.description)}`;
+    return unsettled(AGE_18.test(words) || (!adult && OTHER_AGE.test(words)));
+  }
+  const answer = line.answer(adult);
+  if (answer === null) return none('legal-not-in-profile');
+  return settledAs(asTyped(yesNo(answer, fromProfile('screening.over18', 'legal.age-line'), VALUE_TRANSFORM), spec),
+    takes);
+}
+
+/** 2026-12-12 (review C3, E1): a legal question on a kind its category does not take (labelRules: a yes or no in a box
+ *  of text, a paragraph box). The person's own explicit yes or no to it is typed, "Yes" or "No" (asTyped), in a text box
+ *  or a paragraph box asked as one yes or no question (isOneQuestion); their decline, a label that is no one question, or
+ *  an answer the box cannot take leaves it theirs. Where they hold none, legalValue's own reason, as a plain question's
+ *  (legal-not-in-profile: TailorIT's AI's guess where they let it); and so for a follow-up that asks more than their
+ *  yes or no (followUpAsksMore). */
+function kindMismatchValue(category: FieldCategory, spec: FieldSpec, profile: Profile, vocab: Vocab,
+  legal: LegalContext): ValueResult {
+  const held = legalValue(category, spec, profile, vocab, legal);
+  if (!held.ok) return held;
+  const { candidate } = held;
+  if (candidate.choice?.intended.kind === 'boolean' && followUpAsksMore(spec.label)) {
+    return none('legal-not-in-profile');
+  }
+  if (candidate.choice?.intended.kind === 'decline') return none('decline-option-missing', true, true);
+  if (!isOneQuestion(spec)) return none('low-confidence', true, true);
+  const typed = TYPED_KINDS.has(spec.kind) && candidate.text !== undefined
+    && candidate.choice?.intended.kind === 'boolean';
+  return typed ? held : none('format-unsupported', true, true);
+}
+
+/** 2026-12-12 (review E1): a nationality the rules hand over (a citizen or resident of any listed country, one on a kind
+ *  its category does not take): never answered from the citizenships, and theirs where they hold any (or declined
+ *  them); else as before. A birth place or a national origin reads no citizenship. */
+function nationalityValue(spec: FieldSpec, profile: Profile): ValueResult {
+  const citizenships = profile.screening.citizenships;
+  const held = citizenships?.kind === 'decline'
+    || (citizenships?.kind === 'value' && citizenships.value.some((code) => code.trim() !== ''));
+  return held && !NOT_CITIZENSHIP.test(labelWords(spec.label)) ? none('low-confidence', true, true)
+    : none('legal-not-in-profile');
+}
+
+/**
+ * 2026-12-12: what the person's own answers give a legal question the rules hand over (labelRules AI_OPENABLE_CAUSES),
+ * or null for any other hand-off (as before: the person's). The owner (2026-12-12): where the profile holds the answer,
+ * it is answered from it, or left to the person where the wording cannot be mapped safely; TailorIT's AI never guesses
+ * over it. Authorization without sponsorship, a work permit, a sponsorship time that cannot be read and an age line
+ * other than 18 are answered yes or no on a field that takes one (takesYesNo), for a wording a template reads whole
+ * (review, round 4: handOffKey, templateOf); a legal question on a kind its category does not take is typed "Yes" or
+ * "No" (review C3, E1); one read from its help text alone, or a nationality, is never answered. A declined answer it reads is the decline (review C4); an answer the
+ * person holds that does not settle it leaves it theirs (low-confidence, format-unsupported, decline-option-missing: no
+ * gap TailorIT's AI answers, plan/answers.ts OPEN_GAPS); only where they hold none, or for a follow-up that asks more
+ * than their yes or no (followUpAsksMore), is it as before (legal-not-in-profile: the person's, or TailorIT's AI's
+ * guess where they let it).
+ */
+export function handOffValue(cause: NeedsUserCause, category: FieldCategory, spec: FieldSpec, profile: Profile,
+  vocab: Vocab, legal: LegalContext): ValueResult | null {
+  if (policyClassOf(category) !== 'legal') return null;
+  if (YES_NO_CAUSES.has(cause) && followUpAsksMore(spec.label)) return null;
+  // 2026-12-12 (review, round 2): an authorization or a permit asked beyond whether it is held (authorizationAsked) is
+  // no answer the profile holds, as legalValue's own. 2026-12-12 (review, round 3): how long it lasts is theirs where
+  // they hold an answer for the country; one asked without other restrictions is settled Yes only where the entry
+  // states the right is unrestricted (withoutSponsorshipValue). A basis set's options state the restriction.
+  const asked = category === 'workAuth.authorized' && readBasisOptions(spec, vocab) === null
+    ? authorizationAsked(spec) : 'held';
+  if (asked === 'beyond') return none('legal-not-in-profile');
+  // 2026-12-12 (review, round 4, K): what it is tied to too ("Do you hold an employer-specific work permit?"). A
+  // permit's own term ("Do you need a temporary work permit to work in Canada?") is permitValue's: a citizen needs none.
+  // A box of text reads either as legalValue does (kindMismatchValue).
+  if (cause !== 'kind-mismatch' && ((asked === 'term' && cause !== 'work-permit') || asked === 'tied')) {
+    const found = entryAsked(spec, profile, vocab, legal);
+    return 'reason' in found ? none(found.reason) : unsettled(entryHeld(found.entry));
+  }
+  switch (cause) {
+    case 'authorization-and-sponsorship':
+      return withoutSponsorshipValue(spec, takesYesNo(spec, vocab), profile, vocab, legal, asked === 'unrestricted');
+    case 'work-permit':
+      return permitValue(spec, takesYesNo(spec, vocab), profile, vocab, legal);
+    case 'unclear-time':
+      return unclearTimeValue(spec, takesYesNo(spec, vocab), profile, vocab, legal);
+    case 'age':
+      return ageLineValue(spec, takesYesNo(spec, vocab), profile, vocab);
+    case 'kind-mismatch':
+      return kindMismatchValue(category, spec, profile, vocab, legal);
+    case 'description-only': {
+      // Never answered from its help text alone.
+      const held = legalValue(category, spec, profile, vocab, legal);
+      return held.ok ? none('low-confidence', true, true) : held;
+    }
+    case 'nationality':
+      return nationalityValue(spec, profile);
+    default:
+      return null;
+  }
+}
+
 // ── jr6 RULES (FIXPLAN §6.3 R2, items 27 to 34): work authorization read by its meaning ──────────────────────────────
 
 /** The country a work-status question asks about (JV-7, JV-11, JZ-7, JZ-8), or why there is none: the one its label
@@ -793,12 +1978,20 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
  *  names at most one: "U.S. Citizen/Permanent Resident", "Canadian Citizen/Permanent Resident"), and of several the one
  *  the person holds an entry or a citizenship for, else the posting's among them (JZ-7); else, under interpretation 1,
  *  the posting's (`fromPosting`), where only a yes or no is ever read (a status is never written for a country the
- *  question does not name). */
-function statusCountry(spec: FieldSpec, profile: Profile, vocab: Vocab, legal: LegalContext,
+ *  question does not name). 2026-12-12 (review, round 5): the label read is `label` (a yes or no's question sentence,
+ *  workStatusValue: a preamble's "U.S. export control laws" names no country of the status). 2026-12-12 (review, round
+ *  6): a question sentence that names no country reads the one the whole label names, its lead or preamble ("U.S.
+ *  Citizenship: Are you a citizen?"), as before round 5; a status of another country never reaches here
+ *  (OTHER_COUNTRY). */
+function statusCountry(spec: FieldSpec, label: string, profile: Profile, vocab: Vocab, legal: LegalContext,
   options: readonly StatusOption[] | null): { country: string; fromPosting: boolean }
   | { reason: 'work-auth-country-unknown' } {
-  let places = placesNamed(spec.label, vocab);
-  let named = countriesOfStatus(spec.label, vocab);
+  let places = placesNamed(label, vocab);
+  let named = countriesOfStatus(label, vocab);
+  if (named.length === 0 && !places.ambiguous && label !== spec.label) {
+    places = placesNamed(spec.label, vocab);
+    named = countriesOfStatus(spec.label, vocab);
+  }
   if (named.length === 0 && !places.ambiguous && spec.description !== '') {
     places = placesNamed(spec.description, vocab);
     named = countriesOfStatus(spec.description, vocab);
@@ -854,35 +2047,68 @@ const ASKED_STATUSES: Readonly<Partial<Record<StatusMeaning, readonly WorkStatus
   citizen: ['citizen'], resident: ['permanent-resident'], 'citizen-or-resident': ['citizen', 'permanent-resident'],
 };
 
+/** 2026-12-12 (review, round 5): a status asked of a country the question does not name, or of one other than it
+ *  names: "a citizen or permanent resident of any country subject to United States embargo or sanctions", "of a
+ *  country other than the United States", "of one of the following countries", or whether the person holds a dual or
+ *  second citizenship ("Do you hold dual citizenship?", never "(including dual citizens)"): workStatusValue, as a
+ *  nationality (nationalityValue). Read in the question's own words, without its parentheticals. 2026-12-12 (review,
+ *  round 6): an embargo or sanctions only where they qualify the country asked about ("a country subject to U.S.
+ *  sanctions", "an embargoed country"), never the law the person's own status is asked under ("Are you a U.S. citizen
+ *  or lawful permanent resident, as required by U.S. export control and sanctions regulations?"). */
+const OTHER_COUNTRY = /\b(?:citizen|resident|national)\w*\s(?:\w+\s){0,3}?of\s(?:any|a|an|another|one)\b|\bother\sthan\b|\b(?:countr\w*|regions?|nations?)\s(?:\w+\s){0,6}?(?:subject\sto|under)\s(?:\w+\s){0,6}?(?:embargo\w*|sanction\w*)|\b(?:embargoed|sanctioned)\s(?:countr\w*|regions?|nations?)\b|\bfollowing\scountr|\b(?:hold|have|possess|are\syou\sa)\s(?:a\s|any\s)?(?:dual|multiple|second|additional)(?:\s(?:or|and)\s(?:dual|multiple|second|additional))?\s(?:citizen\w*|nationalit\w*)|\bmore\sthan\sone\s(?:citizen\w*|nationalit\w*|countr\w*)/;
+/** 2026-12-12 (review, round 6): sanctions or an embargo named in a question sentence that does not open on the
+ *  person's own status (ASKS_OWN_STATUS: "Due to U.S. sanctions and export control laws, are you a U.S. citizen or
+ *  permanent resident?"): a nationality, as round 5 read every one (workStatusValue). */
+const SANCTIONS = /\b(?:embargo|sanction)\w*/;
+
 /** JZ-8: a question (or a box's statement) of the person's own status: "Are you a US citizen …", "I am a U.S. citizen",
  *  "Do you hold a green card". Never a requirement the status may meet ("… which requires US citizenship. Do you meet
  *  this requirement?": ADP-9, never inferred from citizenship). */
 const ASKS_OWN_STATUS = /^(?:(?:are|r)\s+you|i\s+am|im|you\s+are)\s+(?:currently\s+|now\s+|either\s+)?(?:a\s+|an\s+)?(?:\w+\s+){0,3}?(?:citizen|permanent\s+resident|green\s+card)|^(?:do|did)\s+you\s+(?:currently\s+)?(?:have|hold|possess)\s+(?:a\s+|an\s+)?(?:\w+\s+){0,2}?(?:citizenship|green\s+card|permanent\s+residen\w*)/;
+
+/** 2026-12-12 (review, round 6): another way to answer Yes beside the statuses asked, by sanctions or an embargo ("Are
+ *  you a U.S. citizen or permanent resident, or otherwise not subject to U.S. sanctions?", "… or a foreign national not
+ *  subject to U.S. sanctions?"): no other status of the person's is its No (statusYesNo). Never sanctions that qualify a
+ *  status asked ("… or permanent resident not subject to U.S. sanctions?"). */
+const BEYOND_STATUS = /\bor\s(?:(?!(?:citizens?|residents?|permanent|lawful|green|cards?)\b)\w+\s){0,4}?(?:otherwise|not\s(?:\w+\s)?subject\sto)\s(?:\w+\s){0,6}?(?:embargo|sanction)\w*/;
 
 /**
  * JZ-8 (JazzHR's "Are you a US Citizen or Permanent Resident?", Yes/No boxes; "Are you a U.S. citizen?"): a status asked
  * as yes or no. Yes for a status among those it asks of that country (a citizen among the person's citizenships too),
  * no for any other explicit status, and for a citizenship-only question no when the person's citizenships, stated, do
  * not include that country; else nothing (legal-not-in-profile). Only a question of the person's own status
- * (ASKS_OWN_STATUS).
+ * (ASKS_OWN_STATUS). 2026-12-12 (review, round 4, C): read in its question sentence alone, without what leads it
+ * ("Are you a US citizen? Non-citizens must hold a valid work permit." asks the citizen's status); a parenthetical that
+ * reads another status ("(non-citizens must hold …)"), or an instruction for the answer ("Answer Yes if you are a
+ * permanent resident."), leaves it theirs where they hold a status or a citizenship. 2026-12-12 (review, round 6): and
+ * so does a No where it offers another way to answer Yes (BEYOND_STATUS: "…, or otherwise not subject to U.S.
+ * sanctions?"); a status asked is still its Yes.
  */
 function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPosting: boolean): ValueResult {
-  const asked = ASKS_OWN_STATUS.test(normalize(spec.label, 'label').key)
-    ? ASKED_STATUSES[statusMeaningOf(spec.label) ?? 'visa'] : undefined;
-  if (asked === undefined) return none('legal-not-in-profile');
+  const sentence = questionSentence(withoutLead(spec.label));
+  const meaning = statusMeaningOf(sentence);
   const person = personStatus(profile, country);
+  const citizenships = profile.screening.citizenships;
+  if (meaning !== statusMeaningOf(sentence.replace(/\([^()]*\)|\[[^[\]]*\]/g, ' ')) || instructs(spec)) {
+    return unsettled(person !== null || citizenships !== undefined);
+  }
+  const key = normalize(sentence, 'label').key;
+  const asked = ASKS_OWN_STATUS.test(key) ? ASKED_STATUSES[meaning ?? 'visa'] : undefined;
+  if (asked === undefined) return none('legal-not-in-profile');
+  const beyond = BEYOND_STATUS.test(key);
   const factor = fromPosting ? POSTING_COUNTRY_FACTOR : 1;
   const extra: Partial<Candidate> = fromPosting ? { flag: 'filled-low-confidence' } : {};
   const transform = fromPosting ? 'legal.posting-country' : 'legal.work-status';
   if (person?.status === 'decline') return legalAnswer({ kind: 'decline' }, person.at, undefined, fromPosting);
   if (person !== null && (!person.derived || asked.includes('citizen'))) {
+    if (beyond && !asked.includes(person.status)) return none('low-confidence', true, true);
     return yesNo(asked.includes(person.status), fromProfile(person.at, transform),
       (person.derived ? VALUE_TRANSFORM : VALUE_EXPLICIT) * factor, extra);
   }
-  const citizenships = profile.screening.citizenships;
   if (person === null && asked.length === 1 && asked[0] === 'citizen' && citizenships?.kind === 'value'
     && citizenships.value.length > 0) {
-    return yesNo(false, fromProfile('screening.citizenships', transform), VALUE_TRANSFORM * factor, extra);
+    return beyond ? none('low-confidence', true, true)
+      : yesNo(false, fromProfile('screening.citizenships', transform), VALUE_TRANSFORM * factor, extra);
   }
   return none('legal-not-in-profile');
 }
@@ -898,8 +2124,17 @@ function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPos
  */
 function workStatusValue(spec: FieldSpec, profile: Profile, vocab: Vocab, legal: LegalContext): ValueResult {
   const yesOrNo = asksYesOrNo(spec);
+  // 2026-12-12 (review, round 5): a status asked of a country the question does not name, or of another, is no
+  // status of the person's (OTHER_COUNTRY); a yes or no's country is read in its question sentence alone. 2026-12-12
+  // (review, round 6): there first, then in the whole label where the sentence names none (statusCountry). Sanctions
+  // named where the sentence does not open on the person's own status are a nationality, as before (SANCTIONS).
+  const sentence = questionSentence(withoutLead(spec.label));
+  const key = normalize(sentence, 'label').key;
+  if (yesOrNo && (OTHER_COUNTRY.test(key) || (SANCTIONS.test(key) && !ASKS_OWN_STATUS.test(key)))) {
+    return nationalityValue(spec, profile);
+  }
   const options = yesOrNo ? null : readStatusOptions(spec, vocab);
-  const found = statusCountry(spec, profile, vocab, legal, options);
+  const found = statusCountry(spec, yesOrNo ? sentence : spec.label, profile, vocab, legal, options);
   if ('reason' in found) return none(found.reason);
   const { country, fromPosting } = found;
   if (yesOrNo) return statusYesNo(spec, profile, country, fromPosting);
@@ -1031,6 +2266,10 @@ export function eeoDeclineDefault(category: FieldCategory, spec: FieldSpec, sett
 
 /** A question that asks about serving members too ("a veteran or active member"). */
 const ACTIVE_MEMBER = /\bactive\s+(?:duty|members?|military|service|serving|reserv\w*)\b|\bcurrently\s+serving\b/i;
+/** 2026-12-12: service asked as such, which a person serving now has given ("Have you served in the U.S. military?",
+ *  "Have you ever served in the Armed Forces?", "Are you a veteran or a current member of the armed forces?"), never
+ *  only whether the person is a veteran ("Are you a veteran?"), which one serving now is not. */
+const SERVICE_ASKED = /\bserv(?:ed|e|es|ing)\b|\bservice\s+members?\b|\b(?:current|present)\s+members?\b|\bmembers?\s+of\s+the\s+(?:u\.?\s?s\.?\s+)?(?:armed\s+forces|military|uniformed\s+services?|reserves?|national\s+guard)\b/i;
 /** A race list's own Hispanic or Latino option, as normalizeLabel reads it ("Hispanic, Latinx or of Spanish Origin",
  *  "Hispanic or Latino"); "White (Not Hispanic or Latino)" reads "white". */
 const HISPANIC_RACE_OPTION = /^(?:hispanic|latin[aoex]|latine|spanish)\b/;
@@ -1149,8 +2388,10 @@ export function eeoValue(category: FieldCategory, spec: FieldSpec, profile: Prof
       // about service is answered by service.
       const veteran = (eeo.veteran as Extract<Profile['eeo']['veteran'], { kind: 'value' }>).value;
       // s2 core-gh (decision 12; s2-pie-eeo-5 "Are you a veteran or active member of the United States Armed Forces?"):
-      // serving now answers a question that asks about active members too.
-      const serving = veteran.activeDuty === true && ACTIVE_MEMBER.test(`${spec.label} ${spec.description}`);
+      // serving now answers a question that asks about active members too. 2026-12-12: and one that asks about service
+      // as such (SERVICE_ASKED): one serving now has served, never "No" to "Have you served in the U.S. military?".
+      const text = `${spec.label} ${spec.description}`;
+      const serving = veteran.activeDuty === true && (ACTIVE_MEMBER.test(text) || SERVICE_ASKED.test(text));
       return explicitValue(eeoChoice(domain, veteranAnswerId(veteran, serving, spec, vocab), vocab));
     }
     case 'race': {

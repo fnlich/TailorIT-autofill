@@ -23,7 +23,7 @@
  * (nothing fills an upload from it).
  */
 import {
-  AUTOFILL_ANSWER_PROVENANCES, AUTOFILL_FIELD_KINDS, AUTOFILL_FORM_LIMITS, AutofillFormQuestionSchema,
+  AUTOFILL_ANSWER_PROVENANCES, AUTOFILL_FIELD_KINDS, AUTOFILL_FORM_LIMITS, AutofillFormQuestionSchema, categoryFor,
   AutofillQuestionKeySchema,
   AutofillSubmissionRequestSchema, AutofillSubmittedAnswerValueSchema,
   submittedAnswerFits, type AutofillAnswerProvenance, type AutofillFieldCategory, type AutofillFormQuestion,
@@ -94,6 +94,28 @@ export function formCategoryOf(category: FieldCategory): AutofillFieldCategory |
       return null;
   }
 }
+
+// ── 2026-12-12 (deploy order) ──
+/** A finer category (the contract's AUTOFILL_NORMALIZED_CATEGORIES) as a TailorIT of the same API from before them
+ *  names it (categoryFor without `normalize`: its needs-user category, else null); any other as it is. */
+const coarseOf = (category: AutofillFieldCategory | null): AutofillFieldCategory | null =>
+  (category === null ? null : categoryFor(category, false));
+
+/** POST /submissions' body with each finer category as an older TailorIT names it, or null when it holds none: what
+ *  the worker sends once more after that TailorIT's 400 `validation_failed` (server-client.ts submissions). */
+export function withCoarseCategories(body: AutofillSubmissionRequest): AutofillSubmissionRequest | null {
+  if (!body.questions.some((question) => coarseOf(question.category) !== question.category)) return null;
+  return { ...body,
+    questions: body.questions.map((question) => ({ ...question, category: coarseOf(question.category) })) };
+}
+
+/** PUT /answers' body with its finer category as an older TailorIT names it, or null when it is none (as
+ *  withCoarseCategories, for server-client.ts putAnswer). */
+export function answerWithCoarseCategory<T extends { category?: AutofillFieldCategory | null }>(body: T): T | null {
+  const category = body.category ?? null;
+  return coarseOf(category) === category ? null : { ...body, category: coarseOf(category) };
+}
+// ── end 2026-12-12 ──
 
 /** The extension's own classification of a question, as the resolver's first steps read it (the tripwire, attention
  *  checks, the rules; resolve.ts classifyField), or null when they leave it unknown. */

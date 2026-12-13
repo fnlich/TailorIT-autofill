@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ANSWER_TEXT_MAX, LLM_ANSWER } from '../confidence';
+import { FIELD_FORMATS, type FieldFormat } from '../enums';
 import { llmPickStillValid } from '../guard/provenance';
 import { guardWriteInFrame } from '../guard/write';
 import { sha256Hex } from '../text/sha256';
@@ -527,6 +528,87 @@ describe('Edit with AI (aiEditable and the rewrite)', () => {
     // Never for a field the page may not offer it on.
     const email = specOf('Email', 'text', { current: { kind: 'text', text: 'a@b.co' } });
     expect(planOf([email], { rewrite: email.key }).ask).toBeUndefined();
+  });
+
+  // 2026-12-12 (review, round 5): a one-line question the AI answered (an unknown question) is offered Edit with AI
+  // (above), and its rewrite is written; the Guard refused it, so each click cost a draft and wrote nothing.
+  it('writes the rewrite of a one-line answer the AI gave, where it offers Edit with AI', () => {
+    const typed = { ...GO_YEARS, current: { kind: 'text' as const, text: 'Six' } };
+    expect(planOf([typed], { planKeys: [typed.key], rewrite: typed.key }).ask?.drafts?.map((item) => item.key))
+      .toEqual([typed.key]);
+    const text = '6+ years, mostly backend services.';
+    const drafts = new Map<string, DraftVerdict>([[typed.key, { key: typed.key, text, taskId: TASK }]]);
+    const { write, row } = fieldOf(planOf([typed], { rewrite: typed.key, ai: { verdicts: new Map(),
+      classifications: new Map(), drafts } }), typed);
+    expect(write).toMatchObject({ value: { kind: 'text', text }, origin: { provenance: 'llm-draft' } });
+    expect(row).toMatchObject({ status: 'verified', reason: 'llm-draft-written' });
+  });
+
+  // 2026-12-12 (review, round 5): never on a box whose format takes no prose (drafts.ts takesProse). A rewrite is prose
+  // ("8 years of Python, mostly backend services."): a number input drops it, erasing the AI's number, and a number box
+  // drawn as text (ADP's) keeps it, read back as verified. The AI's answer stays; the person types another.
+  it('is never offered, and asks and writes no rewrite, on a number, year or date box the AI answered', () => {
+    const boxes: Array<[FieldSpec, string]> = [[PROJECTS, '6'],
+      [specOf('Years of experience in cell culture', 'text', { constraints: { format: 'integer', min: 0,
+        max: 50 } }), '6'],
+      [specOf('How many years of Python experience do you have?', 'text', { platform: 'workable',
+        constraints: { format: 'number' } }), '6'],
+      [specOf('How many years of experience do you have with SQL?', 'text', { platform: 'adp',
+        constraints: { format: 'number' } }), '4'],
+      [specOf('What year did you start working in biotech?', 'text', { constraints: { format: 'year',
+        pattern: 'YYYY' } }), '2019']];
+    for (const [box, said] of boxes) {
+      const ai = withAnswer({ key: box.key, kind: 'text', text: said, basis: 'resume', taskId: TASK });
+      const answered = planOf([box], { ai });
+      expect(fieldOf(answered, box).write, box.label).toMatchObject({ value: { kind: 'text', text: said },
+        origin: { provenance: 'llm-answer' } });
+      expect(answered.aiEditable, box.label).toBeUndefined();
+      // At rest, the box holds the answer: the person's click asks nothing.
+      const typed = { ...box, current: { kind: 'text' as const, text: said } };
+      const asked = planOf([typed], { planKeys: [typed.key], rewrite: typed.key, ai });
+      expect(asked.ask, box.label).toBeUndefined();
+      expect(asked.awaiting, box.label).toEqual([]);
+      // A draft that came for it anyway is never written over the number.
+      const drafts = new Map<string, DraftVerdict>([[typed.key, { key: typed.key,
+        text: '8 years of Python, mostly backend services.', taskId: TASK }]]);
+      expect(fieldOf(planOf([typed], { rewrite: typed.key, ai: { ...ai, drafts } }), typed).write, box.label)
+        .toBeUndefined();
+    }
+  });
+
+  // 2026-12-12 (review, round 5): nor a run's own draft (drafts.ts draftRefusal), where TailorIT's AI names a number
+  // box's question free text: a draft is prose, never the box's number. Its one-round number answer is still written.
+  it('writes no draft into a number box TailorIT names a free-text question, and still writes its number', () => {
+    const free = new Map([[PROJECTS.key as string, { key: PROJECTS.key, category: 'free_text_question' as const,
+      why: 'ok' as const }]]);
+    const drafts = new Map<string, DraftVerdict>([[PROJECTS.key, { key: PROJECTS.key,
+      text: 'About six, mostly command-line tools.', taskId: TASK }]]);
+    expect(fieldOf(planOf([PROJECTS], { ai: { verdicts: new Map(), classifications: free, drafts } }), PROJECTS))
+      .toMatchObject({ write: undefined, row: { status: 'flagged', reason: 'llm-invalid-output' } });
+    const answers = new Map<string, AnswerVerdict>([[PROJECTS.key, { key: PROJECTS.key, kind: 'text', text: '6',
+      basis: 'resume', taskId: TASK, oneRound: 'standard' }]]);
+    expect(fieldOf(planOf([PROJECTS], { ai: { verdicts: new Map(), classifications: free, answers } }), PROJECTS).write)
+      .toMatchObject({ value: { kind: 'text', text: '6' }, origin: { provenance: 'llm-answer' } });
+    // The same question in a box with no format takes its draft, as before.
+    const box = { ...PROJECTS, constraints: {} };
+    expect(fieldOf(planOf([box], { ai: { verdicts: new Map(), classifications: free, drafts } }), box).write)
+      .toMatchObject({ value: { kind: 'text', text: 'About six, mostly command-line tools.' },
+        origin: { provenance: 'llm-draft' } });
+  });
+
+  it('is offered on a one-line box by its format: none named or free text, never any other', () => {
+    const offered = (format: FieldFormat | undefined) => {
+      const box = { ...GO_YEARS, current: { kind: 'text' as const, text: 'Six' },
+        constraints: format === undefined ? {} : { format } };
+      const ai: PlanAi = { verdicts: new Map(), classifications: new Map([[box.key as string, { key: box.key,
+        category: null, why: 'unknown-field' as const }]]) };
+      const rewrite = planOf([box], { planKeys: [box.key], rewrite: box.key, ai }).ask?.drafts ?? [];
+      return [planOf([box], { ai }).aiEditable ?? [], rewrite.map((item) => item.key)];
+    };
+    expect(offered(undefined)).toEqual([[GO_YEARS.key], [GO_YEARS.key]]);
+    for (const format of FIELD_FORMATS) {
+      expect(offered(format), format).toEqual(format === 'free' ? [[GO_YEARS.key], [GO_YEARS.key]] : [[], []]);
+    }
   });
 
   it('asks no rewrite of a box holding a sum, a contact detail, a postal address or an EEO answer (MAJOR 3)', () => {

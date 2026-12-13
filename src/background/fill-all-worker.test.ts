@@ -6,6 +6,7 @@
  * half is src/core/plan/answers.test.ts.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { AUTOFILL_AI_POLL_MS } from '../contract/tailorit';
 import type { AnswerItem } from '../core/plan/answers';
 import type { DraftItem } from '../core/plan/drafts';
 import { vocab } from '../core/plan/plan.testkit';
@@ -21,6 +22,7 @@ import {
 
 const ANSWER = 'POST /api/autofill/ai/answer';
 const DRAFT = 'POST /api/autofill/ai/draft';
+const TASK = 'GET /api/ai/tasks/:id';
 
 /** An unknown question in a text box, and a free-text box that holds the person's text. */
 const YEARS = fieldSpec(1, { label: 'How many years have you written Go?', key: 'lever|main|years|none|0' as FieldKey });
@@ -95,6 +97,15 @@ async function request(worker: TestWorker, runId: string, specs: FieldSpec[], ex
 async function poll(worker: TestWorker, runId: string, keys: string[]) {
   return (await worker.deliver({ v: 1, type: 'plan/poll', runId, keys }, contentSender())) as
     { ok: boolean; data?: { writes: Array<{ key: string; value: unknown; origin: unknown }>; awaiting: string[] } };
+}
+
+/** 2026-12-12 (review): moves the worker's clock and timers on, letting its fetches answer between steps. */
+async function advance(worker: TestWorker, ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 250) {
+    worker.clock.now += 250;
+    worker.timers.advance(250);
+    for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
+  }
 }
 
 describe('AI answers in the worker', () => {
@@ -218,5 +229,61 @@ describe('a run that turns profile-only (security MINOR 4)', () => {
     expect(await worker.deliver({ v: 1, type: 'draft/rewrite', runId, fieldKey: WHY.key, specs: [WHY],
       canaries: [] }, contentSender())).toEqual({ ok: false, error: 'bad_message' });
     expect(worker.tailorit.count(DRAFT)).toBe(0);
+  });
+
+  // 2026-12-12 (review): undo proof: give the run's batches `() => !stopped` alone again as their gate (ai-tasks.ts
+  // enqueue; planner.ts aiOf's `allowed`) and the task that failed ai_failed after the mark is asked once more: the
+  // posting's text, the resume and the person's facts sent again, by a run that fills from the profile only.
+  it('asks a batch in flight no more once a request says noAi: its task failed ai_failed is not asked again', async () => {
+    const worker = await startTestWorker({ token: tokenRecord(), core: answeringCore() });
+    let failed = false;
+    worker.tailorit.reply(ANSWER, { status: 202, json: { taskId: TASK_ID } });
+    // taskView's failed task failed `ai_failed`, an error worth one more ask (ai-tasks.ts ASK_AGAIN_ERRORS).
+    worker.tailorit.reply(TASK, () => ({ json: taskView('autofill_answer', failed ? 'failed' : 'running') }));
+    const runId = await beginRun(worker);
+    expect(await request(worker, runId, [YEARS])).toMatchObject({ ok: true, data: { awaiting: [YEARS.key] } });
+    await vi.waitFor(() => expect(worker.tailorit.count(ANSWER)).toBe(1));
+    await advance(worker, AUTOFILL_AI_POLL_MS);
+    expect(worker.tailorit.count(TASK)).toBeGreaterThan(0);
+    // A later pass found the posting forbids AI: its request says so, which marks the run. The task then fails.
+    await request(worker, runId, [fieldSpec(5)], { noAi: true });
+    failed = true;
+    await advance(worker, 4 * AUTOFILL_AI_POLL_MS);
+    expect(worker.tailorit.count(ANSWER)).toBe(1);
+    // The field waits no more: planned again from the profile only, with what AI off gives it, never llm-unavailable.
+    expect((await poll(worker, runId, [YEARS.key])).data?.awaiting).toEqual([]);
+    expect(worker.core.calls.planFrame.at(-1)!.noAi).toBe(true);
+    expect(worker.core.calls.planFrame.at(-1)!.ai?.answers?.get(YEARS.key)).toEqual({ key: YEARS.key, kind: 'none',
+      why: 'llm-disabled-for-category' });
+    await advance(worker, 4 * AUTOFILL_AI_POLL_MS);
+    expect(worker.tailorit.count(ANSWER)).toBe(1);
+  });
+});
+
+describe('a step turned off while its batch flies (2026-12-12 review)', () => {
+  // Undo proof: leave the settings out of the run's gate (planner.ts aiOf, its `llmRead`) and the task that failed
+  // ai_failed after the person turned AI-written answers off is asked once more.
+  it('asks it no more once its setting is off: the frame’s next poll reads the settings', async () => {
+    const worker = await startTestWorker({ token: tokenRecord(), core: answeringCore() });
+    let failed = false;
+    worker.tailorit.reply(ANSWER, { status: 202, json: { taskId: TASK_ID } });
+    worker.tailorit.reply(TASK, () => ({ json: taskView('autofill_answer', failed ? 'failed' : 'running') }));
+    const runId = await beginRun(worker);
+    expect(await request(worker, runId, [YEARS])).toMatchObject({ ok: true, data: { awaiting: [YEARS.key] } });
+    await vi.waitFor(() => expect(worker.tailorit.count(ANSWER)).toBe(1));
+    await advance(worker, AUTOFILL_AI_POLL_MS);
+    // The person turns AI-written answers off while the task runs; the frame, still waiting, polls. The task then fails.
+    await worker.deliver({ v: 1, type: 'settings/save', settings: { ...DEFAULT_SETTINGS,
+      llm: { ...DEFAULT_SETTINGS.llm, answers: false } } }, pageSender('options.html'));
+    expect((await poll(worker, runId, [YEARS.key])).data?.awaiting).toEqual([YEARS.key]);
+    failed = true;
+    await advance(worker, 4 * AUTOFILL_AI_POLL_MS);
+    expect(worker.tailorit.count(ANSWER)).toBe(1);
+    // The field waits no more, with what AI off gives it, never llm-unavailable.
+    expect((await poll(worker, runId, [YEARS.key])).data?.awaiting).toEqual([]);
+    expect(worker.core.calls.planFrame.at(-1)!.ai?.answers?.get(YEARS.key)).toEqual({ key: YEARS.key, kind: 'none',
+      why: 'llm-disabled-for-category' });
+    await advance(worker, 4 * AUTOFILL_AI_POLL_MS);
+    expect(worker.tailorit.count(ANSWER)).toBe(1);
   });
 });

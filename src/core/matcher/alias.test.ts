@@ -207,6 +207,28 @@ describe('stage b: veteran answers (§8.7)', () => {
       .toMatchObject({ stage: 'none', optionIndex: null });
   });
 
+  it('answers a service question that asks more than service no only for one who never served (2026-12-12)', () => {
+    for (const key of ['have you served in the military within the last three years',
+      'did you serve in the armed forces during wartime', 'have you served in the armed forces since september 11 2001',
+      'are you a recently separated veteran', 'are you a disabled veteran',
+      'have you served in the military for at least 180 days', 'are you currently serving in the u s military']) {
+      for (const value of ['veteran', 'protected-veteran', 'veteran-not-protected']) {
+        expect(answer(value, spotify, key)).toMatchObject({ stage: 'none', optionIndex: null });
+      }
+      expect(answer('not-veteran', spotify, key)).toMatchObject({ optionIndex: 1 });
+    }
+    // Service as such: a day's service, a veteran asked beside current members, the reserves counted in.
+    for (const key of ['did you serve on active duty in the u s military select yes if you served for at least one day',
+      'are you a veteran or a current member of the armed forces',
+      'have you ever served in the military including the national guard or reserves']) {
+      expect(answer('veteran', spotify, key)).toMatchObject({ optionIndex: 0 });
+    }
+    // Protected status with its classes listed is still protected status.
+    const classes = 'are you a protected veteran disabled veteran recently separated veteran active duty wartime or'
+      + ' campaign badge veteran or armed forces service medal veteran';
+    expect(answer('protected-veteran', spotify, classes)).toMatchObject({ optionIndex: 0 });
+  });
+
   it('never gives an explicit answer the decline option, though it mentions a veteran', () => {
     const decline = 'I do not wish to self-identify my veteran status';
     for (const labels of [['I identify as one or more of the classifications of protected veteran',

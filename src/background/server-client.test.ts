@@ -554,6 +554,65 @@ describe('v2.0 fix wave REQ-1: TailorIT’s words kept for its AI’s two refusa
 });
 // ── end v2.0 fix wave ──
 
+// ── 2026-12-12: the client's fixes ──
+describe('2026-12-12: the words of a payer’s limit and of an AI route’s 404; the finer categories sent again', () => {
+  const PICK_BODY = { items: [{ key: 'lever|main|source|9d4c2b7e1f0a3c58|0', category: 'referral_source' as const,
+    optionSetHash: '9d4c2b7e1f0a3c58', intendedValue: 'LinkedIn', aliases: [], label: 'How did you hear about us?',
+    options: [{ index: 0, label: 'LinkedIn job post' }] }] };
+  const DRAFT_BODY = { questions: [{ key: 'k', question: 'Why us?', maxLength: 500 }], jobText: '', company: '',
+    jobTitle: '', resumeId: 'resume-1', canaries: [] };
+  const PAYER = 'This stopped: the person who started it reached their AI limit.';
+
+  // Undo proof: drop payer_limit from AI_REFUSAL_CODES, or refusalOf's aiRoute, and the words are gone.
+  it('keeps a 403 payer_limit’s words, and an AI route’s 404 not_found’s, never another route’s', async () => {
+    const { server, tailorit } = client();
+    tailorit.reply('POST /api/autofill/ai/pick', { status: 403, json: { error: { code: 'payer_limit', message: PAYER } } },
+      { once: true });
+    expect(await server.aiPick(PICK_BODY)).toEqual({ ok: false, failure: 'forbidden', status: 403, code: 'payer_limit',
+      message: PAYER });
+    tailorit.reply('POST /api/autofill/ai/draft', { status: 404,
+      json: { error: { code: 'not_found', message: 'That resume was not found.' } } }, { once: true });
+    expect(await server.aiDraft(DRAFT_BODY)).toEqual({ ok: false, failure: 'not-found', status: 404, code: 'not_found',
+      message: 'That resume was not found.' });
+    tailorit.reply('POST /api/autofill/forms/known', { status: 404, json: errorBody('not_found') }, { once: true });
+    expect(await server.knownForm({ jobId: 1 })).not.toHaveProperty('message');
+  });
+
+  // Undo proof: drop the resend (refusedCategories) and the form's questions go to POST /applied, lost.
+  it('sends a submission and a saved answer once more with the coarse categories after a 400 validation_failed', async () => {
+    const { server, tailorit } = client();
+    const submitted = { lookup: { ats: null, job: null, application: null, suggestedResume: null }, job: 'shared',
+      questionsAdded: 1, questionsKnown: 0, answersKept: 0 };
+    tailorit.reply('POST /api/autofill/submissions', { json: submitted });
+    tailorit.reply('POST /api/autofill/submissions', { status: 400, json: errorBody('validation_failed') }, { once: true });
+    const question = { ref: 'workday|main|sup|none|0', questionKey: 'supervisor name', label: 'Supervisor name',
+      kind: 'text' as const, options: [], optionSetHash: '', section: 'main', required: false, step: 0, position: 0 };
+    const body = { jobId: 1042, questions: [{ ...question, category: 'supervisor_name' as const },
+      { ...question, ref: 'workday|main|g|none|0', questionKey: 'gender', label: 'Gender', category: 'eeo_gender' as const },
+      { ...question, ref: 'workday|main|r|none|0', questionKey: 'source', label: 'Source',
+        category: 'referral_source' as const }] };
+    expect(await server.submissions(body)).toMatchObject({ ok: true });
+    const sent = tailorit.requests.filter((request) => request.path === '/api/autofill/submissions')
+      .map((request) => (JSON.parse(request.body!) as typeof body).questions.map((entry) => entry.category));
+    expect(sent).toEqual([['supervisor_name', 'eeo_gender', 'referral_source'], [null, 'sensitive_eeo', 'referral_source']]);
+    // Nothing finer to map: no second request (the 400 stands, and POST /applied records the application).
+    tailorit.reply('POST /api/autofill/submissions', { status: 400, json: errorBody('validation_failed') }, { once: true });
+    expect(await server.submissions({ ...body, questions: [{ ...question, category: null }] }))
+      .toMatchObject({ ok: false, failure: 'bad-request' });
+    expect(tailorit.count('POST /api/autofill/submissions')).toBe(3);
+    // PUT /answers likewise.
+    tailorit.reply('PUT /api/autofill/answers', { status: 400, json: errorBody('validation_failed') }, { once: true });
+    const answer = { questionKey: 'supervisor name', optionSetHash: '', scope: '', fieldKind: 'text' as const,
+      questionLabel: 'Supervisor name', platform: null, answer: { kind: 'text' as const, text: 'Dana Lee' },
+      category: 'supervisor_name' as const };
+    expect(await server.putAnswer(answer)).toMatchObject({ ok: true });
+    const puts = tailorit.requests.filter((request) => request.method === 'PUT')
+      .map((request) => (JSON.parse(request.body!) as { category: string | null }).category);
+    expect(puts).toEqual(['supervisor_name', null]);
+  });
+});
+// ── end 2026-12-12 ──
+
 // ── v3.0 X1-EXT (autofill API 9) ──
 describe('v3.0 X1-EXT: POST /jobs/:jobId/closed, the closed-link report', () => {
   const REPORT = { url: 'https://jobs.smartrecruiters.com/Northwind/744000159908317-engineer?trid=abc', signal: 'marker' as const,

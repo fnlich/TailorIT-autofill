@@ -146,6 +146,12 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   'resume.upload-method': (category) => category === 'application.resumeMethod',
   // jr6 RULES end
   // 2026-12-09 (D1, D6: resolver/pay.ts): each fills its own pay part.
+  // 2026-12-12 (policy.ts handOffValue): each a yes or no to the question the rules handed over.
+  'legal.authorized-without-sponsorship': (category) => category === 'workAuth.authorized',
+  'legal.work-permit': (category) => category === 'workAuth.authorized',
+  'legal.age-line': (category) => category === 'screening.over18',
+  // 2026-12-12 (review, round 4: policy.ts joinedValue): the age of 18 joined to a right to work, either asked.
+  'legal.joined-answer': (category) => category === 'workAuth.authorized' || category === 'screening.over18',
   'salary.fit': (category) => category === 'salary.expected',
   'salary.currency-from-posting': (category) => category === 'salary.currency',
   'salary.currency-from-country': (category) => category === 'salary.currency',
@@ -157,7 +163,11 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
 const YES_NO_LEGAL: readonly FieldCategory[] = ['workAuth.authorized', 'workAuth.sponsorship', 'workAuth.sponsorshipNow',
   'workAuth.sponsorshipFuture',
   // jr6 RULES R2 (WD-30).
-  'workAuth.opt'];
+  'workAuth.opt',
+  // 2026-12-12 (review C3, E1: policy.ts handOffValue): the other legal yes or no questions, typed where the rules hand
+  // one over on a box of text or a paragraph box, and a clearance asked as yes or no in a text box (clearanceValue).
+  'screening.over18', 'screening.relatives', 'screening.restrictiveAgreement', 'screening.governmentService',
+  'screening.essentialFunctions', 'workAuth.clearance'];
 const COMPOSED: readonly FieldCategory[] = ['address.full', 'preferences.relocationPlaces', 'skills.certifications',
   'education.summary',
   // 2026-12-11: the references written out.
@@ -341,7 +351,10 @@ const CLASS_PROVENANCES: Readonly<Record<PolicyClass, readonly ValueOrigin['prov
   attention: [],
   'free-text': ['saved', 'llm-draft', 'llm-answer', 'rule', 'submitted-before', 'prebuilt'],
   file: ['profile'],
-  unknown: ['saved', 'llm-pick', 'llm-answer', 'rule', 'submitted-before', 'prebuilt'],
+  // 2026-12-12 (review, round 5): and the person's Edit with AI (drafts.ts aiEditableField offers it on an unknown
+  // question too, "Years of experience in cell culture"), whose rewrite this table refused, so each click cost a draft
+  // and wrote nothing. A run's own draft is asked for free text alone (drafts.ts draftItemOf).
+  unknown: ['saved', 'llm-pick', 'llm-answer', 'llm-draft', 'rule', 'submitted-before', 'prebuilt'],
 };
 
 /** v1.3 B: the classes another job's earlier answer may fill (core/resolver/submitted.ts): never a sensitive one, nor

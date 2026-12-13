@@ -730,6 +730,51 @@ function aiAnswerRow(row: FillResult): boolean {
     && (row.provenance === 'llm-answer' || row.provenance === 'llm-pick');
 }
 
+/**
+ * v5 p2-stream (the P2 review, security 5): the fields whose AI answer or draft came on the stream and whose reply
+ * TailorIT then voided as a whole (plan/ready's `reviews`), by base key: what the run wrote from them is flagged for
+ * review (FillRun.reviewedRows). 2026-12-12 (review, round 4): each with when it was told, so an Edit with AI that
+ * writes a new draft takes out only what was told before its draft/rewrite was answered (the box's earlier text); one
+ * told since is its own draft's reply, voided (the worker holds back a run-start reply's void while the field waits
+ * for its draft: ai-tasks.ts drafted), and stands. Keys only.
+ */
+export class VoidedReplies {
+  private readonly told = new Map<BaseKey, number>();
+  private count = 0;
+
+  /** plan/ready named these fields: told now. */
+  tell(keys: readonly FieldKey[]): void {
+    if (keys.length === 0) return;
+    this.count += 1;
+    for (const key of keys) this.told.set(baseKeyOf(key), this.count);
+  }
+
+  /** How many fields are named. */
+  get size(): number {
+    return this.told.size;
+  }
+
+  /** Whether the field is named. */
+  has(key: BaseKey): boolean {
+    return this.told.has(key);
+  }
+
+  /** Where what was told so far ends: an Edit with AI takes it once its draft/rewrite is answered (rewrote). */
+  mark(): number {
+    return this.count;
+  }
+
+  /** Edit with AI wrote a new draft into the field: what was told of it up to `mark` was the box's earlier text, and
+   *  goes. Answers whether the field stays named: told since, of the reply its new draft came from. */
+  rewrote(key: BaseKey, mark: number): boolean {
+    const at = this.told.get(key);
+    if (at === undefined) return false;
+    if (at > mark) return true;
+    this.told.delete(key);
+    return false;
+  }
+}
+
 /** One run. start() runs it until it first comes to rest; accept(), decline() and stop() are the person's choices. */
 export class FillRun {
   /** Where the run rests (or how it ended); null while it works. */
@@ -1037,8 +1082,10 @@ export class FillRun {
   /** v5 p2-stream: rung by the worker's plan/ready, so the loop's wait for the AI polls at once (loop.ts AiWake). */
   private readonly aiWake = new AiWake();
   /** v5 p2-stream (the P2 review, security 5): the fields whose AI answer or draft came on the stream and whose reply
-   *  TailorIT then voided as a whole (plan/ready's `reviews`): what the run wrote from them is flagged for review. */
-  private readonly voidedAi = new Set<BaseKey>();
+   *  TailorIT then voided as a whole (plan/ready's `reviews`): what the run wrote from them is flagged for review.
+   *  2026-12-12 (review, round 3): an Edit with AI that writes a new draft takes its field out (rewrite). 2026-12-12
+   *  (review, round 4): only as told before its draft/rewrite was answered (VoidedReplies). */
+  private readonly voidedAi = new VoidedReplies();
   /** The step's repeatable sections as the report counts them: entries the profile has, and blocks the form shows. */
   private repeatableCounts: NonNullable<ReportHeader['repeatables']> = [];
 
@@ -1113,7 +1160,7 @@ export class FillRun {
    *  streamed answer's reply was then voided: what the run wrote from them is flagged now at rest, else at its end. */
   aiReady(runId: string, reviews: readonly FieldKey[] = []): boolean {
     if (this.id === null || runId !== this.id) return false;
-    for (const key of reviews) this.voidedAi.add(baseKeyOf(key));
+    this.voidedAi.tell(reviews);
     if (this.ended !== null) {
       if (reviews.length === 0) return false;
       this.replaceRows(this.reviewedRows(this.rows).filter((row, at) => row !== this.rows[at]));
@@ -1373,6 +1420,9 @@ export class FillRun {
       const asked = await this.env.channel.request<'draft/rewrite'>({ v: 1, type: 'draft/rewrite', runId: this.runId,
         fieldKey: field.key, specs, canaries: [...this.sent], ...(postingText === '' ? {} : { postingText }),
         ...(revealEdges.length > 0 ? { revealEdges } : {}), ...(words === '' ? {} : { instruction: words }) });
+      // 2026-12-12 (review, round 4): what was told of the field until now is of the box's earlier text; told from now
+      // on (its draft on its way), of the reply its new draft comes from (VoidedReplies).
+      const told = this.voidedAi.mark();
       this.alive();
       if (!asked.ok) return refused({ worker: false });
       let answer: PlanAnswer = asked.data;
@@ -1418,7 +1468,11 @@ export class FillRun {
       if (mac !== undefined && heldDraftRow(written.row)) this.env.drafts.set(field.baseKey, mac);
       this.confirmedDrafts.delete(field.baseKey);
       this.storeDrafts();
-      this.replaceRow(written.row);
+      // 2026-12-12 (review, round 3): a void told before this rewrite flags not its new draft, as the worker names the
+      // field no more once a draft with new text came for it (ai-tasks.ts forget). 2026-12-12 (review, round 4): one
+      // told while it waited is its new draft's own reply, voided: that draft is flagged at once (reviewedRows).
+      const voided = this.voidedAi.rewrote(field.baseKey, told);
+      this.replaceRow(voided ? this.reviewedRows([written.row])[0]! : written.row);
       return 'rewritten';
     } catch (failure) {
       if (failure instanceof RunAborted || failure instanceof Invalidated) return 'refused';

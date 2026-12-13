@@ -335,3 +335,24 @@ describe('the audit of 2026-11-06, screened again here', () => {
     expect(drafted.batches.flatMap((batch) => batch.body.questions.map((question) => question.key))).toEqual([why.key]);
   });
 });
+
+// 2026-12-12: a draft's and an answer's task id is kept a day by the batch's name, and a finished task read again by it.
+describe('a draft’s and an answer’s batch name holds the profile’s revision', () => {
+  // Undo proof: name them by their body alone (as before) and a rerun after a profile edit reads the old answers.
+  it('names the same questions apart under another revision, and holds no profile value', () => {
+    const draft: DraftItem = { key: 'lever|main|why|none|0' as FieldKey, question: u('Why do you want to work here?'),
+      maxLength: null };
+    const drafted = (revision: number) => draftBatches([draft], CONTEXT, [], vocab, undefined, revision).batches[0]!;
+    const answered = (revision: number) => answerBatches([choice(1)], CONTEXT, [], vocab, revision).batches[0]!;
+    expect(drafted(4).revision).toBe(4);
+    expect(answered(4).revision).toBe(4);
+    expect(batchHash(drafted(4))).toBe(batchHash(drafted(4)));
+    expect(batchHash(drafted(5))).not.toBe(batchHash(drafted(4)));
+    expect(batchHash(answered(4))).toBe(batchHash(answered(4)));
+    expect(batchHash(answered(5))).not.toBe(batchHash(answered(4)));
+    // The body sent is the same: the revision is the name's alone.
+    expect(drafted(5).body).toEqual(drafted(4).body);
+    expect(answered(5).body).toEqual(answered(4).body);
+    expect(JSON.parse(batchIdentity(answered(4)))).toMatchObject({ revision: 4 });
+  });
+});

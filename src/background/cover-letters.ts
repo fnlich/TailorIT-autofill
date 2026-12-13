@@ -23,7 +23,11 @@
  * leave the field flagged with why. A 409 ai_busy (two letters already being written for the account) is asked again
  * after LETTER_BUSY_MS (15 s, 30 s, then 60 s), so it makes at most 5 asks that may write within the cap; a 429 whose
  * hint goes past the cap ends the ask at once as TailorIT's limit (cover-letter-unavailable, `limited`), not a
- * time-out.
+ * time-out. 2026-12-12 (review, round 3): the ask that may write is made only while the run still may have one written
+ * (`mayWrite`, the run's gate: not marked profile-only, AI-written answers on), read before each try, the first and
+ * each one after ai_busy or a 429. Once it may not, the check's answer stands (cover-letter-none, or
+ * cover-letter-failed), as for a run that might not write from the start: nothing is written for it, and its record is
+ * not marked.
  *
  * One run's letter (createRunLetter): asked once per run, by the first plan that has a cover-letter upload to fill; the
  * keys waiting for it are planned again (plan/poll) once it is settled, and its id stays here for the resume port,
@@ -127,6 +131,9 @@ const TRANSIENT: ReadonlySet<string> = new Set(['timeout', 'unreachable', 'serve
  *  way. */
 const TEXT_RETRIED: ReadonlySet<string> = new Set([...TRANSIENT, 'conflict', 'rate-limited']);
 
+/** How one POST ended (fetchLetter's post): TailorIT's answer, a 404 to a check (`missing`), or the ask's end. */
+type LetterStep = { posted: AutofillCoverLetterResponse } | { missing: true } | { ended: LetterResult };
+
 /** The request for an ask, or null when TailorIT cannot be asked: no resume, or a posting it does not have whose page
  *  names no company or title. Page text goes only where TailorIT may write the letter. */
 export function letterRequestOf(ask: LetterAsk): AutofillCoverLetterRequest | null {
@@ -160,9 +167,11 @@ function refusalOf(failure: Extract<ServerResult<unknown>, { ok: false }>, gener
  * Asks TailorIT for the letter and waits until it is settled (module header). `active` false stops it (the run went,
  * or the token changed): then it answers unavailable. `waitOnLimit` false answers a 429 at once (`limited`), as the
  * side panel would rather say so than wait. `onWriting` is told when TailorIT starts writing it for this ask.
+ * 2026-12-12 (review, round 3): `mayWrite` false withholds the ask that may write, read before each try of it: the
+ * check's answer stands.
  */
 export async function fetchLetter(deps: LetterDeps, ask: LetterAsk, active: () => boolean,
-  options: { waitOnLimit?: boolean; onWriting?(): void } = {}): Promise<LetterResult> {
+  options: { waitOnLimit?: boolean; onWriting?(): void; mayWrite?(): boolean } = {}): Promise<LetterResult> {
   const body = letterRequestOf(ask);
   if (body === null) {
     log('letter.not-asked', { resume: ask.resumeId !== null });
@@ -191,11 +200,16 @@ export async function fetchLetter(deps: LetterDeps, ask: LetterAsk, active: () =
   const hinted = (failure: { retryAfterSeconds?: number }) =>
     Math.max(LETTER_POLL_MS, (failure.retryAfterSeconds ?? 0) * 1000);
 
-  /** One POST, made again past ai_busy (LETTER_BUSY_MS) and a 429 (its hint) within the cap; a 404 is `missing`. */
-  async function post(request: AutofillCoverLetterRequest):
-    Promise<{ posted: AutofillCoverLetterResponse } | { missing: true } | { ended: LetterResult }> {
+  /** One POST, made again past ai_busy (LETTER_BUSY_MS) and a 429 (its hint) within the cap; a 404 is `missing`.
+   *  2026-12-12 (review, round 3): the ask that may write is given the check's step (`checked`), which stands, that ask
+   *  unmade, once the run may write no more (mayWrite, read before each try). */
+  async function post(request: AutofillCoverLetterRequest, checked?: LetterStep): Promise<LetterStep> {
     for (let busy = 0; ;) {
       if (!active()) return { ended: gone };
+      if (checked !== undefined && options.mayWrite?.() === false) {
+        log('letter.not-asked', { write: true, busy });
+        return checked;
+      }
       const answer = await deps.server.coverLetter(request);
       if (!active()) return { ended: gone };
       if (answer.ok) return { posted: answer.value };
@@ -221,11 +235,12 @@ export async function fetchLetter(deps: LetterDeps, ask: LetterAsk, active: () =
 
   // The check first (generate false); the ask that may write only where TailorIT may write the letter and the check
   // found none to use: none of the person's (404), or one that is not ready (an empty letter TailorIT writes into).
+  // 2026-12-12 (review, round 3): and only while the run still may (post's `checked`): else the check's step stands.
   let request = ask.generate ? letterRequestOf({ ...ask, generate: false })! : body;
   let step = await post(request);
   if (ask.generate && ('missing' in step || ('posted' in step && step.posted.state === 'failed'))) {
     request = body;
-    step = await post(request);
+    step = await post(request, step);
   }
   if ('ended' in step) return step.ended;
   if ('missing' in step) return { state: 'none', reason: 'cover-letter-none' };
@@ -313,9 +328,10 @@ export interface RunLetter {
 }
 
 /** A run's letter over `deps`; `onWriting` marks the run's record when TailorIT starts writing it; `onRefused` (v2.0
- *  fix wave, REQ-1) hears TailorIT's AI's refusal to write it, with its words. */
+ *  fix wave, REQ-1) hears TailorIT's AI's refusal to write it, with its words; `mayWrite` (2026-12-12, review, round 3)
+ *  is the run's gate, read before each ask that may write (fetchLetter). */
 export function createRunLetter(deps: LetterDeps, onWriting: () => void = () => undefined,
-  onRefused: (refusal: AiRefusal) => void = () => undefined): RunLetter {
+  onRefused: (refusal: AiRefusal) => void = () => undefined, mayWrite: () => boolean = () => true): RunLetter {
   let status: CoverLetterState | undefined;
   let letterId: string | null = null;
   let stopped = false;
@@ -374,7 +390,7 @@ export function createRunLetter(deps: LetterDeps, onWriting: () => void = () => 
     ask(ask) {
       if (status !== undefined || stopped) return;
       status = { state: 'waiting' };
-      done = fetchLetter(deps, ask, () => !stopped, { onWriting }).then((result) => {
+      done = fetchLetter(deps, ask, () => !stopped, { onWriting, mayWrite }).then((result) => {
         if (stopped) return;
         if (result.state === 'ready') {
           letterId = result.letterId;

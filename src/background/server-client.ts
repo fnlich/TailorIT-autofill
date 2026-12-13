@@ -138,6 +138,7 @@ import { withCredit } from './job-credit'; // v3.0 FIX-EXT (REQ-1)
 import type { WorkerPlatform } from '../platform/types';
 import { log } from '../shared/log';
 import { aiRefusalOf } from './ai-notice'; // v2.0 fix wave (REQ-1)
+import { answerWithCoarseCategory, withCoarseCategories } from './submitted-forms'; // 2026-12-12 (deploy order)
 
 /** Every request's limit: under the 30 s after which Chrome may stop a worker that waits on a fetch. */
 export const SERVER_TIMEOUT_MS = 25_000;
@@ -411,6 +412,9 @@ interface Call {
   async?: boolean;
   /** v3.0 X1-EXT: a refusal for a daily cap (429 rate_limited) keeps TailorIT's words and its resetAt. */
   keepLimit?: boolean;
+  /** 2026-12-12: an AI route's: a 404 `not_found` keeps TailorIT's words, which tell a draft's or an answer's resume
+   *  TailorIT no longer has from a route it does not have (ai-notice.ts aiNoticeOf). */
+  aiRoute?: boolean;
 }
 
 type Raw = { ok: true; value: unknown; response: Response } | Extract<ServerResult<never>, { ok: false }>;
@@ -424,12 +428,15 @@ const failure = (reason: ServerFailure, extra: { status?: number; code?: string;
  *  kept for the callers that tell the two apart. v2.0 fix wave (REQ-1): TailorIT's words are kept for those two codes
  *  alone (aiRefusalOf), and dropped for every other. */
 function refusalOf(status: number, detail: { code?: string; message?: string; retryAfterSeconds?: number;
-  resetAt?: string }, keepLimit = false) {
+  resetAt?: string }, keepLimit = false, aiRoute = false) {
   const { message: _words, resetAt: _reset, ...rest } = detail;
   const words = aiRefusalOf(detail);
   // v3.0 X1-EXT: the closed-link report's daily cap, said in TailorIT's words, with its reset.
   const limit = keepLimit && status === 429 && detail.code === 'rate_limited';
-  const kept = words !== null ? { message: words.message } : !limit ? {} : {
+  // 2026-12-12: an AI route's 404 (a draft's or an answer's resume, or no such route), in TailorIT's words.
+  const missing = aiRoute && status === 404 && detail.code === 'not_found' && detail.message !== undefined;
+  const kept = words !== null ? { message: words.message } : missing ? { message: detail.message!.slice(0, 400) }
+    : !limit ? {} : {
     ...(detail.message === undefined ? {} : { message: detail.message.slice(0, 400) }),
     ...(detail.resetAt === undefined ? {} : { resetAt: detail.resetAt }) };
   if (detail.code === 'ai_usage_exhausted') return failure('server-error', { status, code: detail.code, ...kept });
@@ -521,7 +528,9 @@ async function errorOf(response: Response): Promise<{ code?: string; message?: s
   } catch {
     parsed = null;
   }
-  const header = Number(response.headers.get('retry-after') ?? '');
+  // 2026-12-12: an absent or empty header is none (Number('') is 0, which read as "try again now").
+  const named = response.headers.get('retry-after')?.trim() ?? '';
+  const header = named === '' ? Number.NaN : Number(named);
   const fromHeader = Number.isInteger(header) && header >= 0 ? header : undefined;
   if (!parsed?.success) return fromHeader === undefined ? {} : { retryAfterSeconds: fromHeader };
   const retry = parsed.data.error.retryAfterSeconds ?? fromHeader;
@@ -531,6 +540,11 @@ async function errorOf(response: Response): Promise<{ code?: string; message?: s
   return { code, message, ...(retry === undefined ? {} : { retryAfterSeconds: retry }),
     ...(resetAt === undefined ? {} : { resetAt }) };
 }
+
+/** 2026-12-12 (deploy order): a 400 `validation_failed`, which an older TailorIT of the same API answers a finer
+ *  category with (submitted-forms.ts withCoarseCategories). */
+const refusedCategories = (raw: ServerResult<unknown>) => !raw.ok && raw.status === 400
+  && raw.code === 'validation_failed';
 
 /** The client for one origin. */
 export function createServerClient(deps: ServerClientDeps): ServerClient {
@@ -588,7 +602,7 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
         const detail = await errorOf(response);
         log('server.refused', { status: response.status });
         if (response.status === 401 && token !== null) await deps.onUnauthorized(token);
-        return refusalOf(response.status, detail, call.keepLimit === true);
+        return refusalOf(response.status, detail, call.keepLimit === true, call.aiRoute === true);
       }
 
       let value: unknown = null;
@@ -638,7 +652,7 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
   async function submit<T>(path: string, body: unknown, schema: z.ZodType<T>, options: AiSubmitOptions = {}):
     Promise<ServerResult<AiSubmitted<T>>> {
     const raw = await send({ method: 'POST', path, token: 'current', json: body, answer: { kind: 'task', schema },
-      ...(options.async === true ? { async: true } : {}) });
+      aiRoute: true, ...(options.async === true ? { async: true } : {}) });
     return raw.ok ? { ok: true, value: raw.value as AiSubmitted<T> } : raw;
   }
 
@@ -853,8 +867,15 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
     aiAnswer: (body, options) => submit('/api/autofill/ai/answer', body, AutofillAnswerTaskSchema, options),
     aiTaskStream: (id, options) => taskStream(id, options),
     answers: () => json({ method: 'GET', path: '/api/autofill/answers', token: 'current' }, AutofillSavedAnswerListSchema),
-    putAnswer: (body) =>
-      json({ method: 'PUT', path: '/api/autofill/answers', token: 'current', json: body }, AutofillSavedAnswerSchema),
+    async putAnswer(body) {
+      const put = (sent: PutAutofillSavedAnswerBody) =>
+        json({ method: 'PUT', path: '/api/autofill/answers', token: 'current', json: sent }, AutofillSavedAnswerSchema);
+      const raw = await put(body);
+      // 2026-12-12 (deploy order): a TailorIT of the same API from before the finer categories refuses one: once more
+      // with the category it names instead (submitted-forms.ts).
+      const coarse = refusedCategories(raw) ? answerWithCoarseCategory(body) : null;
+      return coarse === null ? raw : put(coarse);
+    },
     aiTask: (id) => task(id),
     coverLetter: (body) =>
       json({ method: 'POST', path: '/api/autofill/cover-letters', token: 'current', json: body }, AutofillCoverLetterResponseSchema),
@@ -886,9 +907,14 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
     },
     // v1.3 B
     async submissions(body) {
-      const raw = await json({ method: 'POST', path: '/api/autofill/submissions', token: 'current',
-        json: body.url === undefined ? body : { ...body, url: tailoritAddressOf(body.url) } },
+      const post = (sent: AutofillSubmissionRequest) => json({ method: 'POST', path: '/api/autofill/submissions',
+        token: 'current', json: sent.url === undefined ? sent : { ...sent, url: tailoritAddressOf(sent.url) } },
       AutofillSubmissionResponseSchema.extend({ lookup: LookupWireSchema }));
+      let raw = await post(body);
+      // 2026-12-12 (deploy order): a TailorIT of the same API from before the finer categories refuses them, and the
+      // form's questions would be lost to POST /applied: once more with the categories it names (submitted-forms.ts).
+      const coarse = refusedCategories(raw) ? withCoarseCategories(body) : null;
+      if (coarse !== null) raw = await post(coarse);
       return raw.ok ? { ok: true, value: { ...raw.value, lookup: lookupOf(raw.value.lookup) } } : raw;
     },
     knownForm: (body) => json({ method: 'POST', path: '/api/autofill/forms/known', token: 'current',

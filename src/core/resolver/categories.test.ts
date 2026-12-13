@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CONSENT_CATEGORIES, FIELD_KINDS } from '../enums';
-import { FIELD_CATEGORIES, POLICY_CLASSES, type FieldCategory, type PolicyClass } from '../types/intent';
+import { checkCategoryPolicy } from '../guard/provenance';
+import {
+  FIELD_CATEGORIES, POLICY_CLASSES, type FieldCategory, type PolicyClass, type ValueOrigin,
+} from '../types/intent';
 import {
   AI_OPENED_CATEGORIES, CATEGORY_CLASS, CATEGORY_KINDS, CLASS_POLICIES, GUESS_ONLY_CATEGORIES, kindAllowed, OPEN_CLASSES,
   policyClassOf, USER_ONLY_CATEGORIES, VALUE_SOURCES, type ClassPolicy,
@@ -150,11 +153,25 @@ describe('CLASS_POLICIES (§8.2)', () => {
       llmTiebreak: 'not-applicable', llmClassified: 'draft-only', fuzzy: 'not-applicable' }],
     ['file', { valueFrom: ['profile'], savedAnswers: 'never', llmTiebreak: 'never', llmClassified: 'never',
       fuzzy: 'not-applicable' }],
-    // The AI answer, and the rule that answers "Have you worked here before?" (the owner's amendments).
-    ['unknown', { valueFrom: ['saved', 'rule', 'llm-answer'], savedAnswers: 'global', llmTiebreak: 'allowed',
-      llmClassified: 'not-applicable', fuzzy: 'generic' }],
+    // The AI answer, and the rule that answers "Have you worked here before?" (the owner's amendments). 2026-12-12
+    // (review, round 5): and the person's Edit with AI's draft, which the Guard lets in.
+    ['unknown', { valueFrom: ['saved', 'rule', 'llm-draft', 'llm-answer'], savedAnswers: 'global',
+      llmTiebreak: 'allowed', llmClassified: 'not-applicable', fuzzy: 'generic' }],
   ])('%s follows its row', (policyClass, policy) => {
     expect(CLASS_POLICIES[policyClass]).toEqual(policy);
+  });
+
+  // 2026-12-12 (review, round 5): the unknown row left the draft out where the Guard let the person's Edit with AI in.
+  it('names a draft as a source of exactly the classes whose questions the Guard lets a draft into', () => {
+    const draft: ValueOrigin = { provenance: 'llm-draft', taskId: 't', confirmedByUser: false };
+    for (const policyClass of POLICY_CLASSES) {
+      const categories = FIELD_CATEGORIES.filter((category) => policyClassOf(category) === policyClass
+        && !USER_ONLY_CATEGORIES.has(category));
+      for (const category of categories) {
+        expect(checkCategoryPolicy(draft, category).ok, category)
+          .toBe(CLASS_POLICIES[policyClass].valueFrom.includes('llm-draft'));
+      }
+    }
   });
 
   it('covers every class, with known value sources', () => {

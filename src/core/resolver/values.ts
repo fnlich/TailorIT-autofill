@@ -37,7 +37,8 @@ import type { Vocab } from '../vocab/types';
 import { none, value, type Choice, type ValueResult } from './candidate';
 import { phoneText } from './format';
 import {
-  EMPLOYED_NOW, entryOf, EXPERIENCE_WITH, IN_TIME_ZONE, namePartAsked, NOT_COMPLETED, referenceField, X_LINK, YEARS_IN,
+  EMPLOYED_NOW, entryOf, EXPERIENCE_WITH, IN_TIME_ZONE, KIN_NAMED, namePartAsked, NOT_COMPLETED, referenceField, X_LINK,
+  YEARS_IN,
 } from './labelRules';
 import { nameIdText } from './nameId';
 import {
@@ -1038,8 +1039,10 @@ function namedEmployer(question: string): string | null {
  */
 export function previouslyEmployedValue(profile: Profile, postingCompany: string | undefined,
   question: string): ValueResult {
-  // jr6 RULES (WD-17): a question that also asks of a spouse or a relative is theirs too (owner Q14).
-  if (ALSO_ANOTHER.test(question)) return none('unknown-field', false);
+  // jr6 RULES (WD-17): a question that also asks of a spouse or a relative is theirs too (owner Q14). 2026-12-12: as is
+  // one that asks of kin at all (labelRules KIN_NAMED: "Do you have any relatives or close friends employed here?",
+  // named so by TailorIT's AI), whose employment the person's own is no answer to.
+  if (ALSO_ANOTHER.test(question) || KIN_NAMED.test(normalize(question, 'label').key)) return none('unknown-field', false);
   const company = postingCompany === undefined ? '' : companyKey(postingCompany);
   // s2 core-gh (s2-horacemann-certify-open question_20182378004): employed there now asks of the current entries only.
   const now = EMPLOYED_NOW.test(normalize(question, 'label').key);

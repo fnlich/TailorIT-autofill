@@ -10,10 +10,11 @@ import type { AnswerItem, AnswerVerdict } from '../core/plan/answers';
 import { optionSetHash } from '../core/text/keys';
 import type { FieldKey, FieldSpec } from '../core/types/field';
 import type { CapturedField } from '../messaging/schemas';
-import { capFits, claimedVerdict, signatureOf } from './ai-tasks';
+import { claimable, claimedVerdict, signatureOf } from './ai-tasks';
 import { knownSpecsOf } from './known-forms';
 import {
-  categoryOfSpec, formCategoryOf, provenanceOf, submissionBodyOf, submittedAnswersOf, type BodyContext,
+  answerWithCoarseCategory, categoryOfSpec, formCategoryOf, provenanceOf, submissionBodyOf, submittedAnswersOf,
+  withCoarseCategories, type BodyContext,
 } from './submitted-forms';
 import { fieldSpec } from './worker.testkit';
 
@@ -181,8 +182,18 @@ describe('the run-start batch\'s claim (ai-tasks.ts)', () => {
     expect(signatureOf(item('a'))).not.toBe(signatureOf(item('a', { scope: 'all' })));
   });
 
+  // 2026-12-12: undo proof: compare the layout or the cap in claimable and a number box never takes a known answer.
+  it('lets a field of the same question take it whatever its layout and cap; never another kind or option set', () => {
+    const text = item('known|2', { shape: 'text', kind: 'text', options: [], optionSetHash: null });
+    expect(claimable(text, { ...text, key: 'f' as FieldKey, maxLength: 5, format: 'integer' })).toBe(true);
+    expect(claimable(text, { ...text, key: 'f' as FieldKey, kind: 'textarea' })).toBe(false);
+    expect(claimable(item('known|1'), item('f', { options: [option(0, 'a'), option(1, 'c')] }))).toBe(false);
+    expect(claimable(item('known|1'), item('f', { question: 'Do you enjoy hiking trails?' as AnswerItem['question'] })))
+      .toBe(false);
+  });
+
   // Undo proof: keep the prefetched index and the placeholder-shifted field picks the wrong option.
-  it('names the field\'s own option with the label hash the answer chose, and refuses a text past its cap', () => {
+  it('names the field\'s own option with the label hash the answer chose, and refuses a text past its cap or layout', () => {
     const pre = item('known|1');
     const field = item('greenhouse|main|x|h|0', { options: [option(1, 'a'), option(2, 'b')] });
     const verdict: AnswerVerdict = { key: 'known|1' as FieldKey, kind: 'choice', optionSetHash: 'h', index: 1,
@@ -193,7 +204,30 @@ describe('the run-start batch\'s claim (ai-tasks.ts)', () => {
     const long: AnswerVerdict = { key: text.key, kind: 'text', text: 'too long', basis: 'resume', taskId: 't' };
     expect(claimedVerdict(long, text, short)).toBeNull();
     expect(claimedVerdict({ ...long, text: 'ok' }, text, short)).toEqual({ ...long, text: 'ok', key: 'f' });
-    expect(capFits(text, short)).toBe(false);
-    expect(capFits({ ...text, maxLength: 5 }, { ...short, maxLength: 50 })).toBe(true);
+    // 2026-12-12: a number box takes one number, as TailorIT writes it; a date box one date of its layout.
+    const number = { ...short, maxLength: null, format: 'integer' as const };
+    expect(claimedVerdict({ ...long, text: '1,200' }, text, number)).toEqual({ ...long, text: '1200', key: 'f' });
+    expect(claimedVerdict({ ...long, text: 'About 5 years' }, text, number)).toBeNull();
+    expect(claimedVerdict({ ...long, text: '1/5/2027' }, text, { ...number, format: 'MM/DD/YYYY' }))
+      .toEqual({ ...long, text: '01/05/2027', key: 'f' });
+  });
+});
+
+// 2026-12-12 (deploy order): an older TailorIT of the same API refuses the finer categories (400 validation_failed).
+describe('the finer categories as an older TailorIT names them', () => {
+  // Undo proof: map nothing and the resend names supervisor_name again (refused again, the questions lost to /applied).
+  it('maps each finer category to its coarse one (or none), and says when a body holds none', () => {
+    const body = submissionBodyOf(FORM, ctx())!;
+    expect(withCoarseCategories(body)).toBeNull();
+    const fine = { ...body, questions: body.questions.map((question, at) => ({ ...question,
+      category: at === 0 ? 'supervisor_name' as const : at === 1 ? 'eeo_gender' as const : question.category })) };
+    const coarse = withCoarseCategories(fine)!;
+    expect(coarse.questions.map((question) => question.category).slice(0, 2)).toEqual([null, 'sensitive_eeo']);
+    expect(coarse.questions.slice(2)).toEqual(body.questions.slice(2));
+    expect(AutofillSubmissionRequestSchema.safeParse(coarse).success).toBe(true);
+    expect(answerWithCoarseCategory({ questionKey: 'q', category: 'relatives_employed' as const }))
+      .toEqual({ questionKey: 'q', category: 'sensitive_legal' });
+    expect(answerWithCoarseCategory({ questionKey: 'q', category: 'referral_source' as const })).toBeNull();
+    expect(answerWithCoarseCategory({ questionKey: 'q', category: null })).toBeNull();
   });
 });

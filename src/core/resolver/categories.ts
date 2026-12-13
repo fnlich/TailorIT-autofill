@@ -200,7 +200,8 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'screening.previouslyEmployed': ANY_ANSWER, 'screening.other': ANY_ANSWER,
   // s2 core-gh: the new categories.
   'links.telegram': PROSE, 'address.full': PROSE,
-  'workAuth.citizenship': ['text', 'select', 'combobox', 'typeahead-remote', 'checkbox-group', 'multiselect'],
+  // 2026-12-12: a radio list of countries too ("Nationality: US / Canada / Other"), never TailorIT's AI's guess.
+  'workAuth.citizenship': ['text', 'select', 'radio', 'combobox', 'typeahead-remote', 'checkbox-group', 'multiselect'],
   'screening.restrictiveAgreement': YES_NO, 'screening.governmentService': YES_NO, 'screening.relatives': YES_NO,
   'screening.essentialFunctions': YES_NO, 'skills.certifications': [...PROSE, ...YES_NO],
   'preferences.relocationPlaces': [...PROSE, 'checkbox-group', 'multiselect'], 'education.summary': PROSE,
@@ -303,7 +304,10 @@ export interface ClassPolicy {
  * a free-text category only the LLM classified (docs/ARCHITECTURE.md had made it needs-user), and add the AI answer as
  * a source of the unknown and free-text classes (a short text, or one of the field's options), and of the profile
  * categories ANSWERABLE_PROFILE_CATEGORIES lists. The rule source of the unknown class is
- * screening.previously-employed.
+ * screening.previously-employed. 2026-12-12 (review, round 5): the draft of the person's Edit with AI is a source of
+ * the unknown class too, as it is of free text (plan/drafts.ts aiEditableField offers it there, and the Guard's
+ * guard/provenance.ts CLASS_PROVENANCES lets it in). valueFrom is the design's record, which no code reads: the
+ * Guard's table is the one enforced.
  */
 export const CLASS_POLICIES: Readonly<Record<PolicyClass, ClassPolicy>> = {
   profile: { valueFrom: ['profile', 'rule'], savedAnswers: 'global', llmTiebreak: 'per-domain',
@@ -321,7 +325,7 @@ export const CLASS_POLICIES: Readonly<Record<PolicyClass, ClassPolicy>> = {
     llmClassified: 'draft-only', fuzzy: 'not-applicable' },
   file: { valueFrom: ['profile'], savedAnswers: 'never', llmTiebreak: 'never', llmClassified: 'never',
     fuzzy: 'not-applicable' },
-  unknown: { valueFrom: ['saved', 'rule', 'llm-answer'], savedAnswers: 'global', llmTiebreak: 'allowed',
+  unknown: { valueFrom: ['saved', 'rule', 'llm-draft', 'llm-answer'], savedAnswers: 'global', llmTiebreak: 'allowed',
     llmClassified: 'not-applicable', fuzzy: 'generic' },
 };
 

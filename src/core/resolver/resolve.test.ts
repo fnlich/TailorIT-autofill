@@ -40,9 +40,15 @@ describe('the evaluation order (§8.1)', () => {
   });
 
   it('makes a field the rules hand to the person needs-user, whatever its class would allow', () => {
-    expect(resolve(specOf('Are you authorized to work in the US without sponsorship?', 'radio', {
-      optionLabels: ['Yes', 'No'] }), ctx())).toMatchObject({ category: 'workAuth.authorized', action: 'needs-user',
-      reason: 'legal-not-in-profile', intended: null });
+    // 2026-12-12: one the person's own answers do not settle (owner-2026-12-12.test.ts has those that do).
+    // 2026-12-12 (review C3): theirs where they hold an answer it reads (low-confidence: no gap TailorIT's AI answers);
+    // as before where they hold none.
+    const spec = specOf('Are you authorized to work in the US without sponsorship? If not, please explain.', 'radio', {
+      optionLabels: ['Yes', 'No'] });
+    expect(resolve(spec, ctx())).toMatchObject({ category: 'workAuth.authorized', action: 'needs-user',
+      reason: 'low-confidence', intended: null });
+    expect(resolve(spec, ctx({ profile: { ...goldenProfile(), workAuthorization: [] } }))).toMatchObject({
+      category: 'workAuth.authorized', action: 'needs-user', reason: 'legal-not-in-profile', intended: null });
   });
 
   it('lets a saved answer with the exact key beat the profile’s value', () => {

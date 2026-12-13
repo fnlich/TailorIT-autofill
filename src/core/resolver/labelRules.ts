@@ -28,6 +28,7 @@
  */
 import { LABEL_RULE_CONFIDENCE } from '../confidence';
 import type { FieldKind } from '../enums';
+import { normalize } from '../text/normalize';
 import type { FieldCategory, PolicyClass } from '../types/intent';
 import { kindAllowed, policyClassOf, USER_ONLY_CATEGORIES } from './categories';
 
@@ -134,6 +135,14 @@ export const NEEDS_USER_CAUSES = [
 ] as const;
 export type NeedsUserCause = (typeof NEEDS_USER_CAUSES)[number];
 
+/** What a rule's hand-off to the person still lets the `all` scope answer (plan/answers.ts openAnswerable): a legal
+ *  question on a kind its profile answer could not be matched into (a yes or no in a text box), one read from its help
+ *  text, authorization tied to sponsorship, a sponsorship time that cannot be read, a work permit, a nationality, an
+ *  age (never a birth date). 2026-12-12: the resolver first answers one from the person's own answers where they settle
+ *  it (policy.ts handOffValue), and one whose answer lives in a sensitive part this browser may not read stays theirs. */
+export const AI_OPENABLE_CAUSES: ReadonlySet<NeedsUserCause> = new Set<NeedsUserCause>(['kind-mismatch',
+  'description-only', 'authorization-and-sponsorship', 'unclear-time', 'work-permit', 'nationality', 'age']);
+
 const EXPERIENCE_WORDS = new Set(['experience', 'experiences', 'employment', 'employer', 'employers', 'internship',
   'internships']);
 const EDUCATION_WORDS = new Set(['education', 'educational', 'academic', 'academics', 'school', 'schools',
@@ -182,7 +191,7 @@ const NOW_OF_THE_NEED = new RegExp(String.raw`\b${NOW_WORD}\s+(?:\w+\s+){0,2}?${
 /** A present-tense question joined to a future one: "Do you require sponsorship, or will you in the future?" */
 const NOW_OR_WILL = new RegExp(String.raw`\b(?:do|does)\s+you\s+(?:\w+\s+){0,2}?${NEED_WORD}\b.*\bor\s+(?:will|would)\s+you\b|\b(?:do|does)\s+you\s+or\s+(?:will|would)\s+you\b`);
 /** Sponsorship in the past: "Have you ever been sponsored?", "Has an employer sponsored you?" */
-const PAST_SPONSORSHIP = /\b(?:have|has|had|was|were)\b(?:\s+\w+){0,3}?\s+(?:been\s+)?sponsored\b|\bsponsored\s+(?:you|by)\b|\b(?:have|has|had)\s+you\s+(?:ever\s+|previously\s+|already\s+)?(?:required|needed|held|received|obtained)\b/;
+export const PAST_SPONSORSHIP = /\b(?:have|has|had|was|were)\b(?:\s+\w+){0,3}?\s+(?:been\s+)?sponsored\b|\bsponsored\s+(?:you|by)\b|\b(?:have|has|had)\s+you\s+(?:ever\s+|previously\s+|already\s+)?(?:required|needed|held|received|obtained)\b/;
 
 /**
  * Which time a normalized sponsorship question asks about (docs/ARCHITECTURE.md defines the kinds by meaning). A word
@@ -521,6 +530,11 @@ const TRANSGENDER_SELF = /^transgender(?:\s+(?:status|identity|experience|histor
 /** Over-18 wordings §8.3's rule misses ("over the age of 18", "18 or older"). "Under 18" is not among them: its yes
  *  means the opposite. jr6 RULES (WD-12, Workday's verily "Are you at least the age of majority under applicable law
  *  …?", fixtures jr6-verily-application-questions): the age of majority. */
+/** 2026-12-12: 18 as a count of something else, never an age: "Do you have at least 18 months of experience in
+ *  sales?", "Do you have at least 18 years of experience?", "Can you lift at least 18 kg?", "Are you able to lift
+ *  over 180 pounds?", "Have you served in the military for at least 180 days?". Years of age ("at least 18 years of
+ *  age", "18 years in age", "18 years old") stay the age. */
+const AGE_18_COUNT = /\b(?:at\s+least|over|older\s+than)\s+(?:18\d|(?:18|eighteen)\b(?=\s+(?:months?|weeks?|days?|hours?|hrs?|minutes?|pounds?|lbs?|kgs?|kilograms?|miles?|kilometers?|kilometres?|km|credits?|units?|percent|inches?|feet|foot|people|persons?|employees|dollars?)\b|\s+years?\s+(?!(?:(?:of|in)\s+age|old|or\s+(?:older|over|above)|and\s+(?:older|over|above))\b)(?:of|in|with|as|at|doing|working|experience|professional|relevant|related)\b))/;
 const OVER18_WIDE = /\b(?:over|above|older\s+than)\s+the\s+age\s+of\s+(?:18|eighteen)\b|\b(?:18|eighteen)\s+(?:years\s+)?(?:of\s+age\s+)?(?:old\s+)?(?:or|and)\s+(?:older|over|above)\b|\b(?:at\s+least|over|older\s+than)\s+eighteen\b|\beighteen\s+years\s+(?:of\s+age|or\s+older)\b|\bage\s+of\s+majority\b/;
 /** Criminal-history wordings §8.3's rule misses ("unspent convictions", "found guilty", "an offence"). */
 const CRIMINAL_WIDE = /\bconvictions?\b|\boffen[cs]es?\b|\boffenders?\b|\bguilty\b|\barrested\b|\bunspent\b|\bmisdemeanou?rs?\b|\bnolo\s+contendere\b|\bcharged\s+with\s+(?:a\s+|an\s+|any\s+)?(?:crime|criminal|offen[cs]e|felony|misdemeanou?r)\b|\bcrimes?\b/;
@@ -802,8 +816,60 @@ const GOVERNMENT_TRADE = /\b(?:government|federal|state|public\s+sector)\s+(?:\w
 // employed or working, the verb after its time word too.
 const RELATIVES = /\brelated\s+to\s+(?:anyone|anybody|someone|any\s+(?:one|employee|person|current\s+employee)|an?\s+(?:current\s+)?employee)\b|\b(?:any\s+)?(?:relatives?|family\s+members?)\s+(?:who\s+(?:(?:are|is)\s+)?(?:currently\s+|presently\s+|now\s+)?(?:work|works|working|employed|(?:is|are)\s+employed)|(?:currently\s+)?(?:working|employed))\b|\b(?:familial|family|personal)\s+(?:(?:or|and)\s+(?:familial|family|personal)\s+)?relationships?\s+with\s+(?:any\s+|an?\s+)?(?:current\s+)?(?:\w+\s+){0,3}?employees?\b|\brelatives?\s+of\s+(?:an?\s+|any\s+)?(?:current\s+)?(?:\w+\s+){0,3}?employees?\b/;
 /** jr6 RULES (WD-15): a relationship the profile's relatives never answer: a close friend's, or one with a customer, a
- *  subcontractor, a vendor or a supplier (owner Q14). */
-const RELATIVES_NOT = /\bclose\s+friends?\b|\b(?:customers?|subcontractors?|vendors?|suppliers?|clients?)\b/;
+ *  subcontractor, a vendor or a supplier (owner Q14). 2026-12-12: any friend's ("relatives or friends"), never a
+ *  "Friends of the …" employer. */
+export const RELATIVES_NOT = /\b(?:close\s+(?:personal\s+)?)?friends?\b(?!\s+of\s+the\b)|\b(?:customers?|subcontractors?|vendors?|suppliers?|clients?)\b/;
+/** 2026-12-12 (review, round 6): an employer of kin that is not the company itself (KIN_AT_COMPANY): a customer, a
+ *  client, a vendor, a supplier or a subcontractor ("Acme's customers", "an Acme supplier", "one of our
+ *  subcontractors"), one company of any ("a competitor", "any of its clients"), or what is the company's but not it
+ *  ("our competitors"). 2026-12-12 (review, round 7): moved here from classify.ts, for policy.ts relativesValue too;
+ *  and a competitor by its noun ("Acme's competitors", "competitors of Acme"). */
+const KIN_ELSEWHERE = String.raw`(?:(?:a|an|any|one|some|another|other|each|either|none)\b|(?:our|its|their|your)\s+(?!(?:company|organi[sz]ation|firm|business|employer|group)\b)|(?:the\s+)?(?:(?!(?:its|their|our|your|or|and|nor|by|at|for|with|in|of|to|the|a|an|any|one|some)\b)\w+\s+){0,2}(?:customers?|clients?|vendors?|suppliers?|subcontractors?|competitors?|close\s+friends?)\b)`;
+/** 2026-12-12 (review, round 6): kin employed or working by, at, for or with what follows, or at it, now. 2026-12-12
+ *  (review, round 7): or employed or working here, or in this or our company ("who work here", "currently working
+ *  here", "working in this company"); "with us" reads as any "with" does. 2026-12-12 (review, round 7's check): never
+ *  a clause set off before the employer ("work for, or serve as officers or directors of, a competitor of the
+ *  Company"), and past an employer elsewhere joined by or and a preposition to the next ("who work for competitors or
+ *  for Acme"). */
+const KIN_WORKS = String.raw`(?:\s+(?:who|that))?(?:\s+(?:is|are))?(?:\s+(?:currently|presently|now))?\s+(?:(?:(?:employed|working|works?)\s+(?:by|at|for|with)|employees?\s+(?:of|at)|at)\s+(?:${KIN_ELSEWHERE}(?:\s+of\s+\w+)?\s+(?:or|and)\s+(?:by|at|for|with|of)\s+)?(?!(?:or|and)\b|${KIN_ELSEWHERE})|(?:employed|working|works?)\s+(?:here|in\s+(?:this|our)\s+(?:company|organi[sz]ation|firm))\b)`;
+/** 2026-12-12 (review, round 6): a close friend beside the kin ("relatives or close friends", "a relative or close
+ *  friend of yours"). 2026-12-12 (review, round 7): or a household member, in a list whose commas the words lose
+ *  ("relatives, close friends, or household members"). 2026-12-12: or any friend ("relatives or friends"). */
+const KIN_FRIENDS = String.raw`(?:(?:\s+(?:or|and))?\s+(?:a\s+|any\s+)?(?:(?:close\s+)?(?:personal\s+)?friends?|household\s+members?)){0,2}(?:\s+of\s+yours)?`;
+/** 2026-12-12 (review, round 6): the company's own people, now ("a Parsons employee", "any current Acme employee"),
+ *  never its former ones, nor those of a customer or of one company of any ("Acme supplier employees", "an employee of
+ *  a customer"). 2026-12-12 (review, round 7's check): nor those of one at the end of a list of roles ("employees,
+ *  officers or directors of any customer, supplier or competitor of the Company", "employees or contractors of a
+ *  competitor"). */
+const KIN_STAFF = String.raw`(?:an?\s+|any\s+|the\s+|our\s+)?(?:current\s+)?(?:(?!(?:former|ex|previous|past|retired)\b)\w+\s+){0,3}?(?<!\b(?:customers?|clients?|vendors?|suppliers?|subcontractors?|friends?)\s)(?:employees?|staff|personnel|workers?|team\s+members?)\b(?!(?:\s+(?:or|and|officers?|directors?|owners?|agents?|representatives?|contractors?|consultants?|partners?|shareholders?|principals?|executives?|interns?)){0,6}\s+(?:of|at|with|for|to)\s+(?:(?:or|and)\b|${KIN_ELSEWHERE}))`;
+/** 2026-12-12 (review, round 7): the applicant related to someone, or a close friend of them too ("related to, or a
+ *  close friend of, any current Acme employee", "related to or close friends with any Acme employees"). */
+const KIN_RELATED = String.raw`\brelated\s+to(?:\s+or\s+(?:a\s+)?(?:close\s+)?(?:personal\s+)?friends?\s+(?:of|with))?`;
+/** 2026-12-12 (review, round 6): relatives, family or kin at the company itself, though the question asks of someone
+ *  the relatives answer never settles besides (RELATIVES_NOT, owner Q14): "Do you have any relatives or close friends
+ *  who are currently employed by Acme?", "Is any member of your family employed by Acme or any of its subcontractors?",
+ *  "Are you related to anyone employed by Acme or any of its customers?", "Are you a relative or close friend of a
+ *  Parsons employee?". Never kin at a customer, a vendor or a subcontractor alone ("Are you related to anyone who works
+ *  for one of our subcontractors?"), nor a customer, a vendor or a contractor itself ("Are you related to any vendor,
+ *  supplier or contractor of Acme?"). Read in normalized words. 2026-12-12 (review, round 7): kin who are its staff
+ *  ("relatives or close friends who are current Acme employees", "Are any of your relatives or close friends current
+ *  Acme employees?", "a relative or close friend who is a current employee of Acme"), and kin of anyone who works
+ *  there ("Are you a relative or close friend of anyone who works at Acme?"). */
+export const KIN_AT_COMPANY = new RegExp([
+  String.raw`\b(?:relatives?|family(?:\s+members?)?|members?\s+of\s+your\s+(?:immediate\s+)?family)${KIN_FRIENDS}${KIN_WORKS}`,
+  String.raw`\brelatives?${KIN_FRIENDS}\s+of\s+${KIN_STAFF}`,
+  String.raw`${KIN_RELATED}\s+(?:anyone|anybody|someone|somebody|any\s+(?:one|person|individual))${KIN_WORKS}`,
+  String.raw`${KIN_RELATED}\s+${KIN_STAFF}`,
+  String.raw`\b(?:(?:is|are)\s+any\s+(?:of\s+your\s+)?relatives?${KIN_FRIENDS}|relatives?${KIN_FRIENDS}(?:\s+(?:who|that))?\s+(?:is|are))\s+${KIN_STAFF}`,
+  String.raw`\brelatives?${KIN_FRIENDS}\s+of\s+(?:anyone|anybody|someone|somebody|any\s+(?:one|person|individual))${KIN_WORKS}`,
+].join('|'));
+/** 2026-12-12: kin, a household member or a friend, whose employment or service a question asks about ("Do you
+ *  have any relatives or close friends employed here?", "Has any member of your family ever worked for Acme?", "Have
+ *  you or any of your relatives ever worked for Acme?", "Do you have any relatives employed by the federal
+ *  government?"): never the person's own employment or service (label.previously-employed, label.government-service;
+ *  values.ts previouslyEmployedValue, policy.ts governmentServiceValue), whose answer is no answer to it. A family of
+ *  companies is no kin. Normalized words. */
+export const KIN_NAMED = /\b(?:relatives?|family\s+members?|members?\s+of\s+(?:their|the)\s+(?:immediate\s+)?family|your\s+(?:immediate\s+)?family(?!\s+of\b)|immediate\s+family|in\s+laws?|siblings?|cousins?|household\s+members?|(?:close\s+(?:personal\s+)?)?friends?(?!\s+of\s+the\b)|related\s+to\s+(?:anyone|anybody|someone|somebody|any\s+(?:one|person|individual|current\s+employee|employee)|an?\s+(?:current\s+)?employee))\b/;
 /** The role's essential functions (s2-ahead-0 "Confirm the ability to perform the requisite duties of the role with or
  *  without reasonable accommodations"). */
 const ESSENTIAL_FUNCTIONS = /\b(?:able|ability)\s+to\s+perform\b(?:\s+\w+){0,6}?\s+(?:duties|functions|requirements|tasks)\b(?:\s+\w+){0,8}?\s+(?:with\s+or\s+without|reasonable\s+accommodations?)\b|\bessential\s+(?:job\s+)?functions\b/;
@@ -838,7 +904,9 @@ const S2_RULES: ReadonlyArray<{ id: string; re: RegExp; category: FieldCategory;
     strength: 'normal' },
   { id: 'label.full-address', re: FULL_ADDRESS, category: 'address.full', strength: 'normal' },
   // s2 core-gh review (C5): working for a government contractor, vendor or client is no government service.
-  { id: 'label.government-service', re: GOVERNMENT_SERVICE, unless: GOVERNMENT_TRADE,
+  // 2026-12-12: nor kin's service (KIN_NAMED: "Do you have any relatives employed by the federal government?").
+  { id: 'label.government-service', re: GOVERNMENT_SERVICE,
+    unless: new RegExp(`${GOVERNMENT_TRADE.source}|${KIN_NAMED.source}`),
     category: 'screening.governmentService', strength: 'strong' },
   { id: 'label.relatives', re: RELATIVES, unless: RELATIVES_NOT, category: 'screening.relatives', strength: 'strong' },
   { id: 'label.essential-functions', re: ESSENTIAL_FUNCTIONS, category: 'screening.essentialFunctions',
@@ -1274,7 +1342,8 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
     unless: new RegExp(`${SPONSORED_NEED.source}|${NEED_TO_SPONSOR.source}`), unlessQuestionsOnly: true },
   'label.sponsorship': { also: SPONSORED_NEED, only: VISA_SPONSORSHIP, readsQualifiers: true,
     needsUser: (c) => (sponsorshipTime(c.label) === 'unclear' ? 'unclear-time' : null) },
-  'label.over18': { also: OVER18_WIDE },
+  // 2026-12-12: never a count of something else (AGE_18_COUNT).
+  'label.over18': { also: OVER18_WIDE, unless: AGE_18_COUNT },
   // jr7 RULES-7 (ICIMS7-07): a willingness to undergo a (criminal) background check is no claim about a record
   // (WILLING_CHECK): label.consent-background then decides it.
   'label.criminal': { also: CRIMINAL_WIDE, unless: WILLING_CHECK },
@@ -1320,7 +1389,9 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
     // jr6 RULES (WD-16, JV-12: VHL's "Have you worked for VHL in any capacity previously?", fixtures jr6-vhl-step1;
     // WD-17: AEP's "Are you now or have you ever been a contractor at AEP?", fixtures aep-application-questions-2):
     // worked for a company previously, before, in the past or in any capacity; a contractor at or for it.
-    unless: OUTSIDE_BUSINESS },
+    // 2026-12-12: nor kin's employment (KIN_NAMED: "Do you have any relatives or close friends employed here?", "Has
+    // any member of your family ever worked for Acme?").
+    unless: new RegExp(`${OUTSIDE_BUSINESS.source}|${KIN_NAMED.source}`) },
   // jr6 RULES R4 (WD-28, Workday's Dana-Farber "Have you ever, or are you currently participating in a student training
   // program …", fixtures jr6-danafarber-application-questions-1): skills never on a yes or no question (a list that takes
   // several answers aside: "Do you have any of these skills?" over the skills themselves).
@@ -1385,9 +1456,51 @@ interface PreRule {
   /** s2 core-gh (decision 13): the rule reads only the label's question sentences where the label states more after
    *  them (LabelContext.questions). */
   questionsOnly?: true;
+  /** 2026-12-12 (review, round 2): the rule reads the label without the statements before its last question
+   *  (afterPreamble): a requirement stated before it ("Applicants under 18 must have a work permit.") asks nothing.
+   *  2026-12-12 (review, round 3): with questionsOnly, the question sentence alone. */
+  afterPreamble?: true;
   category: FieldCategory;
   strength: RuleStrength;
   needsUser: NeedsUserCause;
+}
+
+/** 2026-12-12 (review, round 2): in the raw label (afterPreamble), a dotted abbreviation ("U.S.", "e.g."), which ends
+ *  no sentence, and a sentence's end before more of the label. */
+const DOTTED_WORD = /\b(?:[A-Za-z]\.){2,}/g;
+const SENTENCE_END = /[.!;:]\s+(?=\S)/g;
+
+/** 2026-12-12 (review, round 4): a raw text with its dotted abbreviations ("U.S.", "e.g.") and what stands inside
+ *  parentheses or brackets written over, each character by an "x": no sentence ends there ("(for example: H-1B, TN)",
+ *  "(note: include OPT)"). An opening left unclosed covers the rest. The length is kept, so a place in it is the same
+ *  place in the text. */
+export function maskAsides(text: string): string {
+  const dotted = text.replace(DOTTED_WORD, (word) => 'x'.repeat(word.length));
+  let depth = 0;
+  let masked = '';
+  for (let at = 0; at < dotted.length; at += 1) {
+    const char = dotted[at]!;
+    if (char === '(' || char === '[') depth += 1;
+    masked += depth > 0 ? 'x' : char;
+    if ((char === ')' || char === ']') && depth > 0) depth -= 1;
+  }
+  return masked;
+}
+
+/** 2026-12-12 (review, round 2): the normalized `text` from the label's last question sentence on, without the
+ *  statements before it ("Applicants under 18 must have a work permit. Are you under 18?" reads "are you under 18"); the
+ *  text itself where the label states nothing before its question, or where the two cannot be lined up. 2026-12-12
+ *  (review, round 4): no sentence ends inside a parenthetical or a bracket (maskAsides). */
+function afterPreamble(text: string, rawLabel: string): string {
+  const end = rawLabel.lastIndexOf('?');
+  if (end < 0) return text;
+  const masked = maskAsides(rawLabel.slice(0, end));
+  let start = -1;
+  for (const match of masked.matchAll(SENTENCE_END)) start = match.index + match[0].length;
+  if (start < 0) return text;
+  const rest = normalize(rawLabel.slice(start), 'label').key;
+  const at = rest === '' ? -1 : text.indexOf(rest);
+  return at > 0 && text[at - 1] === ' ' ? text.slice(at) : text;
 }
 
 /** The rules run before §8.3's list, in order. */
@@ -1400,8 +1513,12 @@ export const PRE_RULES: ReadonlyArray<PreRule> = [
   // answer to it.
   { id: 'label.authorization-and-sponsorship', re: /\bwithout\b(?:\s+\w+){0,5}?\s+sponsor\w*|\b(?:not|never|dont|wont|doesnt|cannot|cant|no\s+longer)\b(?:\s+\w+){0,6}?\s+(?:need|require)\w*(?:\s+\w+){0,4}?\s+sponsor\w*|\bno\s+(?:need\s+for\s+|requirement\s+for\s+)?(?:\w+\s+)?sponsorship\b|(?:authori[sz]ed|eligible|permitted|entitled)\s+to\s+work\b.*\bsponsor\w*|\bsponsor\w*\b.*\b(?:authori[sz]ed|eligible|permitted|entitled)\s+to\s+work\b/,
     questionsOnly: true, category: 'workAuth.authorized', strength: 'strong', needsUser: 'authorization-and-sponsorship' },
+  // 2026-12-12 (review, round 2): read after the label's preamble ("Applicants under 18 must have a work permit. Are you
+  // under 18?" asks an age line: label.age). 2026-12-12 (review, round 3): and before a statement after the question
+  // ("Are you under 18? Applicants under 18 must have a work permit." asks the age line too).
   { id: 'label.work-permit', re: /\b(?:work|working|residence|residency)\s+permits?\b|\bblue\s+card\b|\bpermit\s+to\s+work\b/,
-    unless: /\bsponsor/, category: 'workAuth.authorized', strength: 'strong', needsUser: 'work-permit' },
+    unless: /\bsponsor/, questionsOnly: true, afterPreamble: true, category: 'workAuth.authorized', strength: 'strong',
+    needsUser: 'work-permit' },
   // jr7 RULES-7 (EFA-10, Eightfold's twilio "Please indicate whether you are either a citizen or resident of any of
   // the following countries: Cuba, Iran, North Korea, Syria or Crimea Region of Ukraine.", snapshot7 twillio; and
   // WD7-07's export-control "… a citizen or permanent resident of any of the following countries/regions?"): a citizen
@@ -1979,7 +2096,12 @@ export function matchLabelRules(text: string, section: SectionKind, kind: FieldK
     return hitOf(CITIZENSHIP_RULE, 'workAuth.citizenship');
   }
   for (const rule of PRE_RULES) {
-    const own = rule.questionsOnly === true && context.questions !== undefined ? context.questions : text;
+    // 2026-12-12 (review, round 3): a rule that reads both, the question sentence alone (the questions, from the
+    // label's last question sentence on).
+    const questionsOnly = rule.questionsOnly === true && context.questions !== undefined;
+    const asked = questionsOnly ? context.questions! : text;
+    const own = rule.afterPreamble !== true ? asked : afterPreamble(asked,
+      questionsOnly ? ctx.rawLabel.slice(0, ctx.rawLabel.lastIndexOf('?') + 1) : ctx.rawLabel);
     const reads = rule.readsQualifiers && ctx.qualifiers !== '' ? [own, `${own} ${ctx.qualifiers}`] : [own];
     if (reads.some((read) => rule.re.test(read) && !(rule.unless?.test(read) ?? false))) {
       return { ...hitOf(rule, rule.category), needsUser: rule.needsUser };

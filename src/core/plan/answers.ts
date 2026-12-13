@@ -76,8 +76,8 @@ import {
 import { classifiable, openAnswerTopics, sectionWordsOfKey, type ScreenTopic } from '../resolver/classify';
 import { GUARDIAN_COMPANY, namesAnotherPerson } from '../resolver/classifyRules';
 import {
-  asksHowApplicationMade, attestsNoAiUse, namesBindingWaiver, namesConsentTopic, restrictiveAgreementFact,
-  type NeedsUserCause,
+  AI_OPENABLE_CAUSES, asksHowApplicationMade, attestsNoAiUse, namesBindingWaiver, namesConsentTopic,
+  restrictiveAgreementFact,
 } from '../resolver/labelRules';
 import type { FieldClassification } from '../resolver/resolve';
 import { capCodePoints } from '../text/fold';
@@ -373,11 +373,8 @@ function standardAnswerable(spec: FieldSpec, classification: FieldClassification
   return !screenedTexts(spec).some((text) => namesUnanswerableTopic(text));
 }
 
-/** What a rule's hand-off to the person still lets the `all` scope answer: a legal question on a kind its profile
- *  answer could not be matched into (a yes or no in a text box), one read from its help text, authorization tied to
- *  sponsorship, a sponsorship time that cannot be read, a work permit, a nationality, an age (never a birth date). */
-const OPENABLE_CAUSES: ReadonlySet<NeedsUserCause> = new Set<NeedsUserCause>(['kind-mismatch', 'description-only',
-  'authorization-and-sponsorship', 'unclear-time', 'work-permit', 'nationality', 'age']);
+/** What a rule's hand-off to the person still lets the `all` scope answer (labelRules AI_OPENABLE_CAUSES). */
+const OPENABLE_CAUSES = AI_OPENABLE_CAUSES;
 
 /** The reasons an opened category's row gives when the profile holds no answer for it. A decline the person gave, a
  *  value that matched no option, a failed fetch, and a sensitive part this browser may not read (`sensitive-not-shared`:
@@ -390,8 +387,9 @@ const OPEN_GAPS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['legal-not-in-pr
 const openGap = (reason: ReasonCode, context: DraftContext) => OPEN_GAPS.has(reason)
   || (reason === 'work-auth-country-unknown' && context.noWorkAuthorization === true);
 
-/** A birth date, which no AI answer ever gives (an identifier the facts do not hold). */
-const BIRTH_DATE = /\b(?:date\s+of\s+birth|birth\s*(?:date|day|year|place)|years?\s+of\s+birth|dob|born)\b/;
+/** A birth date, which no AI answer ever gives (an identifier the facts do not hold). 2026-12-12: nor a place or
+ *  country of birth, nor a national or ethnic origin (a protected characteristic, never the AI's guess). */
+const BIRTH_DATE = /\b(?:date\s+of\s+birth|birth\s*(?:date|day|year|place|country|city)|years?\s+of\s+birth|dob|born|(?:country|place|city|town|state|province)\s+of\s+birth|(?:national|ethnic)\s+origin)\b/;
 
 /** A box's label (normalized) that names a part of an address, the address's own words first ("Address Cont.",
  *  "Addr 2", "Street", "Zip", "Apt No", "Mailing Address"), at most four words: no question of its own. */

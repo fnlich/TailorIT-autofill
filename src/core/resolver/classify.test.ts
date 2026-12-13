@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CLASSIFY_LLM } from '../confidence';
-import { inOrder, planOf, settingsWith, specOf, vocab } from '../plan/plan.testkit';
+import { goldenProfile, inOrder, planOf, settingsWith, specOf, vocab } from '../plan/plan.testkit';
 import { FIELD_CATEGORIES, type FieldCategory } from '../types/intent';
+import type { Profile } from '../types/profile';
 import { DEFAULT_SETTINGS } from '../types/settings';
 import {
   classifyItemOf, judgeClassification, mapServerCategory, namesSensitivePickValue, namesSensitiveTopic,
@@ -417,5 +418,181 @@ describe('s2 core-gh review (C8)', () => {
       'Asexual'] });
     expect(screenForClassify(vague, vocab)).toBe('sensitive');
     for (const word of ['Straight', 'Lesbian', 'Pansexual', 'Queer']) expect(namesSensitiveTopic(word), word).toBe(true);
+  });
+});
+
+// ── 2026-12-12 (review, round 5): a relatives category TailorIT names, never on a conflict of interest ──
+describe('a relatives category TailorIT names, never a conflict of interest (review, round 5)', () => {
+  const radio = (label: string) => specOf(label, 'radio', { optionLabels: ['Yes', 'No'] });
+  const judged = (label: string) => {
+    const spec = radio(label);
+    return judgeClassification(spec, verdict(spec.key, 'relatives_employed'), vocab);
+  };
+  const taken = { kind: 'category', category: 'screening.relatives' };
+  const refused = { kind: 'needs-user', category: 'screening.relatives', reason: 'llm-disabled-for-category' };
+
+  it('refuses a customer, a client, a vendor, a supplier, a subcontractor or a close friend, as the label rules do '
+    + '(owner Q14)', () => {
+    for (const label of ['Are you related to any of our customers or clients?',
+      'Are you related to any vendor, supplier or contractor of Acme?',
+      'Do you have a financial interest in, or are you related to, any Acme vendors, suppliers or contractors?',
+      'Are you related to anyone who works for one of our subcontractors?']) {
+      // 2026-12-12 (review, round 6): "Do you have any relatives or close friends working at Acme?" names kin at the
+      // company too, and is taken (below).
+      expect(judged(label), label).toEqual(refused);
+    }
+  });
+
+  it('refuses what the applicant is related to that is no person: an official, a government, a company, a party',
+    () => {
+      for (const label of ['Are you related to any public official?', 'Are you related to any foreign official?',
+        'Are you related to any elected official?', 'Are you related to any competitor of Acme?',
+        'Are you related to any company that does business with Acme?', 'Are you related to the opening in any way?',
+        'Are you currently related to any pending litigation against Acme?', 'Is anyone related to this application?',
+        'Are candidates related to the posting required to apply online?', 'Are you related to any political party?',
+        'Are you related to any foreign government?', 'Are you related to any union?',
+        'Are you related to any organization that competes with Acme?', 'Are you related to the Acme Foundation?']) {
+        expect(judged(label), label).toEqual(refused);
+      }
+    });
+
+  it('still takes kin at the company: associates, contractors, board members, an official at Acme', () => {
+    for (const label of ['Are you related to any current Acme associates, contractors or board members?',
+      'Are you related to any current associates, contractors or board members?',
+      'Are you related to any current or former Acme employees, contractors or interns?',
+      'Are you related to anybody who currently works at Acme, including as a contractor or consultant?',
+      'Are you related to any current Acme intern or consultant?', 'Are you related to any elected official at Acme?',
+      'Are you related to anyone in our company?', 'Are you related to any company officer?',
+      'Is anyone related to you in this application process?', 'Do you have any relatives employed by Acme?']) {
+      expect(judged(label), label).toEqual(taken);
+    }
+  });
+
+  it('writes no relatives answer into one, and still writes it into kin', () => {
+    const golden = goldenProfile();
+    const atAcme: Profile = { ...golden, screening: { ...golden.screening,
+      relativesAt: { kind: 'value', value: ['Acme'] } } };
+    const planned = (label: string) => {
+      const spec = radio(label);
+      const classifications = new Map([[spec.key as string, verdict(spec.key, 'relatives_employed')]]);
+      const out = planOf([spec], { profile: atAcme, posting: { company: 'Acme' },
+        ai: { verdicts: new Map(), classifications, answers: new Map() } });
+      return out.writes.find((write) => write.key === spec.key)?.value;
+    };
+    for (const label of ['Are you related to any of our customers or clients?',
+      'Are you related to any public official?', 'Are you related to any vendor, supplier or contractor of Acme?']) {
+      expect(planned(label), label).toBeUndefined();
+    }
+    expect(planned('Are you related to any current Acme associates, contractors or board members?'))
+      .toMatchObject({ kind: 'option', cleanLabel: 'Yes' });
+  });
+});
+
+// ── 2026-12-12 (review, round 6): kin at the company asked beside close friends or customers, in the question's words ──
+describe('a relatives category TailorIT names, beside close friends or customers (review, round 6)', () => {
+  const radio = (label: string, description = '') => specOf(label, 'radio', { optionLabels: ['Yes', 'No'], description });
+  const judged = (label: string, description = '') => {
+    const spec = radio(label, description);
+    return judgeClassification(spec, verdict(spec.key, 'relatives_employed'), vocab);
+  };
+  const taken = { kind: 'category', category: 'screening.relatives' };
+  const refused = { kind: 'needs-user', category: 'screening.relatives', reason: 'llm-disabled-for-category' };
+
+  it('takes one that also asks about kin at the company itself', () => {
+    for (const label of ['Do you have any relatives or close friends who are currently employed by Acme?',
+      'Do you have any relatives or close friends working at Acme?',
+      'Are you related to anyone employed by Acme or any of its customers?',
+      'Do you have any relatives employed by Acme, its clients, or its vendors?',
+      'Is any member of your family employed by Acme or any of its subcontractors?',
+      'Are you a relative or close friend of a Parsons employee?',
+      'Are you related to any current Acme employee, client or vendor?',
+      'Do you have a relative who works for Acme or any of its customers?']) {
+      expect(judged(label), label).toEqual(taken);
+    }
+  });
+
+  it('still refuses one whose kin work only for others', () => {
+    for (const label of ['Do you have any relatives or close friends who work for our competitors?',
+      'Do you have any relatives or close friends employed by a competitor?',
+      'Are you a relative or close friend of any Parsons customer, subcontractor or vendor?',
+      'Are you related to any Acme vendor or supplier employees?',
+      'Are you related to an employee of an Acme customer?',
+      'Do you have any relatives employed by any of our clients or vendors?',
+      'Are you related to anyone employed by one of our customers?']) {
+      expect(judged(label), label).toEqual(refused);
+    }
+  });
+
+  it('reads the question’s own words: a policy note in its help text refuses nothing', () => {
+    const note = 'Acme requires all applicants to disclose relationships with employees, customers and suppliers.';
+    for (const label of ['Are you related to any current Acme employee?', 'Are you related to anyone who works here?',
+      'Is anyone in your immediate family employed here?',
+      'Are you related by blood or marriage to anyone employed by Acme?']) {
+      expect(judged(label, note), label).toEqual(taken);
+    }
+    expect(judged('Are you related to any of our customers or clients?', note)).toEqual(refused);
+  });
+
+  it('reads a heading’s help text as its question', () => {
+    for (const [label, description] of [['Relatives', 'Do you have any relatives employed by our customers?'],
+      ['Conflict of Interest', 'Are any of your relatives employed by any of our customers or vendors?'],
+      ['Family Members', 'Do you have relatives who work for one of our clients?']] as const) {
+      expect(judged(label, description), label).toEqual(refused);
+    }
+    expect(judged('Relatives', 'Do you have any relatives or close friends employed by Acme?')).toEqual(taken);
+  });
+});
+
+// ── 2026-12-12 (review, round 7): kin at the company in more of its shapes, beside close friends ──
+describe('a relatives category TailorIT names, kin at the company in more shapes (review, round 7)', () => {
+  const judged = (label: string) => {
+    const spec = specOf(label, 'radio', { optionLabels: ['Yes', 'No'] });
+    return judgeClassification(spec, verdict(spec.key, 'relatives_employed'), vocab);
+  };
+  const taken = { kind: 'category', category: 'screening.relatives' };
+  const refused = { kind: 'needs-user', category: 'screening.relatives', reason: 'llm-disabled-for-category' };
+
+  it('takes kin who work here, who are its staff, of anyone who works there, or in a list', () => {
+    for (const label of ['Do you have any relatives or close friends who work here?',
+      'Do you have any relatives or close friends currently working here?',
+      'Do you have any relatives or close friends working in this company?',
+      'Are you related to, or a close friend of, any current Acme employee?',
+      'Are you related to or close friends with any Acme employees?',
+      'Do you have relatives or close friends who are Acme employees?',
+      'Do you have any relatives or close friends who are current Acme employees?',
+      'Do you have any relatives, close friends, or household members employed by Acme?',
+      'Are any of your relatives or close friends current Acme employees?',
+      'Are you a relative or close friend of anyone who works at Acme?',
+      'Do you have a relative or close friend who is a current employee of Acme?',
+      // Round 7's check: the company named after an employer elsewhere.
+      'Do you have any relatives or close friends who work for competitors or for Acme?',
+      "Do you have any relatives or close friends working for Acme's competitors or for Acme?",
+      'Do you have any relatives or close friends employed by competitors of Acme or by Acme itself?']) {
+      expect(judged(label), label).toEqual(taken);
+    }
+  });
+
+  it('still refuses kin at a customer, a vendor or a competitor alone, in those shapes too', () => {
+    for (const label of ["Do you have any relatives or close friends who work for Acme's customers?",
+      'Do you have any relatives or close friends employed by any of our vendors?',
+      'Are any of your relatives or close friends employees of our customers?',
+      'Are any of your relatives or close friends customer employees?',
+      'Do you have relatives or close friends who are former Acme employees?',
+      'Are you a relative or close friend of anyone who works for our customers?',
+      'Are you related to, or a close friend of, any employee of our vendors?',
+      'Do you have any relatives, close friends, or household members employed by our customers?',
+      'Do you have any relatives or close friends who work for competitors of Acme?',
+      "Do you have any relatives or close friends who work for Acme's competitors?",
+      // Round 7's check: a list of roles, or a clause set off, before the employer elsewhere.
+      'Do you have any relatives or close friends who are employees, officers or directors of any customer, supplier or'
+        + ' competitor of the Company?',
+      'Are you related to any employee, officer or director of a customer, supplier or competitor of the Company?',
+      'Do any of your relatives or close friends work for, or serve as officers or directors of, a competitor of the'
+        + ' Company?',
+      'Do you have any relatives or close friends who are employees, officers or directors of any customer, supplier or'
+        + ' competitor of Acme?',
+      'Do you have any relatives or close friends who are current employees or contractors of a competitor?']) {
+      expect(judged(label), label).toEqual(refused);
+    }
   });
 });

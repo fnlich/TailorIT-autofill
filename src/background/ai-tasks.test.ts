@@ -9,8 +9,8 @@ import { sha256Hex } from '../core/text/sha256';
 import type { FieldKey, OptionSetHash } from '../core/types/field';
 import type { UntrustedText } from '../core/types/text';
 import {
-  AI_RUN_TASKS, AI_TASK_CAP_MS, batchHash, batchIdentity, classifyBatches, classifyItemOfCore, classifyVerdicts, createAiTasks,
-  createRunAi, pickBatches, pickItemOf, pickVerdicts, type AiBatch, type AiTaskIds,
+  AI_BUSY_WAITS_MS, AI_RUN_TASKS, AI_TASK_CAP_MS, batchHash, batchIdentity, classifyBatches, classifyItemOfCore,
+  classifyVerdicts, createAiTasks, createRunAi, pickBatches, pickItemOf, pickVerdicts, type AiBatch, type AiTaskIds,
 } from './ai-tasks';
 import type { ServerClient, ServerResult } from './server-client';
 import { manualTimers } from './timers';
@@ -391,7 +391,8 @@ describe('the task client', () => {
     expect(await second).toMatchObject({ ok: true });
   });
 
-  it('with nothing of its own in flight, waits one poll interval after ai_busy', async () => {
+  // 2026-12-12: undo proof: back to one poll interval (1.5 s) and the ask comes at 1.5 s, not 5 s.
+  it('with nothing of its own in flight, waits AI_BUSY_WAITS_MS[0] (5 s) after ai_busy', async () => {
     const busy: ServerResult<unknown> = { ok: false, failure: 'conflict', status: 409, code: 'ai_busy' };
     const { server, calls } = fakeServer({ pick: [busy, { ok: true, value: { done: true, task: (succeeded(MATCHED) as
       { value: unknown }).value } }] });
@@ -399,12 +400,15 @@ describe('the task client', () => {
     const done = createAiTasks({ server, timers: time.timers, now: time.now }).run(BATCH, memoryIds(), () => true);
     await flush();
     expect(calls).toEqual(['pick']);
-    await time.advance(AUTOFILL_AI_POLL_MS);
+    expect(AI_BUSY_WAITS_MS[0]).toBeGreaterThanOrEqual(5_000);
+    await time.advance(AI_BUSY_WAITS_MS[0] - 100);
+    expect(calls).toEqual(['pick']);
+    await time.advance(100);
     expect(await done).toMatchObject({ ok: true });
     expect(calls).toEqual(['pick', 'pick']);
   });
 
-  it('never lets two tasks that both met ai_busy wait on each other: each tries again a poll interval later', async () => {
+  it('never lets two tasks that both met ai_busy wait on each other: each tries again after its wait', async () => {
     const busy: ServerResult<unknown> = { ok: false, failure: 'conflict', status: 409, code: 'ai_busy' };
     const done: ServerResult<unknown> = { ok: true, value: { done: true, task: (succeeded(MATCHED) as { value: unknown }).value } };
     const { server, calls } = fakeServer({ pick: [busy, busy, done, done] });
@@ -414,7 +418,7 @@ describe('the task client', () => {
     const second = tasks.run(pickBatches([{ ...SCHOOL, intended: 'Rice University' }]).batches[0]!, memoryIds(), () => true);
     await flush();
     expect(calls).toEqual(['pick', 'pick']);
-    await time.advance(2 * AUTOFILL_AI_POLL_MS);
+    await time.advance(AI_BUSY_WAITS_MS[0]);
     expect(await first).toMatchObject({ ok: true });
     expect(await second).toMatchObject({ ok: true });
     expect(calls).toEqual(['pick', 'pick', 'pick', 'pick']);
@@ -449,6 +453,173 @@ describe('the task client', () => {
     expect(await createAiTasks({ server: malformed.server, timers: time.timers, now: time.now })
       .run(BATCH, memoryIds(), () => true)).toEqual({ ok: false, why: 'llm-invalid-output' });
   });
+
+  // ── 2026-12-12: the client's fixes ──
+  const BUSY: ServerResult<unknown> = { ok: false, failure: 'conflict', status: 409, code: 'ai_busy' };
+  const DONE: ServerResult<unknown> = { ok: true, value: { done: true, task: (succeeded(MATCHED) as { value: unknown }).value } };
+  /** The times (from the start) each POST came at. */
+  function timedPicks(script: Array<ServerResult<unknown>>) {
+    const time = clockedTimers();
+    const at: number[] = [];
+    const server: AiServer = { ...fakeServer({}).server,
+      aiPick: () => {
+        at.push(time.now());
+        return Promise.resolve((script.length > 1 ? script.shift()! : script[0]!) as never);
+      } };
+    return { time, at, tasks: createAiTasks({ server, timers: time.timers, now: time.now }) };
+  }
+
+  // Undo proof: a fixed 1.5 s wait asks some 80 times in the cap (TailorIT's minute limit is 20).
+  it('waits longer after each ai_busy (5 s, 10 s, then 20 s): nine asks in the cap, where 1.5 s made 80', async () => {
+    const { time, at, tasks } = timedPicks([BUSY, BUSY, BUSY, BUSY, DONE]);
+    const done = tasks.run(BATCH, memoryIds(), () => true);
+    await flush();
+    await time.advance(60_000);
+    expect(await done).toMatchObject({ ok: true });
+    expect(at).toEqual([0, 5_000, 15_000, 35_000, 55_000]);
+    const busyAll = timedPicks([BUSY]);
+    const capped = busyAll.tasks.run(BATCH, memoryIds(), () => true);
+    await flush();
+    await busyAll.time.advance(AI_TASK_CAP_MS + 1_000);
+    expect(await capped).toEqual({ ok: false, why: 'llm-unavailable', timedOut: true });
+    expect(busyAll.at).toEqual([0, 5_000, 15_000, 35_000, 55_000, 75_000, 95_000, 115_000, 120_000]);
+  });
+
+  // Undo proof: drop `limited` and the 429 ends the batch at once, as final.
+  it('waits a 429 met while waiting out ai_busy for its Retry-After, then asks again; past the cap, says so', async () => {
+    const limited: ServerResult<unknown> = { ok: false, failure: 'rate-limited', status: 429, code: 'rate_limited',
+      retryAfterSeconds: 30 };
+    const { time, at, tasks } = timedPicks([BUSY, limited, DONE]);
+    const done = tasks.run(BATCH, memoryIds(), () => true);
+    await flush();
+    await time.advance(40_000);
+    expect(await done).toMatchObject({ ok: true });
+    expect(at).toEqual([0, 5_000, 35_000]);
+    // A Retry-After past the cap: given up at once, with the notice that says when to try again.
+    const long = timedPicks([BUSY, { ...limited, retryAfterSeconds: 600 }]);
+    const out = long.tasks.run(BATCH, memoryIds(), () => true);
+    await long.time.advance(6_000);
+    expect(await out).toEqual({ ok: false, why: 'llm-unavailable', timedOut: true,
+      refusal: { code: 'rate_limited', message: 'There have been too many AI requests. Please wait 10 minutes and try again.' } });
+    // A 429 at the first ask (no ai_busy before it) ends the batch, with its notice.
+    const first = timedPicks([limited]);
+    expect(await first.tasks.run(BATCH, memoryIds(), () => true)).toEqual({ ok: false, why: 'llm-unavailable',
+      refusal: { code: 'rate_limited', message: 'There have been too many AI requests. Please wait 30 seconds and try again.' } });
+  });
+
+  // Undo proof: forget the id on any failed read and the batch is asked again (a second task on TailorIT).
+  it('keeps a known task id it cannot read for now and reads it again; forgets it on a 404 alone', async () => {
+    for (const failure of ['timeout', 'unreachable', 'rate-limited', 'server-error'] as const) {
+      const { server, calls } = fakeServer({ task: [{ ok: false, failure }, running, succeeded(MATCHED)] });
+      const time = clockedTimers();
+      const ids = memoryIds({ [batchHash(BATCH)]: TASK_ID });
+      const done = createAiTasks({ server, timers: time.timers, now: time.now }).run(BATCH, ids, () => true);
+      await time.advance(3 * AUTOFILL_AI_POLL_MS);
+      expect(await done, failure).toMatchObject({ ok: true, result: { picks: MATCHED } });
+      expect(calls, failure).toEqual([`task ${TASK_ID}`, `task ${TASK_ID}`, `task ${TASK_ID}`]);
+      expect(ids.held.get(batchHash(BATCH)), failure).toBe(TASK_ID);
+    }
+    // Its task gone while it is read again (deleted within two hours of its end): asked anew.
+    const gone = fakeServer({ task: [{ ok: false, failure: 'timeout' }, { ok: false, failure: 'not-found', status: 404 }],
+      pick: [DONE] });
+    const time = clockedTimers();
+    const ids = memoryIds({ [batchHash(BATCH)]: TASK_ID });
+    const done = createAiTasks({ server: gone.server, timers: time.timers, now: time.now }).run(BATCH, ids, () => true);
+    await time.advance(2 * AUTOFILL_AI_POLL_MS);
+    expect(await done).toMatchObject({ ok: true });
+    expect(gone.calls).toEqual([`task ${TASK_ID}`, `task ${TASK_ID}`, 'pick']);
+  });
+
+  // Undo proof: drop the last read and a task that finished as the cap passed is given up, and asked again later.
+  it('reads its task once more at the cap, takes one just finished, and keeps the id for a rerun of the batch', async () => {
+    const time = clockedTimers();
+    const ids = memoryIds();
+    const accepted: ServerResult<unknown> = { ok: true, value: { done: false, taskId: TASK_ID } };
+    // A stream that brings nothing until the cap ends it, and a task that finished meanwhile.
+    const finishedLate = fakeServer({ pick: [accepted], task: [succeeded(MATCHED)] });
+    const streamed = { ...finishedLate.server, aiTaskStream: (_id: string, options: { signal: AbortSignal }) =>
+      new Promise<ServerResult<null>>((resolve) => options.signal.addEventListener('abort',
+        () => resolve({ ok: true, value: null }), { once: true })) };
+    const done = createAiTasks({ server: streamed, timers: time.timers, now: time.now }).run(BATCH, ids, () => true);
+    await time.advance(AI_TASK_CAP_MS + 1_000);
+    expect(await done).toMatchObject({ ok: true, result: { picks: MATCHED } });
+    expect(finishedLate.calls).toEqual(['pick', `task ${TASK_ID}`]);
+    // Still running at the cap: given up, its id kept; the batch asked again (a rerun) reads it, asking nothing new.
+    const slow = fakeServer({ pick: [accepted], task: [running] });
+    const later = { ...slow.server, aiTaskStream: streamed.aiTaskStream };
+    const kept = memoryIds();
+    const out = createAiTasks({ server: later, timers: time.timers, now: time.now }).run(BATCH, kept, () => true);
+    await time.advance(AI_TASK_CAP_MS + 1_000);
+    expect(await out).toEqual({ ok: false, why: 'llm-unavailable', timedOut: true });
+    expect(kept.held.get(batchHash(BATCH))).toBe(TASK_ID);
+    const rerun = fakeServer({ task: [succeeded(MATCHED)] });
+    expect(await createAiTasks({ server: rerun.server, timers: time.timers, now: time.now }).run(BATCH, kept, () => true))
+      .toMatchObject({ ok: true });
+    expect(rerun.calls).toEqual([`task ${TASK_ID}`]);
+  });
+
+  // Undo proof: drop 'again' (settled) and a task that went wrong is given up at once.
+  it('asks once more, and no more, for a task that failed ai_failed or interrupted; never for a refusal', async () => {
+    const failedWith = (code: string, message = 'The AI request failed.'): ServerResult<unknown> => ({ ok: true,
+      value: { done: true, task: { ...taskView('autofill_pick', 'failed'), error: { code, message } } } });
+    const time = clockedTimers();
+    for (const code of ['ai_failed', 'interrupted']) {
+      const once = fakeServer({ pick: [failedWith(code), DONE] });
+      expect(await createAiTasks({ server: once.server, timers: time.timers, now: time.now })
+        .run(BATCH, memoryIds(), () => true), code).toMatchObject({ ok: true });
+      expect(once.calls, code).toEqual(['pick', 'pick']);
+      const twice = fakeServer({ pick: [failedWith(code)] });
+      expect(await createAiTasks({ server: twice.server, timers: time.timers, now: time.now })
+        .run(BATCH, memoryIds(), () => true), code).toEqual({ ok: false, why: 'llm-unavailable' });
+      expect(twice.calls, code).toEqual(['pick', 'pick']);
+    }
+    const PAYER = 'This stopped: the person who started it reached their AI limit.';
+    const refused = fakeServer({ pick: [failedWith('payer_limit', PAYER)] });
+    expect(await createAiTasks({ server: refused.server, timers: time.timers, now: time.now })
+      .run(BATCH, memoryIds(), () => true)).toEqual({ ok: false, why: 'llm-unavailable',
+      refusal: { code: 'payer_limit', message: PAYER } });
+    expect(refused.calls).toEqual(['pick']);
+  });
+
+  // 2026-12-12 (review): undo proof: only forget the kept id of a task found failed so (no askAgain) and the rerun asks
+  // the batch twice more: three paid asks for one batch, where a cancelled task's rule gives two.
+  it('counts a kept task found failed ai_failed or interrupted as the one more ask: a rerun asks once, no more', async () => {
+    const accepted: ServerResult<unknown> = { ok: true, value: { done: false, taskId: TASK_ID } };
+    for (const code of ['ai_failed', 'interrupted']) {
+      const failed: ServerResult<unknown> = { ok: true, value: { ...taskView('autofill_pick', 'failed'),
+        error: { code, message: 'The AI request failed.' } } };
+      const { server, calls } = fakeServer({ pick: [accepted], task: [failed] });
+      const time = clockedTimers();
+      const done = createAiTasks({ server, timers: time.timers, now: time.now })
+        .run(BATCH, memoryIds({ [batchHash(BATCH)]: TASK_ID }), () => true);
+      await time.advance(4 * AUTOFILL_AI_POLL_MS);
+      expect(await done, code).toEqual({ ok: false, why: 'llm-unavailable' });
+      expect(calls, code).toEqual([`task ${TASK_ID}`, 'pick', `task ${TASK_ID}`]);
+    }
+  });
+
+  it('tells a shared profile’s payer’s limit (403 payer_limit), and a draft’s resume gone (404), with the batch', async () => {
+    const PAYER = 'This stopped: the person who started it reached their AI limit.';
+    const time = clockedTimers();
+    const payer = fakeServer({ pick: [{ ok: false, failure: 'forbidden', status: 403, code: 'payer_limit',
+      message: PAYER }] });
+    expect(await createAiTasks({ server: payer.server, timers: time.timers, now: time.now })
+      .run(BATCH, memoryIds(), () => true)).toEqual({ ok: false, why: 'llm-unavailable',
+      refusal: { code: 'payer_limit', message: PAYER } });
+    const gone: ServerResult<unknown> = { ok: false, failure: 'not-found', status: 404, code: 'not_found',
+      message: 'That resume was not found.' };
+    const server: AiServer = { ...fakeServer({}).server, aiDraft: () => Promise.resolve(gone as never) };
+    const draft: AiBatch = { kind: 'draft', items: [], revision: 1, body: { questions: [{ key: 'k', question: 'Why us?',
+      maxLength: 500 }], jobText: '', company: '', jobTitle: '', resumeId: 'resume-1', canaries: [] } };
+    expect(await createAiTasks({ server, timers: time.timers, now: time.now }).run(draft, memoryIds(), () => true))
+      .toMatchObject({ ok: false, refusal: { code: 'resume_missing' } });
+    // A route TailorIT does not have answers 404 too, in other words: no notice.
+    const route: AiServer = { ...server, aiDraft: () => Promise.resolve({ ...gone,
+      message: 'There is no such API endpoint.' } as never) };
+    expect(await createAiTasks({ server: route, timers: time.timers, now: time.now }).run(draft, memoryIds(), () => true))
+      .toEqual({ ok: false, why: 'llm-unavailable' });
+  });
+  // ── end 2026-12-12 ──
 
   it('stops polling once the run goes, and never cancels the task', async () => {
     const { server, calls } = fakeServer({ pick: [{ ok: true, value: { done: false, taskId: TASK_ID } }], task: [running] });
@@ -528,5 +699,136 @@ describe('a run’s questions', () => {
     expect([ai.state(SCHOOL.id as FieldKey), ai.state(where.key)]).toEqual(['done', 'done']);
     expect(ai.answers.verdicts.get(SCHOOL.id)?.verdict.why).toBe('llm-disabled-for-category');
     expect(ai.answers.classifications.get(where.key)?.why).toBe('llm-disabled-for-category');
+  });
+});
+
+// 2026-12-12 (review): a run's batch asks TailorIT's AI only while its gate (createRunAi's `allowed`: planner.ts aiOf,
+// the run not marked profile-only since and the batch's step on) says it may. Undo proof for each: pass tasks.run
+// `() => !stopped` alone again (enqueue) and the batch asks again; drop the gate from ask() and enqueue, and a batch
+// asked once it closed is asked. 2026-12-12 (review, round 4): a batch its gate stopped keeps no verdict for its
+// fields (record): undo proof: give them AI off's again and these expect none (ai-stream.test.ts asks them again once
+// the step is on).
+describe('a run’s batch once its gate closed (2026-12-12 review)', () => {
+  const ON = { tiebreak: true, classify: true, drafts: true, answers: true, whenForbidden: 'profile-only' as const };
+  const ACCEPTED: ServerResult<unknown> = { ok: true, value: { done: false, taskId: TASK_ID } };
+  const failed = (code: string): ServerResult<unknown> => ({ ok: true, value: { ...taskView('autofill_pick', 'failed'),
+    error: { code, message: 'The AI request failed.' } } });
+  /** A run over `server` whose gate is open while `gate.open`, with the kinds it was asked about. */
+  function gatedRun(server: AiServer, ids = memoryIds()) {
+    const time = clockedTimers();
+    const gate = { open: true, kinds: new Set<string>() };
+    const ai = createRunAi(createAiTasks({ server, timers: time.timers, now: time.now }), ids, vocab, undefined,
+      undefined, (kind: string) => {
+        gate.kinds.add(kind);
+        return gate.open;
+      });
+    const ask = () => ai.ask({ tiebreaks: [SCHOOL], classify: [] }, [SCHOOL.id as FieldKey], { specs: [], canaries: [] },
+      ON, 1);
+    return { ai, time, gate, ask };
+  }
+
+  it('asks a task that failed ai_failed, or was cancelled, no more once the gate closed while it ran', async () => {
+    const ended = { failed: failed('ai_failed'), cancelled: { ok: true, value: taskView('autofill_pick', 'cancelled') } };
+    for (const [name, end] of Object.entries(ended) as Array<[string, ServerResult<unknown>]>) {
+      const { server, calls } = fakeServer({ pick: [ACCEPTED, ACCEPTED], task: [running, end] });
+      const { ai, time, gate, ask } = gatedRun(server);
+      ask();
+      await flush();
+      await time.advance(AUTOFILL_AI_POLL_MS);
+      expect(calls, name).toEqual(['pick', `task ${TASK_ID}`]);
+      // The run turned profile-only (or the step went off) while its task ran; the task then ended so.
+      gate.open = false;
+      await time.advance(3 * AUTOFILL_AI_POLL_MS);
+      await ai.idle();
+      expect(calls.filter((call) => call === 'pick'), name).toHaveLength(1);
+      // Its field waits no more, never llm-unavailable. 2026-12-12 (review, round 4): with no verdict, where AI off's
+      // (llm-disabled-for-category) stayed for the run: its next plan asks it as the step and the run's mark allow.
+      expect(ai.state(SCHOOL.id as FieldKey), name).toBe('done');
+      expect(ai.answers.verdicts.get(SCHOOL.id), name).toBeUndefined();
+      // The gate is asked for the batch's own kind (the planner reads that step's setting).
+      expect([...gate.kinds], name).toContain('pick');
+    }
+  });
+
+  it('asks nothing more after ai_busy once the gate closed during the wait', async () => {
+    const busy: ServerResult<unknown> = { ok: false, failure: 'conflict', status: 409, code: 'ai_busy' };
+    const { server, calls } = fakeServer({ pick: [busy, { ok: true, value: { done: true,
+      task: (succeeded(MATCHED) as { value: unknown }).value } }] });
+    const { ai, time, gate, ask } = gatedRun(server);
+    ask();
+    await flush();
+    expect(calls).toEqual(['pick']);
+    gate.open = false;
+    await time.advance(AI_BUSY_WAITS_MS[0] + 1_000);
+    await ai.idle();
+    expect(calls).toEqual(['pick']);
+    expect(ai.state(SCHOOL.id as FieldKey)).toBe('done');
+    expect(ai.answers.verdicts.get(SCHOOL.id)).toBeUndefined();
+  });
+
+  it('reads a kept task once and asks it anew no more when the gate closed meanwhile (found failed ai_failed)', async () => {
+    const { server: base, calls } = fakeServer({ pick: [ACCEPTED], task: [failed('ai_failed')] });
+    const kept = memoryIds({ [batchHash(pickBatches([SCHOOL], 1).batches[0]!)]: TASK_ID });
+    let close = () => undefined as void;
+    const server: AiServer = { ...base, aiTask: (id) => {
+      close();
+      return base.aiTask(id);
+    } };
+    const { ai, time, gate, ask } = gatedRun(server, kept);
+    close = () => {
+      gate.open = false;
+    };
+    ask();
+    await flush();
+    await time.advance(AUTOFILL_AI_POLL_MS);
+    await ai.idle();
+    expect(calls).toEqual([`task ${TASK_ID}`]);
+    expect(ai.state(SCHOOL.id as FieldKey)).toBe('done');
+    expect(ai.answers.verdicts.get(SCHOOL.id)).toBeUndefined();
+  });
+
+  it('asks nothing of a batch asked once the gate is closed: its fields at once as AI off gives them', async () => {
+    const { server, calls } = fakeServer({ pick: [ACCEPTED] });
+    const { ai, gate } = gatedRun(server);
+    gate.open = false;
+    const draft = { key: 'lever|main|why|none|0' as FieldKey, question: u('Why do you want to work here?'),
+      maxLength: null };
+    const context = { specs: [], canaries: [], draft: { jobText: '', company: '', jobTitle: '', resumeId: null } };
+    ai.ask({ tiebreaks: [SCHOOL], classify: [], drafts: [draft] }, [SCHOOL.id as FieldKey, draft.key], context, ON, 1);
+    await flush();
+    await ai.idle();
+    expect(calls).toEqual([]);
+    expect([ai.state(SCHOOL.id as FieldKey), ai.state(draft.key)]).toEqual(['done', 'done']);
+    expect(ai.answers.verdicts.get(SCHOOL.id)?.verdict.why).toBe('llm-disabled-for-category');
+    expect(ai.answers.drafts!.get(draft.key)).toEqual({ key: draft.key, text: null, why: 'drafts-disabled' });
+    // A run that has asked nothing has handed TailorIT's AI nothing (its "I did not use AI" attestation stands).
+    expect(ai.used()).toBe(false);
+  });
+
+  // 2026-12-12 (review, round 4): no draft at all, where AI off's (drafts-disabled) stayed for the run: undo proof:
+  // give a stopped draft batch's fields that draft again (record) and its field's next plan, drafts on again, asks
+  // none (ai-stream.test.ts).
+  it('keeps no draft for a draft whose task its gate stopped: its field waits no more, with none', async () => {
+    const { server: base, calls } = fakeServer({ task: [{ ok: true, value: taskView('autofill_draft', 'running') }] });
+    const server: AiServer = { ...base, aiDraft: () => {
+      calls.push('draft');
+      return Promise.resolve(ACCEPTED as never);
+    } };
+    const time = clockedTimers();
+    let open = true;
+    const ai = createRunAi(createAiTasks({ server, timers: time.timers, now: time.now }), memoryIds(), vocab, undefined,
+      undefined, () => open);
+    const draft = { key: 'lever|main|why|none|0' as FieldKey, question: u('Why do you want to work here?'),
+      maxLength: null };
+    const context = { specs: [], canaries: [], draft: { jobText: '', company: '', jobTitle: '', resumeId: null } };
+    ai.ask({ tiebreaks: [], classify: [], drafts: [draft] }, [draft.key], context, ON, 1);
+    await flush();
+    await time.advance(AUTOFILL_AI_POLL_MS);
+    open = false;
+    await time.advance(2 * AUTOFILL_AI_POLL_MS);
+    await ai.idle();
+    expect(calls).toEqual(['draft', `task ${TASK_ID}`]);
+    expect(ai.state(draft.key)).toBe('done');
+    expect(ai.answers.drafts!.get(draft.key)).toBeUndefined();
   });
 });

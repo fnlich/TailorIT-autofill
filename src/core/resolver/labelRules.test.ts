@@ -447,7 +447,8 @@ describe('the patterns over normalized labels', () => {
    *  withoutFileTypes). jr7 RULES-7 (UKGR-14): a social security number's mask, read in the raw label or placeholder
    *  pattern, and a national id's name or id attribute text. */
   // 2026-12-09 (D12): GUARDIAN_COMPANY reads the page's own capitals ("Guardian Industries").
-  const RAW_TEXT = /WHY_NAME =|OTHER_PERSON_ID =|SENTENCE_BREAK =|\(\[a-z0-9\]\)\(\[A-Z\]\)|WORD_RUN =|run\.split\(','\)|SSN_MASK =|NATIONAL_ID_NAME =|GUARDIAN_COMPANY =/;
+  // 2026-12-12 (review, round 2): DOTTED_WORD and SENTENCE_END read the raw label's sentences (afterPreamble).
+  const RAW_TEXT = /WHY_NAME =|OTHER_PERSON_ID =|SENTENCE_BREAK =|\(\[a-z0-9\]\)\(\[A-Z\]\)|WORD_RUN =|run\.split\(','\)|SSN_MASK =|NATIONAL_ID_NAME =|GUARDIAN_COMPANY =|DOTTED_WORD =|SENTENCE_END =/;
 
   it('need no character normalizeLabel always removes, but the one the design’s AI line still writes', () => {
     const dead = ['./labelRules.ts', './classifyRules.ts'].flatMap((file) => patternsIn(file))

@@ -6,7 +6,9 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { FieldSpec } from '../core/types/field';
-import { AI_REFUSAL_MESSAGE_MAX, aiRefusalOf, createAiNotices, type AiRefusal } from './ai-notice';
+import {
+  AI_REFUSAL_MESSAGE_MAX, aiNoticeOf, aiRefusalOf, createAiNotices, RESUME_MISSING_NOTICE, type AiRefusal,
+} from './ai-notice';
 import { createRunLetter } from './cover-letters';
 import type { ServerResult } from './server-client';
 import { manualTimers } from './timers';
@@ -32,6 +34,35 @@ describe('aiRefusalOf: TailorIT’s words for its AI’s two refusals alone', ()
     expect(aiRefusalOf({ code: 'ai_unavailable', message: '   ' })).toBeNull();
     expect(aiRefusalOf({ code: 'ai_unavailable' })).toBeNull();
     expect(aiRefusalOf(null)).toBeNull();
+  });
+
+  // 2026-12-12: undo proof: drop payer_limit from AI_REFUSAL_CODES and a shared profile's AI help stops silently.
+  it('keeps the words of a shared profile’s payer’s limit (payer_limit)', () => {
+    const PAYER = 'This stopped: the person who started it reached their AI limit.';
+    expect(aiRefusalOf({ code: 'payer_limit', message: PAYER })).toEqual({ code: 'payer_limit', message: PAYER });
+  });
+});
+
+// 2026-12-12: the notices the extension words for a run's AI task.
+describe('aiNoticeOf: a 429 with when to try again, and a draft’s or an answer’s resume gone', () => {
+  // Undo proof: drop either branch and that refusal raises no notice.
+  it('words a 429 by its Retry-After, a resume 404 for a draft or an answer alone, and nothing else', () => {
+    expect(aiNoticeOf({ failure: 'rate-limited', status: 429, code: 'rate_limited', retryAfterSeconds: 45 }))
+      .toEqual({ code: 'rate_limited', message: 'There have been too many AI requests. Please wait 45 seconds and try again.' });
+    expect(aiNoticeOf({ failure: 'rate-limited', status: 429, code: 'rate_limited', retryAfterSeconds: 600 })?.message)
+      .toBe('There have been too many AI requests. Please wait 10 minutes and try again.');
+    expect(aiNoticeOf({ failure: 'rate-limited', status: 429, code: 'rate_limited', retryAfterSeconds: 3 * 3600 })?.message)
+      .toBe('There have been too many AI requests. Please wait 3 hours and try again.');
+    expect(aiNoticeOf({ failure: 'rate-limited', status: 429 })?.message)
+      .toBe('There have been too many AI requests. Please try again later.');
+    const gone = { failure: 'not-found', status: 404, code: 'not_found', message: 'That resume was not found.' };
+    expect(aiNoticeOf(gone, true)).toEqual(RESUME_MISSING_NOTICE);
+    expect(aiNoticeOf(gone)).toBeNull();
+    expect(aiNoticeOf({ ...gone, message: 'There is no such API endpoint.' }, true)).toBeNull();
+    expect(aiNoticeOf({ failure: 'conflict', status: 409, code: 'ai_busy', message: 'Busy.' }, true)).toBeNull();
+    // TailorIT's own refusals keep their words, as aiRefusalOf.
+    expect(aiNoticeOf({ failure: 'server-error', status: 503, code: 'ai_unavailable', message: UNAVAILABLE }))
+      .toEqual({ code: 'ai_unavailable', message: UNAVAILABLE });
   });
 });
 
@@ -137,6 +168,19 @@ describe('an autofill run that TailorIT’s AI refuses (REQ-1)', () => {
     for (let step = 0; step < 20; step += 1) await new Promise((resolve) => setImmediate(resolve));
     expect(((await busy.deliver({ v: 1, type: 'panel/reports', tabId: 7 }, pageSender())) as
       { data?: Record<string, unknown> }).data).not.toHaveProperty('aiNotice');
+  });
+
+  // 2026-12-12: undo proof: back to aiRefusalOf in ai-tasks.ts refusalField and the 429 stops the run's AI silently.
+  it('raises it for a 429 rate_limited too, saying when to try again', async () => {
+    const worker = await startTestWorker({ token: tokenRecord(), core: askingCore() });
+    worker.tailorit.reply(PICK, { status: 429, headers: { 'retry-after': '120' },
+      json: { error: { code: 'rate_limited', message: 'There have been too many autofill requests.' } } });
+    const runId = await beginRun(worker);
+    await worker.deliver({ v: 1, type: 'report/put', runId, report: frameReport(runId) }, contentSender());
+    await plan(worker, runId, selectSpec(1));
+    await vi.waitFor(async () => expect(((await worker.deliver({ v: 1, type: 'panel/reports', tabId: 7 }, pageSender())) as
+      { data?: { aiNotice?: string } }).data?.aiNotice)
+      .toBe('There have been too many AI requests. Please wait 2 minutes and try again.'));
   });
 
   // Undo proof: drop createRunLetter's onRefused call, or post's kept refusal (cover-letters.ts), and nothing is heard.

@@ -33,7 +33,8 @@
  *   is still answered, concisely.
  * - Edit with AI (the owner's amendments): aiEditableField names the text boxes the page offers the button on, by the
  *   same screens (a free-text or unknown question, visible, labelled, no tripwire or attention check, no EEO, legal or
- *   sensitive context); rewriteItemOf is the one field's draft question at the person's click, with what the box holds
+ *   sensitive context; 2026-12-12, review, round 5: a format that takes prose, never a number, year or date box:
+ *   takesProse); rewriteItemOf is the one field's draft question at the person's click, with what the box holds
  *   now (`current`, page text quoted as untrusted, line breaks kept) for TailorIT to rewrite, the empty-box rule left
  *   out for that key only, and none when what it holds names a sensitive answer, a sum, a contact detail or a postal
  *   address (namesSensitiveAnswer: the Phase E review, MAJOR 3), or holds text addressed to AI tools (the tripwire:
@@ -41,7 +42,8 @@
  * - What comes back (DraftVerdict, the worker's translation of TailorIT's answer): a text, or why there is none. A
  *   discarded draft is never written: its row is flagged with the reason. A text longer than the field's cap (its
  *   maxLength, else DRAFT_DEFAULT_LENGTH) is discarded too (draft-too-long), and the Guard's canary scan blocks one
- *   holding a canary (canary-in-value) before it reaches the frame, which scans it again before it writes.
+ *   holding a canary (canary-in-value) before it reaches the frame, which scans it again before it writes. 2026-12-12
+ *   (review, round 5): a draft for a box that takes no prose is discarded too (llm-invalid-output: takesProse).
  * - What is written: the text, provenance llm-draft {taskId, confirmedByUser: false}, at LLM_DRAFT.
  * Pure: no text is logged or kept here; the worker holds the drafts for the run only.
  */
@@ -91,6 +93,16 @@ export type DraftVerdict =
 
 /** The kinds a draft is written into. */
 const PROSE_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kind']>(['text', 'textarea']);
+
+/** 2026-12-12 (review, round 5): whether a box takes prose by its format: none named, or free text. A number, an
+ *  integer, an amount, a percentage, a year, a month, a date, an email address, a phone number, a link or a postal code
+ *  never is (an <input type="number">, "email", "tel" or "url", a "YYYY" or "MM/YYYY" mask, ADP's and Workable's number
+ *  boxes): a draft there is prose ("8 years of Python, mostly backend services."), which a number input drops, erasing
+ *  the number it held, and a number box drawn as text keeps. A date or month input is no text box at all. */
+function takesProse(spec: Pick<FieldSpec, 'constraints'>): boolean {
+  const format = spec.constraints.format;
+  return format === undefined || format === 'free';
+}
 
 /** A draft's question is cleaned whole, then cut. */
 const QUOTE_MAX = 4 * DRAFT_QUESTION_MAX;
@@ -307,12 +319,14 @@ const EDITABLE_CLASSES: ReadonlySet<PolicyClass> = new Set<PolicyClass>(['free-t
  * Whether the page may offer Edit with AI on a field (module header): a text box or textarea that can be written, is
  * visible and named by a label a person and the LLM can see, no tripwire or attention check in its own text, a
  * free-text or unknown question no rule hands to the person, not blocked, a cap a draft can keep to, and no EEO, legal
- * or sensitive context. `row` is the field's row in this plan.
+ * or sensitive context. `row` is the field's row in this plan. 2026-12-12 (review, round 5): and a format that takes
+ * prose (takesProse): never a number, year or date box, where the AI's answer ("6") stays or the person types it.
  */
 export function aiEditableField(spec: FieldSpec, classification: FieldClassification, resolution: Resolution,
   row: Pick<FillResult, 'status'>, writable: boolean, context: DraftContext): boolean {
-  if (!writable || !PROSE_KINDS.has(spec.kind) || spec.visibility !== 'visible' || spec.labelVisible === false
-    || !llmMaySeeLabel(spec.labelSource) || spec.label.trim() === '' || row.status === 'blocked') return false;
+  if (!writable || !PROSE_KINDS.has(spec.kind) || !takesProse(spec) || spec.visibility !== 'visible'
+    || spec.labelVisible === false || !llmMaySeeLabel(spec.labelSource) || spec.label.trim() === ''
+    || row.status === 'blocked') return false;
   if (classification.by === 'tripwire' || classification.by === 'attention') return false;
   if (classification.by === 'rules' && classification.rules.needsUser !== undefined) return false;
   // What the LLM hands to the person (a sensitive, consent or attention-check question) is theirs; a free-text
@@ -353,9 +367,13 @@ export function rewriteItemOf(spec: FieldSpec, classification: FieldClassificati
     length: draftLengthOf(spec, resolution.category) };
 }
 
-/** Why a draft text may not be written into this field, or null: past the field's cap, or empty. */
+/** Why a draft text may not be written into this field, or null: past the field's cap, or empty. 2026-12-12 (review,
+ *  round 5): or the box takes no prose (takesProse), as an AI answer's words are no number (plan/answers.ts
+ *  answerRefusal): a number box TailorIT's AI named a free-text question still takes its number answer, never a
+ *  draft. */
 export function draftRefusal(spec: Pick<FieldSpec, 'constraints'>, text: string): DraftDiscard | null {
   if (text.trim() === '') return 'draft-empty';
+  if (!takesProse(spec)) return 'llm-invalid-output';
   return [...text].length > draftCap(spec) ? 'draft-too-long' : null;
 }
 

@@ -142,20 +142,49 @@ function asksProtectedStatus(scope: Scope, options: PreparedOptions): boolean {
     || options.list.some((option) => substantive(option) && option.norm.tokens.includes('protected'));
 }
 
+/** 2026-12-12: a service question that asks more than whether the person served, read in its label: when (a time
+ *  window, a year, "since September 11, 2001", recently), in what (a war, combat, a campaign, a deployment, overseas,
+ *  a named conflict), for how long ("for at least 180 days"; never "at least one day") or which kind of veteran
+ *  (disabled, a service-connected disability, a medal or a badge, an honorable discharge): "Have you served in the
+ *  military within the last three years?", "Did you serve in the armed forces during wartime?", "Are you a recently
+ *  separated veteran?", "Are you a disabled veteran?". */
+const SERVICE_QUALIFIED = new RegExp([
+  String.raw`\b(?:within|in|during|over|for)\s+(?:the\s+)?(?:last|past|previous|preceding|prior)\s+(?:(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|few|several)\s+)?(?:years?|months?|weeks?|days?|decades?)\b`,
+  String.raw`\brecent(?:ly)?\b|\b(?:19|20)\d\ds?\b|\b9\s+11\b|\bseptember\s+11\b`,
+  String.raw`\b(?:wars?|wartime|war\s+time|combat|campaigns?|hostilit(?:y|ies)|hostile|theaters?|theatres?|expedition\w*|deploy\w*|overseas|abroad|vietnam|korean?|gulf|iraq\w*|afghan\w*)\b`,
+  String.raw`\b(?:disabled|disabilit(?:y|ies)|service\s+connected|medals?|badges?|honou?rabl[ey]|dishonou?rabl[ey])\b`,
+  String.raw`\bfor\s+(?:at\s+least|more\s+than|over|a\s+minimum\s+of|a\s+total\s+of|longer\s+than)\s+(?!(?:one|1|a)\s+days?\b)(?:\d{1,4}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eighteen|twenty|ninety)\s+(?:consecutive\s+)?(?:years?|months?|weeks?|days?)\b`,
+].join('|'));
+/** 2026-12-12: service now ("Are you currently serving in the U.S. military?", "a current member of the National
+ *  Guard or Reserves", "currently on active duty"), where the label does not ask of a veteran besides ("Are you a
+ *  veteran or a current member of the armed forces?"). */
+const SERVING_NOW = /\b(?:currently|presently|now|still)\s+(?:\w+\s+){0,2}?(?:serving|serve|enlisted|active|members?|in\s+the)\b|\bcurrent\s+(?:\w+\s+)?(?:members?|service\s*members?|servicemembers?|reservists?)\b|\bactive\s+(?:duty\s+)?(?:members?|service\s*members?|servicemembers?|reservists?)\b/;
+const VETERAN_WORD = /\bveterans?\b/;
+
+/** Whether a veteran question asks of service more than a veteran's answer settles (SERVICE_QUALIFIED, SERVING_NOW). */
+function asksQualifiedService(scope: Scope): boolean {
+  const key = scope.input.labelKey;
+  return SERVICE_QUALIFIED.test(key) || (!VETERAN_WORD.test(key) && SERVING_NOW.test(key));
+}
+
 /**
  * The yes or no a veteran answer gives. A question about service ("Are you a veteran?") is yes for any veteran,
  * protected or not, and no only for a person who is not one. A question about protected status is yes only for a
  * protected veteran, and no for anyone else who said so. "Not a protected veteran" says nothing about service, so it
- * answers no service question.
+ * answers no service question. 2026-12-12: a service question that asks more (asksQualifiedService: when, in what, for
+ * how long, which kind of veteran, or service now) is no for a person who never served, and a veteran's answer gives
+ * none (the person's: the profile holds no date, war or kind of service).
  */
-function veteranPolarity(answer: string, protectedQuestion: boolean): boolean | null {
+function veteranPolarity(answer: string, protectedQuestion: boolean, qualified: boolean): boolean | null {
   // 2026-12-11: a veteran who is not a protected one (veteran-not-protected) served, and is not protected.
   if (protectedQuestion) {
     if (answer === 'protected-veteran') return true;
     return answer === 'not-protected-veteran' || answer === 'not-veteran' || answer === 'veteran-not-protected'
       ? false : null;
   }
-  if (answer === 'veteran' || answer === 'protected-veteran' || answer === 'veteran-not-protected') return true;
+  if (answer === 'veteran' || answer === 'protected-veteran' || answer === 'veteran-not-protected') {
+    return qualified ? null : true;
+  }
   return answer === 'not-veteran' ? false : null;
 }
 
@@ -172,7 +201,9 @@ function eeoPolarity(scope: Scope, options: PreparedOptions): boolean | null {
   const id = scope.entityId;
   if (id === null || !scope.domain.startsWith('eeo.')) return null;
   const answer = id.slice(id.indexOf(':') + 1);
-  if (scope.domain === 'eeo.veteran') return veteranPolarity(answer, asksProtectedStatus(scope, options));
+  if (scope.domain === 'eeo.veteran') {
+    return veteranPolarity(answer, asksProtectedStatus(scope, options), asksQualifiedService(scope));
+  }
   return answer === 'yes' ? true : answer === 'no' ? false : null;
 }
 

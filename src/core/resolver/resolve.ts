@@ -63,12 +63,14 @@ import { policyClassOf } from './categories';
 import { NORMALIZED_CLOSED_CATEGORIES, screenForClassify, type LlmClassification } from './classify';
 import { classifyByRules, consentChoice, consentChoiceOption, type RuleClassification } from './classifyRules';
 import { dateIso, dateText, type DateParts } from './format';
-import { asksToAgree, EEO_DECLINE_BOX_RULE, statementPolarity, type NeedsUserCause } from './labelRules';
+import {
+  AI_OPENABLE_CAUSES, asksToAgree, EEO_DECLINE_BOX_RULE, statementPolarity, type NeedsUserCause,
+} from './labelRules';
 import type { PayContext } from './pay';
 import {
-  consentValue, countriesNamed, eeoDeclineBoxValue, eeoDeclineDefault, eeoValue, inCountryValue, inListedRegionValue,
-  legalValue, policyResidenceValue,
-  residesInValue, sensitiveGate, signatureDateValue,
+  consentValue, countriesNamed, eeoDeclineBoxValue, eeoDeclineDefault, eeoValue, handOffValue, inCountryValue,
+  inListedRegionValue, legalValue, policyResidenceValue, residesInValue, sensitiveGate, signatureDateValue,
+  type LegalContext,
 } from './policy';
 import { findSavedAnswer, type CompanyScope } from './saved';
 import { findDraftAnswer, findSubmittedAnswer } from './submitted';
@@ -296,10 +298,13 @@ function prebuiltCandidate(answer: SubmittedAnswer): Candidate {
 
 /** v1.3 B: the gaps an earlier submitted answer may fill (resolveField): the profile holds no value, the question is
  *  unknown or free text, or an EEO or legal question the profile leaves unanswered. Never a gap the profile decided
- *  (an end date a current job has none of), nor one only the person may fill. */
+ *  (an end date a current job has none of), nor one only the person may fill. 2026-12-12 (review C5): and relatives
+ *  the person named at a company the question does not tell (policy.ts relativesValue's low-confidence, the one value
+ *  result of that reason): a legal question, so only this job's own earlier answer fills it (submitted.ts), once the
+ *  sensitive part is loaded. */
 const SUBMITTED_GAPS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['no-profile-value', 'unknown-field',
   'free-text-requires-user', 'eeo-not-in-profile', 'legal-not-in-profile', 'criminal-not-covered',
-  'work-auth-country-unknown']);
+  'work-auth-country-unknown', 'low-confidence']);
 
 /** The months, by their English names, as a list of months shows them. */
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
@@ -520,14 +525,19 @@ const PLACEHOLDER_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kin
 /** The kinds a consent may be asked on as a choice among options (policy.ts ConsentContext.list). */
 const LIST_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kind']>(['radio', 'select', 'combobox']);
 
+/** The legal context of a resolution: the settings, the day, the posting's country and company where known. */
+function legalContextOf(ctx: ResolveContext): LegalContext {
+  return { settings: ctx.settings, now: ctx.now,
+    ...(ctx.postingCountry !== undefined ? { postingCountry: ctx.postingCountry } : {}),
+    ...(ctx.postingCompany !== undefined ? { postingCompany: ctx.postingCompany } : {}) };
+}
+
 /** The value of a classified field, by its class (§8.2): the profile's, the policy's, or none. */
 function valueOf(category: FieldCategory, rules: RuleClassification, spec: FieldSpec, ctx: ResolveContext): ValueResult {
   const { profile, settings, vocab, now } = ctx;
   switch (policyClassOf(category)) {
     case 'legal':
-      return legalValue(category, spec, profile, vocab, { settings, now,
-        ...(ctx.postingCountry !== undefined ? { postingCountry: ctx.postingCountry } : {}),
-        ...(ctx.postingCompany !== undefined ? { postingCompany: ctx.postingCompany } : {}) });
+      return legalValue(category, spec, profile, vocab, legalContextOf(ctx));
     case 'eeo':
       // jr6 RULES (U-09, ADP-17): a lone box that declines the question beside it.
       if (rules.rule === EEO_DECLINE_BOX_RULE.id) return eeoDeclineBoxValue(category, profile);
@@ -745,15 +755,30 @@ export function resolveField(spec: FieldSpec, ctx: ResolveContext, classificatio
     && policyClassOf(rules.asks) === 'consent'
     // A binding waiver asked as a fact ("Are you subject to a non-compete?") is never answered: its Yes would state one.
     && (rules.needsUser !== 'binding-waiver' || asksToAgree(normalizeLabel(spec.label)));
+  // 2026-12-12 (the owner: "EEO, or profile details information should be deterministic (not using AI), AI is used
+  // for only matching"): a hand-off TailorIT's AI may answer (AI_OPENABLE_CAUSES) whose answer lives in the sensitive
+  // part waits for it, and stays the person's where this browser may not read it (a guess never overrules an answer
+  // they may hold there); one the person's own answers settle is answered from them (policy.ts handOffValue).
+  // 2026-12-12 (review C3, C4, E1): and one they hold an answer to that does not settle it, or decline, is theirs
+  // (handOffValue's reason, no gap TailorIT's AI answers); only where they hold none, or for a follow-up that asks more
+  // than their yes or no, is it as before (needsUserReason).
+  let settled: ValueResult | null = null;
   if (rules?.needsUser !== undefined && !decided) {
-    return answer({ key: spec.key, category: rules.asks, classifiedBy: rules.classifiedBy, rule: rules.rule,
-      intended: null, origin: null, confidence: rules.confidence, policy: policyClassOf(rules.asks),
-      action: 'needs-user', reason: needsUserReason(rules.needsUser, rules.asks), awaiting: null });
+    const cause = rules.needsUser;
+    const handOff = (reason: ReasonCode, waits = false) => answer({ key: spec.key, category: rules.asks,
+      classifiedBy: rules.classifiedBy, rule: rules.rule, intended: null, origin: null, confidence: rules.confidence,
+      policy: policyClassOf(rules.asks), action: 'needs-user', reason, awaiting: null }, null, waits);
+    const gate = AI_OPENABLE_CAUSES.has(cause) ? sensitiveGate(rules.asks, ctx.sensitiveState) : 'ready';
+    if (gate === 'fetch') return handOff(needsUserReason(cause, rules.asks), true);
+    if (gate !== 'ready') return handOff(gate.ok ? needsUserReason(cause, rules.asks) : gate.none.reason);
+    settled = handOffValue(cause, rules.asks, spec, ctx.profile, ctx.vocab, legalContextOf(ctx));
+    if (settled === null) return handOff(needsUserReason(cause, rules.asks));
+    if (!settled.ok) return handOff(settled.none.reason);
   }
   const category: FieldCategory = rules === null ? 'unknown' : rules.category ?? rules.asks ?? 'unknown';
   const policy = policyClassOf(category);
   // A screened question never takes a saved answer (T6-1): screened only when one would apply, which is rare.
-  const found = findSavedAnswer(spec, ctx.savedAnswers, policy, ctx.company);
+  const found = settled !== null ? null : findSavedAnswer(spec, ctx.savedAnswers, policy, ctx.company);
   const saved = found !== null && screenForClassify(spec, ctx.vocab) === null ? found : null;
   let classifiedBy: Classifier = rules?.classifiedBy ?? (saved ? 'saved' : 'none');
   let classifyConfidence = saved ? Math.max(rules?.confidence ?? 0, CLASSIFY_SAVED_EXACT) : rules?.confidence ?? 0;
@@ -763,7 +788,9 @@ export function resolveField(spec: FieldSpec, ctx: ResolveContext, classificatio
 
   let result: ValueResult;
   let needsSensitive = false;
-  if (saved) {
+  if (settled !== null) {
+    result = settled;
+  } else if (saved) {
     result = value(savedCandidate(saved));
   } else if (rules === null) {
     result = none('unknown-field', false);
@@ -855,6 +882,10 @@ export function resolveField(spec: FieldSpec, ctx: ResolveContext, classificatio
     && rules?.rule !== EEO_DECLINE_BOX_RULE.id
     // jr7 RULES-7 R2 (DF7-11): Dayforce's "Not Completed" states the in-progress flag its tick gives.
     && !(rules?.rule === 'label.entry-field' && category === 'education.current')
+    // 2026-12-12 (review, round 4): a hand-off settled from the person's own answers (policy.ts handOffValue) reads its
+    // statement whole, negations included ("I am legally authorized to work in the United States and do not require
+    // sponsorship"): its tick says exactly that answer.
+    && settled === null
     && statementPolarity(statementText(spec, rules)) !== 'affirmative') {
     return answer(withoutValue(base, spec, 'statement-not-affirmative', true, true));
   }

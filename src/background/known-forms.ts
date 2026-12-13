@@ -33,6 +33,9 @@ export const KNOWN_FORM_TTL_MS = 10 * 60_000;
 export const KNOWN_FORM_WAIT_MS = 3_000;
 /** A run reads its frame's other questions at most this many times. */
 export const KNOWN_FIELDS_READS = 8;
+/** A known question's label is planned cut to this many code points (knownSpecsOf): a field's longer label takes its
+ *  run-start answer by that cut (ai-tasks.ts sameQuestion). */
+export const KNOWN_LABEL_MAX = 300;
 
 /** What a run knows of its job's form: the questions TailorIT keeps, and the person's earlier answers. */
 export interface KnownForm {
@@ -152,7 +155,7 @@ export function knownSpecsOf(questions: readonly AutofillKnownQuestion[], platfo
   const sorted = [...questions].sort((a, b) => a.step - b.step || a.position - b.position);
   return sorted.flatMap((question, at): FieldSpec[] => {
     if (question.kind === 'file') return [];
-    const label = [...question.label].slice(0, 300).join('');
+    const label = [...question.label].slice(0, KNOWN_LABEL_MAX).join('');
     const listed = OPTION_KINDS.has(question.kind) && question.options.length > 0;
     const options = listed ? question.options.map((text, index) => ({ index, label: text, disabled: false,
       selected: false })) : [];

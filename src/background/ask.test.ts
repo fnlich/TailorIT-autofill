@@ -13,7 +13,7 @@ import {
 } from '../contract/tailorit';
 import { DEFAULT_SETTINGS } from '../core/types/settings';
 import { MAX_CUSTOM_QUESTION } from '../messaging/page-schemas';
-import { ASK_LIMIT, screenQuestion } from './ask';
+import { ASK_BUSY_WAITS_MS, ASK_LIMIT, screenQuestion } from './ask';
 import {
   beginRun,
   contentSender,
@@ -252,9 +252,69 @@ describe('v2.0 fix wave REQ-1: the custom question says TailorIT’s words when 
       expect(await ask(failed)).toEqual({ ok: true, data: { outcome: 'unavailable', message: USAGE } });
       // Another refusal's words are never passed on.
       const other = await withForm();
-      other.tailorit.reply(DRAFT, { status: 409, json: { error: { code: 'ai_busy', message: 'Busy words.' } } },
+      other.tailorit.reply(DRAFT, { status: 400, json: { error: { code: 'validation_failed', message: 'Bad words.' } } },
         { once: true });
       expect(await ask(other)).toEqual({ ok: true, data: { outcome: 'unavailable' } });
     });
 });
 // ── end v2.0 fix wave ──
+
+// ── 2026-12-12: the client's fixes ──
+describe('2026-12-12: the custom question waits out ai_busy, takes one poll failure, and refuses a voided draft', () => {
+  const BUSY = { status: 409, json: { error: { code: 'ai_busy', message: 'Busy words.' } } };
+  /** Advances the worker's one pending wait by `ms`, once it is set. */
+  const waited = async (worker: TestWorker, ms: number) => {
+    await vi.waitFor(() => expect(worker.timers.pending).toBe(1));
+    worker.timers.advance(ms);
+  };
+
+  // Undo proof: drop the busy loop and the first 409 is 'unavailable' at once.
+  it('asks again after a growing wait while TailorIT answers ai_busy, then says unavailable', async () => {
+    const worker = await withForm();
+    worker.tailorit.reply(DRAFT, BUSY, { once: true });
+    worker.tailorit.reply(DRAFT, BUSY, { once: true });
+    const asked = ask(worker);
+    await waited(worker, ASK_BUSY_WAITS_MS[0]);
+    await waited(worker, ASK_BUSY_WAITS_MS[1]);
+    expect(await asked).toMatchObject({ data: { outcome: 'answered' } });
+    expect(worker.tailorit.count(DRAFT)).toBe(3);
+    // Busy at every ask: unavailable after the last wait, its words never passed on.
+    const busy = await withForm();
+    busy.tailorit.reply(DRAFT, BUSY);
+    const refused = ask(busy);
+    for (const delay of ASK_BUSY_WAITS_MS) await waited(busy, delay);
+    expect(await refused).toEqual({ ok: true, data: { outcome: 'unavailable' } });
+    expect(busy.tailorit.count(DRAFT)).toBe(ASK_BUSY_WAITS_MS.length + 1);
+  });
+
+  // Undo proof: return the first failed poll and the answer that finished is lost.
+  it('polls again after one temporary poll failure; a second is the answer', async () => {
+    const worker = await withForm();
+    worker.tailorit.reply(DRAFT, { status: 202, json: { taskId: TASK_ID } }, { once: true });
+    worker.tailorit.reply('GET /api/ai/tasks/:id', { json: taskView('autofill_draft', 'succeeded', { drafts: [
+      { key: 'custom-question', text: 'Polled answer.', reason: 'drafted' }] }) });
+    worker.tailorit.reply('GET /api/ai/tasks/:id', { status: 503, json: { error: { code: 'internal', message: 'x' } } },
+      { once: true });
+    const asked = ask(worker);
+    await waited(worker, AUTOFILL_AI_POLL_MS);
+    await waited(worker, AUTOFILL_AI_POLL_MS);
+    expect(await asked).toMatchObject({ data: { outcome: 'answered', text: 'Polled answer.' } });
+    const failing = await withForm();
+    failing.tailorit.reply(DRAFT, { status: 202, json: { taskId: TASK_ID } }, { once: true });
+    failing.tailorit.reply('GET /api/ai/tasks/:id', { status: 503, json: { error: { code: 'internal', message: 'x' } } });
+    const refused = ask(failing);
+    await waited(failing, AUTOFILL_AI_POLL_MS);
+    await waited(failing, AUTOFILL_AI_POLL_MS);
+    expect(await refused).toEqual({ ok: true, data: { outcome: 'unavailable' } });
+    expect(failing.tailorit.count('GET /api/ai/tasks/:id')).toBe(2);
+  });
+
+  // Undo proof: drop the streamedThenVoided check and the voided draft is answered.
+  it('refuses a draft TailorIT streamed and then voided as a whole, as the planner does', async () => {
+    const worker = await withForm();
+    worker.tailorit.reply(DRAFT, { json: taskView('autofill_draft', 'succeeded', { drafts: [{ key: 'custom-question',
+      text: 'I would like to bring my experience here.', reason: 'drafted', streamedThenVoided: true }] }) }, { once: true });
+    expect(await ask(worker)).toEqual({ ok: true, data: { outcome: 'unusable' } });
+  });
+});
+// ── end 2026-12-12 ──
