@@ -445,9 +445,13 @@ const NARROWER_CONVICTION = /\bfelon\w*|\bmisdemeano\w*|\bunspent\b|\bspent\b|\b
  * conviction at all, never takes it. What it does not settle is blank and flagged, criminal-not-covered.
  */
 function criminalValue(spec: FieldSpec, profile: Profile): ValueResult {
-  // A declined answer is theirs to give here: no decline rule fits it.
+  // A declined answer is theirs to give here: no decline rule fits it. 2026-12-13: theirs, never TailorIT's AI's guess
+  // (the owner's 2026-12-12 rule: a held answer is never guessed over), for every criminal-history question, as
+  // declineOf leaves a decline on a field: decline-option-missing, which no AI scope opens. It was legal-not-in-profile,
+  // which the `all` scope answers (OPEN_GAPS), so a "Prefer not to say" was guessed over.
   const record = profile.screening.criminalRecord;
-  if (record === undefined || record.kind === 'decline') return none('legal-not-in-profile');
+  if (record === undefined) return none('legal-not-in-profile');
+  if (record.kind === 'decline') return none('decline-option-missing', true, true);
   const label = normalize(spec.label, 'label');
   const question = [label.key, ...label.qualifiers.map((qualifier) => qualifier.tokens.join(' ')),
     normalize(spec.description, 'label').key].join(' ');

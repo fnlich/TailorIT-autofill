@@ -172,15 +172,17 @@ describe('legal values (§8.7)', () => {
     // No answer in TailorIT: blank and flagged (answer it once in Settings › Autofill).
     expect(legal('screening.criminalHistory', 'Have you been convicted of a felony?'))
       .toEqual({ ok: false, none: { reason: 'legal-not-in-profile', flagged: true } });
-    // The owner's amendments: the sensitive part's criminalRecord, by its polarity alone; a declined one stays blank.
+    // The owner's amendments: the sensitive part's criminalRecord, by its polarity alone; a declined one stays blank,
+    // theirs (2026-12-13: decline-option-missing, which no AI scope opens; legal-not-in-profile let the `all` scope's AI
+    // guess over it).
     const record = (answer: Explicit<boolean>): Profile => ({ ...profile, screening: { criminalRecord: answer } });
     expect(candidate(legal('screening.criminalHistory', 'Have you been convicted of a felony?', record(no))))
       .toMatchObject({ origin: { provenance: 'profile', path: 'screening.criminalRecord' },
         choice: { intended: { kind: 'boolean', value: false }, domain: 'polarity' }, check: false });
     expect(candidate(legal('screening.criminalHistory', 'Have you ever been convicted of a crime?', record(yes)))
       ?.choice?.intended).toEqual({ kind: 'boolean', value: true });
-    expect(reason(legal('screening.criminalHistory', 'Have you been convicted of a felony?', record(decline))))
-      .toBe('legal-not-in-profile');
+    expect(legal('screening.criminalHistory', 'Have you been convicted of a felony?', record(decline)))
+      .toEqual({ ok: false, none: { reason: 'decline-option-missing', flagged: true, needsUser: true } });
   });
 
   it('answers only what the person’s one answer settles (the lead’s decision on the Phase E review, M4)', () => {

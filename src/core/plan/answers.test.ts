@@ -765,6 +765,19 @@ describe('the extension’s own sensitive terms (TailorIT’s server-only ones, 
     expect(fieldOf(none, charged)).toMatchObject({ write: undefined, row: { reason: 'legal-not-in-profile' } });
     expect(none.ask).toBeUndefined();
     expect(scopes(planOf([charged]))).toEqual([[charged.key, 'all']]);
+    // 2026-12-13: a declined answer is held (the owner's rule of 2026-12-12): theirs for every criminal-history
+    // question, a decline option of the form's own or not, never the `all` scope's guess.
+    const declined: Profile = { ...golden, screening: { ...golden.screening, criminalRecord: { kind: 'decline' } } };
+    const felony = specOf('Have you ever been convicted of a felony?', 'radio',
+      { optionLabels: ['Yes', 'No', 'Prefer not to say'] });
+    for (const spec of [charged, arrested, felony]) {
+      for (const settings of [DEFAULT_SETTINGS, STANDARD_ONLY]) {
+        const kept = planOf([spec], { profile: declined, settings });
+        expect(fieldOf(kept, spec), spec.label).toMatchObject({ write: undefined,
+          row: { reason: 'decline-option-missing', needsUserAction: true } });
+        expect(kept.ask, spec.label).toBeUndefined();
+      }
+    }
 
     const salary = specOf('Expected annual salary package (OTE)', 'text');
     const pay: Profile = { ...golden, preferences: { ...golden.preferences, expectedSalary: { kind: 'value',
