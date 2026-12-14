@@ -1108,8 +1108,17 @@ describe('jr6 P2, U-16 (ENGINE withAdapterFormat, RULES item 76): the national n
       expect(primary?.constraints, name).toMatchObject({ format: 'tel', pattern: ULTIPRO_PHONE_PATTERN });
       expect(outcomeOf(plan, primary), name).toMatchObject({ row: { category: 'contact.phone', status: 'verified' },
         write: { value: { kind: 'text', text: '5125550147' } } });
+      // 2026-12-13 (TailorIT's profile's contact.altPhone): Secondary Phone is the second number, never the first;
+      // the golden profile holds none, so it stays empty (it was the phone's category, left empty as a second box).
       expect(outcomeOf(plan, labelled(page.result, 'Secondary Phone')), name).toMatchObject({ row: {
-        category: 'contact.phone', status: 'skipped', reason: 'no-profile-value' }, write: undefined });
+        category: 'contact.altPhone', status: 'skipped', reason: 'no-profile-value' }, write: undefined });
+      // A second number the profile holds: its ten national digits, as the first's.
+      const golden = goldenProfile();
+      const second = planned(page.result, { ...golden, contact: { ...golden.contact,
+        altPhone: { text: '+1 512 555 0199', digits: '15125550199', countryCallingCode: '1', country: 'US' } } });
+      expect(outcomeOf(second, labelled(page.result, 'Secondary Phone')), name).toMatchObject({ row: {
+        category: 'contact.altPhone', status: 'verified' }, write: { value: { kind: 'text', text: '5125550199' },
+        origin: { provenance: 'profile', path: 'contact.altPhone', transform: 'phone.format' } } });
     }
     const register = await open('register');
     expect(outcomeOf(planned(register.result), labelled(register.result, 'Phone number')).write).toMatchObject({

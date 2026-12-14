@@ -1,0 +1,71 @@
+{
+  "items": [
+    {
+      "key": "adp|questions|are-you-able-to-work-weekends|4b6d8f0a2c4e6179|0",
+      "shape": "choice",
+      "kind": "radio",
+      "question": "Are you able to work weekends?",
+      "hint": "",
+      "section": "Questions",
+      "optionSetHash": "4b6d8f0a2c4e6179",
+      "options": [
+        {
+          "index": 0,
+          "label": "Yes"
+        },
+        {
+          "index": 1,
+          "label": "No"
+        }
+      ],
+      "maxLength": null,
+      "classify": true
+    },
+    {
+      "key": "adp|questions|how-many-hours-per-week-can-you-work|none|0",
+      "shape": "text",
+      "kind": "text",
+      "question": "How many hours per week can you work?",
+      "hint": "",
+      "section": "Questions",
+      "optionSetHash": null,
+      "options": [],
+      "maxLength": 3,
+      "format": "integer",
+      "classify": true
+    },
+    {
+      "key": "adp|questions|preferred-method-of-contact|7e9a1c3e5b7d9f02|0",
+      "shape": "choice",
+      "kind": "select",
+      "question": "Preferred method of contact",
+      "hint": "",
+      "section": "Questions",
+      "optionSetHash": "7e9a1c3e5b7d9f02",
+      "options": [
+        {
+          "index": 1,
+          "label": "Email"
+        },
+        {
+          "index": 2,
+          "label": "Phone call"
+        },
+        {
+          "index": 3,
+          "label": "Text message"
+        }
+      ],
+      "maxLength": null,
+      "classify": true
+    }
+  ],
+  "jobText": "Northwind Traders is hiring a Customer Support Specialist for its Austin service center. Shifts cover weekdays and some Saturdays.",
+  "company": "Northwind Traders",
+  "jobTitle": "Customer Support Specialist",
+  "resumeId": null,
+  "canaries": [],
+  "platform": "adp",
+  "normalize": true,
+  "basicInfo": true
+}

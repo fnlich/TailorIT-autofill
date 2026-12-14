@@ -146,6 +146,30 @@ export const REFERRAL_CATEGORIES = ['job-board', 'company-website', 'employee-re
   'event', 'other'] as const;
 export type ReferralCategory = (typeof REFERRAL_CATEGORIES)[number];
 
+/** 2026-12-13 (the owner: "Profile should include all possible choice"): the basic information's choices, as TailorIT's
+ *  contract lists them (src/contract/tailorit/profile.ts, which the core may import only for its types; a test checks
+ *  they stay equal). A name's prefix; how the person wants to be contacted; the kinds of work they want, in the order a
+ *  single choice takes them; the days and the shifts they can work. */
+export const NAME_PREFIXES = ['mr', 'ms', 'mrs', 'miss', 'mx', 'dr', 'prof'] as const;
+export type NamePrefix = (typeof NAME_PREFIXES)[number];
+export const CONTACT_METHODS = ['email', 'phone', 'text', 'whatsapp'] as const;
+export type ContactMethod = (typeof CONTACT_METHODS)[number];
+export const EMPLOYMENT_TYPES = ['full-time', 'part-time', 'contract', 'contract-to-hire', 'temporary', 'seasonal',
+  'internship'] as const;
+export type AutofillEmploymentType = (typeof EMPLOYMENT_TYPES)[number];
+export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+export type AutofillWeekday = (typeof WEEKDAYS)[number];
+export const WORK_SHIFTS = ['day', 'evening', 'night', 'rotating'] as const;
+export type WorkShift = (typeof WORK_SHIFTS)[number];
+
+/** A phone number as the profile holds it: as written, its digits, and its calling code and country when known. */
+export interface PhoneNumber {
+  text: string;
+  digits: string;
+  countryCallingCode?: string;
+  country?: string;
+}
+
 export interface Profile {
   identity: {
     fullName: string;
@@ -156,15 +180,29 @@ export interface Profile {
     /** Snapshot round 2 (2026-11-07): the contract's name.suffix ("Jr.", "III"), for Workday's Suffix list. */
     suffix?: string;
     pronouns?: Explicit<string>;
+    /** 2026-12-13 (the owner: "Current Profile info is not enough"): the name's prefix ("Prefix", "Title"); a preferred
+     *  last name; other names the person has used (at most five, never empty); how to say the name. Each absent when
+     *  not given. */
+    prefix?: NamePrefix;
+    preferredLastName?: string;
+    otherNames?: string[];
+    pronunciation?: string;
     /** First and last name were split from the full name, so the panel asks the person to check them. */
     nameSplitDerived: boolean;
   };
-  contact: { email: string; phone?: { text: string; digits: string; countryCallingCode?: string; country?: string;
+  contact: { email: string; phone?: PhoneNumber & {
     /** Snapshot round 2: the contract's phone.extension (digits), and the phone's device type (Workday's required
      *  "Phone Device Type"). */
-    extension?: string; type?: PhoneDeviceType } };
-  address?: { line1?: string; line2?: string; city?: string; region?: { code?: string; name: string };
-    postalCode?: string; country?: string };
+    extension?: string; type?: PhoneDeviceType };
+    /** 2026-12-13: a second phone ("Alternate Phone", "Secondary Phone") and a second email, absent when not given. */
+    altPhone?: PhoneNumber; altEmail?: string };
+  address?: { line1?: string; line2?: string;
+    /** 2026-12-13: a third line ("Address Line 3"), absent when not given. */
+    line3?: string; city?: string;
+    /** 2026-12-13 (the owner: "Country, City, County ... should be in profile info"): the county as the person typed
+     *  it ("Travis" or "Travis County"), absent when not given. */
+    county?: string;
+    region?: { code?: string; name: string }; postalCode?: string; country?: string };
   links: { linkedin?: string; github?: string; portfolio?: string; website?: string;
     /** Snapshot round 2 (the owner: "you can add them on autofill profile data"): X (Twitter) and Telegram, as links
      *  (https://x.com/<handle>, https://t.me/<handle>); a "username" box takes the handle. */
@@ -222,6 +260,29 @@ export interface Profile {
      *  employee?" is answered: `no`, No on every form; `leave`, left for the person; absent, by the referral source as
      *  before. */
     referredByEmployee?: 'no' | 'leave';
+    /** 2026-12-13 (the owner: "`I would like to receive text message to this number about my job application` ...
+     *  should be in profile info"): the person's own yes (true) or no (false) to text messages about their
+     *  applications, to WhatsApp messages, to being considered for other or future jobs, to on-call work, to overtime,
+     *  to holding a driver's license and to having reliable transportation; absent when not said, where such a
+     *  question is answered as before. */
+    textMessages?: boolean;
+    whatsappMessages?: boolean;
+    otherJobs?: boolean;
+    onCall?: boolean;
+    overtime?: boolean;
+    driversLicense?: boolean;
+    transportation?: boolean;
+    /** 2026-12-13: how the person prefers to be contacted; absent when not said. */
+    contactMethod?: ContactMethod;
+    /** 2026-12-13: the kinds of work the person wants (in EMPLOYMENT_TYPES order), the days (in WEEKDAYS order) and
+     *  the shifts (in WORK_SHIFTS order) they can work; absent when none is said. */
+    employmentTypes?: AutofillEmploymentType[];
+    availableDays?: AutofillWeekday[];
+    shifts?: WorkShift[];
+    /** 2026-12-13: the hours a week the person can work (1 to 80), and the days a week they can work from an office
+     *  (0 to 5); absent when not said. */
+    hoursPerWeek?: number;
+    officeDays?: number;
   };
   /** Snapshot round 2: the person's certifications ("Do you hold any industry related certifications?"). */
   certifications?: Array<{ name: string; issuer?: string; year?: number }>;

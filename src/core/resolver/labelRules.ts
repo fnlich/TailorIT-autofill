@@ -225,6 +225,40 @@ export function sponsorshipKind(label: string): FieldCategory {
   return 'workAuth.sponsorship';
 }
 
+// ── 2026-12-13: the basic information's consents (the owner: "Country, City, County, I have a preferred or chosen
+// name, `I would like to receive text message to this number about my job application`, ... should be in profile info.
+// so they should be filled from profile(not AI, or the other)"; the owner's decision of 2026-12-13: text messages and
+// WhatsApp are two separate profile choices) ──────────────────────────────────────────────────────────────────────────
+
+/** WhatsApp messages agreed to ("WhatsApp Opt-in", "I consent to receiving WhatsApp messages", "… would like to receive
+ *  two-way conversational messages via WhatsApp."), never a WhatsApp number alone. */
+const WHATSAPP_MESSAGES = /\bwhats\s?app\s+(?:\w+\s+){0,2}?(?:opt\s+in|messages?|messaging|updates?|notifications?|communications?|alerts?|chats?|consent)\b|\b(?:opt\s+in|messages?|messaging|updates?|notifications?|communications?|alerts?|contact(?:ed)?|reach(?:ed)?|texts?|chat)\b(?:\s+\w+){0,6}?\s+(?:via|by|on|through|over|using|in)\s+whats\s?app\b/;
+/** Other or future roles, as OTHER_JOBS names them (2026-12-13, the review: with every noun of them, "future job
+ *  opportunities", so the words left beside them are the label's others: consentEntries MORE_TOPICS). */
+const ROLE_NOUN = String.raw`(?:jobs?|roles?|positions?|openings?|opportunit\w*|vacanc\w*|careers?)`;
+const OTHER_ROLES = String.raw`(?:future|other|additional|similar|upcoming|alternative|alternate)\s+(?:\w+\s+){0,2}?${ROLE_NOUN}(?:\s+${ROLE_NOUN})*`;
+/** Other or future jobs: being considered for them ("I would like to be considered for other positions", "Would you
+ *  like to be considered for future opportunities at Twitch when you apply?") or contacted about them ("Spotify has my
+ *  consent to contact me about future job opportunities."). Emails, alerts and newsletters about new openings stay
+ *  marketing (MARKETING_WIDE). 2026-12-13 (the review: "Text me about other opportunities at Acme" was a text-message
+ *  consent alone, ticked by the person's yes to texts about their applications though they said no to other jobs):
+ *  texted about them too, by the roles' own words, so the texting stays the text-message consent's (consentEntries).
+ *  2026-12-14 (cross-check: Tripledot's "By checking this box, I agree to allow Tripledot Studios to retain my data for
+ *  future opportunities for employment for up to 730 days ..." was data retention alone, ticked though the person said
+ *  no to other jobs): the person's data or application retained, kept or held (on file) for other or future roles or
+ *  employment, by the roles' own words, so the keeping stays the retention's and the label needs both approved. */
+const OTHER_JOBS = new RegExp(String.raw`\bconsider(?:ed|ing)?\s+(?:me\s+|you\s+)?for\s+(?:\w+\s+){0,2}?${OTHER_ROLES}\b|\b(?:contact|contacted|contacting|reach\s+out\s+to|reached\s+out\s+to|get\s+in\s+touch\s+with)(?:\s+(?:me|you))?\s+(?:\w+\s+){0,2}?(?:about|regarding|for|on|with|concerning)\s+(?:any\s+)?${OTHER_ROLES}\b|(?<=\btext(?:ed|ing)?\s+(?:me|you)\s+(?:\w+\s+){0,2}?)(?:about|regarding|on|concerning)\s+(?:\w+\s+){0,3}?${OTHER_ROLES}\b|(?<=\b(?:(?:(?:retain|keep|store|hold)\w*|storing|kept|held)\s+(?:\w+\s+){0,6}?(?:data|information|details|applications?|cv|resume|profile)|on\s+file)\s+(?:\w+\s+){0,6}?)for\s+(?:\w+\s+){0,2}?(?:future|other|additional|similar|upcoming)\s+(?:\w+\s+){0,2}?(?:${ROLE_NOUN}|employment)\b`);
+/** Texts asked in fewer words (the survey of 2026-12-13: Paycom's "Opt in for texts to this number", CareerPlug's "Text
+ *  me updates about my application"), text alerts, and text-message updates about the application. Their words are a
+ *  text-message consent's alone only where the rest of the label names nothing more (consentEntries MORE_TOPICS).
+ *  2026-12-14 (cross-check: Concurrent's "By providing your phone number you agree to receive informational text
+ *  messages ... will send updates about your application via SMS." was marketing too, left unticked by the person's yes
+ *  to texts under Required only): updates about the application sent by text. */
+const SMS_TEXTS = /^(?:yes\s+)?(?:please\s+)?text\s+me\b(?:\s+\w+){0,4}?\s+(?:about|regarding|on)\s+(?:my|the)\s+(?:job\s+)?application\b|^(?:yes\s+)?(?:please\s+)?text\s+me\b|\btexts?\s+(?:to|on|at)\s+(?:this|my|the)\s+(?:phone\s+|mobile\s+|cell\s+)?(?:number|phone)\b|\bopt\s+in\s+(?:for|to)\s+(?:receiv\w+\s+)?texts?\b|\btext\s+(?:alerts?|notifications?)\b|\b(?:sms|text\s+messages?)\s+(?:updates?|alerts?|notifications?)\s+(?:about|regarding|on|for)\s+(?:my|your|the)\s+(?:job\s+)?application\b|\bupdates?\s+(?:about|regarding|on)\s+(?:my|your|the)\s+(?:job\s+)?application\s+(?:via|by|through|over)\s+(?:sms|texts?|text\s+messages?)\b/;
+/** 2026-12-13 (the review): what a consent's words may name beside a taking kind's own (consentEntries): jobs, roles or
+ *  openings other than the one applied for, news, offers, promotions, events, products or marketing. */
+const MORE_TOPICS = /\b(?:jobs|careers?|vacanc\w*|postings?|news|newsletters?|offers?|promotions?|promotional|deals?|discounts?|events?|marketing|products?|services?|surveys?)\b|(?<!\b(?:this|the|that|my)\s)\b(?:roles?|positions?|openings?|opportunit\w*)\b|\bjob\s+(?!applications?\b)\w+/;
+
 /** §8.3's label rules, verbatim and in the design's order: the first that matches decides. */
 export const LABEL_RULES: ReadonlyArray<LabelRule> = [
   { id: 'label.preferred-name', re: /preferred\s+(?:first\s+)?name|nickname|name\s+you\s+go\s+by/, category: 'identity.preferredName', strength: 'strong' },
@@ -329,8 +363,21 @@ export const UNRECOGNISED_FIELD_RULES: Readonly<Partial<Record<FieldKind, { read
 export const CONSENT_STRICTNESS: readonly FieldCategory[] = ['consent.aiAttestation', 'consent.other',
   'consent.certify', 'consent.signature'];
 
-/** The rules whose category is a consent kind, in order. */
-const CONSENT_RULES = LABEL_RULES.filter((rule) => typeof rule.category === 'string'
+/**
+ * 2026-12-13 (the owner's basic information): WhatsApp messages and other or future jobs are consents of their own,
+ * decided by the person's choice first (policy.ts consentValue), and texts asked in fewer words are text messages: read
+ * after §8.3's rules (matchLabelRules), and beside its consent rules wherever consent wording is read (consentEntries).
+ * Their words are theirs alone: a wider kind that reads the same words (marketing's "updates about", "contact me about
+ * future job opportunities") does not read them too.
+ */
+const BASIC_CONSENT_RULES: ReadonlyArray<LabelRule> = [
+  { id: 'label.consent-whatsapp', re: WHATSAPP_MESSAGES, category: 'consent.whatsapp', strength: 'strong' },
+  { id: 'label.consent-other-jobs', re: OTHER_JOBS, category: 'consent.otherJobs', strength: 'strong' },
+  { id: 'label.consent-sms-texts', re: SMS_TEXTS, category: 'consent.sms', strength: 'strong' },
+];
+
+/** The rules whose category is a consent kind, in order (2026-12-13: the basic information's last). */
+const CONSENT_RULES = [...LABEL_RULES, ...BASIC_CONSENT_RULES].filter((rule) => typeof rule.category === 'string'
   && policyClassOf(rule.category) === 'consent');
 
 /** What a label rule says a field is. */
@@ -970,24 +1017,41 @@ const SCHOOL_NOUN = new RegExp(String.raw`^(?:name\s+of\s+(?:the\s+|your\s+)?)?(
 /** JV-14: a company asking to text the person ("Can NinjaOne text you about your application?"), to contact them by
  *  text, or to send them texts; never "the text you entered". */
 const SMS_WIDE = /\b(?:can|may|could|will|would|to|we|us|they)\s+(?:\w+\s+){0,2}?text\s+(?:you|me)\b|\bcontact\s+(?:you|me)\s+(?:by|via|through)\s+text\b|\bsend\s+(?:you|me)\s+(?:a\s+)?texts?\b/;
-/** JV-15, JV-22, ADP-19, U-11: the name of whoever referred the person. */
-const REFERRER_WIDE = /\breferral\s+name\b|\bname\s+of\s+(?:your\s+|the\s+)?(?:referral|referrer|referring\s+(?:employee|person))\b|\bname\s+of\s+the\s+(?:employee|person)\s+who\s+referred\s+you\b|\bprovide\s+(?:their|the|his|her)\s+(?:full\s+)?name\b(?:\s+\w+){0,8}?\s+referred\b/;
+/** JV-15, JV-22, ADP-19, U-11: the name of whoever referred the person. 2026-12-13 (the survey): the referring
+ *  employee's name too ("If yes, please enter the referring employee's full name"). */
+const REFERRER_WIDE = /\breferral\s+name\b|\bname\s+of\s+(?:your\s+|the\s+)?(?:referral|referrer|referring\s+(?:employee|person))\b|\bname\s+of\s+the\s+(?:employee|person)\s+who\s+referred\s+you\b|\bprovide\s+(?:their|the|his|her)\s+(?:full\s+)?name\b(?:\s+\w+){0,8}?\s+referred\b|\breferring\s+(?:employees?|persons?|team\s+members?|associates?|staff\s+members?)\s+(?:full\s+)?name\b/;
 // jr6 RULES R3 (items 49 to 61).
 /** icims-new-3 (GitHub's iCIMS profile "Preferred Last Name", fixtures/icims/githubinc-profile.frame-1): the last name
- *  the person goes by, a preferred or chosen one (NinjaOne's Jobvite "Chosen Last Name", fixtures/jobvite/ninjaone-step1):
- *  the profile holds one last name, which it is. */
-const PREFERRED_LAST_NAME = /^(?:preferred|chosen)\s+(?:last|family)\s+name$|^(?:preferred|chosen)\s+surname$/;
+ *  the person goes by, a preferred or chosen one (NinjaOne's Jobvite "Chosen Last Name", fixtures/jobvite/ninjaone-step1).
+ *  2026-12-13: the profile holds a preferred last name of its own (name.preferredLast), else the legal one. */
+const PREFERRED_LAST_NAME = /^(?:your\s+)?(?:preferred|chosen)\s+(?:last|family)\s+name$|^(?:your\s+)?(?:preferred|chosen)\s+surname$/;
 /** icims-new-3's neighbour (NinjaOne's "Chosen First Name"): a chosen first name is the preferred one. */
 const CHOSEN_FIRST_NAME = /^chosen\s+(?:first\s+)?name$/;
+/** 2026-12-13 (the survey: "Town/City", "City/Town", "City or Town"): a town or a city, asked together. */
+const TOWN_OR_CITY = /^(?:(?:your|current|home)\s+)?(?:town\s+(?:or\s+)?city|city\s+(?:or\s+)?town|(?:town|city)\s+(?:or\s+)?(?:suburb|village)|(?:suburb|village)\s+(?:or\s+)?(?:town|city))$/;
 /** ADP-4 (ADP's "State / Territory", fixtures/adp/personal): a territory, a state or a province or territory. */
 const REGION_TERRITORY = /^(?:(?:state|province)\s+(?:or\s+)?)*territory$/;
 /** ADP-8 (ADP's "If an offer is presented, how soon can you start?"), WD-27 (Workday's Parsons "When could you
  *  start?"): when the person could start, asked so. */
 // jr7 RULES-7 (WD7-12, Workday's republic "If hired, when can you begin work?", snapshot7 workday2): or begin.
 const START_WHEN = /\bhow\s+soon\s+(?:can|could|would|will)\s+you\s+(?:be\s+(?:able|available)\s+to\s+)?(?:start|begin)\b|\bwhen\s+(?:could|can|would|will)\s+you\s+(?:be\s+(?:able|available)\s+to\s+)?(?:start|begin)\b/;
+/** The job or its company as a referral-source question names it ("this position", "the job posting", "us"). */
+const THE_JOB = String.raw`(?:us|(?:this|the|our|that|these)\s+(?:\w+\s+){0,2}?(?:jobs?|roles?|positions?|openings?|postings?|opportunit(?:y|ies)|vacanc(?:y|ies)|listings?|adverts?|advertisements?|ads?|careers?|company|organi[sz]ation|employer|team|requisitions?))`;
 /** SR-7 (Xplor's SmartRecruiters "How did you first hear about this opportunity?", fixtures/smartrecruiters/
- *  xplor-screening): how the person first, initially or originally heard. */
-const REFERRAL_FIRST = /how\s+did\s+you\s+(?:first|initially|originally)\s+(?:hear|find|learn)/;
+ *  xplor-screening): how the person first, initially or originally heard. 2026-12-14 (cross-check): as TailorIT's
+ *  Prepare reads it (REFERRAL_SOURCE), how the person heard of anything but their own ("How did you hear about us?",
+ *  "... about Stripe?"), learned of, found, saw or came across only the job or its company ("How did you first learn
+ *  about Affirm as an employer?", "Where did you find this job posting?"), the source of the application, or "Source"
+ *  alone; never how they learned a skill or found their last job ("How did you learn to code?", "How did you find your
+ *  last job?", "How did you learn about Kubernetes?"). */
+const REFERRAL_ABOUT = new RegExp([
+  String.raw`\b(?:how|where)\s+(?:did\s+)?you\s+(?:(?:first|initially|originally)\s+)?(?:hear|heard|find\s+out|found\s+out)\s+(?:about|of)\b(?!\s+(?:your|my|yourself)\b)`,
+  String.raw`\b(?:how|where)\s+(?:did\s+)?you\s+(?:(?:first|initially|originally)\s+)?(?:learn|learned|learnt)\s+(?:about|of)\s+(?:${THE_JOB}\b|(?:\w+\s+){1,3}?as\s+an?\s+(?:employer|company|place\s+to\s+work)\b)`,
+  String.raw`\b(?:how|where)\s+(?:did\s+)?you\s+(?:(?:first|initially|originally)\s+)?(?:find|found|see|saw|discover|discovered|come\s+across|came\s+across|locate|located|encounter)\s+${THE_JOB}\b`,
+  String.raw`\bsource\s+of\s+(?:your\s+)?application\b|\breferral\s+source\b|^(?:application\s+|candidate\s+)?source$`,
+].join('|'));
+/** UKGR-16: "Referral" (or "Referral Type") on a list too. */
+const REFERRAL_LIST = new RegExp(`${REFERRAL_ABOUT.source}|^referral(?:\\s+type)?$`);
 /** U-11 (UltiPro's "Where are you currently located?" as a box of prose, fixtures/ultipro/application): on a textarea,
  *  only the whole question of where the person is. */
 const LOCATION_WHOLE = /^(?:(?:what\s+is\s+)?your\s+)?(?:current\s+)?location$|^where\s+are\s+you\s+(?:currently\s+|presently\s+)?(?:located|based)(?:\s+(?:now|today|currently))?$|^where\s+do\s+you\s+(?:currently\s+)?(?:live|reside)$/;
@@ -1289,9 +1353,14 @@ const SENSITIVE_TOPIC = { id: 'label.sensitive-topic', category: 'screening.othe
 /** The review's refinements, by the design rule they change. */
 const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // jr6 RULES R3 (icims-new-3's neighbour): a chosen first name (CHOSEN_FIRST_NAME).
-  'label.preferred-name': { also: new RegExp(String.raw`name\s+you(?:d|\s+would)?\s+(?:prefer|like)\s+(?:us\s+)?to\s+(?:use|call\s+you)|\bname\s+you\s+prefer\b|${CHOSEN_FIRST_NAME.source}`) },
-  // jr6 RULES R3 (icims-new-3): a preferred or chosen last name (PREFERRED_LAST_NAME).
-  'label.last-name': { also: PREFERRED_LAST_NAME },
+  // 2026-12-14 (cross-check: UKG's and ADP's "You may enter one or multiple previously used names, including legal names
+  // or nicknames, by separating them with commas." took the preferred name): never names used before or other names
+  // (BASIC_INFO_RULES' label.other-names reads them first in a box of text), though "Nickname or other name you go by"
+  // still is.
+  'label.preferred-name': { also: new RegExp(String.raw`name\s+you(?:d|\s+would)?\s+(?:prefer|like)\s+(?:us\s+)?to\s+(?:use|call\s+you)|\bname\s+you\s+prefer\b|${CHOSEN_FIRST_NAME.source}`),
+    unless: /\b(?:previously|formerly)\s+used\s+names?\b|\b(?:other|former|previous|prior)\s+names\b/ },
+  // jr6 RULES R3 (icims-new-3): a preferred or chosen last name was the last name here; 2026-12-13 (the owner's basic
+  // information) it is the person's own preferred last name (BASIC_INFO_RULES, label.preferred-last-name).
   // jr7 RULES-7 R3 (DFPC-7 P2, Paycom's required "Legal Middle Name", snapshot7 paycomonline1): a legal middle name.
   'label.middle-name': { also: /^legal\s+middle\s+(?:name|initial)$/ },
   // s2 core-wd: Workday's "Country Phone Code" (formField-countryPhoneCode, fixtures/workday/s2-exelixis-state-open), and
@@ -1312,7 +1381,9 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // jr6 RULES (ICIMS-09, O7): a City, a State/Region or a Country in a job's or a school's block is that entry's
   // (fixtures/icims/nyu-profile.frame-1's employer and school blocks; Oracle's education editor), never the home
   // address.
-  'label.city': { category: (c) => ENTRY_PLACE[c.entry ?? 'home'].city },
+  // 2026-12-13 (the owner: "Country, City, ... should be in profile info"; the survey's "Town/City", "City or Town"):
+  // a town or city asked together (TOWN_OR_CITY).
+  'label.city': { also: TOWN_OR_CITY, category: (c) => ENTRY_PLACE[c.entry ?? 'home'].city },
   // jr6 RULES R3 (ADP-4): a territory too (REGION_TERRITORY).
   'label.region': { also: REGION_TERRITORY, category: (c) => ENTRY_PLACE[c.entry ?? 'home'].region },
   // jr6 RULES R4 (SR-10: SmartRecruiters' "Country/Region" in the location's manual mode, fixtures
@@ -1432,13 +1503,20 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   'label.consent-terms': { also: CANDIDATE_ACKNOWLEDGEMENT },
   // jr6 RULES (JV-15, JV-22, ADP-19, U-11): the name of whoever referred the person ("Referral Name", "If yes, please
   // provide their name or enter N/A if you were not referred.").
-  'label.referrer': { also: REFERRER_WIDE },
-  // jr6 RULES R3 (SR-7): how the person first heard (REFERRAL_FIRST).
+  // 2026-12-14 (cross-check: NinjaOne's "Were you referred to this role by a current NinjaOne employee?", "9. Were you
+  // referred to this position by a current employee of our company?" and "Employee Referral" in a text box went to
+  // TailorIT's AI though the profile says No): an employee's referral asked in a box of text is read as RouteOne's
+  // combined question is (values.ts referrerNameValue: "No", or left for the person, never the AI's).
+  'label.referrer': { also: REFERRER_WIDE,
+    alsoFor: (kind) => (kind === 'text' || kind === 'textarea' ? REFERRER_OR_ASKED : REFERRER_WIDE) },
+  // jr6 RULES R3 (SR-7): how the person first heard (REFERRAL_ABOUT).
   // jr7 RULES-7 R2 (UKGR-16, UKG Ready's "Referral" select, snapshot7 secure7.saashr): "Referral" on a list (never a
   // box, where it may name the referrer).
-  'label.referral-source': { also: REFERRAL_FIRST,
-    alsoFor: (kind) => (CHOICE_KINDS.has(kind) ? new RegExp(`${REFERRAL_FIRST.source}|^referral(?:\\s+type)?$`)
-      : REFERRAL_FIRST) },
+  // 2026-12-14 (cross-check: "How did you learn to code?" and "How did you find your last job?" took the profile's
+  // source, which TailorIT then kept as the question's for every account): only how the person heard of, learned of
+  // or found this job, its company or "us", and "Source" alone (REFERRAL_ABOUT, as TailorIT's Prepare reads it).
+  'label.referral-source': { also: REFERRAL_ABOUT,
+    alsoFor: (kind) => (CHOICE_KINDS.has(kind) ? REFERRAL_LIST : REFERRAL_ABOUT), only: REFERRAL_LIST },
 };
 
 /** "Why Acme?" as the page wrote it: a why-question naming the company with its own capitals, never "Why not?" or
@@ -1555,7 +1633,9 @@ const WORKDAY_INFO_RULES: readonly InfoRule[] = [
   { id: 'label.phone-extension', re: /^(?:phone\s+|telephone\s+)?(?:extension|ext)(?:\s+number)?$/,
     category: 'contact.phoneExtension', strength: 'strong' },
   // jr6 RULES R4 (adp-new-3: ADP's "I have a preferred or chosen name", fixtures/adp/personal): or a chosen one.
-  { id: 'label.has-preferred-name', re: /^(?:i\s+have|do\s+you\s+have|i\s+use|do\s+you\s+use)\s+a\s+(?:preferred\s+(?:or\s+chosen\s+)?|chosen\s+)(?:first\s+)?name$/,
+  // 2026-12-13 (the owner: "I have a preferred or chosen name ... should be in profile info"; the survey: Paycom's
+  // "Have preferred name", "Add Preferred Name", "I have a chosen or preferred name").
+  { id: 'label.has-preferred-name', re: /^(?:(?:i\s+)?have|do\s+you\s+have|i\s+use|do\s+you\s+use|add)\s+(?:a\s+)?(?:preferred\s+(?:or\s+chosen\s+)?|chosen\s+(?:or\s+preferred\s+)?)(?:first\s+)?name$/,
     category: 'identity.hasPreferredName', strength: 'strong' },
   // jr6 RULES R3 (ICIMS-13, Jobright's normalizeIcimsAddressTypeLabel relabels iCIMS's address "Type" so: cited): an
   // address's own type.
@@ -1623,7 +1703,10 @@ const POLICY_RESIDENCE = /^(?:your\s+)?(?:location|country|region)\s+of\s+reside
 // 2026-12-11 (the owner: "Are you referred by employee"): asked in the present ("Are you referred by an employee?",
 // "Have you been referred by …"), by a current employee referring you ("Did a current employee refer you?"), or as the
 // two words alone on a Yes/No ("Employee Referral", "Referred by an employee", "Is this an employee referral?").
-const REFERRED_BY_EMPLOYEE = /\b(?:are|were|was|have|has)\s+you\s+(?:been\s+|being\s+)?referred\b(?:\s+\w+){0,5}?\s+by\s+(?:an?\s+|any\s+|one\s+of\s+our\s+|our\s+)?(?:current\s+)?(?:\w+\s+){0,2}?employees?\b|\b(?:did|has|have)\s+(?:any(?:one)?\s+(?:of\s+)?)?(?:our|the|its|a|an)\s+(?:current\s+)?employees?\s+(?:\w+\s+){0,2}?(?:inform\w*|tell|told|refer\w*|recommend\w*|notif\w*)\s+you\b|^(?:(?:is\s+this\s+an?\s+)?employee\s+referral|referred\s+by\s+(?:an?\s+)?(?:current\s+)?employee|employee\s+referred)$/;
+// 2026-12-13 (the survey): by a team member, an associate or staff, or by anyone in the company.
+export const REFERRED_BY_EMPLOYEE = /\b(?:are|were|was|have|has)\s+you\s+(?:been\s+|being\s+)?referred\b(?:\s+\w+){0,5}?\s+by\s+(?:an?\s+|any\s+|one\s+of\s+our\s+|our\s+)?(?:current\s+)?(?:\w+\s+){0,2}?(?:employees?|team\s+members?|associates?|staff(?:\s+members?)?|colleagues?)\b|\b(?:are|were|was|have|has)\s+you\s+(?:been\s+)?referred\s+by\s+(?:anyone|someone|somebody)\s+(?:in|at|from|who\s+works\s+(?:at|for))\s+(?:our|the|this)\s+(?:company|organi[sz]ation|firm|team)\b|\b(?:did|has|have)\s+(?:any(?:one)?\s+(?:of\s+)?)?(?:our|the|its|a|an)\s+(?:current\s+)?employees?\s+(?:\w+\s+){0,2}?(?:inform\w*|tell|told|refer\w*|recommend\w*|notif\w*)\s+you\b|^(?:(?:is\s+this\s+an?\s+)?employee\s+referral|referred\s+by\s+(?:an?\s+)?(?:current\s+)?employee|employee\s+referred)$/;
+/** 2026-12-14 (cross-check): a referrer's box, or an employee's referral asked in a box of text (label.referrer). */
+const REFERRER_OR_ASKED = new RegExp(`${REFERRER_WIDE.source}|${REFERRED_BY_EMPLOYEE.source}`);
 /** JV-17 (VHL's "Question 10: If within commutable distance to Boston, MA, are you willing and able to work the Hybrid
  *  schedule …", NinjaOne's "If you live in Illinois, is your address in the City of Chicago?"): a question asked only
  *  of those who live in, or within reach of, a place it names (captured: the place). */
@@ -1757,6 +1840,11 @@ interface Jr6Rule {
   strength: RuleStrength;
 }
 
+/** 2026-12-14 (cross-check): other names named in a box of text only, as TailorIT's Prepare reads them; on a list or a
+ *  box they are whether there are any, asked (label.other-names-asked), or TailorIT's AI's to name once. */
+const TYPED_NAMES = (c: RuleCtx): FieldCategory | null => (c.kind === 'text' || c.kind === 'textarea'
+  ? 'identity.formerName' : null);
+
 /** The jr6 rules, tried in order before §8.3's list, each on a kind its category holds. */
 const JR6_RULES: readonly Jr6Rule[] = [
   // jr6 fix (RULES-R11): a list takes one part of the date (its month or its day), never the whole date.
@@ -1796,7 +1884,7 @@ const JR6_RULES: readonly Jr6Rule[] = [
   { id: 'label.in-country', re: IN_COUNTRY, unless: IN_COUNTRY_NOT, category: 'location.inCountry', strength: 'normal' },
   // jr7 RULES-7 R2 (RBP7-08).
   { id: 'label.in-listed-regions', re: IN_LISTED_REGIONS, category: 'location.inListedRegion', strength: 'normal' },
-  { id: 'label.former-name', re: FORMER_NAME, category: 'identity.formerName', strength: 'strong' },
+  { id: 'label.former-name', re: FORMER_NAME, category: TYPED_NAMES, strength: 'strong' },
   // jr6 RULES R4 (WD-25, ICIMS-25, ADP-14, ADP-16, ADP-18, ADP-20, JV-19, SR-13).
   { id: 'label.prefix', re: PREFIX, category: 'identity.prefix', strength: 'strong' },
   { id: 'label.graduated', re: GRADUATED, category: 'education.graduated', strength: 'normal' },
@@ -1814,15 +1902,182 @@ const JR6_RULES: readonly Jr6Rule[] = [
   { id: 'label.email-id', re: EMAIL_ID, category: 'contact.email', strength: 'strong' },
 ];
 
-/** The first jr6 rule that reads `text` on a field of this kind, or null. */
-function jr6Hit(text: string, ctx: RuleCtx): LabelRuleHit | null {
-  for (const rule of JR6_RULES) {
+/** The first jr6 rule (or the first of `rules`) that reads `text` on a field of this kind, or null. */
+function jr6Hit(text: string, ctx: RuleCtx, rules: readonly Jr6Rule[] = JR6_RULES): LabelRuleHit | null {
+  for (const rule of rules) {
     const found = rule.re.exec(text);
     if (found === null || (rule.unless?.test(text) ?? false)) continue;
     const category = typeof rule.category === 'function' ? rule.category(ctx, found) : rule.category;
     if (category !== null && kindAllowed(category, ctx.kind)) return hitOf(rule, category);
   }
   return null;
+}
+
+// ── 2026-12-13: the basic information (the owner: "Country, City, County, I have a preferred or chosen name, ... should
+// be in profile info. so they should be filled from profile(not AI, or the other). Current Profile info is not
+// enough"; "Profile should include all possible choice") ──────────────────────────────────────────────────────────────
+
+/** How to say the name ("Name Pronunciation", "How do you pronounce your name?"). */
+const NAME_PRONUNCIATION = /^(?:(?:your|preferred)\s+)?(?:name\s+)?pronunciation(?:\s+(?:of\s+(?:your\s+)?name|guide))?$|^how\s+(?:do\s+you|should\s+we|would\s+you\s+like\s+us\s+to|to)\s+pronounce\s+(?:your\s+)?(?:first\s+|last\s+|full\s+|preferred\s+)?name$|^phonetic\s+(?:spelling\s+of\s+(?:your\s+)?)?name$|^(?:first\s+|last\s+)?name\s+phonetic(?:\s+spelling)?$/;
+/** Other names the person has used, besides FORMER_NAME's ("Previously used names", "Aliases", "Other names you have
+ *  used"). 2026-12-14 (cross-check: UKG's and ADP's "You may enter one or multiple previously used names, including
+ *  legal names or nicknames, by separating them with commas.", as the label or under a bare "Names", took the preferred
+ *  name): names used before, anywhere in the label, as TailorIT's Prepare reads them. */
+const OTHER_NAMES = /^(?:(?:please\s+)?(?:list|enter|provide)\s+)?(?:any\s+)?(?:other|previous|former|prior)\s+names?\s+(?:you\s+(?:have\s+)?(?:used|gone\s+by|been\s+known\s+by)|used)(?:\s+(?:if\s+(?:any|applicable)|before))?$|\b(?:previously|formerly)\s+used\s+names?\b|^(?:aliases|alias|also\s+known\s+as)(?:\s+names?)?$/;
+/** 2026-12-14 (cross-check: "Have you ever used any other names?" as a Yes/No went to TailorIT's AI): whether the person
+ *  has used another name, asked ("Have you used any other names?", "Have you ever been known by another name?", "Has
+ *  your name ever been changed?"), as TailorIT's Prepare reads it: Yes where the profile lists other names, else the
+ *  person's (values.ts). */
+export const OTHER_NAMES_ASKED = /^(?:have|has|do|did)\s+you\s+(?:ever\s+)?(?:used|gone\s+by|been\s+known\s+(?:by|as)|had|worked\s+under)\s+(?:any\s+)?(?:other|another|a\s+different|different|previous|former|prior|maiden)\s+(?:(?:legal|last|first|full)\s+)?names?\b|^(?:have|has)\s+your\s+(?:legal\s+)?name\s+(?:ever\s+)?(?:been\s+)?changed\b/;
+/** A lone box that says the person has a preferred or chosen name in two words ("Preferred or Chosen Name"). */
+const PREFERRED_NAME_BOX = /^(?:preferred|chosen)\s+(?:or\s+(?:preferred|chosen)\s+)?(?:first\s+)?name$/;
+/** A second contact's word: "Secondary Phone", "Alternate Email", "Backup phone number". */
+const SECOND_WORD = String.raw`(?:secondary|alternate|alternative|alt|additional|second|2nd|backup|other|another)`;
+const PHONE_WORDS = String.raw`(?:(?:(?:tele)?phone|mobile|cell(?:\s?phone)?)(?:\s+(?:number|no|num))?|contact\s+(?:phone\s+)?number)`;
+/** A second phone number (the survey: "Secondary Phone", "Secondary Phone Number", "Alternate Phone"), never the main one
+ *  ("Home Phone", "Business Phone" stay the profile's one number, label.phone). */
+const ALT_PHONE = new RegExp(String.raw`^(?:(?:your|an?)\s+)?${SECOND_WORD}\s+${PHONE_WORDS}$|^(?:(?:tele)?phone|mobile|cell)(?:\s+(?:number|no))?\s+(?:2|two)$|\b(?:provide|enter|give|list|add)\s+(?:us\s+)?(?:with\s+)?(?:an?\s+)?${SECOND_WORD}\s+${PHONE_WORDS}\b`);
+/** A second email address (the survey: "Secondary Email", "Alternate Email", Workable's "Please provide an alternate
+ *  email address we can use to contact you if needed."). */
+const ALT_EMAIL = new RegExp(String.raw`^(?:(?:your|an?)\s+)?${SECOND_WORD}\s+(?:contact\s+|personal\s+)?e\s?mail(?:\s+(?:address|id))?$|^e\s?mail(?:\s+address)?\s+(?:2|two)$|\b(?:provide|enter|give|list|add)\s+(?:us\s+)?(?:with\s+)?(?:an?\s+)?${SECOND_WORD}\s+e\s?mail(?:\s+address)?\b`);
+/** How the person likes to be contacted ("Preferred Contact Method", "What is your preferred method of
+ *  communication?"). */
+const CONTACT_METHOD = /^(?:what\s+is\s+)?(?:your\s+)?(?:preferred|primary|best|preferable)\s+(?:(?:method|mode|means|way|form)\s+(?:of|for)\s+(?:contact(?:ing\s+you)?|communication|correspondence|reaching\s+you)|contact\s+(?:method|preference|channel)|communication\s+(?:method|preference|channel))$|^how\s+(?:would|do|should)\s+(?:you\s+(?:like|prefer)\s+(?:to\s+be\s+contacted|us\s+to\s+(?:contact|reach)\s+you)|we\s+(?:best\s+)?(?:contact|reach)\s+you)$|^(?:contact|communication)\s+(?:method|preference)s?$/;
+/** On-call work ("Are you available to participate in an on-call rotation?"), never its pay. */
+const ON_CALL = /\bon\s+call\b/;
+const PAY_WORDS = /\b(?:pay|paid|rate|rates|salary|wage|wages|compensation|compensated|stipend|exempt|eligible|eligibility|entitled|entitlement)\b/;
+/** Overtime worked ("Will you work overtime if required?"), never its pay. */
+const OVERTIME = /\b(?:work|working|available\s+for|willing\s+to\s+work|able\s+to\s+work)\b(?:\s+\w+){0,3}?\s+overtime\b|^overtime(?:\s+(?:availability|willingness))?$|\bovertime\s+(?:if|when|as)\s+(?:required|needed|necessary)\b/;
+/** The days a week asked of the person in the office (OFFICE_DAYS): a digit or a word. */
+const DAY_COUNT = String.raw`(\d|one|two|three|four|five|six|seven)`;
+const WEEK_DAYS = String.raw`days?\s+(?:a|per|each|every)\s+week`;
+/** Working N days a week in the office (the survey: "Are you able to work from our San Francisco HQ 3 days per week?",
+ *  "Are you happy to work from our office at least 3 days a week?", "This role requires working in our New York City
+ *  office four days per week. …"), captured: N. */
+const OFFICE_DAYS = new RegExp(String.raw`\b(?:work(?:ing)?|be|come\s+(?:in)?to|commut\w*\s+to|report\s+to)\s+(?:(?:from|in|at|into|out\s+of)\s+)?(?:(?:our|the|an?|your)\s+)?(?:\w+\s+){0,4}?(?:office|offices|hq|headquarters|campus|site|location|studio)\s+(?:for\s+)?(?:at\s+least\s+|a\s+minimum\s+of\s+|minimum\s+|up\s+to\s+)?${DAY_COUNT}\s+${WEEK_DAYS}\b|\b(?:in\s+(?:the\s+)?office|on\s?site|in\s+person)\s+(?:for\s+)?(?:at\s+least\s+|a\s+minimum\s+of\s+|minimum\s+|up\s+to\s+)?${DAY_COUNT}\s+${WEEK_DAYS}\b`);
+/** How many days a week in the office, asked for a number. */
+const OFFICE_DAYS_ASKED = /^how\s+many\s+days\s+(?:a|per|each)\s+week\s+(?:can|could|would|are|will)\s+you\b(?:\s+\w+){0,4}?\s+(?:in\s+(?:the\s+)?office|on\s?site|in\s+person)\b/;
+/** The hours a week the person can work: asked for a number ("How many hours per week can you work?") or as yes or no
+ *  of N hours ("Are you available to work 16 hours per week?", captured: N). */
+const HOURS_ASKED = /^(?:how\s+many\s+hours\s+(?:a|per|each)\s+week|(?:desired|preferred|available|expected)\s+(?:weekly\s+)?hours(?:\s+(?:a|per)\s+week)?|hours\s+(?:available\s+)?(?:a|per)\s+week|weekly\s+hours(?:\s+available)?|number\s+of\s+hours\s+(?:available\s+)?(?:a|per)\s+week)\b/;
+const HOURS_N = /\b(?:work|available\s+(?:to\s+work|for)|commit\s+to|able\s+to\s+work|provide)\s+(?:at\s+least\s+|a\s+minimum\s+of\s+|minimum\s+(?:of\s+)?|up\s+to\s+|approximately\s+|around\s+)?(\d{1,2})\s+(?:or\s+more\s+)?hours?\s+(?:a|per|each|every)\s+week\b/;
+const HOURS_NOT = /\bcurrently\b|\bcurrent\s+(?:job|role|position|employer)\b|\b(?:pay|salary|rate|wage|overtime|travel|commute)\b/;
+/** The shifts the person works ("Which shifts are you available to work?", "Are you able to work nights?"). */
+const WORK_SHIFTS = /^(?:which|what)\s+shifts?\b|\bshifts?\s+(?:preference|preferences|availability|preferred|desired)\b|\b(?:preferred|desired|available)\s+shifts?\b|\b(?:available|able|willing)\s+to\s+work\s+(?:the\s+|a\s+|an\s+)?(?:nights?|evenings?|overnights?|(?:night|evening|overnight|day|graveyard|rotating|first|second|third)\s+shifts?)\b|^(?:work\s+)?shifts?$|\b(?:work|working)\s+(?:a\s+)?rotating\s+shifts?\b/;
+/** The days the person works ("Which days are you available to work?", "Are you able to work weekends?"). */
+const AVAILABLE_DAYS = /^(?:which|what)\s+days?\s+(?:of\s+the\s+week\s+)?(?:are\s+you|can\s+you|would\s+you\s+be|do\s+you)\s+(?:available|able|willing|work|prefer)\b|^(?:days?\s+(?:of\s+the\s+week\s+)?(?:available|availability)|available\s+days|availability\s+days|days\s+available(?:\s+to\s+work)?)$|\b(?:available|able|willing)\s+to\s+work\s+(?:on\s+)?(?:the\s+)?weekends?\b|\bweekend\s+(?:work|shifts?|availability)\b|\bwork\s+(?:on\s+)?weekends?\b/;
+/** A kind of work, as the forms name one. */
+const EMPLOYMENT_TYPE_WORD = String.raw`(?:full\s+time|part\s+time|temporary|temp|seasonal|contract|contractor|freelance|per\s+diem|internship|intern|permanent)`;
+/** The kinds of work the person wants ("Desired Type of Employment", "What kind of work are you looking for?", "Are you
+ *  looking for full-time work?", "Are you interested in being considered for a temporary assignment?"). */
+const EMPLOYMENT_TYPE = new RegExp(String.raw`^(?:(?:your|the)\s+)?(?:desired|preferred|sought)\s+(?:type\s+of\s+|kind\s+of\s+)?(?:employment|position|job|work)(?:\s+type)?$|^(?:employment|job|position|work)\s+type(?:\s+(?:desired|preferred|sought))?$|^(?:what|which)\s+(?:kinds?|types?)\s+of\s+(?:work|employment|positions?|jobs?|roles?|opportunit\w*)\s+(?:are\s+you|would\s+you\s+be|do\s+you)\s+(?:looking\s+for|interested\s+in|seeking|want|prefer)\b|\b(?:are|would)\s+you\s+(?:be\s+)?(?:looking\s+for|seeking|interested\s+in|open\s+to|available\s+for)\s+(?:an?\s+)?${EMPLOYMENT_TYPE_WORD}\b|\bconsidered\s+for\s+(?:an?\s+)?${EMPLOYMENT_TYPE_WORD}\s+(?:assignments?|positions?|roles?|work|jobs?|employment|opportunit\w*)\b`);
+/** A driver's license held ("Do you have a valid driver's license?", "Valid driver's license"), never its number,
+ *  state or class, nor a license named in another question ("… which requires a valid driver's license, are you at
+ *  least 18 …?"). */
+const DRIVERS_LICENSE = /^(?:do|does|have|has|will|would|can|are)\s+you\s+(?:currently\s+)?(?:have|possess|hold|own|carry|maintain)\s+(?:an?\s+)?(?:(?:valid|current|active|clean|full|unrestricted)\s+)*(?:(?:us|state)\s+)?driv(?:er|ers|ing)\s+licen[cs]es?\b|^(?:(?:valid|current)\s+)?driv(?:er|ers|ing)\s+licen[cs]es?(?:\s+(?:held|status))?$|^i\s+(?:have|hold|possess)\s+(?:an?\s+)?(?:valid\s+)?driv(?:er|ers|ing)\s+licen[cs]es?\b/;
+const DRIVERS_LICENSE_NOT = /\b(?:number|no|num|state|class|expir\w*|issu\w*|copy|upload|province|country|date|attach\w*)\b/;
+/** A yes-or-no question joined to another ("… and are you able to …?"): the AI's, as before. */
+const JOINED_QUESTION = /\b(?:and|or)\s+(?:are|do|can|will|would|have|is|did)\s+you\b/;
+/** 2026-12-13 (the review: "Did you work overtime?", "Were you on call?", "Have you participated in an on-call rotation
+ *  before?" and "Do you currently work weekends?" were answered from the work the person wants): a question about work
+ *  done, now or before (a job's, the person's experience), never the work the person wants; read as before. */
+const WORK_DONE = /^(?:did|were|was|had)\s+you\b|\b(?:did|were)\s+you\s+(?:\w+\s+){0,2}?(?:work|works|worked|working)\b|\bhave\s+you\s+(?:ever\s+|previously\s+|already\s+)?(?:\w+\s+){0,2}?(?:worked|been|participated|served|done|held|performed|taken|covered|had)\b|\b(?:previously|in\s+the\s+past)\b|\bbefore$|\bexperiences?\b|\b(?:currently|presently)\s+(?!(?:available|able|willing|open|eligible|interested|seeking|looking|considering)\b)\w+|\b(?:previous|prior|last|current|past|present|most\s+recent)\s+(?:job|role|position|employer|employment|company|workplace)\b/;
+/** 2026-12-13 (the review: "Are you available to work evenings and weekends?" was answered by the evening shift alone):
+ *  the days a shift question names besides (weekends, named days, holidays), and the shifts a days question names
+ *  besides. Two topics in one question are the AI's or the person's, as before. */
+const NAMES_DAYS = /\b(?:weekends?|weekdays?|holidays?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b/;
+const NAMES_SHIFT = /\b(?:evenings?|nights?|overnights?|mornings?|afternoons?|graveyard|holidays?)\b|(?<!\bweekend\s)\bshifts?\b/;
+/** Transportation to work ("Do you have reliable transportation?", "… to and from work?"), asked as yes or no. */
+const TRANSPORTATION = /\b(?:reliable|dependable|own|personal)\s+(?:means\s+of\s+|form\s+of\s+)?(?:transportation|transport|vehicle|car|automobile)\b|\baccess\s+to\s+(?:a\s+)?(?:reliable\s+|dependable\s+)?(?:vehicle|car|transportation)\b|\btransportation\s+to\s+(?:and\s+from\s+)?(?:work|the\s+(?:job|office|site|workplace|job\s+site))\b|^(?:reliable\s+)?transportation$/;
+
+/** A yes-or-no topic's category: on a text box only where the label asks it as yes or no; never a question joined to
+ *  another (JOINED_QUESTION). */
+const yesNoOn = (category: FieldCategory) => (c: RuleCtx): FieldCategory | null => ((c.kind === 'text'
+  && !YES_NO_QUESTION.test(c.label)) || JOINED_QUESTION.test(c.label) ? null : category);
+/** A number's category (hours, office days): asked for the number on any kind, or as yes or no of N (a text box only
+ *  where the label asks it as yes or no). */
+const numberOn = (category: FieldCategory, asked: RegExp) => (c: RuleCtx): FieldCategory | null => (asked.test(c.label)
+  ? category : yesNoOn(category)(c));
+/** 2026-12-14 (the final review: "Which shifts are you unable to work?", "Which days do you prefer not to work?" and
+ *  "What days do you prefer to have off?" were given the shifts and days the person works, every box ticked): work asked
+ *  of in the negative, the days, shifts, kinds or hours the person does not want, never the profile's. "Whether or
+ *  not" and "If not, …" ask nothing in the negative. normalizeLabel deletes apostrophes ("cant"). */
+const NOT_WANTED = /(?<!\b(?:or|if)\s)\bnot\b|\b(?:never|unable|unavailable|unwilling|cannot|cant|wont|dont|doesnt|wouldnt|couldnt|avoid|except|excluding|off)\b/;
+/** 2026-12-14: whether a label (normalized) asks of work the person does not want (NOT_WANTED), which the profile's
+ *  choices never answer: read by no rule here, and the person's where TailorIT's AI names it (classify.ts). */
+export function workNotWanted(label: string): boolean {
+  return NOT_WANTED.test(label);
+}
+/** 2026-12-13 (the review: an experience entry's "Hours per week" and "Shift" took the person's own): a category of the
+ *  work the person wants, never read in a job's or a school's own entry (entryOf) nor of work done (WORK_DONE).
+ *  2026-12-14 (the final review): nor of work not wanted (NOT_WANTED). */
+const wanted = (read: (c: RuleCtx) => FieldCategory | null) => (c: RuleCtx): FieldCategory | null =>
+  (c.entry !== undefined || WORK_DONE.test(c.label) || NOT_WANTED.test(c.label) ? null : read(c));
+
+/** 2026-12-13: the basic information's rules, tried in order after the jr6 rules, each on a kind its category holds. */
+const BASIC_INFO_RULES: readonly Jr6Rule[] = [
+  { id: 'label.preferred-last-name', re: PREFERRED_LAST_NAME, category: 'identity.preferredLastName', strength: 'strong' },
+  { id: 'label.name-pronunciation', re: NAME_PRONUNCIATION, category: 'identity.pronunciation', strength: 'strong' },
+  { id: 'label.other-names', re: OTHER_NAMES, category: TYPED_NAMES, strength: 'strong' },
+  { id: 'label.other-names-asked', re: OTHER_NAMES_ASKED, category: 'identity.formerName', strength: 'strong' },
+  { id: 'label.has-preferred-name', re: PREFERRED_NAME_BOX, strength: 'strong',
+    category: (c) => (c.kind === 'checkbox' ? 'identity.hasPreferredName' : null) },
+  { id: 'label.alt-phone', re: ALT_PHONE, category: 'contact.altPhone', strength: 'strong' },
+  { id: 'label.alt-email', re: ALT_EMAIL, category: 'contact.altEmail', strength: 'strong' },
+  { id: 'label.contact-method', re: CONTACT_METHOD, category: 'preferences.contactMethod', strength: 'normal' },
+  { id: 'label.on-call', re: ON_CALL, unless: PAY_WORDS, category: wanted(yesNoOn('preferences.onCall')),
+    strength: 'normal' },
+  { id: 'label.overtime', re: OVERTIME, unless: PAY_WORDS, category: wanted(yesNoOn('preferences.overtime')),
+    strength: 'normal' },
+  { id: 'label.office-days', re: new RegExp(`${OFFICE_DAYS.source}|${OFFICE_DAYS_ASKED.source}`),
+    unless: /\bremote\b|\bhybrid\b/, category: wanted(numberOn('preferences.officeDays', OFFICE_DAYS_ASKED)),
+    strength: 'normal' },
+  { id: 'label.hours-per-week', re: new RegExp(`${HOURS_ASKED.source}|${HOURS_N.source}`), unless: HOURS_NOT,
+    category: wanted(numberOn('availability.hoursPerWeek', HOURS_ASKED)), strength: 'normal' },
+  // A shift question that names days besides ("evenings and weekends"), and a days question that names a shift or the
+  // holidays besides, are no single topic (NAMES_DAYS, NAMES_SHIFT).
+  { id: 'label.work-shifts', re: WORK_SHIFTS, unless: ON_CALL, strength: 'normal',
+    category: wanted((c) => (NAMES_DAYS.test(c.label) ? null : yesNoOn('availability.shifts')(c))) },
+  { id: 'label.available-days', re: AVAILABLE_DAYS, strength: 'normal',
+    category: wanted((c) => (JOINED_QUESTION.test(c.label) || NAMES_SHIFT.test(c.label) ? null : 'availability.days')) },
+  // A job's own type, in an experience entry, is that job's, never the work the person wants.
+  { id: 'label.employment-type', re: EMPLOYMENT_TYPE, strength: 'normal',
+    category: wanted((c) => (c.section === 'experience' || JOINED_QUESTION.test(c.label) ? null
+      : 'preferences.employmentType')) },
+  { id: 'label.drivers-license', re: DRIVERS_LICENSE, unless: new RegExp(`${DRIVERS_LICENSE_NOT.source}|${TRANSPORTATION.source}`),
+    category: yesNoOn('preferences.driversLicense'), strength: 'normal' },
+  { id: 'label.transportation', re: TRANSPORTATION, unless: /\bdriv(?:er|ers|ing)\s+licen[cs]es?\b/,
+    category: (c) => (YES_NO_QUESTION.test(c.label) || /^(?:reliable\s+)?transportation$/.test(c.label)
+      ? yesNoOn('preferences.transportation')(c) : null), strength: 'normal' },
+];
+
+/** 2026-12-13 (the review): whether a label (normalized) asks of work done, now or before, rather than the work the
+ *  person wants (WORK_DONE): "Did you work overtime?", "Do you currently work weekends?". */
+export function workDoneAsked(label: string): boolean {
+  return WORK_DONE.test(label);
+}
+
+/** 2026-12-13 (the review): whether a question of the person's shifts names days besides ("evenings and weekends"), or
+ *  one of their days names a shift or the holidays besides (`topic`: what the question is read as). */
+export function schedulesJoined(label: string, topic: 'shifts' | 'days'): boolean {
+  return (topic === 'shifts' ? NAMES_DAYS : NAMES_SHIFT).test(label);
+}
+
+/** 2026-12-13: the hours a week a label asks the person to work as yes or no ("Are you available to work 16 hours per
+ *  week?"), or null when it asks for none (it asks for the number). */
+export function hoursAsked(label: string): number | null {
+  const found = HOURS_N.exec(label);
+  return found === null || HOURS_ASKED.test(label) ? null : Number(found[1]);
+}
+
+const DAY_WORDS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
+/** 2026-12-13: the days a week a label asks the person to work in the office as yes or no, or null when it asks for none
+ *  (it asks for the number). */
+export function officeDaysAsked(label: string): number | null {
+  const found = OFFICE_DAYS.exec(label);
+  const count = found === null ? undefined : found[1] ?? found[2];
+  if (count === undefined || OFFICE_DAYS_ASKED.test(label)) return null;
+  return DAY_WORDS[count] ?? Number(count);
 }
 
 /** JV-17: the place a question asks only its residents about ("illinois", "boston ma"), as normalized words, and
@@ -1929,11 +2184,55 @@ function consentClauses(text: string): string[] {
   return clauses;
 }
 
-/** Every specific consent kind's patterns (its rule's and its refinement's `also`), global and widened to whole
- *  words, for marking the spans they match. */
-const KIND_SPANS: readonly RegExp[] = SPECIFIC_CONSENT_RULES.flatMap((rule) => [rule.re, REFINEMENTS[rule.id]?.also]
+/** The patterns of `rules` (each rule's and its refinement's `also`), global and widened to whole words, for marking
+ *  the spans they match. */
+const spansOf = (rules: readonly LabelRule[]): RegExp[] => rules.flatMap((rule) => [rule.re, REFINEMENTS[rule.id]?.also]
   .filter((re): re is RegExp => re !== undefined)
   .map((re) => new RegExp(String.raw`\S*(?:${re.source})\S*`, 'g')));
+/** Every specific consent kind's patterns, global and widened to whole words, for marking the spans they match. */
+const KIND_SPANS: readonly RegExp[] = spansOf(SPECIFIC_CONSENT_RULES);
+
+/** 2026-12-13 (the owner's basic information): the consent rules whose words are theirs alone (LABEL_RULES' WhatsApp,
+ *  other-jobs and fewer-words texts rules), and their spans. */
+const TAKING_RULE_IDS: ReadonlySet<string> = new Set(['label.consent-whatsapp', 'label.consent-other-jobs',
+  'label.consent-sms-texts']);
+const TAKING_RULES = SPECIFIC_CONSENT_RULES.filter((rule) => TAKING_RULE_IDS.has(rule.id));
+const TAKING_SPANS: readonly RegExp[] = spansOf(TAKING_RULES);
+/** 2026-12-13 (the review): `text` with every match of `spans` blanked, each found in the text as written (one rule's
+ *  span may need words another's holds: the other-jobs rule's texted roles follow the texting). */
+function blanked(text: string, spans: readonly RegExp[]): string {
+  const units = text.split('');
+  for (const re of spans) {
+    for (const found of text.matchAll(re)) units.fill(' ', found.index, found.index + found[0].length);
+  }
+  return units.join('');
+}
+/** 2026-12-13: the consent rules and spans as they were before the basic information, for the reading a consent the
+ *  person has made no choice on keeps (legacyConsentKinds). */
+const LEGACY_CONSENT_RULES = SPECIFIC_CONSENT_RULES.filter((rule) => !TAKING_RULE_IDS.has(rule.id));
+const LEGACY_KIND_SPANS: readonly RegExp[] = spansOf(LEGACY_CONSENT_RULES);
+/** 2026-12-14 (the final review): the text-message consent rules' spans, and the other-jobs rule, for the jobs a
+ *  text-message consent is about (consentEntries TEXTED_JOBS). */
+const SMS_SPANS: readonly RegExp[] = spansOf(SPECIFIC_CONSENT_RULES.filter((rule) => rule.category === 'consent.sms'));
+const OTHER_JOBS_RULE = SPECIFIC_CONSENT_RULES.find((rule) => rule.id === 'label.consent-other-jobs')!;
+/** 2026-12-14 (the final review: "I agree to receive text messages about job opportunities" was a text-message consent
+ *  alone, and "… about future job opportunities" marketing beside it, both ticked though the person said no to other
+ *  jobs): jobs, openings, roles or opportunities a text-message consent names besides its texts, never the one applied
+ *  for ("this role", "the position") nor a job's offer or application. */
+const TEXTED_JOBS = /\bjobs\b|\bjob\s+(?:opportunit\w*|openings?|alerts?|postings?|listings?|leads?|matches|recommendations?|vacanc\w*)\b|\bcareer\s+opportunit\w*|\bvacanc\w*|\bpostings?\b|(?<!\b(?:this|the|that|my|your|its|their|which|what)\s)\b(?:roles?|positions?|openings?|opportunit(?:y|ies))\b/;
+/** 2026-12-14 (the final review: "I agree to receive text messages about news and offers", "… about upcoming events",
+ *  "… about products and services" were ticked by the person's yes to texts about their applications under Required
+ *  only): what a text-message consent may name besides texts about the application, which that yes does not cover. "Job
+ *  offers" and "offer letters" are the application's own; "Terms of Service" names no topic. */
+const TEXTED_MORE = /\bnews\b|\bnewsletters?\b|(?<!\bjob\s)\boffers\b|\bspecial\s+offers?\b|\bpromotions\b|\bpromotional\b|\bdeals\b|\bdiscounts?\b|\bevents\b|\bevent\s+(?:invitations?|invites?|updates?|reminders?)\b|\bmarketing\b|\bproducts\b|\bsurveys?\b/;
+/** 2026-12-14: whether a text-message consent's words (normalized label and help text) name more than texts about the
+ *  application (TEXTED_MORE): the person's yes to texts does not tick it, their no still unticks it (policy.ts). */
+export function textsNameMore(text: string): boolean {
+  return TEXTED_MORE.test(blanked(text, SMS_SPANS));
+}
+/** 2026-12-13: the consent kinds the person's own choice decides first (policy.ts consentValue) that a radio may ask
+ *  without consent wording. */
+const PROFILE_CHOSEN: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['consent.whatsapp', 'consent.otherJobs']);
 
 /** 2026-12-09 (D5): e-sign wording's span, marked as a kind's on a box of text (consentEntries). */
 const E_SIGN_SPAN = new RegExp(String.raw`\S*(?:${E_SIGN.source})\S*`, 'g');
@@ -1977,13 +2276,40 @@ interface ConsentEntry {
  * an opt-out or a refusal. A text with no consent verb is read as one clause when it names a kind. An AI attestation is
  * added when consent wording names AI; its own negation ("I did not use AI") is no opt-out.
  */
-function consentEntries(text: string, kind?: FieldKind): ConsentEntry[] {
-  const entries: ConsentEntry[] = [];
+function consentEntries(text: string, kind?: FieldKind, legacy = false): ConsentEntry[] {
+  let entries: ConsentEntry[] = [];
   const add = (rule: LabelRule, category: FieldCategory) => {
     if (!entries.some((entry) => entry.category === category)) entries.push({ rule, category });
   };
-  for (const rule of SPECIFIC_CONSENT_RULES) {
+  for (const rule of legacy ? LEGACY_CONSENT_RULES : SPECIFIC_CONSENT_RULES) {
     if (refinedMatch(rule, text, undefined, kind) === 'match') add(rule, rule.category as FieldCategory);
+  }
+  // 2026-12-13 (the owner's basic information): the WhatsApp, other-jobs and fewer-words texts rules' words are theirs
+  // alone: a kind that reads only those words ("contact me about future job opportunities" as marketing, "Text me updates
+  // about my application" as marketing) is not read. `legacy`: the reading before them (legacyConsentKinds).
+  const taking = legacy ? [] : TAKING_RULES.filter((rule) => refinedMatch(rule, text, undefined, kind) === 'match');
+  if (taking.length > 0) {
+    const own = new Set(taking.map((rule) => rule.category as FieldCategory));
+    const rest = blanked(text, TAKING_SPANS).replace(/\s+/g, ' ').trim();
+    // 2026-12-13 (the review: "Text me about new jobs", "Opt in to receive texts about my application and future job
+    // openings", "Text me news and offers from Acme" were text-message consents alone, ticked by the person's yes to
+    // texts about their applications): words they leave that name more (MORE_TOPICS) keep every kind the label reads,
+    // and where only their own kinds read it, those words are an object no kind names (unrecognised consent).
+    if (MORE_TOPICS.test(rest)) {
+      if (entries.every((entry) => own.has(entry.category))) add(GENERIC_CONSENT_RULE, 'consent.other');
+    } else {
+      entries = entries.filter((entry) => own.has(entry.category)
+        || refinedMatch(entry.rule, rest, undefined, kind) === 'match');
+    }
+  }
+  // 2026-12-14 (the final review: "I agree to receive text messages about job opportunities" was a text-message consent
+  // alone, ticked by the person's yes to texts though they said no to other jobs): the jobs a text-message consent is
+  // about besides its texts (TEXTED_JOBS) are other jobs, as texts about them are (OTHER_JOBS), so the label needs both
+  // approved and a no to other jobs leaves it unticked. A person with no choice on other jobs keeps the reading before
+  // it (legacyConsentKinds).
+  if (!legacy && entries.some((entry) => entry.category === 'consent.sms')
+    && !entries.some((entry) => entry.category === 'consent.otherJobs') && TEXTED_JOBS.test(blanked(text, SMS_SPANS))) {
+    add(OTHER_JOBS_RULE, 'consent.otherJobs');
   }
   // 2026-12-09 (D5, adp-esign FX6: ADP's "Yes, I agree to sign electronically."): wording that signs electronically
   // names a signature too. On a box or a radio (or a choice, `kind` unknown) it is what the person agrees to: its words
@@ -1992,8 +2318,9 @@ function consentEntries(text: string, kind?: FieldKind): ConsentEntry[] {
   // span marked as the signature rule's own words are.
   const eSign = E_SIGN.test(text);
   if (eSign) add(SIGNATURE_RULE, 'consent.signature');
-  const spans = eSign && kind !== undefined && kind !== 'checkbox' && kind !== 'radio' ? [...KIND_SPANS, E_SIGN_SPAN]
-    : KIND_SPANS;
+  const kindSpans = legacy ? LEGACY_KIND_SPANS : KIND_SPANS;
+  const spans = eSign && kind !== undefined && kind !== 'checkbox' && kind !== 'radio' ? [...kindSpans, E_SIGN_SPAN]
+    : kindSpans;
   // Wording that names AI is an AI attestation (below), the strictest kind, which nothing ticks: its own negation is
   // no opt-out, and nothing it joins can make it stricter.
   const namesAi = AI_NAMED.test(text);
@@ -2022,6 +2349,25 @@ function consentVerdict(entries: readonly ConsentEntry[], kind: FieldKind): Labe
       needsUser: 'kind-mismatch' };
   }
   return { ...hitOf(winner.rule, winner.category), consentKinds: fitting.map((entry) => entry.category) };
+}
+
+/**
+ * 2026-12-13 (the owner's basic information: a WhatsApp or other-jobs consent the person has made no choice on stays
+ * "as before"): the consent kinds normalized `text`, with its field's normalized `description`, read as on a field of
+ * `kind` before the WhatsApp, other-jobs and fewer-words texts rules: [] when it read as no consent there (a radio whose
+ * words ask no consent, a box no consent rule read, which was unrecognised consent) or as one the person answers. A
+ * list (a select or a combobox) holds every kind it reads (classifyRules consentChoice).
+ */
+export function legacyConsentKinds(text: string, description: string, kind: FieldKind): FieldCategory[] {
+  if (kind === 'radio' && !CONSENT_ASK.test(text) && !attestationFor(kind).test(text)) return [];
+  const own = consentEntries(text, kind, true);
+  if (own.length === 0) return [];
+  const extra = description === '' ? [] : consentEntries(description, kind, true)
+    .filter((entry) => !own.some((mine) => mine.category === entry.category));
+  const entries = [...own, ...extra].sort((a, b) => consentRank(a.category) - consentRank(b.category));
+  if (kind !== 'checkbox' && kind !== 'radio') return entries.map((entry) => entry.category);
+  const verdict = consentVerdict(entries, kind);
+  return verdict.needsUser !== undefined ? [] : verdict.consentKinds ?? [];
 }
 
 /** The core pass of 2026-11-06: the hit for an "I did not use AI" statement a field's own label makes past the 300
@@ -2173,6 +2519,9 @@ export function matchLabelRules(text: string, section: SectionKind, kind: FieldK
   // jr6 RULES: the eight platform audits' wordings (JR6_RULES).
   const jr6 = jr6Hit(text, ctx);
   if (jr6 !== null) return jr6;
+  // 2026-12-13: the basic information's own wordings (BASIC_INFO_RULES).
+  const basic = jr6Hit(text, ctx, BASIC_INFO_RULES);
+  if (basic !== null) return basic;
   for (const rule of LABEL_RULES) {
     if (DATE_RULES.has(rule.id) && section === 'other' && context.block !== undefined) continue;
     // jr7 RULES-7 (ICIMS7-06): a list of a Yes and a No is never the skills list.
@@ -2207,6 +2556,14 @@ export function matchLabelRules(text: string, section: SectionKind, kind: FieldK
       continue;
     }
     return hitOf(rule, category);
+  }
+  // 2026-12-13: the basic information's consents (BASIC_CONSENT_RULES), read as §8.3's consent rules are; a radio asks
+  // WhatsApp messages or other jobs without consent wording too ("Interested in being considered for other positions?").
+  for (const rule of BASIC_CONSENT_RULES) {
+    const category = rule.category as FieldCategory;
+    if (!rule.re.test(text) || (kind === 'radio' && !asksConsent && !PROFILE_CHOSEN.has(category))) continue;
+    const entries = consentEntries(text, kind);
+    return consentVerdict(entries.length > 0 ? entries : [{ rule, category }], kind);
   }
   // s2 core-gh: tools used asked as a list (S2_LATE_RULES).
   for (const rule of S2_LATE_RULES) {

@@ -1,0 +1,9 @@
+{
+  "items": [
+    {
+      "key": "adp|personal-information|optional-i-would-like-to-receive-text-messages|none|0",
+      "category": "sms_consent",
+      "reason": "classified"
+    }
+  ]
+}

@@ -76,6 +76,10 @@ describe('one round: the worker (v5 p2-stream)', () => {
     expect(batches.map((batch) => batch.body.normalize)).toEqual([true]);
     expect(answerBatches([choice(3)], CONTEXT, [], vocab).batches.map((batch) => batch.body.normalize))
       .toEqual([undefined]);
+    // 2026-12-13 (`basicInfo`): and the basic-information categories (county, text messages, …) with them, never alone.
+    expect(batches.map((batch) => batch.body.basicInfo)).toEqual([true]);
+    expect(answerBatches([choice(3)], CONTEXT, [], vocab).batches.map((batch) => batch.body.basicInfo))
+      .toEqual([undefined]);
   });
 
   it('reads each classification as a classify task’s, and a missing one as missing', () => {

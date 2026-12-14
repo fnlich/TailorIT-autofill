@@ -17,17 +17,20 @@
  * - What goes out is visible text only (classifyItemOf): the label, never one known only from aria-label; the
  *   description; the section's slug; the first 20 usable options' clean labels, injected text cut. Each passes
  *   asUntrusted. Fields nothing could be learnt from (a file, a field with no label the LLM may see) are not sent.
- * - SERVER_CATEGORY_MAP maps each of TailorIT's 73 categories (2026-12-11: its 26 finer `normalize` ones among them) onto
- *   ours, by the field's section where one needs it: an employer, a job title, a location, the dates and the role's
- *   description in an employment entry are that entry's; a start date elsewhere is when the person can start. The six needs-user categories map to needs-user; a free-text
- *   question among them is read as freeText.other on a box that can hold one (the owner's amendments,
+ * - SERVER_CATEGORY_MAP maps each of TailorIT's 95 categories (2026-12-11: its 26 finer `normalize` ones among them;
+ *   2026-12-13: its 22 basic-information ones, sent only with basicInfo) onto ours, by the field's section where one
+ *   needs it: an employer, a job title, a location, the dates and the role's description in an employment entry are
+ *   that entry's; a start date elsewhere is when the person can start. The six needs-user categories map to needs-user;
+ *   a free-text question among them is read as freeText.other on a box that can hold one (the owner's amendments,
  *   docs/SPEC-AMENDMENTS.md: it takes the run's draft or AI answer).
  * - judgeClassification accepts a category only when the field's kind can hold it and its class lets an LLM
  *   classification fill (CLASS_POLICIES' llmClassified: only the profile class). A lone checkbox and a field that
  *   offers a decline option never take an LLM-only category. A free-text category ('draft-only') stays the person's
  *   from the profile's side (needs-user, free-text-requires-user) and takes the run's draft or AI answer instead
  *   (plan/drafts.ts, plan/answers.ts). Everything else is needs-user, with the suggested category shown. An accepted
- *   category scores CLASSIFY_LLM (0.70), so the field is always flagged (resolve.ts).
+ *   category scores CLASSIFY_LLM (0.70), so the field is always flagged (resolve.ts). 2026-12-14 (cross-check): a
+ *   personal detail named for a field whose kind cannot hold it is the person's too, never asked as an AI answer; an
+ *   employee's referral named for a box of text is read as the referrer's box is (RouteOne's combined question).
  * - The worker keeps the answers for the run only.
  */
 import type { AutofillFieldCategory } from '../../contract/tailorit';
@@ -44,9 +47,10 @@ import type { ReasonCode } from '../types/fill';
 import type { FieldCategory } from '../types/intent';
 import type { UntrustedText, VisibleText } from '../types/text';
 import { EEO_QUESTIONS, type EeoQuestion, type Vocab } from '../vocab/types';
-import { CLASS_POLICIES, kindAllowed, policyClassOf, USER_ONLY_CATEGORIES } from './categories';
+import { CLASS_POLICIES, kindAllowed, PERSONAL_DETAIL_CATEGORIES, policyClassOf, USER_ONLY_CATEGORIES } from './categories';
 import {
   KIN_AT_COMPANY, MILITARY_TRAINING, namesRestrictiveAgreement, RELATIVES_NOT, sectionKindOf, type SectionKind,
+  workNotWanted,
 } from './labelRules';
 
 /** One of TailorIT's classification categories (AUTOFILL_FIELD_CATEGORIES). */
@@ -135,6 +139,33 @@ export const SERVER_CATEGORY_MAP: Readonly<Record<ServerCategory, ServerCategory
   reference_phone: 'reference.phone',
   reference_email: 'reference.email',
   reference_years_known: 'reference.yearsKnown',
+  // 2026-12-13 (the owner: "... AI will match this. so AI request will be run only 1(not for every user, just first
+  // user)"): TailorIT's basic-information categories (sent only with basicInfo), each one of ours the profile answers.
+  // Other names used are a former name's; text messages, WhatsApp messages and other or future jobs are consents, taken
+  // only where the field's own words name them (judgeClassification) and filled only by a rule (policy.ts
+  // consentValue).
+  name_prefix: 'identity.prefix',
+  preferred_last_name: 'identity.preferredLastName',
+  other_names: 'identity.formerName',
+  name_pronunciation: 'identity.pronunciation',
+  has_preferred_name: 'identity.hasPreferredName',
+  address_line3: 'address.line3',
+  county: 'address.county',
+  alt_phone: 'contact.altPhone',
+  alt_email: 'contact.altEmail',
+  text_messages: 'consent.sms',
+  whatsapp_messages: 'consent.whatsapp',
+  contact_method: 'preferences.contactMethod',
+  other_jobs: 'consent.otherJobs',
+  employment_type: 'preferences.employmentType',
+  available_days: 'availability.days',
+  work_shifts: 'availability.shifts',
+  hours_per_week: 'availability.hoursPerWeek',
+  on_call: 'preferences.onCall',
+  overtime: 'preferences.overtime',
+  office_days: 'preferences.officeDays',
+  drivers_license: 'preferences.driversLicense',
+  transportation: 'preferences.transportation',
   sensitive_eeo: 'needs-user',
   sensitive_legal: 'needs-user',
   sensitive_compensation: 'needs-user',
@@ -852,6 +883,23 @@ function closedAgrees(spec: Pick<FieldSpec, 'label' | 'description' | 'options'>
   return cleanOptions(spec).some((label) => keys.has(normalize(label, 'answer').key));
 }
 
+/** 2026-12-14 (the final review: "Which shifts are you unable to work?" and "What days do you prefer to have off?" were
+ *  given the shifts and days the person works): the work the person wants, which a question asked in the negative
+ *  (labelRules workNotWanted) never takes from the profile, whatever TailorIT's AI names it: the person's. */
+const WANTED_WORK: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['preferences.employmentType', 'availability.days',
+  'availability.shifts', 'availability.hoursPerWeek', 'preferences.onCall', 'preferences.overtime',
+  'preferences.officeDays']);
+
+/** 2026-12-13: the categories TailorIT's AI may name for a lone box no rule reads, each with the words the box's own
+ *  label must hold for it (text, SMS, WhatsApp or a message; other or future positions, opportunities, roles or jobs; a
+ *  name). */
+const LONE_BOX_WORDS: Readonly<Partial<Record<ServerCategory, RegExp>>> = {
+  text_messages: /\b(?:texts?|texting|sms|whats\s?app|messages?|messaging)\b/,
+  whatsapp_messages: /\b(?:texts?|texting|sms|whats\s?app|messages?|messaging)\b/,
+  other_jobs: /\b(?:other|future|positions?|opportunit(?:y|ies)|roles?|jobs?)\b/,
+  has_preferred_name: /\bnames?\b/,
+};
+
 /**
  * Validates a classification in code (§8.4): the category maps onto ours, the field's kind can hold it, its class lets
  * an LLM classification fill (the profile class only), and the field is not a lone checkbox and offers no decline
@@ -864,7 +912,23 @@ export function judgeClassification(spec: Pick<FieldSpec, 'kind' | 'section' | '
   if (verdict.category === null) {
     return verdict.why === 'llm-disabled-for-category' ? SCREENED : { kind: 'none', reason: verdict.why };
   }
-  const target = mapServerCategory(verdict.category, spec.section);
+  // 2026-12-14 (cross-check: NinjaOne's "Were you referred to this role by a current NinjaOne employee?" in a text box,
+  // named employee_referred, went to TailorIT's AI for its answer): an employee's referral asked in a box of text is the
+  // referrer's box, as RouteOne's combined question is (values.ts referrerNameValue: "No", or the person's).
+  const target = verdict.category === 'employee_referred' && (spec.kind === 'text' || spec.kind === 'textarea')
+    ? 'referral.referrerName' : mapServerCategory(verdict.category, spec.section);
+  if (target !== 'needs-user' && WANTED_WORK.has(target) && workNotWanted(normalizeLabel(spec.label))) {
+    return { kind: 'needs-user', category: target, reason: 'llm-disabled-for-category' };
+  }
+  // 2026-12-13 (the owner: "... AI will match this. so AI request will be run only 1(not for every user, just first
+  // user)"): a lone box no rule reads, named by TailorIT as text messages, WhatsApp messages, other jobs or a preferred
+  // name, where its own label's words name that (LONE_BOX_WORDS); any other reading of a lone box leaves it the rules'
+  // (unrecognised consent, unticked as before: plan/frame.ts).
+  const words = LONE_BOX_WORDS[verdict.category];
+  if (spec.kind === 'checkbox' && words !== undefined && typeof target === 'string' && target !== 'needs-user'
+    && words.test(normalizeLabel(spec.label))) {
+    return { kind: 'category', category: target };
+  }
   // A free-text question on a box that can hold one is the person's from the profile's side, and takes the run's draft
   // or AI answer (the owner's amendments: §8.2's "draft only").
   if (verdict.category === 'free_text_question' && kindAllowed('freeText.other', spec.kind)
@@ -874,6 +938,12 @@ export function judgeClassification(spec: Pick<FieldSpec, 'kind' | 'section' | '
   if (target === 'needs-user') {
     return { kind: 'needs-user', category: 'unknown',
       reason: NEEDS_USER_REASONS[verdict.category] ?? 'llm-disabled-for-category' };
+  }
+  // 2026-12-14 (cross-check, the owner: "... should be in profile info. so they should be filled from profile(not AI,
+  // or the other)"): a personal detail (PERSONAL_DETAIL_CATEGORIES) named for a field whose kind cannot hold it is the
+  // person's, with the category shown, never an unknown question TailorIT's AI is then asked to answer.
+  if (target !== 'unknown' && PERSONAL_DETAIL_CATEGORIES.has(target) && !kindAllowed(target, spec.kind)) {
+    return { kind: 'needs-user', category: target, reason: 'llm-disabled-for-category' };
   }
   if (target === 'unknown' || !kindAllowed(target, spec.kind)) return { kind: 'none', reason: 'unknown-field' };
   if (NORMALIZED_CLOSED_CATEGORIES.has(target)) {

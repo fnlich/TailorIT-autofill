@@ -268,8 +268,14 @@ describe('76 (U-16): a secondary phone beside the primary', () => {
     expect(planned(specs, secondary)).toMatchObject({ write: undefined,
       row: { status: 'skipped', reason: 'no-profile-value' } });
   });
-  it('takes the number when it is the frame’s only phone', () => {
-    expect(written(planned([secondary], secondary).write)).toBe('+1 512 555 0147');
+  // 2026-12-13 (the owner's basic information): a secondary phone is the person's second number (contact.altPhone),
+  // never the first, even as the frame's only phone.
+  it('takes the second number, never the first, even as the frame’s only phone', () => {
+    expect(planned([secondary], secondary)).toMatchObject({ write: undefined,
+      row: { category: 'contact.altPhone', status: 'skipped', reason: 'no-profile-value' } });
+    const second: Profile = { ...golden, contact: { ...golden.contact,
+      altPhone: { text: '+1 737 555 0110', digits: '17375550110', countryCallingCode: '1', country: 'US' } } };
+    expect(written(planned([secondary], secondary, { profile: second }).write)).toBe('+1 737 555 0110');
   });
 });
 

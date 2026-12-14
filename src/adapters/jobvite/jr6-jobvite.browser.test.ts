@@ -950,13 +950,16 @@ describe('jr6 JOBVITE P2 on NinjaOne\'s pages: JV-9, JV-14, JV-7, JV-8, JV-13, J
         origin: { provenance: 'rule', ruleId: 'consent.required' } });
       // RULES item 49: "Chosen First Name" is the preferred name (the golden profile has none: its first name); the
       // page's autocomplete="given-name" agrees with it (jr6-rules abcc97e, RULES-R49); "Chosen Last Name" is the last name.
+      // 2026-12-13 (TailorIT's profile's name.preferredLast): "Chosen Last Name" is the preferred last name, which is the
+      // last name while the profile holds none; the page's autocomplete="family-name" yields to its label, as
+      // "given-name" does for the first (classifyRules.ts MORE_PRECISE_THAN).
       const first = plan.one('Chosen First Name');
       expect(plan.write(first)).toMatchObject({ value: { kind: 'text', text: 'Alex' } });
       expect(plan.row(first)).toMatchObject({ category: 'identity.preferredName', status: 'verified', reason: 'ok',
         needsUserAction: false });
       const last = plan.one('Chosen Last Name');
       expect(plan.write(last)).toMatchObject({ value: { kind: 'text', text: 'Rivera' } });
-      expect(plan.row(last)).toMatchObject({ category: 'identity.lastName', status: 'verified' });
+      expect(plan.row(last)).toMatchObject({ category: 'identity.preferredLastName', status: 'verified' });
     });
 
   it('JV-7 (ninjaone-step3): "What is your US Work Authorization type?" is the status: the AI\'s for the golden '
@@ -1015,8 +1018,10 @@ describe('jr6 JOBVITE P2 on NinjaOne\'s pages: JV-9, JV-14, JV-7, JV-8, JV-13, J
     expect(plan.row(referred)).toMatchObject({ status: 'flagged', reason: 'filled-low-confidence' });
     const name = plan.one('If yes, please provide their name or enter N/A if you were not referred.');
     expect(classifyByRules(name)).toMatchObject({ category: 'referral.referrerName', rule: 'label.referrer' });
+    // 2026-12-13 (the owner's decision: a referrer's box gets "No, or N/A"): the referral's own rule writes it, on the
+    // No the referral question gets (core/resolver/values.ts referrerNameValue), no longer the generic placeholder.
     expect(plan.write(name)).toMatchObject({ value: { kind: 'text', text: 'N/A' },
-      origin: { provenance: 'rule', ruleId: 'placeholder.no-profile' } });
+      origin: { provenance: 'rule', ruleId: 'referral.no-referrer' } });
   });
 
   it('JV-17 (ninjaone-step3): the Illinois question is a residence question; a person living in Illinois gets nothing '

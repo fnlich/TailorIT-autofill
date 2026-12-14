@@ -69,9 +69,20 @@ function oneLine(text: string, max: number): string {
 export const NEVER_SENT: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['identity.nationalId']);
 // ── end jr7 FIX-background ──
 
+/** The server category SERVER_CATEGORY_MAP maps onto ours, or null. */
+function serverCategoryOf(category: FieldCategory): AutofillFieldCategory | null {
+  for (const [server, target] of Object.entries(SERVER_CATEGORY_MAP)) {
+    if (target === category) return server as AutofillFieldCategory;
+  }
+  return null;
+}
+
 /** TailorIT's category for a question (the contract's AUTOFILL_FIELD_CATEGORIES): a self-identification, legal or pay
  *  question by its class, a consent, an attention check or free text as such, else the classification's own name, or
- *  null when TailorIT names none for it. */
+ *  null when TailorIT names none for it. 2026-12-13 (the owner: "`I would like to receive text message ...` ... should
+ *  be in profile info"): a text-message, WhatsApp or other-jobs opt-in by its own (text_messages, whatsapp_messages,
+ *  other_jobs: the person's choice in the profile answers it, so TailorIT's Prepare leaves it to the profile), every
+ *  other consent as such. */
 export function formCategoryOf(category: FieldCategory): AutofillFieldCategory | null {
   if (NEVER_SENT.has(category)) return null; // jr7 FIX-background (A-7): no self-identification label
   switch (policyClassOf(category)) {
@@ -82,31 +93,32 @@ export function formCategoryOf(category: FieldCategory): AutofillFieldCategory |
     case 'sensitive':
       return category.startsWith('salary.') ? 'sensitive_compensation' : 'sensitive_eeo';
     case 'consent':
-      return 'consent';
+      return serverCategoryOf(category) ?? 'consent';
     case 'attention':
       return 'attention_check';
     case 'free-text':
       return 'free_text_question';
     default:
-      for (const [server, target] of Object.entries(SERVER_CATEGORY_MAP)) {
-        if (target === category) return server as AutofillFieldCategory;
-      }
-      return null;
+      return serverCategoryOf(category);
   }
 }
 
 // ── 2026-12-12 (deploy order) ──
 /** A finer category (the contract's AUTOFILL_NORMALIZED_CATEGORIES) as a TailorIT of the same API from before them
- *  names it (categoryFor without `normalize`: its needs-user category, else null); any other as it is. */
-const coarseOf = (category: AutofillFieldCategory | null): AutofillFieldCategory | null =>
-  (category === null ? null : categoryFor(category, false));
+ *  names it (categoryFor without `normalize`: its needs-user category, else null); any other as it is. 2026-12-13: with
+ *  `normalize`, as a TailorIT of 2026-12-11 or 12 names it: a basic-information category (AUTOFILL_BASIC_CATEGORIES)
+ *  its coarse one (`consent` for a text-message, WhatsApp or other-jobs opt-in, else null), any other as it is. */
+const coarseOf = (category: AutofillFieldCategory | null, normalize = false): AutofillFieldCategory | null =>
+  (category === null ? null : categoryFor(category, normalize));
 
-/** POST /submissions' body with each finer category as an older TailorIT names it, or null when it holds none: what
- *  the worker sends once more after that TailorIT's 400 `validation_failed` (server-client.ts submissions). */
-export function withCoarseCategories(body: AutofillSubmissionRequest): AutofillSubmissionRequest | null {
-  if (!body.questions.some((question) => coarseOf(question.category) !== question.category)) return null;
+/** POST /submissions' body with each finer category as an older TailorIT names it (2026-12-13: with `normalize`, each
+ *  basic-information one alone), or null when it holds none: what the worker sends once more after that TailorIT's 400
+ *  `validation_failed` (server-client.ts submissions). */
+export function withCoarseCategories(body: AutofillSubmissionRequest, normalize = false):
+  AutofillSubmissionRequest | null {
+  if (!body.questions.some((question) => coarseOf(question.category, normalize) !== question.category)) return null;
   return { ...body,
-    questions: body.questions.map((question) => ({ ...question, category: coarseOf(question.category) })) };
+    questions: body.questions.map((question) => ({ ...question, category: coarseOf(question.category, normalize) })) };
 }
 
 /** PUT /answers' body with its finer category as an older TailorIT names it, or null when it is none (as

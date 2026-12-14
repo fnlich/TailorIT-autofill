@@ -118,10 +118,12 @@ describe('the copy', () => {
     // legal, pay and attention-check questions the profile does not answer may (docs/SPEC-AMENDMENTS.md §11). 2026-12-09
     // (the owner's D1b: the notice "changes to say what is sent now"): for a pay question the AI gets the target range
     // and experience. 2026-12-11 (`normalize`, the owner: "server AI runs and then normalize the question"): a
-    // self-identification question's words go, never an answer, so the AI says what it asks.
+    // self-identification question's words go, never an answer, so the AI says what it asks. 2026-12-13 (the owner:
+    // "AI will match this"): a lone box no rule reads goes too, by its label alone (core/plan/frame.ts).
     expect(COPY.options.ai.never).toBe('Your EEO, authorization, sponsorship and criminal record answers never go to the '
-      + 'AI; for a pay question it gets your target pay range and experience. A self-identification question goes to it '
-      + 'only by its words, never with your answer, so it can say what it asks; consent questions are never sent to it.');
+      + 'AI; for a pay question it gets your target pay range and experience. A self-identification question, or a box '
+      + 'the extension does not recognise, goes to it only by its words, never with your answer, so it can say what it '
+      + 'asks; consent questions are never sent to it.');
     expect([COPY.policyFillAnyway, COPY.policyCancel]).toEqual(['Fill anyway', 'Cancel']);
     // Phase 6: the page's card and the panel's say the same line when only TailorIT's saved copy held the statement.
     expect(COPY.policyFromStoredCopy).toBe(COPY.notices['policy-stored-copy']);
@@ -269,6 +271,15 @@ describe('the copy', () => {
       'profile.email': COPY.profile.emailHelp('morgan@example.test'), 'profile.anythingElse': COPY.profile.anythingElseHelp,
       'profile.sensitive': COPY.profile.sensitiveHelp, 'profile.relocation': COPY.profile.relocationHelp,
       'profile.relatives': COPY.profile.relativesHelp, 'profile.race': COPY.profile.raceSelfDescribedHelp,
+      // 2026-12-13 (the owner: "Profile should include all possible choice"): the basic information's "?"s.
+      'profile.preferred': COPY.profile.preferredHelp, 'profile.preferredLast': COPY.profile.preferredLastHelp,
+      'profile.otherNames': COPY.profile.otherNamesHelp, 'profile.county': COPY.profile.countyHelp,
+      'profile.contactPreferences': COPY.profile.contactPreferencesHelp,
+      'profile.textMessages': COPY.profile.textMessagesHelp, 'profile.whatsapp': COPY.profile.whatsappMessagesHelp,
+      'profile.contactMethod': COPY.profile.contactMethodHelp, 'profile.otherJobs': COPY.profile.otherJobsHelp,
+      'profile.referred': COPY.profile.referredByEmployeeHelp, 'profile.work': COPY.profile.workAvailabilityHelp,
+      'profile.employmentTypes': COPY.profile.employmentTypesHelp, 'profile.days': COPY.profile.availableDaysHelp,
+      'profile.hours': COPY.profile.hoursPerWeekHelp, 'profile.officeDays': COPY.profile.officeDaysHelp,
       'queue.start.auto': COPY.queue.startHelp('auto', 'auto'), 'queue.start.manual': COPY.queue.startHelp('manual', 'manual'),
     })) add(name, text);
     for (const [name, text] of Object.entries(tips)) {

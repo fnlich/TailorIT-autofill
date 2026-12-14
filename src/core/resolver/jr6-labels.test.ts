@@ -521,10 +521,16 @@ describe('jr6 RULES R3: the widened rules’ near misses', () => {
 /** [item and finding, the field, the category it asks, the rule id]. */
 const LABELS_R3B: Array<[string, Case, FieldCategory, string]> = [
   // 49. icims-new-3: GitHub's iCIMS "Preferred Last Name"; NinjaOne's Jobvite "Chosen Last Name", "Chosen First Name".
-  ['49 icims-new-3', { label: 'Preferred Last Name', kind: 'text' }, 'identity.lastName', 'label.last-name'],
-  ['49 icims-new-3', { label: 'Preferred Family Name', kind: 'text' }, 'identity.lastName', 'label.last-name'],
-  ['49 icims-new-3', { label: 'Preferred Surname', kind: 'text' }, 'identity.lastName', 'label.last-name'],
-  ['49 icims-new-3', { label: 'Chosen Last Name', kind: 'text' }, 'identity.lastName', 'label.last-name'],
+  // 2026-12-13 (the owner's basic information): the person's own preferred last name (name.preferredLast), else the
+  // legal one (values.ts basicValue).
+  ['49 icims-new-3', { label: 'Preferred Last Name', kind: 'text' }, 'identity.preferredLastName',
+    'label.preferred-last-name'],
+  ['49 icims-new-3', { label: 'Preferred Family Name', kind: 'text' }, 'identity.preferredLastName',
+    'label.preferred-last-name'],
+  ['49 icims-new-3', { label: 'Preferred Surname', kind: 'text' }, 'identity.preferredLastName',
+    'label.preferred-last-name'],
+  ['49 icims-new-3', { label: 'Chosen Last Name', kind: 'text' }, 'identity.preferredLastName',
+    'label.preferred-last-name'],
   ['49 icims-new-3', { label: 'Chosen First Name', kind: 'text' }, 'identity.preferredName', 'label.preferred-name'],
   // 50. ADP-4: ADP's "State / Territory" (a text box until a country is chosen).
   ['50 ADP-4', { label: 'State / Territory', kind: 'text' }, 'address.region', 'label.region'],
@@ -613,7 +619,8 @@ const NEAR_MISSES_R3B: Array<[string, Case, FieldCategory]> = [
   ['55', { label: 'How did you first hear of our products?', kind: 'text' }, 'availability.startDate'],
   // 58: another name, a former employer, a long question about a location.
   ['58', { label: 'Former employer name', kind: 'text' }, 'identity.formerName'],
-  ['58', { label: 'Have you ever used another name?', kind: 'radio', options: ['Yes', 'No'] }, 'identity.formerName'],
+  // 2026-12-14 (cross-check): "Have you ever used another name?" asked yes or no is now the other names' own question
+  // (labelRules OTHER_NAMES_ASKED: Yes where the profile lists any, else the person's; plan/basic-information-2026-12-14).
   ['58', { label: 'Where are you currently located, and would you consider relocating for this role? Explain.',
     kind: 'textarea' }, 'location.current'],
   // 60: a government's contractor, an agency of another kind.

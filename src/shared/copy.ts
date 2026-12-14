@@ -9,8 +9,9 @@
  * - The development build's capture tool has its own export, CAPTURE_COPY, so no production bundle carries its words.
  */
 import type {
-  AutofillAgentFinishedState, AutofillAgentReason, AutofillFileKind, DegreeLevel, ExpectedSalaryPeriod, GenderIdentity,
-  LanguageProficiency, RaceCategory, ResumeChoiceReason, WorkArrangement, WorkStatus,
+  AutofillAgentFinishedState, AutofillAgentReason, AutofillEmploymentType, AutofillFileKind, AutofillWeekday,
+  ContactMethod, DegreeLevel, EmployeeReferralAnswer, ExpectedSalaryPeriod, GenderIdentity, LanguageProficiency,
+  NamePrefix, RaceCategory, ResumeChoiceReason, WorkArrangement, WorkShift, WorkStatus,
 } from '../contract/tailorit';
 import type { ConsentCategory, FieldKind, FillStatus, MatcherStage, Platform, Provenance } from '../core/enums';
 import type { ReasonCode } from '../core/types/fill';
@@ -867,6 +868,9 @@ const PROFILE = {
     sensitive: 'Work Authorization And Self-Identification',
     // s2 profile (snapshot round 2)
     certifications: 'Certifications',
+    // 2026-12-13 (the owner: "Profile should include all possible choice")
+    contactPreferences: 'Contact Preferences',
+    workAvailability: 'Work And Availability',
   },
   /** An entry of a list, by its place (from 1). */
   entry: {
@@ -880,7 +884,9 @@ const PROFILE = {
   add: { education: 'Add Education', experience: 'Add Work Experience', workAuthorization: 'Add A Country',
     // s2 profile (snapshot round 2)
     certification: 'Add A Certification', place: 'Add A Place', relative: 'Add A Company',
-    citizenship: 'Add A Citizenship' },
+    citizenship: 'Add A Citizenship',
+    // 2026-12-13
+    otherName: 'Add A Name' },
   remove: (name: string) => `Remove ${name}`,
   removeShort: 'Remove',
   fields: {
@@ -969,6 +975,34 @@ const PROFILE = {
     clearanceActive: 'Clearance status',
     polygraph: 'Polygraph',
     citizenships: 'Citizenship',
+    // ── 2026-12-13 (the owner: "Country, City, County, I have a preferred or chosen name, `I would like to receive
+    // text message to this number about my job application`, `Were you referred by a current employee? If yes, enter
+    // their name.`, .... should be in profile info"; "Profile should include all possible choice"): the basic
+    // information TailorIT's profile holds now, each named by its key as labelOf reads it (Profile.tsx). Drafts for the
+    // owner's review. ──
+    prefix: 'Prefix',
+    preferredLast: 'Preferred last name',
+    pronunciation: 'Name pronunciation',
+    otherNames: 'Other names used',
+    otherName: 'Name',
+    altPhone: 'Alternate phone',
+    altEmail: 'Alternate email',
+    line3: 'Address line 3',
+    county: 'County',
+    textMessages: 'Receive text messages (SMS) about your applications?',
+    whatsappMessages: 'Receive WhatsApp messages about your applications?',
+    contactMethod: 'Preferred contact method',
+    otherJobs: 'Be considered for other or future jobs?',
+    referredByEmployee: 'Were you referred by an employee?',
+    employmentTypes: 'Employment types you want',
+    availableDays: 'Days you can work',
+    shifts: 'Shifts you can work',
+    hoursPerWeek: 'Hours a week you can work',
+    officeDays: 'Days a week you can work on site',
+    onCall: 'Can you be on call?',
+    overtime: 'Can you work overtime?',
+    driversLicense: "Do you have a valid driver's license?",
+    transportation: 'Do you have reliable transportation to work?',
   },
   placeholders: { month: 'YYYY-MM', country: 'US', currency: 'USD', skills: 'TypeScript, PostgreSQL, Leadership' },
   /** An entry's date TailorIT holds as a year alone, which a month picker cannot show. */
@@ -1046,6 +1080,51 @@ const PROFILE = {
   relativesHelp: 'None listed: no relative works where you apply; no names are kept.',
   serviceYearHelp: 'Empty: you serve now.',
   raceSelfDescribedHelp: 'For a form\'s "I prefer to self-describe"; empty, that choice is never taken.',
+  // ── 2026-12-13 (the owner: "Profile should include all possible choice"; the decisions: text messages and
+  // WhatsApp two choices, County typed once, a referral box "No, or N/A"): the basic information's choices and "?"s.
+  // Drafts for the owner's review. ──
+  namePrefixes: { mr: 'Mr.', ms: 'Ms.', mrs: 'Mrs.', miss: 'Miss', mx: 'Mx.', dr: 'Dr.', prof: 'Prof.' } satisfies
+    Record<NamePrefix, string>,
+  contactMethods: { email: 'Email', phone: 'Phone call', text: 'Text message', whatsapp: 'WhatsApp' } satisfies
+    Record<ContactMethod, string>,
+  employmentTypes: {
+    'full-time': 'Full-time', 'part-time': 'Part-time', contract: 'Contract', 'contract-to-hire': 'Contract-to-hire',
+    temporary: 'Temporary', seasonal: 'Seasonal', internship: 'Internship',
+  } satisfies Record<AutofillEmploymentType, string>,
+  weekdays: {
+    mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday',
+  } satisfies Record<AutofillWeekday, string>,
+  workShifts: { day: 'Day', evening: 'Evening', night: 'Night', rotating: 'Rotating' } satisfies
+    Record<WorkShift, string>,
+  employeeReferral: { no: 'Answer No', leave: 'Leave it for me' } satisfies Record<EmployeeReferralAnswer, string>,
+  // 2026-12-14 (cross-check): five "?"s said what the extension does not do, now in the same words as TailorIT's
+  // Profile page (PersonalSections.tsx, QuestionSections.tsx). A preferred name equal to the first name answers No; a
+  // box for one part of a name is the person's (values.ts NAME_PART_ASKED), and "Have you ever used any other names?"
+  // Yes where the profile lists any, else the person's, never the AI's. Not set, a WhatsApp or other-jobs box is read as
+  // before those choices existed (policy.ts READ_BEFORE_AS_OTHERS), never by the Consent boxes setting alone: a box
+  // only about WhatsApp, or "Consider me for other positions", stays unticked under either setting, and a No to texts
+  // leaves a box also about texts unticked. A Yes to texts ticks such a box only where the old reading allows it too (a
+  // yes to texts never stands in for a WhatsApp choice: the review of 2026-12-13), so neither hint says the box
+  // "follows the text message choice". An other-jobs Yes/No the old reading took for another consent ("May we contact
+  // you about future job opportunities?") follows the Consent boxes setting as a box does (Yes under All): only one it
+  // took for no consent is the person's. With no referral decision, only the name boxes are the person's: a Yes/No may
+  // get the AI's guess under AI answers: All.
+  preferredHelp: '"I have a preferred or chosen name" is answered Yes when it differs from your first name (No otherwise).',
+  preferredLastHelp: 'Leave empty if it is your last name.',
+  otherNamesHelp: 'Full names you have used; a box for one part (Maiden Name) is left for you; a Yes/No on other names is Yes when you list any, else yours.',
+  countyHelp: 'For forms that ask for your county, with or without the word "County".',
+  contactPreferencesHelp: 'How employers may contact you; set, forms that ask are answered from these, never by AI.',
+  textMessagesHelp: 'Not set: text message boxes follow the Consent boxes setting.',
+  whatsappMessagesHelp: 'Not set: a box only about WhatsApp stays unticked, as before this choice existed; one also about texts stays unticked after a No to texts.',
+  contactMethodHelp: 'Not set: AI may answer it where your settings allow.',
+  otherJobsHelp: 'Not set: "Consider me for other positions" stays unticked; one read before as another consent follows Consent boxes; else a Yes/No is yours.',
+  referredByEmployeeHelp: 'Not set: No when your usual source is a job board, site or event; else name boxes are yours, and AI may guess a Yes/No under AI answers All.',
+  workAvailabilityHelp: 'Set, forms that ask are answered from these, never by AI; left empty, AI may answer where your settings allow.',
+  employmentTypesHelp: 'A form that takes one gets the first of yours it offers, in this order.',
+  availableDaysHelp: 'For "Can you work weekends?": Yes with both Saturday and Sunday, No with weekdays only.',
+  hoursPerWeekHelp: 'The most you can work; a form asking about more hours is answered No.',
+  officeDaysHelp: 'The most days on site, 0 for remote only; a form asking about more is answered No.',
+  // ── end 2026-12-13 ──
   // ── 2026-12-06 (the owner: the Autofill Information dialog, Jobright's in our look): its categories, the dialog's
   // own words, the languages, the documents' templates and default resume, and the roles' summaries and skills read from
   // the resume chosen. Drafts for the owner's review. ──
@@ -1407,7 +1486,10 @@ const OPTIONS = {
     // 2026-12-11 (`normalize`, the owner: "server AI runs and then normalize the question so that extension can answer
     // itself with basic profile info"): a self-identification question's words go, never an answer, so the AI names it.
     // The disclosure (version 20) promises only that such answers never go, so it stands as it is.
-    never: 'Your EEO, authorization, sponsorship and criminal record answers never go to the AI; for a pay question it gets your target pay range and experience. A self-identification question goes to it only by its words, never with your answer, so it can say what it asks; consent questions are never sent to it.',
+    // 2026-12-13 (the owner: "If this is different a little, AI will match this. so AI request will be run only 1"): a
+    // lone box no rule reads goes by its label alone (core/plan/frame.ts), never one naming a consent, so TailorIT's AI
+    // can say whether it asks about text messages, WhatsApp, other jobs or a preferred name.
+    never: 'Your EEO, authorization, sponsorship and criminal record answers never go to the AI; for a pay question it gets your target pay range and experience. A self-identification question, or a box the extension does not recognise, goes to it only by its words, never with your answer, so it can say what it asks; consent questions are never sent to it.',
     // 2026-12-09 (the owner's D1, settings version 13): beside the AI answer settings. A draft for the owner's review.
     withinPostedRange: "Keep within the job's posted salary range",
     withinPostedRangeHelp: 'Your expected salary answer stays inside the pay range the job posts, even when your own range is lower or higher.',

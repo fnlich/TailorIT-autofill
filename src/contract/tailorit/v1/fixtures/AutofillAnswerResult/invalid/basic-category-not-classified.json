@@ -1,0 +1,16 @@
+{
+  "answers": [
+    {
+      "key": "adp|questions|how-many-hours-per-week-can-you-work|none|0",
+      "optionSetHash": null,
+      "index": null,
+      "text": null,
+      "basis": null,
+      "reason": "no_answer",
+      "classification": {
+        "category": "hours_per_week",
+        "reason": "unknown"
+      }
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "platform": "adp",
+  "items": [
+    {
+      "key": "adp|personal-information|county|none|0",
+      "kind": "text",
+      "label": "County",
+      "hint": "",
+      "section": "Personal Information",
+      "options": []
+    },
+    {
+      "key": "adp|personal-information|i-have-a-preferred-or-chosen-name|none|0",
+      "kind": "checkbox",
+      "label": "I have a preferred or chosen name",
+      "hint": "",
+      "section": "Personal Information",
+      "options": []
+    },
+    {
+      "key": "adp|personal-information|optional-i-would-like-to-receive-text-messages|none|0",
+      "kind": "checkbox",
+      "label": "(Optional) I would like to receive text messages to this number about my job application. Message and data rates may apply.",
+      "hint": "",
+      "section": "Personal Information",
+      "options": []
+    },
+    {
+      "key": "adp|questions|were-you-referred-by-a-current-employee|none|0",
+      "kind": "text",
+      "label": "Were you referred by a current employee of Northwind Traders? If yes, enter their name.",
+      "hint": "",
+      "section": "Questions",
+      "options": []
+    },
+    {
+      "key": "adp|questions|are-you-able-to-work-weekends|4b6d8f0a2c4e6179|0",
+      "kind": "radio",
+      "label": "Are you able to work weekends?",
+      "hint": "",
+      "section": "Questions",
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "key": "adp|questions|preferred-method-of-contact|7e9a1c3e5b7d9f02|0",
+      "kind": "select",
+      "label": "Preferred method of contact",
+      "hint": "",
+      "section": "Questions",
+      "options": [
+        "Email",
+        "Phone call",
+        "Text message"
+      ]
+    }
+  ],
+  "normalize": true,
+  "basicInfo": true
+}

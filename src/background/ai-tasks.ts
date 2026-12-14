@@ -332,8 +332,11 @@ export function classifyBatches(items: readonly ClassifyItem[]): { batches: Clas
     const flush = () => {
       if (chunk.length === 0) return;
       // 2026-12-11 (`normalize`): TailorIT's finer categories, which the core answers from the profile itself.
-      batches.push({ kind: 'classify', body: { platform, items: chunk.map(({ sent }) => sent), normalize: true },
-        items: chunk.map(({ item }) => item) });
+      // 2026-12-13 (`basicInfo`; the owner: "If this is different a little, AI will match this. so AI request will be
+      // run only 1"): and its basic-information ones (county, text messages, a preferred name, …), named for a wording
+      // no rule knows, once for every account; a TailorIT before them drops the key.
+      batches.push({ kind: 'classify', body: { platform, items: chunk.map(({ sent }) => sent), normalize: true,
+        basicInfo: true }, items: chunk.map(({ item }) => item) });
       chunk = [];
       size = 0;
     };
@@ -565,9 +568,11 @@ export function answerBatches(items: readonly AnswerItem[], context: DraftContex
         if (chunk.length === 0) return;
         // 2026-12-11 (`normalize`): the items that ask their category are classified first, with the finer
         // categories, and one the profile answers is never asked of TailorIT's AI (core/plan/frame.ts asks it again,
-        // without its category, where the profile holds nothing).
+        // without its category, where the profile holds nothing). 2026-12-13 (`basicInfo`): the basic-information
+        // categories too, as a classify request names them.
         batches.push({ kind: 'answer', body: { items: chunk.map(({ sent }) => sent), scope, ...shared,
-          ...(platform === null ? {} : { platform, normalize: true as const }) }, items: chunk.map(({ item }) => item),
+          ...(platform === null ? {} : { platform, normalize: true as const, basicInfo: true as const }) },
+        items: chunk.map(({ item }) => item),
         // 2026-12-09 (D1): a batch holding the person's pay is named by the profile's revision instead. 2026-12-12:
         // every batch is named with it (batchIdentity).
         revision });

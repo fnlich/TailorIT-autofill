@@ -180,6 +180,9 @@ describe('translation: classify', () => {
     expect([...body.items[1]!.label].length).toBeLessThanOrEqual(200);
     expect(AutofillClassifyRequestSchema.safeParse(body).success).toBe(true);
     expect(batchHash(batches[0]!)).toMatch(/^classify:[0-9a-f]{32}$/);
+    // 2026-12-13 (the owner: "If this is different a little, AI will match this. so AI request will be run only 1"):
+    // TailorIT's finer categories and its basic-information ones (`basicInfo`), each a question the profile answers.
+    expect([body.normalize, body.basicInfo]).toEqual([true, true]);
   });
 
   it("asks Workable's items in a batch of their own, now that TailorIT's contract names it (API 4)", () => {

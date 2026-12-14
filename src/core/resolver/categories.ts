@@ -88,6 +88,15 @@ export const CATEGORY_CLASS: Readonly<Record<FieldCategory, PolicyClass>> = {
   'reference.name': 'profile', 'reference.relationship': 'profile', 'reference.company': 'profile',
   'reference.title': 'profile', 'reference.phone': 'profile', 'reference.email': 'profile',
   'reference.yearsKnown': 'profile', 'reference.list': 'profile',
+  // 2026-12-13 (the owner: "... should be in profile info. so they should be filled from profile(not AI, or the
+  // other)"): the basic information's new questions are the profile's; WhatsApp messages and other or future jobs are
+  // consents, as text messages are.
+  'identity.preferredLastName': 'profile', 'identity.pronunciation': 'profile', 'contact.altPhone': 'profile',
+  'contact.altEmail': 'profile', 'consent.whatsapp': 'consent', 'consent.otherJobs': 'consent',
+  'preferences.contactMethod': 'profile', 'preferences.employmentType': 'profile', 'availability.days': 'profile',
+  'availability.shifts': 'profile', 'availability.hoursPerWeek': 'profile', 'preferences.onCall': 'profile',
+  'preferences.overtime': 'profile', 'preferences.officeDays': 'profile', 'preferences.driversLicense': 'profile',
+  'preferences.transportation': 'profile',
   unknown: 'unknown',
 };
 
@@ -188,7 +197,9 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   // jr7 RULES-7 (RBP7-19: Pinpoint's required "How did you hear about this job?" is a textarea, snapshot7 pinpointhq1):
   // the profile's source written in a box of prose too.
   'referral.source': ['text', 'textarea', ...CHOICE, 'typeahead-remote', 'checkbox-group', 'multiselect'],
-  'referral.referrerName': LINE,
+  // 2026-12-13 (the survey: HJF's "Were you referred by an HJF employee? If so, please provide their name." in a
+  // textarea): a referrer's name in a box of prose too.
+  'referral.referrerName': PROSE,
   'consent.privacy': CONSENT, 'consent.terms': CONSENT, 'consent.certify': CONSENT, 'consent.dataRetention': CONSENT,
   'consent.marketing': CONSENT, 'consent.sms': CONSENT, 'consent.backgroundCheck': CONSENT,
   // jr6 RULES R3 (ICIMS-15, iCIMS's IForm Signature box `icims_f_signature`): a signature is also a box to tick.
@@ -219,7 +230,8 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'identity.employeeId': LINE,
   'experience.city': LOOKUP, 'experience.region': LOOKUP, 'experience.country': LOOKUP, 'education.city': LOOKUP,
   'education.region': LOOKUP, 'education.country': LOOKUP, 'address.lookup': ['select', 'combobox'],
-  'address.county': ['text', 'select', 'combobox'], 'location.policyResidence': CHOICE,
+  // 2026-12-13: a county searched for too, as a city is.
+  'address.county': LOOKUP, 'location.policyResidence': CHOICE,
   'referral.employeeReferred': YES_NO, 'location.residesIn': CHOICE,
   // jr6 RULES R2: OPT or CPT, yes or no (WD-30).
   'workAuth.opt': YES_NO_TEXT,
@@ -232,8 +244,10 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'preferences.timeZone': ['text', ...CHOICE, 'typeahead-remote', 'multiselect'], 'location.inTimeZone': YES_NO,
   'experience.yearsIn': YES_NO,
   'skills.experienceWith': YES_NO,
-  // jr6 RULES R3: living or working in a country, yes or no; a former name typed.
-  'location.inCountry': YES_NO, 'identity.formerName': LINE,
+  // jr6 RULES R3: living or working in a country, yes or no; a former name typed. 2026-12-14 (cross-check: "Have you
+  // ever used any other names?" as a Yes/No went to TailorIT's AI): the other names typed in a box of prose too, and
+  // whether there are any asked as yes or no (values.ts).
+  'location.inCountry': YES_NO, 'identity.formerName': [...PROSE, ...YES_NO],
   // jr6 RULES R4: a prefix typed or chosen; yes or no; a line typed; a period, a method chosen; a box of an address or a
   // link.
   'identity.prefix': ['text', ...CHOICE], 'education.graduated': YES_NO, 'address.line3': LINE, 'salary.period': CHOICE,
@@ -254,6 +268,20 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'reference.name': LINE, 'reference.relationship': ['text', ...CHOICE], 'reference.company': TYPED_NAME,
   'reference.title': TYPED_NAME, 'reference.phone': LINE, 'reference.email': LINE,
   'reference.yearsKnown': ['text', ...CHOICE], 'reference.list': PROSE,
+  // 2026-12-13 (the owner's basic information): a preferred last name, how to say the name, a second phone and email
+  // typed; WhatsApp messages and other or future jobs ticked or agreed to, as any consent; a contact method typed or
+  // chosen; the kinds of work, the days and the shifts chosen, ticked in a group, typed, or asked as yes or no ("Are you
+  // looking for full-time work?", "Are you able to work weekends?"); the hours and the office days typed, chosen, or
+  // asked as yes or no ("Are you available to work 20 hours per week?"); on-call work, overtime, a driver's license and
+  // transportation, yes or no (typed too).
+  'identity.preferredLastName': LINE, 'identity.pronunciation': PROSE, 'contact.altPhone': LINE,
+  'contact.altEmail': LINE, 'consent.whatsapp': CONSENT, 'consent.otherJobs': CONSENT,
+  'preferences.contactMethod': ['text', ...CHOICE], 'preferences.employmentType': [...YES_NO_TEXT, 'checkbox-group',
+    'multiselect'],
+  'availability.days': [...YES_NO_TEXT, 'checkbox-group', 'multiselect'],
+  'availability.shifts': [...YES_NO_TEXT, 'checkbox-group', 'multiselect'], 'availability.hoursPerWeek': YES_NO_TEXT,
+  'preferences.onCall': YES_NO_TEXT, 'preferences.overtime': YES_NO_TEXT, 'preferences.officeDays': YES_NO_TEXT,
+  'preferences.driversLicense': YES_NO_TEXT, 'preferences.transportation': YES_NO_TEXT,
   unknown: ANY,
 };
 
@@ -417,4 +445,20 @@ export const ANSWERABLE_PROFILE_CATEGORIES: ReadonlySet<FieldCategory> = new Set
   // jr7 RULES-7 R2 (RBP7-08): living in one of the listed states, where the list cannot be read.
   'location.inListedRegion',
   // jr6 RULES R4 (ICIMS-25, ADP-20): a graduation, a high-school diploma the education entries do not settle.
-  'education.graduated', 'education.highSchool']);
+  'education.graduated', 'education.highSchool',
+  // 2026-12-13 (the owner's basic information): the logistics the profile does not settle (no choice made), as the AI
+  // answered them while they were unknown questions: the contact method, the kinds of work, the days, shifts and hours,
+  // on-call work, overtime, office days, a driver's license and transportation.
+  'preferences.contactMethod', 'preferences.employmentType', 'availability.days', 'availability.shifts',
+  'availability.hoursPerWeek', 'preferences.onCall', 'preferences.overtime', 'preferences.officeDays',
+  'preferences.driversLicense', 'preferences.transportation']);
+
+/**
+ * 2026-12-13 (the owner: "... should be in profile info. so they should be filled from profile(not AI, or the
+ * other)"): the personal details only the profile answers, never TailorIT's AI, not even to settle a tie among a list's
+ * options (plan/answers.ts answerableGap): a name's prefix, a preferred last name, other names, how to say the name, a
+ * third address line, the county, a second phone or email, and a referrer's name.
+ */
+export const PERSONAL_DETAIL_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['identity.prefix',
+  'identity.preferredLastName', 'identity.formerName', 'identity.pronunciation', 'address.line3', 'address.county',
+  'contact.altPhone', 'contact.altEmail', 'referral.referrerName']);

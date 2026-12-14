@@ -280,11 +280,12 @@ describe('the questions asked (answerItemOf)', () => {
     const classifiedRead = new Map([[read.key as string, { key: read.key, category: null, why: 'unknown-field' as const }]]);
     expect(planOf([read], { ai: { verdicts: new Map(), classifications: classifiedRead } }).ask?.answers
       ?.map((item) => [item.key, item.shape])).toEqual([[read.key, 'choice']]);
-    // Answers off, a dry run, or a lazy list it would not answer: as before.
+    // Answers off, a dry run, or a lazy list it would not answer: as before. 2026-12-13: office days are the
+    // profile's question now (labelRules BASIC_INFO_RULES), which holds no answer here.
     expect(fieldOf(planOf([lazy], { settings: NO_ANSWERS, ai: { verdicts: new Map(), classifications: none } }), lazy)
-      .row.reason).toBe('unknown-field');
+      .row.reason).toBe('no-profile-value');
     expect(fieldOf(planOf([lazy], { dryRun: true, ai: { verdicts: new Map(), classifications: none } }), lazy)
-      .row.reason).toBe('unknown-field');
+      .row.reason).toBe('no-profile-value');
     // A self-identification list is never asked, read or not.
     const gender = specOf('What is your gender?', 'combobox', { options: 'lazy',
       optionSetHash: 'lazy' as FieldSpec['optionSetHash'] });

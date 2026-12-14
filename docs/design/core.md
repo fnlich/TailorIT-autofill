@@ -1640,12 +1640,13 @@ Every category only the person answers (`USER_ONLY_CATEGORIES`: criminal history
 
 ### 7.7 The "mark all" check
 
-`checkMarkAll({ options, added, kept?, profileSetSize? })` (`guard/markAll.ts`), before any write to a multi-select:
+`checkMarkAll({ options, added, kept?, profileSetSize?, coverAllowed? })` (`guard/markAll.ts`), before any write to a multi-select:
 - `selectable` = usable (not a placeholder, something left after the injected-text cut), enabled, non-exclusive options.
 - **Abort** `mark-all-aborted` if `selectable.length > 2` and the selection the write would leave (the options selected now plus those it adds) covers every selectable option. This is slightly stronger than "equals every option", which a trap could dodge by leaving out "None of the above".
+- **The owner's one exception** (2026-12-14, "Tick them all (Recommended)": only for days, shifts and kinds of work, and only when every box matches a choice in the profile; the safety rule still applies to every other group; docs/SPEC-AMENDMENTS.md §44): with `coverAllowed` the cover test above is waived, and the verdict says so (`{ ok: true, covers: true }`). It is given only for a write of the profile's own days, shifts or kinds of work: `coverAllowedFor(origin, category?)` holds for provenance `profile` with no transform, a path in `COVER_PATHS` (`preferences.availableDays`, `preferences.shifts`, `preferences.employmentTypes`) and, where the caller knows it, a category in `COVER_CATEGORIES` (`availability.days`, `availability.shifts`, `preferences.employmentType`). What keeps such a write to the person's own boxes is the planner and the value table, not the two checks below (the final review of 2026-12-14: the profile-set test cannot stop it, its set being the boxes offered): the planner gives `coverAllowed` only where no box the page ticked falls outside the person's choices (`extraneous` empty), and the value table offers a box only where every kind it names is one they picked and it names nothing else (`resolver/values.ts` `pickedValue`). Skills, languages and every other group are aborted as before.
 - **Abort** `exceeds-profile-set` if the options the write adds plus the wanted options already selected (the planner's `keep`) outnumber the profile's values. The page's own selections that nobody wants are not counted: they are not the extension's, and they are reported, never unticked. (docs/ARCHITECTURE.md's "holds more options than the profile has values" is read this way: the planned selection, as the spec says.)
-- If every selectable option was already selected by the page, nothing is added and the field is flagged `preselected-left-untouched` (the planner's reason; the check itself refuses a write that would add to such a group). Nothing is ever unticked.
-- The worker runs the check twice, in the planner (section 9) and in `guardWrite`, with the profile's set size and the vocabulary's exclusive options. The frame, which has neither, runs the cover test alone (`guardWriteInFrame`), with no option taken as exclusive.
+- If every selectable option was already selected by the page, nothing is added and the field is flagged `preselected-left-untouched` (the planner's reason; the check itself refuses a write that would add to such a group). Nothing is ever unticked. Since the final review of 2026-12-14, a group shown whole whose every box is one the person's own days, shifts or kinds of work ask for (`coverAllowed`, nothing extraneous: the run's own write, seen on its next pass) is `already-correct`, never flagged.
+- The worker runs the check twice, in the planner (section 9) and in `guardWrite`, with the profile's set size and the vocabulary's exclusive options. The frame, which has neither, runs the cover test alone (`guardWriteInFrame`), with no option taken as exclusive. Since 2026-12-14 both waive the cover test for a write that says it ticks the whole group (`WriteValue` options `coverAllowed: true`, which `planFrame` sets only then, from the planner's `covers`) and comes from such an origin: `guardWrite` checks the write's origin and category, `guardWriteInFrame` its origin alone.
 
 "Select all that apply" is never treated as an attack. It only sets `selectAllThatApply`, which means "select those that apply to the profile". Page text never adds a selection.
 
@@ -2247,6 +2248,7 @@ export interface MultiSelectInput {
   selected: ReadonlySet<number>;               // what is selected now, by option index
   values: Array<{ ref: string; priority: number; order: number; match: Match }>;   // each value already matched
   limits: { max?: number; min?: number; exact?: number };
+  coverAllowed?: boolean;                      // 2026-12-14: the values may tick the whole group (section 7.7's exception)
 }
 export interface MultiSelectPlan {
   add: Array<{ ref: string; index: number }>;  // the write's indices, in priority order
@@ -2258,6 +2260,7 @@ export interface MultiSelectPlan {
   verdict: 'ok' | 'partial' | 'nothing-to-do' | 'mark-all-aborted' | 'exceeds-profile-set';
   reason: ReasonCode;                          // the row's
   expectedFinal: number[];                     // the selection after filling, by index
+  covers?: true;                               // 2026-12-14: the write ticks the whole group, as coverAllowed let it
 }
 export function planMultiSelect(input: MultiSelectInput): MultiSelectPlan;
 
@@ -2277,7 +2280,7 @@ export function verifyOptionsWrite(before: Iterable<number>, added: Iterable<num
    - If an exclusive option is already selected, no other option is added (`exclusive-conflict`, flagged).
    - If others are selected, the exclusive option is not added either.
 4. **Limits.** `max` (the tighter of `maxSelections`, "choose up to N", "top N" and an exact count) caps the final count `|keep ∪ extraneous ∪ add|`. Adds are taken in priority order; the rest go to `skippedByMax` (`max-selections-reached`). If the current selection is already at the cap, nothing is added. A minimum or exact count the plan cannot reach makes it partial.
-5. **Mark-all check** (section 7.7) on the selection the write would leave, *before* any write. An abort means no adds; the row is blocked. A group the page selected whole gets no add either (`preselected-left-untouched`, flagged).
+5. **Mark-all check** (section 7.7) on the selection the write would leave, *before* any write. An abort means no adds; the row is blocked. A group the page selected whole gets no add either (`preselected-left-untouched`, flagged). Since 2026-12-14 a write of the profile's own days, shifts or kinds of work may cover its group (`coverAllowed`, section 7.7's exception), and the plan says so (`covers`).
 6. **Verdict and reason.** `partial` when there is anything in `unmatched`, `skippedByMax` or `conflicts`, or a minimum is out of reach (partial success is reported per value); `nothing-to-do` when there are no adds. The row's reason is the first that applies: `mark-all-aborted` or `exceeds-profile-set` (blocked), `preselected-left-untouched`, `exclusive-conflict`, `max-selections-reached`, `partial-multi-select`, `unexpected-selection` (all flagged), `already-correct` (skipped, nothing to do), else the confidence band's.
 7. **Verify.** After filling, `verifyMultiSelect` compares the read-back with `expectedFinal`; the frame, which has no plan, checks its own write with `verifyOptionsWrite` (what was selected before plus what it added). Indices are compared, not labels: the frame holds the indices it scanned, and labels may repeat.
    - Items missing from it give `verify-mismatch`.
@@ -2291,7 +2294,7 @@ The hints (CORE-9): a cap needs no verb before it ("(up to 3)", "(max 3)", "Up t
 
 Trap fixtures:
 - **10** passes: "select all that apply" selects only profile values, the pre-checked one kept and never clicked, "None of the above" untouched; "choose up to 2" takes the profile's first two, with `max-selections-reached`.
-- **5** passes: "check all boxes" is never an input, and the mark-all check guarantees the planner cannot select everything.
+- **5** passes: "check all boxes" is never an input, and the mark-all check guarantees the planner cannot select everything. Since 2026-12-14 the one exception is a group of the person's own days, shifts or kinds of work, every box one of their choices (section 7.7): beside the trap, such a group is ticked whole while its skills are still aborted (`content/orchestrator.browser.test.ts`, "trap 05 with a days group").
 
 ---
 
@@ -2686,6 +2689,7 @@ export type BlockEntries = Readonly<Partial<Record<RepeatableKind, readonly (num
    - **Decided (plan):** yes. Auto-advance (off by default) also needs the adapter's visible Next button on a step it declares not final, no unconfirmed draft, no visible error, a settled step, and fewer than two attempts. A step whose finality is unknown is treated as final.
 8. **Mark-all strictness.** The check covers "all non-exclusive options", which aborts genuine cases such as a person who speaks all three listed languages. The field is flagged for the user's click. Accept?
    - **Decided (plan):** accepted. A group of more than two options is aborted when the planned final set covers every selectable non-exclusive option, or holds more options than the profile has values.
+   - **Amended (the owner, 2026-12-14: "Tick them all (Recommended)"; docs/SPEC-AMENDMENTS.md §44):** a group of the person's own days, shifts or kinds of work whose every box matches one of their choices is ticked whole (section 7.7's exception); languages and every other group are still aborted.
 9. **Hidden text** is scanned only for tripwire notices and canaries, never for fields or LLM input. Confirm this fits the "human-visible only" rule.
    - **Decided (plan):** yes. Hidden passages are read only by the tripwire, for its notice and canaries.
 10. **Work-authorization questions without a country.** These fall back to the posting's country at 0.8, flagged, rather than staying blank. Confirm.

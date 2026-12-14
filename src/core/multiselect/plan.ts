@@ -12,7 +12,8 @@
  * 4. a cap (maxSelections, "choose up to N", an exact count) takes the highest-priority values; the rest are reported
  *    as max-selections-reached;
  * 5. the mark-all check (guard/markAll.ts) runs on the selection the write would leave, before anything is written; an
- *    abort adds nothing;
+ *    abort adds nothing. 2026-12-14 (the owner: "Tick them all"): the profile's days, shifts or kinds of work may tick
+ *    the whole group (`coverAllowed`), and the plan says so (`covers`);
  * 6. the final set is verified after filling (verify.ts).
  */
 import { checkMarkAll } from '../guard/markAll';
@@ -40,6 +41,8 @@ export interface MultiSelectInput {
   selected: ReadonlySet<number>;
   values: readonly MultiSelectValue[];
   limits: SelectionLimits;
+  /** The values may tick the whole group (guard/markAll.ts coverAllowedFor). */
+  coverAllowed?: boolean;
 }
 
 /** One value's option. */
@@ -66,6 +69,8 @@ export interface MultiSelectPlan {
   reason: ReasonCode;
   /** Every option that should be selected once the write is done, by index, ascending. */
   expectedFinal: number[];
+  /** The write ticks the whole group, as `coverAllowed` let it: the write carries it for the frame's check. */
+  covers?: true;
 }
 
 /** An option the planner may select: usable and enabled. */
@@ -116,11 +121,17 @@ export function planMultiSelect(input: MultiSelectInput): MultiSelectPlan {
 
   // The page itself selected every option there is: nothing is added, and the person is shown it.
   const selectable = input.options.filter((option) => usable(option) && !option.exclusive);
-  const allPreselected = selectable.length > 0 && selectable.every((option) => selected.has(option.index));
+  const preselectedWhole = selectable.length > 0 && selectable.every((option) => selected.has(option.index));
+  // 2026-12-14 (the final review): a group the person's own days, shifts or kinds of work may tick whole is so only
+  // where no box the page ticked falls outside them ("Night" ticked by the page beside the person's day and evening
+  // shifts); and one shown whole, every box one they ask for (the run's own write, seen on its next pass), is already
+  // correct, never the page's.
+  const coverAllowed = input.coverAllowed === true && extraneous.length === 0;
+  const allPreselected = preselectedWhole && !coverAllowed;
   const verdictOfCheck = checkMarkAll({
     options: input.options.map((option) => ({ index: option.index, selectable: usable(option), exclusive: option.exclusive,
       selected: selected.has(option.index) })),
-    added: add.map((item) => item.index), kept: keep.length, profileSetSize: input.values.length,
+    added: add.map((item) => item.index), kept: keep.length, profileSetSize: input.values.length, coverAllowed,
   });
   const aborted = !verdictOfCheck.ok && verdictOfCheck.reason !== 'preselected-left-untouched'
     ? verdictOfCheck.reason : null;
@@ -137,7 +148,9 @@ export function planMultiSelect(input: MultiSelectInput): MultiSelectPlan {
             : add.length === 0 ? 'already-correct' : 'ok');
   const expectedFinal = [...new Set([...keep.map((item) => item.index), ...extraneous, ...add.map((item) => item.index)])]
     .sort((a, b) => a - b);
-  return { add, keep, extraneous, unmatched, skippedByMax, conflicts, verdict, reason, expectedFinal };
+  const covers = verdictOfCheck.ok && verdictOfCheck.covers === true && add.length > 0;
+  return { add, keep, extraneous, unmatched, skippedByMax, conflicts, verdict, reason, expectedFinal,
+    ...(covers ? { covers: true as const } : {}) };
 }
 
 /** The domain a set's values share, for preparing the options once; null when they differ. */

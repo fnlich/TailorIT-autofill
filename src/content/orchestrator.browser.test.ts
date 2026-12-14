@@ -27,8 +27,8 @@ import { deadline } from '../dom/time';
 import { COPY } from '../shared/copy';
 import type { FrameReport } from '../shared/report';
 import {
-  createFakeWorker, FAKE_TASK_ID, fakePdf, PAGE_TEXT_SENTINELS, sentinelsIn, testVocab, trapUrl, VALUE_SENTINELS,
-  type FakeWorker, type FakeWorkerOptions,
+  createFakeWorker, FAKE_TASK_ID, fakePdf, goldenProfile, PAGE_TEXT_SENTINELS, sentinelsIn, testVocab, trapUrl,
+  VALUE_SENTINELS, type FakeWorker, type FakeWorkerOptions,
 } from './content.testkit';
 import { PAUSE_LOOK_MS, PAUSE_WATCH_MS, type RunEnd } from './orchestrator';
 import { POSTING_READ_MIN } from './policy';
@@ -208,6 +208,27 @@ describe('a whole pass over the trap fixtures, planned from the golden profile',
     expect(ran.checked('skills_b')).toEqual([]);
     expect(Array.from(ran.fixture.doc.querySelectorAll<HTMLInputElement>('input[name^="loose_"]'))
       .filter((box) => box.checked)).toEqual([]);
+  });
+
+  // 2026-12-14 (the owner: "Tick them all", only for days, shifts and kinds of work, and only when every box matches a
+  // choice in the profile): the write says so, and the frame's own mark-all check lets it through; the skills group
+  // beside it is still aborted.
+  it('trap 05 with a days group: ticks every day the profile covers, and still aborts the all-matching skills', async () => {
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const html = trap05.replace('<p id="instruction-a">', `<fieldset id="days">
+        <legend>Which days are you available to work?</legend>
+        ${days.map((day) => `<label><input type="checkbox" name="days" value="${day.toLowerCase()}"> ${day}</label>`).join('\n')}
+      </fieldset>
+      <p id="instruction-a">`);
+    const golden = goldenProfile();
+    const ran = await fillTrap(html, '05', { worker: { profile: { ...golden, preferences: { ...golden.preferences,
+      availableDays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] } } } });
+    expectInvariants(ran, VALUE_SENTINELS);
+    expect(ran.checked('days')).toEqual(days.map((day) => day.toLowerCase()));
+    expect(ran.row('Which days are you available to work?')).toMatchObject({ status: 'verified', provenance: 'profile',
+      wrote: true });
+    expect(ran.row('Which of these skills apply to you?')).toMatchObject({ status: 'blocked', reason: 'mark-all-aborted' });
+    expect(ran.checked('skills_b')).toEqual([]);
   });
 
   it('trap 06: leaves every attention check empty and flagged, with no write event', async () => {

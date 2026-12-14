@@ -178,3 +178,46 @@ describe('guardWriteInFrame', () => {
       .toEqual({ ok: false, reason: 'no-visible-label' });
   });
 });
+
+// 2026-12-14 (the owner: "Tick them all", only for days, shifts and kinds of work, and only when every box matches a
+// choice in the profile; the safety rule still applies to every other group).
+describe('a whole group of the profile’s days, shifts or kinds of work', () => {
+  const days = specOf('Which days are you available to work?', 'checkbox-group', {
+    optionLabels: ['Monday', 'Tuesday', 'Wednesday'] });
+  const value = { kind: 'options' as const, indices: [0, 1, 2], cleanLabels: ['Monday', 'Tuesday', 'Wednesday'] };
+  const fromDays: ValueOrigin = { provenance: 'profile', path: path('preferences.availableDays') };
+  const profile = goldenProfile();
+  const working: GuardContext = { canaries: [], savedAnswers: [], profile: { ...profile,
+    preferences: { ...profile.preferences, availableDays: ['mon', 'tue', 'wed'] } } };
+  const multi = { profileSetSize: 3, kept: 0, exclusive: new Set<number>() };
+
+  it('is written when the write says so and holds the profile’s days', () => {
+    const whole = writeOf(days, { ...value, coverAllowed: true }, fromDays);
+    expect(guardWriteInFrame(whole, days, [])).toEqual({ ok: true });
+    expect(guardWrite(whole, { spec: days, category: 'availability.days', multi }, working)).toEqual({ ok: true });
+  });
+
+  it('is refused without the write saying so, or from anything else', () => {
+    const unsaid = writeOf(days, value, fromDays);
+    expect(guardWriteInFrame(unsaid, days, [])).toEqual({ ok: false, reason: 'mark-all-aborted' });
+    expect(guardWrite(unsaid, { spec: days, category: 'availability.days', multi }, working))
+      .toEqual({ ok: false, reason: 'mark-all-aborted' });
+    // Another profile path, though the write says so.
+    const skills = specOf('Which of these skills apply to you?', 'checkbox-group', {
+      optionLabels: ['TypeScript', 'PostgreSQL', 'Kubernetes'] });
+    const allSkills = writeOf(skills, { kind: 'options', indices: [0, 1, 2], cleanLabels: ['TypeScript', 'PostgreSQL',
+      'Kubernetes'], coverAllowed: true }, { provenance: 'profile', path: path('skills') });
+    expect(guardWriteInFrame(allSkills, skills, [])).toEqual({ ok: false, reason: 'mark-all-aborted' });
+    expect(guardWrite(allSkills, { spec: skills, category: 'skills.list', multi }, working))
+      .toEqual({ ok: false, reason: 'mark-all-aborted' });
+    // The days' path on a field the worker read as another category.
+    expect(guardWrite(writeOf(days, { ...value, coverAllowed: true }, fromDays),
+      { spec: days, category: 'skills.list', multi }, working)).toEqual({ ok: false, reason: 'mark-all-aborted' });
+  });
+
+  it('still holds no more boxes than the profile has days', () => {
+    expect(guardWrite(writeOf(days, { ...value, coverAllowed: true }, fromDays),
+      { spec: days, category: 'availability.days', multi: { ...multi, profileSetSize: 2 } }, working))
+      .toEqual({ ok: false, reason: 'exceeds-profile-set' });
+  });
+});

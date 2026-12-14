@@ -66,7 +66,9 @@ export function fieldOf(key: PracticeKey): PracticeField {
 export const SAMPLE_PROFILE: AutofillProfile = {
   ...EMPTY_AUTOFILL_PROFILE,
   name: { ...EMPTY_AUTOFILL_PROFILE.name, first: 'Jordan', last: 'Lee' },
+  // 2026-12-13: the contract's empty contact first (a second phone and email, none here), as the name has it.
   contact: {
+    ...EMPTY_AUTOFILL_PROFILE.contact,
     email: 'jordan.lee@example.com',
     phone: { ...EMPTY_AUTOFILL_PROFILE.contact.phone, number: '+1 555 010 0199', country: 'US' },
     address: { ...EMPTY_AUTOFILL_PROFILE.contact.address, city: 'Austin', region: 'TX', country: 'US' },

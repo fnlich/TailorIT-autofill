@@ -2,12 +2,14 @@
  * Consent boxes: All agreements (v3 Phase 3, the owner's default) on a page that hides some of its agreement boxes (the
  * Phase 3 review): every agreement box a person can see is ticked, marketing and text messages included, and none the
  * page hides is ever touched, whatever it says: a box under display:none, one drawn transparent, one moved off the
- * window. Untrusted events only ever reach the boxes that were ticked.
+ * window. Untrusted events only ever reach the boxes that were ticked. 2026-12-13 (the owner: "`I would like to receive
+ * text message to this number about my job application` ... should be in profile info"; the decision: text messages and
+ * WhatsApp are two choices): a text-message box follows the profile's own choice first, then Consent boxes.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { DEFAULT_SETTINGS } from '../core/types/settings';
 import { loadFixture, logEvents, removeFixtures } from '../dom/fixture.testkit';
-import { createFakeWorker, testVocab, trapUrl } from './content.testkit';
+import { createFakeWorker, goldenProfile, testVocab, trapUrl } from './content.testkit';
 import { startContentRuntime, type ContentRuntime } from './runtime';
 
 let logs: MockInstance;
@@ -55,5 +57,31 @@ describe('Consent boxes: All agreements on a page that hides some (v3 Phase 3 re
     const report = worker.reports.at(-1)!;
     expect(report.fields.filter((row) => row.wrote && row.kind === 'checkbox').map((row) => row.category).sort())
       .toEqual(['consent.marketing', 'consent.sms']);
+  });
+
+  // 2026-12-13: the profile's no leaves the text-message box unticked under All agreements (the marketing box still
+  // ticked), and its yes ticks it under Required only, where nothing pre-approves text messages.
+  it('lets the profile\'s text-message choice decide its box before Consent boxes does (2026-12-13)', async () => {
+    const golden = goldenProfile();
+    const requiredOnly = { ...DEFAULT_SETTINGS, modes: { ...DEFAULT_SETTINGS.modes, consents: 'required' as const } };
+    for (const [textMessages, settings, ticked] of [[false, DEFAULT_SETTINGS, [true, false]],
+      [true, requiredOnly, [false, true]]] as const) {
+      const fixture = await loadFixture(document, PAGE);
+      const worker = createFakeWorker({ settings,
+        profile: { ...golden, preferences: { ...golden.preferences, textMessages } } });
+      const runtime = await startContentRuntime(worker.platform, fixture.doc, { href: () => trapUrl('consents-all'),
+        isTop: true, settle: { quietMs: 60 } });
+      runtimes.push(runtime);
+      await runtime.fill();
+      const box = (id: string) => fixture.doc.getElementById(id) as HTMLInputElement;
+      expect([box('news').checked, box('sms').checked], `text messages ${String(textMessages)}`).toEqual(ticked);
+      // Ticked by a rule (consent.profile-choice), as every consent is; never by the AI.
+      const sms = worker.reports.at(-1)!.fields.find((row) => row.category === 'consent.sms');
+      expect([sms?.wrote, sms?.provenance], `text messages ${String(textMessages)}`)
+        .toEqual(textMessages ? [true, 'rule'] : [false, null]);
+      runtime.stop();
+      runtimes.splice(runtimes.indexOf(runtime), 1);
+      removeFixtures(document);
+    }
   });
 });

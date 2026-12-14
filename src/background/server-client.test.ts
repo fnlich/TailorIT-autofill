@@ -610,6 +610,36 @@ describe('2026-12-12: the words of a payer’s limit and of an AI route’s 404;
       .map((request) => (JSON.parse(request.body!) as { category: string | null }).category);
     expect(puts).toEqual(['supervisor_name', null]);
   });
+
+  // 2026-12-13 (`basicInfo`; the owner: "AI request will be run only 1(not for every user, just first user)"): a
+  // TailorIT of 2026-12-11 or 12 refuses the basic-information categories alone, and keeps the other finer ones; an
+  // older one refuses those too. Undo proof: one resend with every finer category coarse, and eeo_gender is lost to the
+  // first; or none after the first refusal, and the questions are lost to POST /applied.
+  it('sends a submission with the basic-information categories coarse first, then every finer one', async () => {
+    const { server, tailorit } = client();
+    const submitted = { lookup: { ats: null, job: null, application: null, suggestedResume: null }, job: 'shared',
+      questionsAdded: 1, questionsKnown: 0, answersKept: 0 };
+    tailorit.reply('POST /api/autofill/submissions', { json: submitted });
+    tailorit.reply('POST /api/autofill/submissions', { status: 400, json: errorBody('validation_failed') }, { once: true });
+    const question = { ref: 'adp|main|county|none|0', questionKey: 'county', label: 'County', kind: 'text' as const,
+      options: [], optionSetHash: '', section: 'main', required: false, step: 0, position: 0 };
+    const body = { jobId: 1042, questions: [{ ...question, category: 'county' as const },
+      { ...question, ref: 'adp|main|g|none|0', questionKey: 'gender', label: 'Gender', category: 'eeo_gender' as const },
+      { ...question, ref: 'adp|main|sms|none|0', questionKey: 'texts', label: 'Texts', kind: 'checkbox' as const,
+        category: 'text_messages' as const }] };
+    const categories = () => tailorit.requests.filter((request) => request.path === '/api/autofill/submissions')
+      .map((request) => (JSON.parse(request.body!) as typeof body).questions.map((entry) => entry.category));
+    // A TailorIT of 2026-12-12: refused once, kept with its finer categories.
+    expect(await server.submissions(body)).toMatchObject({ ok: true });
+    expect(categories()).toEqual([['county', 'eeo_gender', 'text_messages'], [null, 'eeo_gender', 'consent']]);
+    // An older one: refused twice, kept with every category coarse.
+    const refused = { status: 400, json: errorBody('validation_failed') };
+    tailorit.reply('POST /api/autofill/submissions', refused, { once: true });
+    tailorit.reply('POST /api/autofill/submissions', refused, { once: true });
+    expect(await server.submissions(body)).toMatchObject({ ok: true });
+    expect(categories().slice(2)).toEqual([['county', 'eeo_gender', 'text_messages'], [null, 'eeo_gender', 'consent'],
+      [null, 'sensitive_eeo', 'consent']]);
+  });
 });
 // ── end 2026-12-12 ──
 

@@ -147,7 +147,7 @@ function secondaryPhone(spec: FieldSpec): boolean {
 /**
  * U-16 (module header): each secondary phone planFrame planned the person's number into is left empty (skipped,
  * no-profile-value: the profile holds one number) where the frame classifies another phone that is no secondary one,
- * in place.
+ * in place. 2026-12-13: one planned with the person's second phone (contact.altPhone, values.ts) keeps it.
  */
 export function settleSecondaryPhones(planned: PlannedField[],
   fields: ReadonlyArray<{ spec: FieldSpec; classification: FieldClassification }>): void {
@@ -156,6 +156,7 @@ export function settleSecondaryPhones(planned: PlannedField[],
   if (!primary) return;
   for (const [at, field] of planned.entries()) {
     if (field.write === undefined || field.row.category !== 'contact.phone' || !secondaryPhone(field.spec)) continue;
+    if (field.write.origin.provenance === 'profile' && field.write.origin.path === 'contact.altPhone') continue;
     planned[at] = leftEmpty(field, 'skipped', 'no-profile-value');
   }
 }

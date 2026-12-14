@@ -105,6 +105,7 @@ import { checkHoneypot, llmMaySeeLabel } from '../guard/honeypot';
 import { cutInjected } from '../guard/injected';
 import { tripwireHits } from '../guard/tripwire';
 import { guardWrite, type GuardContext, type WriteSubject } from '../guard/write';
+import { coverAllowedFor } from '../guard/markAll';
 import { cacheEntryFor } from '../matcher/cache';
 import { noMatch, matchOne } from '../matcher/cascade';
 import { matchPlace, matchStreet } from '../matcher/place';
@@ -122,7 +123,7 @@ import { classifiable, classifyItemOf, judgeClassification, mapServerCategory, N
   screenForClassify, settledByCategory, type ClassifyItem, type ClassifyVerdict,
   type LlmClassification } from '../resolver/classify';
 import { namesAnotherPerson, SIGNATURE_CONTEXT, typedNameAsSignature } from '../resolver/classifyRules';
-import { referenceField } from '../resolver/labelRules';
+import { referenceField, UNRECOGNISED_FIELD_RULES } from '../resolver/labelRules';
 import { actionFor, classifyField, resolveField, type FieldClassification, type ResolvedField, type Shaped } from
   '../resolver/resolve';
 import { planRepeatables } from '../steps/blocks';
@@ -136,7 +137,8 @@ import type { FieldCategory, PolicyClass, ValueOrigin, VocabDomain, WriteValue }
 import { intendedDecline } from '../matcher/intended';
 import type { Match, MatchFlag, Resolution } from '../types/match';
 import type { UntrustedText, VisibleText } from '../types/text';
-import { ABOUT_OTHERS_CATEGORIES, CLASS_POLICIES, GUESS_ONLY_CATEGORIES, policyClassOf } from '../resolver/categories';
+import { ABOUT_OTHERS_CATEGORIES, CLASS_POLICIES, GUESS_ONLY_CATEGORIES, PERSONAL_DETAIL_CATEGORIES, policyClassOf }
+  from '../resolver/categories';
 import {
   convertPay, isPayPeriod, PAY_YEARS_MAX, payAnswerText, payAskOf, payBasisOf, payBoundsOf, payBoxAsk, payFrameOf,
   postedPeriodOf, type AnyPayPeriod, type PayContext, type PayFit, type PayFrame, type PlacedPay, type PostedPay,
@@ -160,6 +162,9 @@ import {
   type DraftVerdict,
 } from './drafts';
 import type { CacheCandidate, CoverLetterState, PlanInput, PlanOutput } from './types';
+
+/** 2026-12-13: the rule a lone box no rule reads is classified by (unrecognised consent). */
+const UNRECOGNISED_BOX_RULE = UNRECOGNISED_FIELD_RULES.checkbox!.id;
 
 /** The match of a write with no options to choose from (text, a box, a date, a file, queries). */
 const NOT_APPLICABLE: Match = { stage: 'not-applicable', optionIndex: null, rule: null, confidence: 1, flags: [],
@@ -702,7 +707,11 @@ function plan(spec: FieldSpec, resolution: Resolution, shaped: Shaped, ctx: Fiel
       return { ...search, flag: 'prefill-conflict' };
     }
     case 'choice':
-      return planChoice(spec, resolution, shaped.choice, ctx, blank, pickCouldFill(resolution), shaped.search);
+      // 2026-12-13 (the review: a county or prefix list with no certain match sent the person's county or prefix to
+      // TailorIT's AI as a tiebreak; the owner's basic information: "Personal details never go to the AI"): a personal
+      // detail's list is matched without the LLM, its tie left for the person.
+      return planChoice(spec, resolution, shaped.choice, ctx, blank,
+        pickCouldFill(resolution) && !PERSONAL_DETAIL_CATEGORIES.has(resolution.category), shaped.search);
     case 'set': {
       if (spec.options === 'lazy') return blank('flagged', 'waiting-for-options');
       const preparedBy = new Map<string, PreparedOptions>();
@@ -730,8 +739,11 @@ function plan(spec: FieldSpec, resolution: Resolution, shaped: Shaped, ctx: Fiel
       }
       const options = prepare(shaped.set[0]!);
       const selected = selectedIndices(spec, options);
+      // 2026-12-14 (the owner: "Tick them all"): the profile's days, shifts or kinds of work may tick the whole group
+      // when every box matches one of them (guard/markAll.ts coverAllowedFor); every other group never.
       const multi = planMultiSelect({ options: options.list, selected, values,
-        limits: selectionLimits(spec.constraints, parseSelectionHints(spec.label, spec.description)) });
+        limits: selectionLimits(spec.constraints, parseSelectionHints(spec.label, spec.description)),
+        coverAllowed: coverAllowedFor(resolution.origin, resolution.category) });
       // 2026-12-10 (the audit's review, A7; the owner's report, a Greenhouse gender list given "Man" and then "I don't
       // wish to answer"): a list that shows a choice its options do not name (one that hides what is chosen) holds an
       // answer the planner cannot read, so no exclusive option, a decline among them, goes in beside it.
@@ -779,7 +791,8 @@ function plan(spec: FieldSpec, resolution: Resolution, shaped: Shaped, ctx: Fiel
       const cache = multi.add.flatMap((item) => candidateOf(spec, inputs.get(item.ref)!,
         values.find((candidate) => candidate.ref === item.ref)!.match));
       return { value: { kind: 'options', indices: multi.add.map((item) => item.index),
-        cleanLabels: multi.add.map((item) => cleanOf(item.index)) }, match,
+        cleanLabels: multi.add.map((item) => cleanOf(item.index)), ...(multi.covers ? { coverAllowed: true as const } : {}) },
+        match,
         ...(multi.reason !== 'ok' && !eeoPart ? { flag: multi.reason } : partial ? { flag: 'options-incomplete' as const }
           : {}),
         multi: { profileSetSize: shaped.set.length, kept: multi.keep.length, exclusive },
@@ -1608,6 +1621,27 @@ export function planFrame(asked: PlanInput): PlanOutput {
   const decided: FieldClassification[] = chosen.map((field) => field.classification);
   const resolved = chosen.map(({ spec, classification }, at) => {
     const first = resolveWith(spec, classification);
+    // 2026-12-13 (the owner: "... AI will match this. so AI request will be run only 1(not for every user, just first
+    // user)"): a lone box no rule reads (unrecognised consent) is classified once by TailorIT, by its label alone, and
+    // ticked only once judged: its verdict is taken only where judgeClassification takes it (text messages, WhatsApp
+    // messages, other jobs or a preferred name, the box's own words naming it); otherwise the box is the rules', as before.
+    if (classification.by === 'rules' && classification.rules.rule === UNRECOGNISED_BOX_RULE && spec.kind === 'checkbox'
+      && input.settings.llm.classify && writable(spec)) {
+      const verdict = input.ai?.classifications.get(spec.key);
+      if (verdict !== undefined) {
+        const judged = judgeClassification(spec, verdict, input.vocab);
+        if (judged.kind !== 'category') return first;
+        decided[at] = { by: 'llm', llm: judged };
+        return resolveWith(spec, decided[at]!);
+      }
+      const box: FieldSpec = { ...spec, description: '', options: [], section: { id: 'main' } };
+      const item = screenForClassify(box, input.vocab) === null ? classifyItemOf(box) : null;
+      if (item === null) return first;
+      classify.push(item);
+      // Meanwhile a box the rules leave unticked keeps their row (an optional consent, unticked); one they would tick
+      // waits for the verdict, unwritten.
+      return first.shaped === null ? first : resolveWith(spec, { by: 'none' });
+    }
     // Step 5: a field nothing classified, not even a saved answer, goes to the LLM (settings.llm.classify), screened
     // first; the run's answer, once it has one, decides it.
     if (classification.by !== 'none' || first.resolution.classifiedBy !== 'none' || !input.settings.llm.classify

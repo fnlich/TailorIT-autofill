@@ -5,6 +5,8 @@ import {
   AutofillSensitiveSchema, EMPTY_AUTOFILL_PROFILE, EMPTY_AUTOFILL_SENSITIVE, type AutofillProfile,
   type AutofillSensitive,
 } from '../../contract/tailorit';
+import * as contractProfile from '../../contract/tailorit/profile';
+import { CONTACT_METHODS, EMPLOYMENT_TYPES, NAME_PREFIXES, WEEKDAYS, WORK_SHIFTS } from '../types/profile';
 import { goldenWire, NOW, vocab } from '../plan/plan.testkit';
 import { attachResume, canonicalizeProfile, placeText, RESUME_MIME_TYPES } from './canonicalize';
 import { CANONICALIZE_ISSUE_CODES } from './entities';
@@ -266,6 +268,100 @@ describe('the values snapshot round 2 added (TailorIT’s example snapshot-round
       { path: 'screening.citizenships', code: 'value-unknown' },
       { path: 'eeo.sexualOrientation', code: 'eeo-value-unknown' }]));
     expect(JSON.stringify(issues)).not.toMatch(/cosmic|QQ/);
+  });
+});
+
+describe('the basic information of 2026-12-13 (TailorIT’s example basic-information-every-choice.json)', () => {
+  const wire = AutofillProfileSchema.parse(example('AutofillProfile', 'basic-information-every-choice.json'));
+
+  it('maps the name’s new parts, the third line and the county, the second phone and email', () => {
+    const { profile, issues } = canonical(wire);
+    expect(issues).toEqual([]);
+    expect(profile.identity).toMatchObject({ prefix: 'ms', preferredLastName: 'Ruiz-Ortega',
+      otherNames: ['Elena Ortega'], pronunciation: 'eh-LEH-nah roo-EES' });
+    expect(profile.address).toMatchObject({ line3: 'Building C', county: 'Travis County' });
+    // The second phone is read as the main phone is: its calling code, its country from the code.
+    expect(profile.contact.altPhone).toEqual({ text: '+1 737 555 0110', digits: '17375550110',
+      countryCallingCode: '1', country: 'US' });
+    expect(profile.contact.altEmail).toBe('elena.r@example.org');
+  });
+
+  it('maps every choice: yes as true, no as false, the lists in their own order, the numbers', () => {
+    const { profile } = canonical(wire);
+    expect(profile.preferences).toMatchObject({ textMessages: true, whatsappMessages: false, otherJobs: true,
+      onCall: false, overtime: true, driversLicense: true, transportation: true, contactMethod: 'email',
+      employmentTypes: ['full-time', 'contract-to-hire'], availableDays: ['mon', 'tue', 'wed', 'thu', 'fri'],
+      shifts: ['day', 'evening'], hoursPerWeek: 40, officeDays: 3 });
+    const reordered = structuredClone(wire);
+    reordered.preferences.employmentTypes = ['internship', 'full-time', 'full-time'];
+    reordered.preferences.availableDays = ['sun', 'sat'];
+    expect(canonical(reordered).profile.preferences).toMatchObject({ employmentTypes: ['full-time', 'internship'],
+      availableDays: ['sat', 'sun'] });
+  });
+
+  it('keeps no office days (0) as an answer, and none of the defaults', () => {
+    const none = structuredClone(wire);
+    none.preferences.officeDays = 0;
+    expect(canonical(none).profile.preferences.officeDays).toBe(0);
+    const { profile } = canonical(AutofillProfileSchema.parse(goldenWire().profile));
+    for (const key of ['prefix', 'preferredLastName', 'otherNames', 'pronunciation']) {
+      expect(profile.identity).not.toHaveProperty(key);
+    }
+    expect(profile.address).not.toHaveProperty('line3');
+    expect(profile.address).not.toHaveProperty('county');
+    expect(profile.contact).toEqual({ email: 'alex.rivera.f7q2@example.com', phone: expect.any(Object) });
+    expect(Object.keys(profile.preferences)).toEqual([]);
+  });
+
+  it('reads a copy older than them (no such keys) as not given', () => {
+    const older = structuredClone(goldenWire().profile) as unknown as Record<string, Record<string, unknown>>;
+    for (const key of ['prefix', 'preferredLast', 'otherNames', 'pronunciation']) delete older.name![key];
+    const contact = older.contact as { address: Record<string, unknown> } & Record<string, unknown>;
+    delete contact.address.line3;
+    delete contact.address.county;
+    delete contact.altPhone;
+    delete contact.altEmail;
+    for (const key of ['textMessages', 'whatsappMessages', 'contactMethod', 'otherJobs', 'employmentTypes',
+      'availableDays', 'shifts', 'hoursPerWeek', 'onCall', 'overtime', 'officeDays', 'driversLicense',
+      'transportation']) delete older.preferences![key];
+    const { profile, issues } = canonical(older as unknown as AutofillProfile);
+    expect(issues).toEqual([]);
+    expect(profile).toEqual(canonical(goldenWire().profile).profile);
+  });
+
+  it('leaves a value outside its list out, with an issue and never the value', () => {
+    const odd = structuredClone(wire);
+    odd.name.prefix = 'sir' as 'mr';
+    odd.preferences.contactMethod = 'pigeon' as 'email';
+    odd.preferences.textMessages = 'maybe' as 'yes';
+    odd.preferences.shifts = ['day', 'graveyard' as 'night'];
+    odd.preferences.hoursPerWeek = 90;
+    odd.contact.altPhone = '+44 20 7946 0958';
+    const { profile, issues } = canonical(odd);
+    expect(profile.identity.prefix).toBeUndefined();
+    expect(profile.preferences.contactMethod).toBeUndefined();
+    expect(profile.preferences.textMessages).toBeUndefined();
+    expect(profile.preferences.shifts).toEqual(['day']);
+    expect(profile.preferences.hoursPerWeek).toBeUndefined();
+    // A number with a code several countries share, beside an address in none of them: no country, as for the main
+    // phone, with the issue at the second phone's own path.
+    expect(profile.contact.altPhone).toEqual({ text: '+44 20 7946 0958', digits: '442079460958',
+      countryCallingCode: '44' });
+    expect(issues).toEqual(expect.arrayContaining([{ path: 'identity.prefix', code: 'value-unknown' },
+      { path: 'preferences.contactMethod', code: 'value-unknown' },
+      { path: 'preferences.textMessages', code: 'value-unknown' },
+      { path: 'preferences.shifts', code: 'value-unknown' },
+      { path: 'preferences.hoursPerWeek', code: 'value-unknown' },
+      { path: 'contact.altPhone.country', code: 'phone-country-mismatch' }]));
+    expect(JSON.stringify(issues)).not.toMatch(/sir|pigeon|maybe|graveyard|90/);
+  });
+
+  it('keeps the core’s lists equal to the contract’s (the core may import only its types)', () => {
+    expect(NAME_PREFIXES).toEqual(contractProfile.NAME_PREFIXES);
+    expect(CONTACT_METHODS).toEqual(contractProfile.CONTACT_METHODS);
+    expect(EMPLOYMENT_TYPES).toEqual(contractProfile.EMPLOYMENT_TYPES);
+    expect(WEEKDAYS).toEqual(contractProfile.WEEKDAYS);
+    expect(WORK_SHIFTS).toEqual(contractProfile.WORK_SHIFTS);
   });
 });
 

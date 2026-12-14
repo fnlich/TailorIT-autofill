@@ -2465,10 +2465,37 @@ export interface ConsentContext {
   /** jr7 RULES-7 R2 (UKGR-V2): the signature's prompt shows the name to type ("Please type your full name to confirm:
    *  <first> <last>", the names the run typed at the start form): the profile's first and last name, in that order. */
   namePrompt?: true;
+  /** 2026-12-13 (the owner's basic information): for a consent that names WhatsApp messages or other jobs, the kinds its
+   *  words were read as before those kinds (classifyRules legacyConsentKindsOf): [] when they were read as no consent
+   *  the field holds (a box: unrecognised consent). A person who has made no choice on such a kind keeps that reading. */
+  legacy?: readonly FieldCategory[];
+  /** 2026-12-14 (the final review: "I agree to receive text messages about news and offers" was ticked under Required
+   *  only by the person's yes to texts about their applications): a text-message consent whose words name more than
+   *  texts about the application (classifyRules textsNameMoreOf: news, offers, events, products, marketing). That yes
+   *  does not approve it, which the Consents setting decides as before; a no to texts still unticks it. */
+  textsBeyond?: true;
 }
 
-/** A consent's tick (or Yes, or its one option that agrees: `option`), by the rule that gives it. */
-const ticked = (ruleId: RuleId, option?: string | null): ValueResult => value({ origin: { provenance: 'rule', ruleId },
+/** 2026-12-13 (the owner's decision: text messages and WhatsApp are two separate profile choices; "Profile should
+ *  include all possible choice"): the profile choice each consent kind follows first. */
+const CONSENT_CHOICES: Readonly<Partial<Record<FieldCategory, 'textMessages' | 'whatsappMessages' | 'otherJobs'>>> = {
+  'consent.sms': 'textMessages', 'consent.whatsapp': 'whatsappMessages', 'consent.otherJobs': 'otherJobs',
+};
+/** 2026-12-13: the consent kinds read as other kinds before the basic information (ConsentContext.legacy). */
+const READ_BEFORE_AS_OTHERS: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['consent.whatsapp',
+  'consent.otherJobs']);
+
+/** 2026-12-13: the person's own choice on a consent kind (yes, no), or undefined where the kind has none or none is
+ *  made. */
+export function consentChoiceOf(kind: FieldCategory, profile: Profile): boolean | undefined {
+  const choice = CONSENT_CHOICES[kind];
+  return choice === undefined ? undefined : profile.preferences[choice];
+}
+
+/** A consent's tick (or Yes, or its one option that agrees: `option`), by the rule that gives it (2026-12-13: with the
+ *  profile choice it follows, `at`). */
+const ticked = (ruleId: RuleId, option?: string | null, at?: string): ValueResult => value({ origin: at === undefined
+  ? { provenance: 'rule', ruleId } : byRule(ruleId, at),
   confidence: VALUE_CONSENT_PREAPPROVED,
   choice: typeof option === 'string' ? { intended: intendedText(option), domain: 'generic' satisfies MatchDomain }
     : { intended: { kind: 'boolean', value: true }, domain: 'polarity' satisfies MatchDomain }, check: true });
@@ -2499,14 +2526,60 @@ export function consentValue(category: FieldCategory, consentKinds: readonly Fie
   // A true attestation among the label's kinds asks nothing more: the rest decide.
   const kinds = named.filter((kind) => kind !== 'consent.aiAttestation');
   const all = settings.modes.consents === 'all';
+  const bySetting = (kind: FieldCategory): boolean => {
+    const setting = consentCategoryOf(kind);
+    return setting !== null && (all || settings.preapprovedConsent.includes(setting));
+  };
+  // 2026-12-13 (the owner: "`I would like to receive text message to this number about my job application` ... should
+  // be in profile info"; text messages and WhatsApp are two separate profile choices): a kind the person said no to
+  // (text messages, WhatsApp messages, other or future jobs) is never agreed to: a question gets its No, an optional box
+  // is left unticked, and a required one, or a list whose one option agrees, is the person's. A binding waiver is
+  // decided as before.
+  const declined = consent.bindingWaiver === true ? undefined
+    : kinds.find((kind) => consentChoiceOf(kind, profile) === false);
+  if (declined !== undefined) {
+    const at = `preferences.${CONSENT_CHOICES[declined]!}`;
+    if (consent.list === true && (consent.choice === null || consent.choice === undefined)) {
+      return value({ origin: byRule('consent.profile-choice', at), confidence: VALUE_CONSENT_PREAPPROVED,
+        choice: { intended: { kind: 'boolean', value: false }, domain: 'polarity' satisfies MatchDomain },
+        check: false });
+    }
+    if (consent.required || consent.list === true) return none('consent-requires-user', true, true);
+    return value({ origin: byRule('consent.profile-choice', at), confidence: VALUE_CONSENT_PREAPPROVED, check: false });
+  }
+  // A kind the person said yes to is approved; any other kind as before: by the Consents setting, and WhatsApp messages
+  // or other jobs, with no choice made, as the words were read before them (ConsentContext.legacy: each kind they were
+  // read as approved; read as no consent, never). A question that was no consent before is the person's, as an AI's
+  // reading of it was.
+  const before = consent.legacy ?? [];
+  const undecided = kinds.filter((kind) => READ_BEFORE_AS_OTHERS.has(kind) && consentChoiceOf(kind, profile) === undefined);
+  if (undecided.length > 0 && before.length === 0 && consent.list === true && consent.bindingWaiver !== true) {
+    return none('consent-requires-user', true, true);
+  }
+  // 2026-12-13 (the review: "I consent to receive text messages about my application and WhatsApp messages" was ticked
+  // under Required only by the person's yes to texts, though they made no WhatsApp choice; the spec: "a profile choice
+  // decides only its own kind", WhatsApp unset "as before: left unticked unless the Consents setting already ticked
+  // them"): the kinds read before are approved by the Consents setting alone, as they were before, never by the
+  // person's new choices.
+  const approvedBefore = before.length > 0 && before.every((kind) => bySetting(kind));
   // The v4 review (security M3): a consent read from its help text alone is approved by its kinds like any other, never
   // whatever it covers: an optional binding clause there ("By checking this box I agree to binding arbitration") is
   // left unticked under All too.
+  // 2026-12-14 (the final review): the person's yes to texts approves texts about their applications alone
+  // (ConsentContext.textsBeyond).
+  const choiceOf = (kind: FieldCategory): boolean | undefined => {
+    const chosen = consentChoiceOf(kind, profile);
+    return chosen === true && kind === 'consent.sms' && consent.textsBeyond === true ? undefined : chosen;
+  };
   const approved = consent.bindingWaiver !== true && kinds.length > 0 && kinds.every((kind) => {
-    const setting = consentCategoryOf(kind);
-    return setting !== null && (all || settings.preapprovedConsent.includes(setting));
+    const chosen = choiceOf(kind);
+    if (chosen !== undefined) return chosen;
+    return READ_BEFORE_AS_OTHERS.has(kind) ? approvedBefore : bySetting(kind);
   });
   if (!approved && !consent.required) return none('consent-optional-unticked', false);
+  // The profile choice a tick follows, where the person said yes to one of its kinds.
+  const chosenYes = approved ? kinds.find((kind) => choiceOf(kind) === true) : undefined;
+  const chosenAt = chosenYes === undefined ? undefined : `preferences.${CONSENT_CHOICES[chosenYes]!}`;
   // v4 (D5, the owner's word of 2026-11-07: "just determine with your own"): a Yes/No question a consent is asked as
   // is decided like any consent: its agreeing answer is chosen (the Yes, by polarity) when approved or required. A
   // binding waiver is never approved, so it is agreed only when the form requires it, and an optional one is left
@@ -2529,6 +2602,7 @@ export function consentValue(category: FieldCategory, consentKinds: readonly Fie
     return value({ origin: byRule(approved ? 'consent.signature-preapproved' : 'consent.required', 'identity.fullName'),
       confidence: VALUE_CONSENT_PREAPPROVED, text: name });
   }
+  if (chosenAt !== undefined && !USER_ONLY_CATEGORIES.has(category)) return ticked('consent.profile-choice', option, chosenAt);
   return ticked(approved && !USER_ONLY_CATEGORIES.has(category) ? 'consent.preapproved' : 'consent.required', option);
 }
 

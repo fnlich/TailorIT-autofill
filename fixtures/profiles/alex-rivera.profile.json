@@ -4,7 +4,11 @@
     "middle": "",
     "last": "Rivera",
     "suffix": "",
-    "preferred": ""
+    "preferred": "",
+    "prefix": null,
+    "preferredLast": "",
+    "otherNames": [],
+    "pronunciation": ""
   },
   "contact": {
     "email": "alex.rivera.f7q2@example.com",
@@ -17,11 +21,15 @@
     "address": {
       "line1": "4417 Quillfeather Lane",
       "line2": "",
+      "line3": "",
       "city": "Austin",
+      "county": "",
       "region": "TX",
       "postalCode": "78701",
       "country": "US"
-    }
+    },
+    "altPhone": "",
+    "altEmail": ""
   },
   "links": {
     "linkedin": "https://www.linkedin.com/in/alex-rivera-f7q2",
@@ -134,7 +142,20 @@
     "referralSource": "LinkedIn",
     "referralSourceCategory": null,
     "referredByEmployee": null,
-    "relocationPlaces": []
+    "relocationPlaces": [],
+    "textMessages": null,
+    "whatsappMessages": null,
+    "contactMethod": null,
+    "otherJobs": null,
+    "employmentTypes": [],
+    "availableDays": [],
+    "shifts": [],
+    "hoursPerWeek": null,
+    "onCall": null,
+    "overtime": null,
+    "officeDays": null,
+    "driversLicense": null,
+    "transportation": null
   },
   "certifications": [],
   "documents": {

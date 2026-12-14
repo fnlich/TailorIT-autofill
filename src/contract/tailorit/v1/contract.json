@@ -3,17 +3,17 @@
   "zod": "4.6.7",
   "files": {
     "agent.ts": "38557f9bb5b9d90ef4b025b8ee15fb8fc97de32913537ed64f1c0e04f79e77ad",
-    "ai.ts": "01509311099640a3bbf927c89b508bc21b2a367a055179f09f521b320b7a675a",
+    "ai.ts": "e334a31371b4f9435f27896c4e1dab0e3cde54307c59d4f94f41a6d436616100",
     "answers.ts": "e0d87c386f62dd0d9a8d40eed6a879cd5a9c1e36dfeb9502b5bf4a1deb443607",
     "closed.ts": "7e74eb2aed8205e52f9b088f80eab4e2323bccc16ae2d65f5c3941126bbb47e4",
     "common.ts": "05673a39eb8502311c6d64af95e32fdec21705500734ca11cc843055c4d34935",
     "connect.ts": "c7c32bda21eb64b78ec9e8085549144384fbf1d5c676b72918dbe726588b0071",
     "cover-letters.ts": "b53295eb22f5abd6b3d94803d75759a8f7f2e757a656e8d1ae3c4bbaf0516eb7",
     "credentials.ts": "447f5662174deb4a35ea9ccb0d5481a3e19df57e4e34ac03bdfc7aec483f47b4",
-    "forms.ts": "6ad2fc38d6d9b6bde9714c52a1deb7e4403d7f6ec31f821ae7170d9a651d10f3",
+    "forms.ts": "0f280c076ea1e8b411218fcdc26a860d12245b15931e3738ad1788e95d76989c",
     "index.ts": "86cab394a8793ebd0f760d842347b29e2d7eed9fea531b91d8286f7619ed0cad",
     "lookup.ts": "e2fc0d0d5e150e7831ae0b2a970e73343beeeea2d323ed9fb6a0c45e1ce73061",
-    "profile.ts": "07bf4db98f6ccc969b1d2478fc178741fcda986e996044cafee1f2995dc4f07a",
+    "profile.ts": "84987d7b71708937b63b6a48bdf46fa313c2fe89efef9d2b6aaa07d53ba0d062",
     "registry.ts": "db68ba400ff3c4f3a439385f8694ec5ce1dc0c19801da27f60e3372097168432",
     "resumes.ts": "1505b849fa46a4461e0f5d121c954f01041834cde900924b6367df0cadee7f39",
     "sites.ts": "8277ea2ad73f9b4253f89c460af91c4635d3aee2b6f29b94024e5482e3abf3ef",
@@ -80,6 +80,7 @@
     "AutofillAgentResultBody/valid/submitted-pressed.json": "f2736eb91348c35f039fc757fc52cdec78547326e2d0493e8aa7a1b7308351b6",
     "AutofillAgentSettings/invalid/over-100.json": "dab806bb317211f54db019288c91d5d817e4cc210bd07ed8b5cb4e961a65479e",
     "AutofillAgentSettings/valid/golden.json": "420f80300f9c184881f81b7e998a4fccdfc6c5bd18032cb18eab1a3bda97b0e9",
+    "AutofillAnswerRequest/invalid/basic-info-false.json": "29c026b3ba712fe517b40b0ccd69607765c088976bdd93be86fdfb95e4d643d4",
     "AutofillAnswerRequest/invalid/checkbox-kind.json": "635299f90633ee3a8423682913421f74a414023791d5859ff5c6e46b42214250",
     "AutofillAnswerRequest/invalid/choice-with-max-length.json": "73e8fcc9468d3f4c3b3294da5ca6c62079fea40914331248e6df5daa100799d1",
     "AutofillAnswerRequest/invalid/choice-with-one-option.json": "87cd67a80aa3760e4c53dd05cb84c6e6877dba23a841b2e23df3ba9b0232a54c",
@@ -103,6 +104,7 @@
     "AutofillAnswerRequest/invalid/unknown-format.json": "aea08430995320094ef9a94f7b954ab8c1235b5495897a22a4110cfa0ac858d0",
     "AutofillAnswerRequest/invalid/unknown-scope.json": "e19f30a117c69d4bd4e037c355e6a9716ec0bbe03f24524bc78f4ca8998021c6",
     "AutofillAnswerRequest/valid/all-scope.json": "fa26c755d44e15b7beeb05aafd6e30af801a3c3714f22db383822f24db72d6a5",
+    "AutofillAnswerRequest/valid/basic-info.json": "05dfcad63cab277879894539c0030c3a954ac9f33154b6e17deb8f16c3c32719",
     "AutofillAnswerRequest/valid/classify.json": "ce2d8ad03ed5de45a260cec37ee7b02a6ae4a5bb5ece28a3a704ca528ce2be9b",
     "AutofillAnswerRequest/valid/embedded-form.json": "3de37f26bbb87f03af2aae169ad562285f5e26c14301e20e294b582cc7fffd02",
     "AutofillAnswerRequest/valid/formats.json": "0052bb7a4829d48a7c8e17ae04b5f2f4807d95db113064475fd15a2af09e858a",
@@ -110,6 +112,7 @@
     "AutofillAnswerRequest/valid/normalize.json": "716bb23a9ad0c1eedc2a792749c2760ba189205ca11a56f92354f2f34bb35d1c",
     "AutofillAnswerRequest/valid/pay.json": "a8e914dd64e726684424ab52c71bc6f8c7cb3f5f4a969297a0268ebcf3b27e35",
     "AutofillAnswerResult/invalid/answered-without-basis.json": "0b4e9b688f9cd776e38777ecdcd1e8a62cd197e1f134e19f61b8f135df2693a0",
+    "AutofillAnswerResult/invalid/basic-category-not-classified.json": "ec03db00d1b4a4994ec6d64b7d2dd835605dc59bfb72e54d35619a8756ed9322",
     "AutofillAnswerResult/invalid/basis-without-answer.json": "1d453bc98211f148a59e7ad00801bb92d02d34be05ca4c2206791445b6d480c5",
     "AutofillAnswerResult/invalid/choice-with-text.json": "e00356090adf88e3e22fe619fb13fd87cd7cabac71862a294e1fa36bf44c5575",
     "AutofillAnswerResult/invalid/classified-without-category.json": "6374be2553058fa1b37eab1adbfa7bea107481b254c6024b7652bafcc6c9ca4b",
@@ -117,6 +120,7 @@
     "AutofillAnswerResult/invalid/text-with-index.json": "6441a4f0e54ffca294383094ba95d516cbd59e86ae1f08562de9a46d83c30847",
     "AutofillAnswerResult/invalid/unknown-basis.json": "3c881f48aaa1b7b199f5ad947013e62d126b37938ca68e4657289e1f55ca62d8",
     "AutofillAnswerResult/invalid/unknown-reason.json": "bd28892281d537b4ea6cf24e75edce7fa79b74738bd5342370cd5b9ef8654a23",
+    "AutofillAnswerResult/valid/basic-info.json": "6013190299ea05ea9deba760bf6fb7aed9433b45e461efc7dd766def62cac867",
     "AutofillAnswerResult/valid/classified.json": "3946c4dc84d86902655b5d8b1bfad03899f8864c8659d5cd763e3a2f3c4d7aa2",
     "AutofillAnswerResult/valid/golden.json": "8b5ddb3576a9b5206b1b815c4c0396889e1463fb45e19aa182ac7eb375f600c5",
     "AutofillAnswerResult/valid/normalized.json": "04453d12b4d697277f5a888113e20093bddacee05cc8fac3c79ecbc79be65b80",
@@ -128,6 +132,7 @@
     "AutofillAppliedRequest/invalid/neither.json": "b0026a86abb1634fb8e4dae5eebf6d66015b87ded39bc21c6168c9621fac3f6f",
     "AutofillAppliedRequest/valid/golden.json": "dff58ee00755aabfaa7634202ecb031cd163ef36662170974340efa59a5d23ef",
     "AutofillAppliedRequest/valid/job.json": "40a5489ceda63cc16333d361c70453575a9958350f660d4a206d2c71f6cb9701",
+    "AutofillClassifyRequest/invalid/basic-info-false.json": "955393cf3b57f737f694ab07ea4519eca25fca4f052fbfa2c2dc168bfd0bcc69",
     "AutofillClassifyRequest/invalid/label-over-200.json": "ad377b1513238ab9248e12900f6c1a9650a94a8eaf24932c4eea3f53f465b174",
     "AutofillClassifyRequest/invalid/no-items.json": "44f694156fb8025f2a1172af67fb112a8870c23d2e68fb11b9e1109824bb4298",
     "AutofillClassifyRequest/invalid/normalize-false.json": "989586f8152ebd68af5d2489fff507447d754b0983becffde2b8c8db93947e78",
@@ -135,12 +140,15 @@
     "AutofillClassifyRequest/invalid/twenty-one-options.json": "330ede17147e1fa1b31da301293680c5de42c9c74f3ae107cd3ffef153667f8f",
     "AutofillClassifyRequest/invalid/unknown-kind.json": "798e49602822cdf8fdd135f824a24bc66b4424d995ad90136cbaa1312fc7624a",
     "AutofillClassifyRequest/invalid/unknown-platform.json": "313a97b85dcb3a99281b6a060a3746038dd120f73ac5e7b04474079e68813b13",
+    "AutofillClassifyRequest/valid/basic-info.json": "0c817d692e65c2b4026d666fd1bb0a2efc6315f26cad1d1a6fb2d0fc5606295d",
     "AutofillClassifyRequest/valid/golden.json": "07ec85d144451f6489461fddb8446885b9d8e93a759ea961ba1b150784d801b7",
     "AutofillClassifyRequest/valid/new-ats.json": "467c662a9dcfc0fb4cc293fcffb6d97d8533ea7d4e8be7275d0c6c8abf5f9399",
     "AutofillClassifyRequest/valid/normalize.json": "6c3607c9443969142ea25f3d9a94cfa57f2d55e62796eb275440380aa051441c",
     "AutofillClassifyRequest/valid/text-field.json": "9ef323dcc4389a60a33072d7d20a48473ac69d38067d94d1930ef8c8b52d3a39",
     "AutofillClassifyResult/invalid/no-reason.json": "1568b139d0d8fbf9e9fbd5fe01c027171ff5d7b00c3e8193b02e44c8d41d770c",
+    "AutofillClassifyResult/invalid/sms-consent-category.json": "3b6da49eff76e8fedd79206ea4c29ca9a2b8f5289d4666c388237c5da4da9e70",
     "AutofillClassifyResult/invalid/unknown-category.json": "40d17a74d5e423f8a9000f13a5b03839dd2c49535c809833431b5ad07da4281a",
+    "AutofillClassifyResult/valid/basic-info.json": "f782e092dc9b8e129ac727c797b9dc485ed76eb10c7dee3e9209ddf448e482da",
     "AutofillClassifyResult/valid/golden.json": "b34b10ae5c6b1c08eb2da2c168f9b479eed09233305df055dfa2ed989b36fe89",
     "AutofillClassifyResult/valid/normalized.json": "954e1ab42ab5d6f384964d191a57e5a9f982038dfea4eb1bf6fba6c87086c298",
     "AutofillClassifyResult/valid/screened-and-refused.json": "c37e6ab00efb7fb013dcf83fef595a22895d76532de5ff394e81b95d3497b0c0",
@@ -254,11 +262,14 @@
     "AutofillFormsKnownResponse/invalid/draft-file-answer.json": "7eb00b0859e8ef55484e1bb5766d4fd95bacac97d8352f1c80b27de351d2c9e0",
     "AutofillFormsKnownResponse/invalid/draft-ready-without-answer.json": "60536b4f42f13dbaedfd04fc3b30c4d408e06c980d470089cc752a110ef9ee91",
     "AutofillFormsKnownResponse/invalid/draft-wrong-match.json": "9249a7b518e89083d7973cf27b94ce414f3ebc65d5b2c0415607827f18cb20a7",
+    "AutofillFormsKnownResponse/invalid/malformed-question-category.json": "a37262e7c9cc9bd455e6bcddbb172702b197908597c12b3a74c3a31f7acc5ae1",
     "AutofillFormsKnownResponse/invalid/unknown-match.json": "a569b85662c38ba5e8f58c3a5234078a7e99018d08d9e15283650186d33bf282",
+    "AutofillFormsKnownResponse/valid/categories.json": "20f6d1072838c2d63bc8dfde2aa229347e51956e435c45d83287a7630ff6cb3b",
     "AutofillFormsKnownResponse/valid/draft-not-ready.json": "15f81f988926ebad6fbc3e5c63b01f02bb3f6af0109526b4e086bc9bd3e85e80",
     "AutofillFormsKnownResponse/valid/drafts.json": "29b5912101e39f01b555c957fec0f3037a340eed632613cddfb8e91ae42f28e3",
     "AutofillFormsKnownResponse/valid/golden.json": "ec65d932cc778d4f36f625ddc643f4db6a21824168edd8b2e806dfe664ba8bf3",
     "AutofillFormsKnownResponse/valid/greenhouse-api.json": "4a71887124960d57a9d5a87cfe128bebace513045051b095ed66a91dcbbfa2f4",
+    "AutofillFormsKnownResponse/valid/later-category.json": "c53ba0a3e625f7aac0bb6871d83737eec5d4a46f780126c106fa94fd3b0be2e2",
     "AutofillFormsKnownResponse/valid/nothing-kept.json": "6009fb6ed0aba7d5bd401a0b25d09a3f68ae1028eed67c3b02c3ba048bf1881a",
     "AutofillFromPageRequest/invalid/description-over-20000.json": "013726520b7a26b4e7e9b24fd04f22df24c08bf298f2dbf7f6c34909f1d12887",
     "AutofillFromPageRequest/invalid/employer-on-linkedin.json": "3dfa9826a33cf845f2eb98916f2f267e792ccaaf5a0be10d4f2e5af64bacda9d",
@@ -334,19 +345,29 @@
     "AutofillPickTask/valid/golden.json": "f31ec7f1db7a418d1aca53fba55ce832a2a8bfb1d89400da11aa8672169170cf",
     "AutofillPickTask/valid/interrupted.json": "f48e9ccf63c9778c61efb1b82d85e184f519f5cec17ae40ab3165617f053a2a8",
     "AutofillPickTask/valid/running.json": "78c99167c6a3c1f9e1cc5ee762210d27579155a73bc8e684bd81c9fd6865b80e",
+    "AutofillProfile/invalid/alt-email-not-an-email.json": "c755defc3bdbdd11fd13b296a09d61500e516012e3084136d0b1627640f3c60d",
     "AutofillProfile/invalid/anything-else-over-2000.json": "df5a7615fe106b487bab91ffb7bee6564de00011a0d9cc7f1d9ff0a1fc937f8b",
     "AutofillProfile/invalid/cover-letters-not-a-mode.json": "8920823d3c2d382c1b8e7ea2f299286acc52fc56a2a534ec0b0fa09f3e98fdff",
     "AutofillProfile/invalid/date-with-a-day.json": "dd97c8fb0014668b444a0e5f48d00c724382b31fe0b345aee89bf9747b3e5108",
+    "AutofillProfile/invalid/employment-type-snake-case.json": "284b553b54a72b5241bde7033f2b30abdae3558553096d11305f658f6cb3da98",
+    "AutofillProfile/invalid/hours-per-week-over-80.json": "f73cb5a4fd73181987b4f29f11e7f94e9bc2ba40a11e6010729397a51a3f3179",
     "AutofillProfile/invalid/long-template-id.json": "c99c62405e2d804e45e51c2a7ed40de62cdcad5adac6794c18536339a6a5d2e7",
     "AutofillProfile/invalid/lower-case-country.json": "21547536bc89122ee3194c198b69f9e994a3d6c71ec82f8535cd7a157e43e531",
     "AutofillProfile/invalid/missing-preferences.json": "13c1765cac090a84afcfcda1cfac4987d174247e9e5b7ced38979c65324da016",
+    "AutofillProfile/invalid/office-days-over-5.json": "82019c21e705a22f928a50db3dc44abc63c260b0861198b1f781f0b9893303dd",
     "AutofillProfile/invalid/referred-by-employee-yes.json": "98b4da222b0149a260c2d3dbbb0cd9653ef2c340c7c2b3cd233a67c5dca0a0ee",
     "AutofillProfile/invalid/school-without-name.json": "7ee29b8c651aeaae8eb7a2695d2148bd619c4d9f0ebfb79557152d641e6b1ba2",
     "AutofillProfile/invalid/script-link.json": "f42b1ed355af753b10de61b55f6f9010669e55bd658f9cc6c663e55b25d9d565",
     "AutofillProfile/invalid/supervisor-email.json": "ccb050a3fc7d7796d4e82ade005b8a5d8142b76a349cfa0e40b3c4d7bf7ab7df",
+    "AutofillProfile/invalid/text-messages-true.json": "d4ffdc42dc71ba8b7da1de5fabf7153d1ccf0cfd7390f98f6b84b2f8d1d64503",
+    "AutofillProfile/invalid/unknown-contact-method.json": "20f5f37989d05773e23749379fb27790dbb7ffe30a03d07aaec7a40af800f68a",
     "AutofillProfile/invalid/unknown-degree-level.json": "4d5cbbeb19f56bdcd20cb3c7c0b9a5d8c93d0cd2d1a4be5e42a51599b8d88f53",
+    "AutofillProfile/invalid/unknown-name-prefix.json": "37b5e57304e48a7f2920f55ce805bba59c4af08f347cef75dd484b069070daaa",
     "AutofillProfile/invalid/unknown-phone-type.json": "b4062f2418aa043fc2d77044a32728774c769c330bed33ece8eded888bd5c909",
     "AutofillProfile/invalid/unknown-proficiency.json": "2999e644da0235073072355b40c9224422bd41e1ae41bc50807f134b1b9bb2c8",
+    "AutofillProfile/invalid/unknown-weekday.json": "add827f60c4a8a7099c1760d7a86508a5dfe00efaf36d77d376663064e2e1708",
+    "AutofillProfile/invalid/unknown-work-shift.json": "9c092fd7a8a14f73ba87eb02912e4dfc2abb70c918359b8f6a27b0da99dfb172",
+    "AutofillProfile/valid/basic-information-every-choice.json": "43a4b27b4b0e5c6d464a263438f92faa8f0748d326a5baaad30c8e8ad9c83685",
     "AutofillProfile/valid/basic-information.json": "dd43c107c23f83dc7f3098a3100efde8bbd3f417848f46adabdd69523d6ff5e0",
     "AutofillProfile/valid/cover-letters-always.json": "67b8dc0edb83979d228a9b5199370d9417c4229b8f1286a95b724fa07d97b74c",
     "AutofillProfile/valid/cover-letters-required.json": "f566498cc81ac28f7662dad60d90853cb5842b88422181647d1914dde44492df",
@@ -958,6 +979,46 @@
             "preferred": {
               "type": "string",
               "maxLength": 100
+            },
+            "prefix": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "mr",
+                    "ms",
+                    "mrs",
+                    "miss",
+                    "mx",
+                    "dr",
+                    "prof"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "preferredLast": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            },
+            "otherNames": {
+              "default": [],
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "pronunciation": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
             }
           },
           "required": [
@@ -965,7 +1026,11 @@
             "middle",
             "last",
             "suffix",
-            "preferred"
+            "preferred",
+            "prefix",
+            "preferredLast",
+            "otherNames",
+            "pronunciation"
           ],
           "additionalProperties": false
         },
@@ -1046,7 +1111,17 @@
                   "type": "string",
                   "maxLength": 200
                 },
+                "line3": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 200
+                },
                 "city": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "county": {
+                  "default": "",
                   "type": "string",
                   "maxLength": 100
                 },
@@ -1073,18 +1148,43 @@
               "required": [
                 "line1",
                 "line2",
+                "line3",
                 "city",
+                "county",
                 "region",
                 "postalCode",
                 "country"
               ],
               "additionalProperties": false
+            },
+            "altPhone": {
+              "default": "",
+              "type": "string",
+              "maxLength": 30,
+              "pattern": "^[0-9+().\\s-]*$"
+            },
+            "altEmail": {
+              "default": "",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "maxLength": 254,
+                  "format": "email",
+                  "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                }
+              ]
             }
           },
           "required": [
             "email",
             "phone",
-            "address"
+            "address",
+            "altPhone",
+            "altEmail"
           ],
           "additionalProperties": false
         },
@@ -1728,6 +1828,202 @@
                   "type": "null"
                 }
               ]
+            },
+            "textMessages": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "yes",
+                    "no"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "whatsappMessages": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "yes",
+                    "no"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "contactMethod": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "email",
+                    "phone",
+                    "text",
+                    "whatsapp"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "otherJobs": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "yes",
+                    "no"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "employmentTypes": {
+              "default": [],
+              "maxItems": 7,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "full-time",
+                  "part-time",
+                  "contract",
+                  "contract-to-hire",
+                  "temporary",
+                  "seasonal",
+                  "internship"
+                ]
+              }
+            },
+            "availableDays": {
+              "default": [],
+              "maxItems": 7,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu",
+                  "fri",
+                  "sat",
+                  "sun"
+                ]
+              }
+            },
+            "shifts": {
+              "default": [],
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "evening",
+                  "night",
+                  "rotating"
+                ]
+              }
+            },
+            "hoursPerWeek": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 80
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "onCall": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "yes",
+                    "no"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "overtime": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "yes",
+                    "no"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "officeDays": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 5
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "driversLicense": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "yes",
+                    "no"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transportation": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "yes",
+                    "no"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -1739,7 +2035,20 @@
             "referralSource",
             "referralSourceCategory",
             "relocationPlaces",
-            "referredByEmployee"
+            "referredByEmployee",
+            "textMessages",
+            "whatsappMessages",
+            "contactMethod",
+            "otherJobs",
+            "employmentTypes",
+            "availableDays",
+            "shifts",
+            "hoursPerWeek",
+            "onCall",
+            "overtime",
+            "officeDays",
+            "driversLicense",
+            "transportation"
           ],
           "additionalProperties": false
         },
@@ -3307,6 +3616,46 @@
                 "preferred": {
                   "type": "string",
                   "maxLength": 100
+                },
+                "prefix": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "mr",
+                        "ms",
+                        "mrs",
+                        "miss",
+                        "mx",
+                        "dr",
+                        "prof"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "preferredLast": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "otherNames": {
+                  "default": [],
+                  "maxItems": 5,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "pronunciation": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100
                 }
               },
               "required": [
@@ -3314,7 +3663,11 @@
                 "middle",
                 "last",
                 "suffix",
-                "preferred"
+                "preferred",
+                "prefix",
+                "preferredLast",
+                "otherNames",
+                "pronunciation"
               ],
               "additionalProperties": false
             },
@@ -3395,7 +3748,17 @@
                       "type": "string",
                       "maxLength": 200
                     },
+                    "line3": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 200
+                    },
                     "city": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "county": {
+                      "default": "",
                       "type": "string",
                       "maxLength": 100
                     },
@@ -3422,18 +3785,43 @@
                   "required": [
                     "line1",
                     "line2",
+                    "line3",
                     "city",
+                    "county",
                     "region",
                     "postalCode",
                     "country"
                   ],
                   "additionalProperties": false
+                },
+                "altPhone": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 30,
+                  "pattern": "^[0-9+().\\s-]*$"
+                },
+                "altEmail": {
+                  "default": "",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "maxLength": 254,
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    }
+                  ]
                 }
               },
               "required": [
                 "email",
                 "phone",
-                "address"
+                "address",
+                "altPhone",
+                "altEmail"
               ],
               "additionalProperties": false
             },
@@ -4077,6 +4465,202 @@
                       "type": "null"
                     }
                   ]
+                },
+                "textMessages": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "whatsappMessages": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "contactMethod": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "email",
+                        "phone",
+                        "text",
+                        "whatsapp"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "otherJobs": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "employmentTypes": {
+                  "default": [],
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "full-time",
+                      "part-time",
+                      "contract",
+                      "contract-to-hire",
+                      "temporary",
+                      "seasonal",
+                      "internship"
+                    ]
+                  }
+                },
+                "availableDays": {
+                  "default": [],
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "mon",
+                      "tue",
+                      "wed",
+                      "thu",
+                      "fri",
+                      "sat",
+                      "sun"
+                    ]
+                  }
+                },
+                "shifts": {
+                  "default": [],
+                  "maxItems": 4,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "day",
+                      "evening",
+                      "night",
+                      "rotating"
+                    ]
+                  }
+                },
+                "hoursPerWeek": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 80
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "onCall": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "overtime": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "officeDays": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 5
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "driversLicense": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "transportation": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -4088,7 +4672,20 @@
                 "referralSource",
                 "referralSourceCategory",
                 "relocationPlaces",
-                "referredByEmployee"
+                "referredByEmployee",
+                "textMessages",
+                "whatsappMessages",
+                "contactMethod",
+                "otherJobs",
+                "employmentTypes",
+                "availableDays",
+                "shifts",
+                "hoursPerWeek",
+                "onCall",
+                "overtime",
+                "officeDays",
+                "driversLicense",
+                "transportation"
               ],
               "additionalProperties": false
             },
@@ -5691,6 +6288,46 @@
                 "preferred": {
                   "type": "string",
                   "maxLength": 100
+                },
+                "prefix": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "mr",
+                        "ms",
+                        "mrs",
+                        "miss",
+                        "mx",
+                        "dr",
+                        "prof"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "preferredLast": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "otherNames": {
+                  "default": [],
+                  "maxItems": 5,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "pronunciation": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100
                 }
               },
               "required": [
@@ -5698,7 +6335,11 @@
                 "middle",
                 "last",
                 "suffix",
-                "preferred"
+                "preferred",
+                "prefix",
+                "preferredLast",
+                "otherNames",
+                "pronunciation"
               ],
               "additionalProperties": false
             },
@@ -5779,7 +6420,17 @@
                       "type": "string",
                       "maxLength": 200
                     },
+                    "line3": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 200
+                    },
                     "city": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "county": {
+                      "default": "",
                       "type": "string",
                       "maxLength": 100
                     },
@@ -5806,18 +6457,43 @@
                   "required": [
                     "line1",
                     "line2",
+                    "line3",
                     "city",
+                    "county",
                     "region",
                     "postalCode",
                     "country"
                   ],
                   "additionalProperties": false
+                },
+                "altPhone": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 30,
+                  "pattern": "^[0-9+().\\s-]*$"
+                },
+                "altEmail": {
+                  "default": "",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "maxLength": 254,
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    }
+                  ]
                 }
               },
               "required": [
                 "email",
                 "phone",
-                "address"
+                "address",
+                "altPhone",
+                "altEmail"
               ],
               "additionalProperties": false
             },
@@ -6461,6 +7137,202 @@
                       "type": "null"
                     }
                   ]
+                },
+                "textMessages": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "whatsappMessages": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "contactMethod": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "email",
+                        "phone",
+                        "text",
+                        "whatsapp"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "otherJobs": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "employmentTypes": {
+                  "default": [],
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "full-time",
+                      "part-time",
+                      "contract",
+                      "contract-to-hire",
+                      "temporary",
+                      "seasonal",
+                      "internship"
+                    ]
+                  }
+                },
+                "availableDays": {
+                  "default": [],
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "mon",
+                      "tue",
+                      "wed",
+                      "thu",
+                      "fri",
+                      "sat",
+                      "sun"
+                    ]
+                  }
+                },
+                "shifts": {
+                  "default": [],
+                  "maxItems": 4,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "day",
+                      "evening",
+                      "night",
+                      "rotating"
+                    ]
+                  }
+                },
+                "hoursPerWeek": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 80
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "onCall": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "overtime": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "officeDays": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 5
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "driversLicense": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "transportation": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -6472,7 +7344,20 @@
                 "referralSource",
                 "referralSourceCategory",
                 "relocationPlaces",
-                "referredByEmployee"
+                "referredByEmployee",
+                "textMessages",
+                "whatsappMessages",
+                "contactMethod",
+                "otherJobs",
+                "employmentTypes",
+                "availableDays",
+                "shifts",
+                "hoursPerWeek",
+                "onCall",
+                "overtime",
+                "officeDays",
+                "driversLicense",
+                "transportation"
               ],
               "additionalProperties": false
             },
@@ -8034,6 +8919,46 @@
                 "preferred": {
                   "type": "string",
                   "maxLength": 100
+                },
+                "prefix": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "mr",
+                        "ms",
+                        "mrs",
+                        "miss",
+                        "mx",
+                        "dr",
+                        "prof"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "preferredLast": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "otherNames": {
+                  "default": [],
+                  "maxItems": 5,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "pronunciation": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100
                 }
               },
               "required": [
@@ -8041,7 +8966,11 @@
                 "middle",
                 "last",
                 "suffix",
-                "preferred"
+                "preferred",
+                "prefix",
+                "preferredLast",
+                "otherNames",
+                "pronunciation"
               ],
               "additionalProperties": false
             },
@@ -8122,7 +9051,17 @@
                       "type": "string",
                       "maxLength": 200
                     },
+                    "line3": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 200
+                    },
                     "city": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "county": {
+                      "default": "",
                       "type": "string",
                       "maxLength": 100
                     },
@@ -8149,18 +9088,43 @@
                   "required": [
                     "line1",
                     "line2",
+                    "line3",
                     "city",
+                    "county",
                     "region",
                     "postalCode",
                     "country"
                   ],
                   "additionalProperties": false
+                },
+                "altPhone": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 30,
+                  "pattern": "^[0-9+().\\s-]*$"
+                },
+                "altEmail": {
+                  "default": "",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "maxLength": 254,
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    }
+                  ]
                 }
               },
               "required": [
                 "email",
                 "phone",
-                "address"
+                "address",
+                "altPhone",
+                "altEmail"
               ],
               "additionalProperties": false
             },
@@ -8804,6 +9768,202 @@
                       "type": "null"
                     }
                   ]
+                },
+                "textMessages": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "whatsappMessages": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "contactMethod": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "email",
+                        "phone",
+                        "text",
+                        "whatsapp"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "otherJobs": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "employmentTypes": {
+                  "default": [],
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "full-time",
+                      "part-time",
+                      "contract",
+                      "contract-to-hire",
+                      "temporary",
+                      "seasonal",
+                      "internship"
+                    ]
+                  }
+                },
+                "availableDays": {
+                  "default": [],
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "mon",
+                      "tue",
+                      "wed",
+                      "thu",
+                      "fri",
+                      "sat",
+                      "sun"
+                    ]
+                  }
+                },
+                "shifts": {
+                  "default": [],
+                  "maxItems": 4,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "day",
+                      "evening",
+                      "night",
+                      "rotating"
+                    ]
+                  }
+                },
+                "hoursPerWeek": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 80
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "onCall": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "overtime": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "officeDays": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 5
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "driversLicense": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "transportation": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -8815,7 +9975,20 @@
                 "referralSource",
                 "referralSourceCategory",
                 "relocationPlaces",
-                "referredByEmployee"
+                "referredByEmployee",
+                "textMessages",
+                "whatsappMessages",
+                "contactMethod",
+                "otherJobs",
+                "employmentTypes",
+                "availableDays",
+                "shifts",
+                "hoursPerWeek",
+                "onCall",
+                "overtime",
+                "officeDays",
+                "driversLicense",
+                "transportation"
               ],
               "additionalProperties": false
             },
@@ -10420,6 +11593,46 @@
                 "preferred": {
                   "type": "string",
                   "maxLength": 100
+                },
+                "prefix": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "mr",
+                        "ms",
+                        "mrs",
+                        "miss",
+                        "mx",
+                        "dr",
+                        "prof"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "preferredLast": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "otherNames": {
+                  "default": [],
+                  "maxItems": 5,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "pronunciation": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100
                 }
               },
               "required": [
@@ -10427,7 +11640,11 @@
                 "middle",
                 "last",
                 "suffix",
-                "preferred"
+                "preferred",
+                "prefix",
+                "preferredLast",
+                "otherNames",
+                "pronunciation"
               ],
               "additionalProperties": false
             },
@@ -10508,7 +11725,17 @@
                       "type": "string",
                       "maxLength": 200
                     },
+                    "line3": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 200
+                    },
                     "city": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "county": {
+                      "default": "",
                       "type": "string",
                       "maxLength": 100
                     },
@@ -10535,18 +11762,43 @@
                   "required": [
                     "line1",
                     "line2",
+                    "line3",
                     "city",
+                    "county",
                     "region",
                     "postalCode",
                     "country"
                   ],
                   "additionalProperties": false
+                },
+                "altPhone": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 30,
+                  "pattern": "^[0-9+().\\s-]*$"
+                },
+                "altEmail": {
+                  "default": "",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "maxLength": 254,
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    }
+                  ]
                 }
               },
               "required": [
                 "email",
                 "phone",
-                "address"
+                "address",
+                "altPhone",
+                "altEmail"
               ],
               "additionalProperties": false
             },
@@ -11190,6 +12442,202 @@
                       "type": "null"
                     }
                   ]
+                },
+                "textMessages": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "whatsappMessages": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "contactMethod": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "email",
+                        "phone",
+                        "text",
+                        "whatsapp"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "otherJobs": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "employmentTypes": {
+                  "default": [],
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "full-time",
+                      "part-time",
+                      "contract",
+                      "contract-to-hire",
+                      "temporary",
+                      "seasonal",
+                      "internship"
+                    ]
+                  }
+                },
+                "availableDays": {
+                  "default": [],
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "mon",
+                      "tue",
+                      "wed",
+                      "thu",
+                      "fri",
+                      "sat",
+                      "sun"
+                    ]
+                  }
+                },
+                "shifts": {
+                  "default": [],
+                  "maxItems": 4,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "day",
+                      "evening",
+                      "night",
+                      "rotating"
+                    ]
+                  }
+                },
+                "hoursPerWeek": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 80
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "onCall": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "overtime": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "officeDays": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 5
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "driversLicense": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "transportation": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -11201,7 +12649,20 @@
                 "referralSource",
                 "referralSourceCategory",
                 "relocationPlaces",
-                "referredByEmployee"
+                "referredByEmployee",
+                "textMessages",
+                "whatsappMessages",
+                "contactMethod",
+                "otherJobs",
+                "employmentTypes",
+                "availableDays",
+                "shifts",
+                "hoursPerWeek",
+                "onCall",
+                "overtime",
+                "officeDays",
+                "driversLicense",
+                "transportation"
               ],
               "additionalProperties": false
             },
@@ -13505,6 +14966,10 @@
         "normalize": {
           "type": "boolean",
           "const": true
+        },
+        "basicInfo": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -13600,6 +15065,28 @@
                       "reference_phone",
                       "reference_email",
                       "reference_years_known",
+                      "name_prefix",
+                      "preferred_last_name",
+                      "other_names",
+                      "name_pronunciation",
+                      "has_preferred_name",
+                      "address_line3",
+                      "county",
+                      "alt_phone",
+                      "alt_email",
+                      "text_messages",
+                      "whatsapp_messages",
+                      "contact_method",
+                      "other_jobs",
+                      "employment_type",
+                      "available_days",
+                      "work_shifts",
+                      "hours_per_week",
+                      "on_call",
+                      "overtime",
+                      "office_days",
+                      "drivers_license",
+                      "transportation",
                       "sensitive_eeo",
                       "sensitive_legal",
                       "sensitive_compensation",
@@ -13747,6 +15234,28 @@
                               "reference_phone",
                               "reference_email",
                               "reference_years_known",
+                              "name_prefix",
+                              "preferred_last_name",
+                              "other_names",
+                              "name_pronunciation",
+                              "has_preferred_name",
+                              "address_line3",
+                              "county",
+                              "alt_phone",
+                              "alt_email",
+                              "text_messages",
+                              "whatsapp_messages",
+                              "contact_method",
+                              "other_jobs",
+                              "employment_type",
+                              "available_days",
+                              "work_shifts",
+                              "hours_per_week",
+                              "on_call",
+                              "overtime",
+                              "office_days",
+                              "drivers_license",
+                              "transportation",
                               "sensitive_eeo",
                               "sensitive_legal",
                               "sensitive_compensation",
@@ -14634,6 +16143,10 @@
         "normalize": {
           "type": "boolean",
           "const": true
+        },
+        "basicInfo": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
@@ -14801,6 +16314,28 @@
                           "reference_phone",
                           "reference_email",
                           "reference_years_known",
+                          "name_prefix",
+                          "preferred_last_name",
+                          "other_names",
+                          "name_pronunciation",
+                          "has_preferred_name",
+                          "address_line3",
+                          "county",
+                          "alt_phone",
+                          "alt_email",
+                          "text_messages",
+                          "whatsapp_messages",
+                          "contact_method",
+                          "other_jobs",
+                          "employment_type",
+                          "available_days",
+                          "work_shifts",
+                          "hours_per_week",
+                          "on_call",
+                          "overtime",
+                          "office_days",
+                          "drivers_license",
+                          "transportation",
                           "sensitive_eeo",
                           "sensitive_legal",
                           "sensitive_compensation",
@@ -15029,6 +16564,28 @@
                                   "reference_phone",
                                   "reference_email",
                                   "reference_years_known",
+                                  "name_prefix",
+                                  "preferred_last_name",
+                                  "other_names",
+                                  "name_pronunciation",
+                                  "has_preferred_name",
+                                  "address_line3",
+                                  "county",
+                                  "alt_phone",
+                                  "alt_email",
+                                  "text_messages",
+                                  "whatsapp_messages",
+                                  "contact_method",
+                                  "other_jobs",
+                                  "employment_type",
+                                  "available_days",
+                                  "work_shifts",
+                                  "hours_per_week",
+                                  "on_call",
+                                  "overtime",
+                                  "office_days",
+                                  "drivers_license",
+                                  "transportation",
                                   "sensitive_eeo",
                                   "sensitive_legal",
                                   "sensitive_compensation",
@@ -15424,6 +16981,28 @@
                                   "reference_phone",
                                   "reference_email",
                                   "reference_years_known",
+                                  "name_prefix",
+                                  "preferred_last_name",
+                                  "other_names",
+                                  "name_pronunciation",
+                                  "has_preferred_name",
+                                  "address_line3",
+                                  "county",
+                                  "alt_phone",
+                                  "alt_email",
+                                  "text_messages",
+                                  "whatsapp_messages",
+                                  "contact_method",
+                                  "other_jobs",
+                                  "employment_type",
+                                  "available_days",
+                                  "work_shifts",
+                                  "hours_per_week",
+                                  "on_call",
+                                  "overtime",
+                                  "office_days",
+                                  "drivers_license",
+                                  "transportation",
                                   "sensitive_eeo",
                                   "sensitive_legal",
                                   "sensitive_compensation",
@@ -15859,6 +17438,28 @@
                                       "reference_phone",
                                       "reference_email",
                                       "reference_years_known",
+                                      "name_prefix",
+                                      "preferred_last_name",
+                                      "other_names",
+                                      "name_pronunciation",
+                                      "has_preferred_name",
+                                      "address_line3",
+                                      "county",
+                                      "alt_phone",
+                                      "alt_email",
+                                      "text_messages",
+                                      "whatsapp_messages",
+                                      "contact_method",
+                                      "other_jobs",
+                                      "employment_type",
+                                      "available_days",
+                                      "work_shifts",
+                                      "hours_per_week",
+                                      "on_call",
+                                      "overtime",
+                                      "office_days",
+                                      "drivers_license",
+                                      "transportation",
                                       "sensitive_eeo",
                                       "sensitive_legal",
                                       "sensitive_compensation",
@@ -16139,6 +17740,28 @@
                             "reference_phone",
                             "reference_email",
                             "reference_years_known",
+                            "name_prefix",
+                            "preferred_last_name",
+                            "other_names",
+                            "name_pronunciation",
+                            "has_preferred_name",
+                            "address_line3",
+                            "county",
+                            "alt_phone",
+                            "alt_email",
+                            "text_messages",
+                            "whatsapp_messages",
+                            "contact_method",
+                            "other_jobs",
+                            "employment_type",
+                            "available_days",
+                            "work_shifts",
+                            "hours_per_week",
+                            "on_call",
+                            "overtime",
+                            "office_days",
+                            "drivers_license",
+                            "transportation",
                             "sensitive_eeo",
                             "sensitive_legal",
                             "sensitive_compensation",
@@ -16516,6 +18139,28 @@
                                           "reference_phone",
                                           "reference_email",
                                           "reference_years_known",
+                                          "name_prefix",
+                                          "preferred_last_name",
+                                          "other_names",
+                                          "name_pronunciation",
+                                          "has_preferred_name",
+                                          "address_line3",
+                                          "county",
+                                          "alt_phone",
+                                          "alt_email",
+                                          "text_messages",
+                                          "whatsapp_messages",
+                                          "contact_method",
+                                          "other_jobs",
+                                          "employment_type",
+                                          "available_days",
+                                          "work_shifts",
+                                          "hours_per_week",
+                                          "on_call",
+                                          "overtime",
+                                          "office_days",
+                                          "drivers_license",
+                                          "transportation",
                                           "sensitive_eeo",
                                           "sensitive_legal",
                                           "sensitive_compensation",
@@ -16951,6 +18596,28 @@
                                               "reference_phone",
                                               "reference_email",
                                               "reference_years_known",
+                                              "name_prefix",
+                                              "preferred_last_name",
+                                              "other_names",
+                                              "name_pronunciation",
+                                              "has_preferred_name",
+                                              "address_line3",
+                                              "county",
+                                              "alt_phone",
+                                              "alt_email",
+                                              "text_messages",
+                                              "whatsapp_messages",
+                                              "contact_method",
+                                              "other_jobs",
+                                              "employment_type",
+                                              "available_days",
+                                              "work_shifts",
+                                              "hours_per_week",
+                                              "on_call",
+                                              "overtime",
+                                              "office_days",
+                                              "drivers_license",
+                                              "transportation",
                                               "sensitive_eeo",
                                               "sensitive_legal",
                                               "sensitive_compensation",
@@ -17776,6 +19443,28 @@
                 "reference_phone",
                 "reference_email",
                 "reference_years_known",
+                "name_prefix",
+                "preferred_last_name",
+                "other_names",
+                "name_pronunciation",
+                "has_preferred_name",
+                "address_line3",
+                "county",
+                "alt_phone",
+                "alt_email",
+                "text_messages",
+                "whatsapp_messages",
+                "contact_method",
+                "other_jobs",
+                "employment_type",
+                "available_days",
+                "work_shifts",
+                "hours_per_week",
+                "on_call",
+                "overtime",
+                "office_days",
+                "drivers_license",
+                "transportation",
                 "sensitive_eeo",
                 "sensitive_legal",
                 "sensitive_compensation",
@@ -19688,6 +21377,28 @@
                       "reference_phone",
                       "reference_email",
                       "reference_years_known",
+                      "name_prefix",
+                      "preferred_last_name",
+                      "other_names",
+                      "name_pronunciation",
+                      "has_preferred_name",
+                      "address_line3",
+                      "county",
+                      "alt_phone",
+                      "alt_email",
+                      "text_messages",
+                      "whatsapp_messages",
+                      "contact_method",
+                      "other_jobs",
+                      "employment_type",
+                      "available_days",
+                      "work_shifts",
+                      "hours_per_week",
+                      "on_call",
+                      "overtime",
+                      "office_days",
+                      "drivers_license",
+                      "transportation",
                       "sensitive_eeo",
                       "sensitive_legal",
                       "sensitive_compensation",
@@ -20685,6 +22396,17 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "category": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,59}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [

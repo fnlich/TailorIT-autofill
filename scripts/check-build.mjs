@@ -92,8 +92,15 @@ const MANIFEST_KEY = readFileSync(join(ROOT, 'keys', 'manifest-key.txt'), 'utf8'
  *  rounds: the profile's own answers to the self-identification, veteran, age, relatives, worked-here-before and
  *  government-service questions, and the label rules that tell them apart, core/resolver/policy.ts and labelRules.ts):
  *  1,123,584 bytes in production and 1,126,430 in the e2e variant, 17,348 more. 1 MiB and 80 KiB: about 6.8 KiB to
- *  spare (4.0 KiB in the e2e variant). */
-const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 80 * 1024;
+ *  spare (4.0 KiB in the e2e variant). 2026-12-13 (the owner's "Country, City, County, I have a preferred or chosen
+ *  name, ... should be in profile info. so they should be filled from profile(not AI, or the other)" and "Profile should
+ *  include all possible choice", with its review's fixes: the basic information's label rules, core/resolver/
+ *  labelRules.ts BASIC_INFO_RULES and BASIC_CONSENT_RULES with their guards, and its categories and rule ids,
+ *  categories.ts, types/intent.ts and guard/provenance.ts, which the content script holds through plan/attestation.ts's
+ *  classifyField): 1,138,963 bytes in production and 1,141,809 in the e2e variant, 15,379 more; after its final review
+ *  of 2026-12-14, 1,142,289 and 1,145,135, 18,705 more. 1 MiB and 96 KiB: about 4.5 KiB to spare (1.7 KiB in the e2e
+ *  variant). */
+const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 96 * 1024;
 /** v5 p1-shell: the sidebar's bundle (src/entrypoints/sidebar-app.ts: React and react-dom, the side panel's views with
  *  P1-panel's sheet and modals, the in-page card's views, their stylesheets and words, and the zod schemas the views
  *  parse with) must stay under this. The worker runs it in a tab's top frame only when the sidebar or a card opens, never

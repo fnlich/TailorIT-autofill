@@ -12,11 +12,29 @@
  * "Select all that apply" is never treated as an attack: it means the ones that apply to the profile. The worker runs
  * the check with the profile's set size and the vocabulary's exclusive options; the frame, which has neither, runs the
  * cover test alone over what it can see.
+ * 2026-12-14 (the owner: "Tick them all"): the one exception is a group of the days, shifts or kinds of work the person
+ * chose (COVER_PATHS), written from the profile's own choices: when every box there matches one of them, the group is
+ * ticked whole (coverAllowed). The other checks still apply to it, and the cover test to every other group.
  */
 import type { ReasonCode } from '../types/fill';
+import type { FieldCategory, ValueOrigin } from '../types/intent';
 
 /** A group needs more than this many selectable options for the cover test to apply. */
 export const MARK_ALL_MIN_OPTIONS = 2;
+
+/** 2026-12-14 (the owner: "Tick them all", only for days, shifts and kinds of work): the profile choices, by path, that
+ *  may tick a whole group, and the categories they answer. */
+export const COVER_PATHS: ReadonlySet<string> = new Set(['preferences.availableDays', 'preferences.shifts',
+  'preferences.employmentTypes']);
+export const COVER_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['availability.days',
+  'availability.shifts', 'preferences.employmentType']);
+
+/** Whether a write from this origin may tick a whole group: the profile's own days, shifts or kinds of work. The frame,
+ *  which has no category, reads the origin alone; the worker and the planner give the category too. */
+export function coverAllowedFor(origin: ValueOrigin | null | undefined, category?: FieldCategory): boolean {
+  return origin?.provenance === 'profile' && origin.transform === undefined && COVER_PATHS.has(origin.path)
+    && (category === undefined || COVER_CATEGORIES.has(category));
+}
 
 /** One option as the check reads it. */
 export interface MarkAllOption {
@@ -38,10 +56,13 @@ export interface MarkAllInput {
   kept?: number;
   /** How many values the profile's set holds; omitted where unknown (the frame). */
   profileSetSize?: number;
+  /** The write may tick the whole group (coverAllowedFor): the cover test is waived, the other checks are not. */
+  coverAllowed?: boolean;
 }
 
-/** The check's answer: pass, or why the write is aborted. */
-export type MarkAllVerdict = { ok: true } | { ok: false; reason: Extract<ReasonCode, 'mark-all-aborted' |
+/** The check's answer: pass, or why the write is aborted. `covers`: the write ticks the whole group, as
+ *  `coverAllowed` let it. */
+export type MarkAllVerdict = { ok: true; covers?: true } | { ok: false; reason: Extract<ReasonCode, 'mark-all-aborted' |
   'exceeds-profile-set' | 'preselected-left-untouched'> };
 
 /** Checks one planned multi-select write before anything is written (§7.7). */
@@ -52,12 +73,11 @@ export function checkMarkAll(input: MarkAllInput): MarkAllVerdict {
     return added.size === 0 ? { ok: true } : { ok: false, reason: 'preselected-left-untouched' };
   }
   if (added.size === 0) return { ok: true };
-  if (selectable.length > MARK_ALL_MIN_OPTIONS
-    && selectable.every((option) => option.selected || added.has(option.index))) {
-    return { ok: false, reason: 'mark-all-aborted' };
-  }
+  const covers = selectable.length > MARK_ALL_MIN_OPTIONS
+    && selectable.every((option) => option.selected || added.has(option.index));
+  if (covers && input.coverAllowed !== true) return { ok: false, reason: 'mark-all-aborted' };
   if (input.profileSetSize !== undefined && added.size + (input.kept ?? 0) > input.profileSetSize) {
     return { ok: false, reason: 'exceeds-profile-set' };
   }
-  return { ok: true };
+  return covers ? { ok: true, covers: true } : { ok: true };
 }

@@ -1,0 +1,40 @@
+{
+  "answers": [
+    {
+      "key": "adp|questions|are-you-able-to-work-weekends|4b6d8f0a2c4e6179|0",
+      "optionSetHash": "4b6d8f0a2c4e6179",
+      "index": null,
+      "text": null,
+      "basis": null,
+      "reason": "no_answer",
+      "classification": {
+        "category": "available_days",
+        "reason": "classified"
+      }
+    },
+    {
+      "key": "adp|questions|how-many-hours-per-week-can-you-work|none|0",
+      "optionSetHash": null,
+      "index": null,
+      "text": null,
+      "basis": null,
+      "reason": "no_answer",
+      "classification": {
+        "category": "hours_per_week",
+        "reason": "classified"
+      }
+    },
+    {
+      "key": "adp|questions|preferred-method-of-contact|7e9a1c3e5b7d9f02|0",
+      "optionSetHash": "7e9a1c3e5b7d9f02",
+      "index": null,
+      "text": null,
+      "basis": null,
+      "reason": "no_answer",
+      "classification": {
+        "category": "contact_method",
+        "reason": "classified"
+      }
+    }
+  ]
+}

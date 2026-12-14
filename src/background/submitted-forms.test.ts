@@ -4,11 +4,15 @@
  * names the rule whose removal fails it.
  */
 import { describe, expect, it } from 'vitest';
-import { AutofillSubmissionRequestSchema, type AutofillFormsKnownResponse } from '../contract/tailorit';
+import {
+  AUTOFILL_BASIC_CATEGORIES, AutofillSubmissionRequestSchema, type AutofillFormsKnownResponse,
+} from '../contract/tailorit';
 import { optionsOf, specOf, vocab } from '../core/plan/plan.testkit';
 import type { AnswerItem, AnswerVerdict } from '../core/plan/answers';
+import { SERVER_CATEGORY_MAP } from '../core/resolver/classify';
 import { optionSetHash } from '../core/text/keys';
 import type { FieldKey, FieldSpec } from '../core/types/field';
+import type { FieldCategory } from '../core/types/intent';
 import type { CapturedField } from '../messaging/schemas';
 import { claimable, claimedVerdict, signatureOf } from './ai-tasks';
 import { knownSpecsOf } from './known-forms';
@@ -114,6 +118,29 @@ describe('submissionBodyOf: POST /submissions\' body', () => {
     expect(formCategoryOf('attentionCheck')).toBe('attention_check');
     expect(formCategoryOf('freeText.whyCompany')).toBe('free_text_question');
     expect(formCategoryOf('referral.source')).toBe('referral_source');
+  });
+
+  // 2026-12-13 (the owner: "Country, City, County, I have a preferred or chosen name, `I would like to receive text
+  // message to this number about my job application`, ... should be in profile info"): a question the profile answers
+  // is named by TailorIT's basic-information category, so TailorIT keeps it for every account (its Prepare leaves it to
+  // the profile). Undo proof: the consent class as 'consent' alone, and the opt-ins are named as any consent.
+  it('names the basic-information questions by their own categories, the three opt-ins among them', () => {
+    expect(['consent.sms', 'consent.whatsapp', 'consent.otherJobs', 'consent.privacy', 'consent.marketing',
+      'consent.other'].map((category) => formCategoryOf(category as FieldCategory)))
+      .toEqual(['text_messages', 'whatsapp_messages', 'other_jobs', 'consent', 'consent', 'consent']);
+    expect(['address.county', 'address.line3', 'identity.hasPreferredName', 'identity.prefix',
+      'identity.preferredLastName', 'identity.formerName', 'identity.pronunciation', 'contact.altPhone',
+      'contact.altEmail', 'preferences.contactMethod', 'preferences.employmentType', 'availability.days',
+      'availability.shifts', 'availability.hoursPerWeek', 'preferences.onCall', 'preferences.overtime',
+      'preferences.officeDays', 'preferences.driversLicense', 'preferences.transportation']
+      .map((category) => formCategoryOf(category as FieldCategory)))
+      .toEqual(['county', 'address_line3', 'has_preferred_name', 'name_prefix', 'preferred_last_name', 'other_names',
+        'name_pronunciation', 'alt_phone', 'alt_email', 'contact_method', 'employment_type', 'available_days',
+        'work_shifts', 'hours_per_week', 'on_call', 'overtime', 'office_days', 'drivers_license', 'transportation']);
+    // Every basic-information category is one some question of ours is named by.
+    const named = new Set(Object.values(SERVER_CATEGORY_MAP).flatMap((target) => (typeof target === 'string'
+      && target !== 'needs-user' ? [formCategoryOf(target)] : [])));
+    expect(AUTOFILL_BASIC_CATEGORIES.filter((category) => !named.has(category))).toEqual([]);
   });
 });
 
@@ -229,5 +256,28 @@ describe('the finer categories as an older TailorIT names them', () => {
       .toEqual({ questionKey: 'q', category: 'sensitive_legal' });
     expect(answerWithCoarseCategory({ questionKey: 'q', category: 'referral_source' as const })).toBeNull();
     expect(answerWithCoarseCategory({ questionKey: 'q', category: null })).toBeNull();
+  });
+
+  // 2026-12-13 (`basicInfo`): a TailorIT of 2026-12-11 or 12 knows the finer categories but not the basic-information
+  // ones. Undo proof: coarseOf without `normalize` and the first resend maps eeo_gender away too.
+  it('maps the basic-information categories alone with `normalize`, every finer one without', () => {
+    const body = submissionBodyOf(FORM, ctx())!;
+    const named = ['county', 'eeo_gender', 'text_messages', 'supervisor_name'] as const;
+    const fine = { ...body, questions: body.questions.map((question, at) => ({ ...question,
+      category: named[at] ?? question.category })) };
+    const basicOnly = withCoarseCategories(fine, true)!;
+    expect(basicOnly.questions.map((question) => question.category).slice(0, 4))
+      .toEqual([null, 'eeo_gender', 'consent', 'supervisor_name']);
+    expect(AutofillSubmissionRequestSchema.safeParse(basicOnly).success).toBe(true);
+    expect(withCoarseCategories(basicOnly, true)).toBeNull();
+    expect(withCoarseCategories(basicOnly)!.questions.map((question) => question.category).slice(0, 4))
+      .toEqual([null, 'sensitive_eeo', 'consent', null]);
+    expect(withCoarseCategories(fine)!.questions.map((question) => question.category).slice(0, 4))
+      .toEqual([null, 'sensitive_eeo', 'consent', null]);
+    // A saved answer's basic-information category, as any TailorIT before them names it.
+    expect(answerWithCoarseCategory({ questionKey: 'q', category: 'county' as const }))
+      .toEqual({ questionKey: 'q', category: null });
+    expect(answerWithCoarseCategory({ questionKey: 'q', category: 'other_jobs' as const }))
+      .toEqual({ questionKey: 'q', category: 'consent' });
   });
 });

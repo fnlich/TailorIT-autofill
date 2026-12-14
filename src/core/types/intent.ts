@@ -90,6 +90,18 @@ export const FIELD_CATEGORIES = [
   'experience.supervisorPhone', 'experience.supervisorEmail', 'experience.mayContact', 'experience.reasonForLeaving',
   'reference.name', 'reference.relationship', 'reference.company', 'reference.title', 'reference.phone',
   'reference.email', 'reference.yearsKnown', 'reference.list',
+  // 2026-12-13 (the owner: "Country, City, County, I have a preferred or chosen name, ... should be in profile info. so
+  // they should be filled from profile(not AI, or the other). Current Profile info is not enough"): the basic
+  // information's own questions, each answered from the profile's new values (a name's prefix, a former or other name,
+  // a third address line, the county and "I have a preferred name" had categories already): a preferred last name, how
+  // to say the name, a second phone and a second email; WhatsApp messages and being considered for other or future
+  // jobs, consents of their own beside text messages (consent.sms); how the person prefers to be contacted, the kinds
+  // of work they want, the days, shifts and hours a week they can work, on-call work, overtime, the days a week they
+  // can work from an office, a driver's license and reliable transportation.
+  'identity.preferredLastName', 'identity.pronunciation', 'contact.altPhone', 'contact.altEmail', 'consent.whatsapp',
+  'consent.otherJobs', 'preferences.contactMethod', 'preferences.employmentType', 'availability.days',
+  'availability.shifts', 'availability.hoursPerWeek', 'preferences.onCall', 'preferences.overtime',
+  'preferences.officeDays', 'preferences.driversLicense', 'preferences.transportation',
   'unknown',
 ] as const;
 export type FieldCategory = (typeof FIELD_CATEGORIES)[number];
@@ -160,6 +172,13 @@ export const RULE_IDS = ['name.split', 'phone.format', 'date.format', 'location.
   // 2026-12-12 (review, round 4: policy.ts joinedValue): a question that joins the age of 18 and a right to work,
   // answered from the over-18 and the authorized answers (No where one is No, Yes where each is Yes).
   'legal.joined-answer',
+  // 2026-12-13 (the owner: "`I would like to receive text message to this number about my job application`, `Were you
+  // referred by a current employee? If yes, enter their name.`, .... should be in profile info"): a consent the
+  // person's own profile choice decides (text messages, WhatsApp messages, other or future jobs: ticked or Yes for
+  // yes, No for no); a Yes or No from whether the profile's list holds what a question names (full-time work, weekends,
+  // a night shift); a Yes or No from comparing the number a question names with the profile's (hours a week, office
+  // days); and the No, or the N/A, a referrer's box takes once the person was referred by no employee.
+  'consent.profile-choice', 'preferences.includes', 'preferences.compare', 'referral.no-referrer',
 ] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 
@@ -252,8 +271,10 @@ export const COVER_LETTER_TEXT_PATH = 'coverLetter.text';
 export type WriteValue =
   | { kind: 'text'; text: string }
   | { kind: 'option'; index: number; cleanLabel: string; freeText?: string }
-  /** cleanLabels[i] is the clean label of the option at indices[i]: the same length and order. */
-  | { kind: 'options'; indices: number[]; cleanLabels: string[] }
+  /** cleanLabels[i] is the clean label of the option at indices[i]: the same length and order. `coverAllowed`
+   *  (2026-12-14, the owner: "Tick them all"): the profile's days, shifts or kinds of work tick the whole group, which
+   *  the mark-all check lets through for such a write alone (guard/markAll.ts coverAllowedFor). */
+  | { kind: 'options'; indices: number[]; cleanLabels: string[]; coverAllowed?: true }
   /** Typeahead queries, typed one at a time; each is itself a guarded write. s2 core-wd: `other`, once they find
    *  nothing, the list's own "Other" is searched for (core/matcher/searchLimits.ts NO_MATCH_OTHER_QUERY) and chosen
    *  (settings.modes.noMatch 'other'; plan/frame.ts noMatchOtherAllowed). */

@@ -309,6 +309,13 @@ export const AutofillFormsKnownRequestSchema = z
 export type AutofillFormsKnownRequest = z.infer<typeof AutofillFormsKnownRequestSchema>;
 
 /**
+ * 2026-12-14 (cross-check): a field category's name by its form, as TailorIT checks job_form_questions.category
+ * (migration 0089): lower-case words joined by '_', 60 characters in all; not by the list, so a category a later
+ * TailorIT adds is a name in form too.
+ */
+const CATEGORY_NAME = /^[a-z][a-z0-9_]{0,59}$/;
+
+/**
  * A question TailorIT keeps for the job's form, in form order (step, then position). A `submission` question's key and
  * option set are the extension's own; an `ats-api` question (read from Greenhouse's board API) has TailorIT's
  * approximation of the key and no option set (null): compute normalizeLabel(label) and the options' hash to match it.
@@ -328,6 +335,16 @@ export const AutofillKnownQuestionSchema = z.object({
   source: z.enum(AUTOFILL_QUESTION_SOURCES),
   firstSeenAt: InstantSchema,
   lastSeenAt: InstantSchema,
+  /**
+   * 2026-12-13 (additive within API 11; the owner: "AI request will be run only 1(not for every user, just first
+   * user)"): what the question asks (AUTOFILL_FIELD_CATEGORIES), as TailorIT keeps it for every account: named by its
+   * AI once, or as an extension's submission named it (a basic-information one alone), and never changed once kept. A
+   * basic-information one (AUTOFILL_BASIC_CATEGORIES) is answered from the person's profile. Absent (a TailorIT older
+   * than it) or null: not known. 2026-12-14 (cross-check): any name in a category's form (CATEGORY_NAME), not only
+   * one of this list, so a category a later TailorIT adds never fails the whole answer: a reader that needs one of
+   * its own categories checks the name against its list and reads any other as not known.
+   */
+  category: z.string().regex(CATEGORY_NAME).nullable().optional(),
 });
 export type AutofillKnownQuestion = z.infer<typeof AutofillKnownQuestionSchema>;
 

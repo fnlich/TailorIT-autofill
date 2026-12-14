@@ -108,6 +108,12 @@ describe('the payloads', () => {
     expect(WriteValueSchema.safeParse({ kind: 'options', indices: Array.from({ length: 301 }, (_, i) => i),
       cleanLabels: Array(301).fill('x') }).success).toBe(false);
     expect(WriteValueSchema.safeParse({ ...value, labels: ['Python', 'TypeScript'] }).success).toBe(false);
+    // 2026-12-14 (the owner: "Tick them all"): a write of the profile's days, shifts or kinds of work may say it ticks
+    // the whole group; only as true.
+    expect(WriteValueSchema.safeParse({ ...value, coverAllowed: true }).success).toBe(true);
+    expect(WriteValueSchema.safeParse({ ...value, coverAllowed: false }).success).toBe(false);
+    expect(WriteValueSchema.safeParse({ kind: 'option', index: 1, cleanLabel: 'Python', coverAllowed: true }).success)
+      .toBe(false);
   });
 
   // S10: RunState's records took any number of entries (a runstate/put of 200,000 entries, over 8 MB, parsed).

@@ -29,9 +29,9 @@ import { autocompleteRule } from './autocomplete';
 import { ABOUT_OTHERS_CATEGORIES, kindAllowed, policyClassOf } from './categories';
 import { FOLD_MAX_CODE_POINTS } from '../text/fold';
 import {
-  affirmativeOption, asksNameTypedAsSignature, attestsNoAiUse, consentChoiceHit, entryOf, matchLabelRules, nationalIdHit,
-  noAiStatementHit, referenceField,
-  sectionKindOf,
+  affirmativeOption, asksNameTypedAsSignature, attestsNoAiUse, consentChoiceHit, entryOf, legacyConsentKinds,
+  matchLabelRules, nationalIdHit, noAiStatementHit, referenceField,
+  sectionKindOf, textsNameMore,
   unlabelledTextarea, unrecognisedField, withDescriptionConsent, type LabelContext, type LabelRuleHit,
   type NeedsUserCause,
 } from './labelRules';
@@ -309,6 +309,13 @@ const GENERIC_TOKEN_CATEGORIES: Readonly<Record<string, readonly FieldCategory[]
 
 /** jr6 fix (RULES-R49): a label naming a chosen or preferred first name ("Chosen First Name", "Preferred First Name"). */
 const CHOSEN_FIRST_NAME_LABEL = /\b(?:chosen|preferred)\s+first\s+name\b/;
+/** 2026-12-13: what a label rule names more precisely than an attribute: a second phone is still a phone and a second
+ *  email still an email (autocomplete="tel", id="SecondaryPhone"), a chosen last name still a family name. */
+const MORE_PRECISE_THAN: Readonly<Partial<Record<FieldCategory, FieldCategory>>> = {
+  'contact.altPhone': 'contact.phone',
+  'contact.altEmail': 'contact.email',
+  'identity.preferredLastName': 'identity.lastName',
+};
 
 /** A field about someone other than the applicant, named in the label: a referee, an emergency contact, a manager. A
  *  job's own reference ("Job reference", "Reference number") is not a person. s2 core-gh (decision 13, the gh study's
@@ -601,6 +608,15 @@ export function classifyByRules(spec: FieldSpec): RuleClassification | null {
   if (CHOSEN_FIRST_NAME_LABEL.test(label) && votes.some((vote) => vote.category === 'identity.preferredName')) {
     votes = votes.filter((vote) => vote.rule !== 'autocomplete.given-name');
   }
+  // 2026-12-13 (the owner: "Profile should include all possible choice"): the same for a second phone, a second email
+  // and a chosen last name (UltiPro's "Secondary Phone", NinjaOne's "Chosen Last Name" with autocomplete="family-name",
+  // jobvite/ninjaone-step1): an attribute that names the main one only says what kind of box it is, and the label
+  // decides with no conflict flagged (MORE_PRECISE_THAN).
+  const precise = votes.find((vote) => vote.classifiedBy === 'label-rule'
+    && MORE_PRECISE_THAN[vote.category] !== undefined);
+  if (precise !== undefined) {
+    votes = votes.filter((vote) => vote === precise || vote.category !== MORE_PRECISE_THAN[precise.category]);
+  }
   const otherPerson = otherPersonNamedBy(spec, label);
   // jr7 RULES-7 R2 (DF7-11, Dayforce's employment record "Supervisor", snapshot7 dayforce1): a field whose own words
   // name another person and that no source reads is no question of the person's either: nobody's details to give, and
@@ -695,6 +711,26 @@ function opensToConsentChoice(spec: FieldSpec, rules: RuleClassification | null,
   if (policyClassOf(asks) === 'consent') return rules.needsUser === 'kind-mismatch';
   return rules.needsUser === 'sensitive-topic' && rules.rule === 'label.sensitive-topic'
     && !SENSITIVE_TOPIC.test(`${label} ${normalizeLabel(spec.description)}`.replace(CONSENT_WORDS, ' '));
+}
+
+/**
+ * 2026-12-13 (the owner's basic information): the consent kinds a field was read as before the WhatsApp, other-jobs and
+ * fewer-words texts rules (labelRules legacyConsentKinds), its label and help text read as the label rules read them:
+ * how a WhatsApp or other-jobs consent the person has made no choice on is decided (policy.ts consentValue).
+ */
+export function legacyConsentKindsOf(spec: FieldSpec): FieldCategory[] {
+  return legacyConsentKinds(ruleText(normalize(spec.label, 'label').key),
+    ruleText(normalizeLabel(withoutFileTypes(spec.description))), spec.kind);
+}
+
+/**
+ * 2026-12-14 (the final review: "I agree to receive text messages about news and offers" was ticked by the person's yes
+ * to texts about their applications): whether a text-message consent's words name more than texts about the application
+ * (labelRules textsNameMore), in its label as read, as written (a parenthetical the reading leaves out) or its help text.
+ */
+export function textsNameMoreOf(spec: FieldSpec): boolean {
+  return textsNameMore(ruleText(normalize(spec.label, 'label').key)) || textsNameMore(spec.label.toLowerCase())
+    || textsNameMore(ruleText(normalizeLabel(withoutFileTypes(spec.description))));
 }
 
 /**

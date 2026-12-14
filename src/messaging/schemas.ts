@@ -144,8 +144,10 @@ export const WriteValueSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('text'), text: Text(20_000) }),
   z.strictObject({ kind: z.literal('option'), index: Count, cleanLabel: Text(300), freeText: Text(1000).optional() }),
   /** Each index with the clean label of the option it means, in the same order: the frame refuses the write when an
-   *  option there now reads otherwise. */
-  z.strictObject({ kind: z.literal('options'), indices: z.array(Count).max(300), cleanLabels: z.array(Text(300)).max(300) })
+   *  option there now reads otherwise. `coverAllowed` (2026-12-14): the profile's days, shifts or kinds of work tick the
+   *  whole group (guard/markAll.ts). */
+  z.strictObject({ kind: z.literal('options'), indices: z.array(Count).max(300), cleanLabels: z.array(Text(300)).max(300),
+    coverAllowed: z.literal(true).optional() })
     .refine((value) => value.cleanLabels.length === value.indices.length),
   /** v4 (drop): a search's candidate answers, typed one at a time (core/matcher/candidates.ts), MAX_SEARCH_QUERIES at
    *  most. */

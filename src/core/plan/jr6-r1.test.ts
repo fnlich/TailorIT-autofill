@@ -390,8 +390,9 @@ describe('18 (JV-15, JV-22, ADP-19, U-11): a referral by an employee, and its na
     const out = planOf(inOrder([referred, name]));
     expect(fieldOf(out, referred).write).toMatchObject({ value: { cleanLabel: 'No, I was not referred' },
       origin: { provenance: 'rule', ruleId: 'referral.not-employee' } });
+    // 2026-12-13 (the owner's decision: the referral box gets "No, or N/A"): by the referral's own No.
     expect(fieldOf(out, name).write).toMatchObject({ value: { kind: 'text', text: 'N/A' },
-      origin: { provenance: 'rule', ruleId: 'placeholder.no-profile' } });
+      origin: { provenance: 'rule', ruleId: 'referral.no-referrer', path: 'referralSource' } });
   });
 
   it('answers nothing for an employee’s referral, a friend, or no source', () => {

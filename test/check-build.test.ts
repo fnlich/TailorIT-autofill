@@ -327,8 +327,9 @@ const watchScript = (changed: Record<string, unknown>) => (changed.content_scrip
 /** A script just past the content script's budget (scripts/check-build.mjs's CONTENT_SCRIPT_BUDGET, 1 MiB again since
  *  v5 p1-shell; 2026-12-10, waves 1 and 2 of the fixes of 2026-12-09/10: 1 MiB and 48 KiB; 2026-12-11, the audit of
  *  2026-12-10 and its fixes: 1 MiB and 56 KiB; later on 2026-12-11, the owner's "basic information" and its follow-ups:
- *  1 MiB and 64 KiB; 2026-12-12, the profile's own answers to the EEO and profile-detail questions: 1 MiB and 80 KiB). */
-const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 80 * 1024;
+ *  1 MiB and 64 KiB; 2026-12-12, the profile's own answers to the EEO and profile-detail questions: 1 MiB and 80 KiB;
+ *  2026-12-13, the owner's basic information from the profile and its review's fixes: 1 MiB and 96 KiB). */
+const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 96 * 1024;
 const OVER_BUDGET = `var big="${'a'.repeat(CONTENT_SCRIPT_BUDGET)}";`;
 
 describe("check-build's manifest and bundle assertions", () => {

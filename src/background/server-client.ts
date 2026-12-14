@@ -910,11 +910,18 @@ export function createServerClient(deps: ServerClientDeps): ServerClient {
       const post = (sent: AutofillSubmissionRequest) => json({ method: 'POST', path: '/api/autofill/submissions',
         token: 'current', json: sent.url === undefined ? sent : { ...sent, url: tailoritAddressOf(sent.url) } },
       AutofillSubmissionResponseSchema.extend({ lookup: LookupWireSchema }));
-      let raw = await post(body);
+      let asked = body;
+      let raw = await post(asked);
       // 2026-12-12 (deploy order): a TailorIT of the same API from before the finer categories refuses them, and the
       // form's questions would be lost to POST /applied: once more with the categories it names (submitted-forms.ts).
-      const coarse = refusedCategories(raw) ? withCoarseCategories(body) : null;
-      if (coarse !== null) raw = await post(coarse);
+      // 2026-12-13: first with the basic-information ones as a TailorIT of 2026-12-11 or 12 names them (it knows the
+      // other finer ones), then, refused again, with every finer one as an older TailorIT names it.
+      for (const normalize of [true, false]) {
+        const coarse = refusedCategories(raw) ? withCoarseCategories(asked, normalize) : null;
+        if (coarse === null) continue;
+        asked = coarse;
+        raw = await post(asked);
+      }
       return raw.ok ? { ok: true, value: { ...raw.value, lookup: lookupOf(raw.value.lookup) } } : raw;
     },
     knownForm: (body) => json({ method: 'POST', path: '/api/autofill/forms/known', token: 'current',

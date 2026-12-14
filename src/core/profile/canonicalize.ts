@@ -30,12 +30,23 @@
  * 2026-12-11 (the owner's "basic information": TailorIT's contract of the same day): each work entry's employer
  * details (its website and phone, the supervisor, whether it may be contacted, the reason for leaving), the
  * references, and how "Were you referred by an employee?" is answered, each only when given, mapped the same way.
+ *
+ * 2026-12-13 (the owner: "Country, City, County, I have a preferred or chosen name, ... should be in profile info. so
+ * they should be filled from profile(not AI, or the other). Current Profile info is not enough"; TailorIT's contract
+ * of the same day): the name's prefix, a preferred last name, other names and how to say the name; a third address
+ * line and the county; a second phone (its calling code and country read as the main phone's) and a second email; and
+ * the person's choices about texts, WhatsApp, other jobs, the contact method, the kinds of work, days, shifts, hours,
+ * on-call work, overtime, office days, a driver's license and transportation. Each is absent when empty or not said
+ * (null, [] or ''), so a question about it is answered as before; a copy older than them (no such key) maps the same.
+ * A value outside its list is left out, with the issue value-unknown; a list keeps its known values, in the list's own
+ * order.
  */
 import type { AutofillProfile, AutofillResumeChoice, AutofillSensitive, SensitiveAnswer } from '../../contract/tailorit';
 import { GENDERS, PROFICIENCIES, RACES, WORK_STATUSES, type Gender, type Race, type WorkStatus } from '../enums';
 import {
-  ASIAN_SUBGROUPS, CLEARANCE_LEVELS, PHONE_DEVICE_TYPES, REFERRAL_CATEGORIES, SEXUAL_ORIENTATIONS, type AsianSubgroup,
-  type EducationEntry, type ExperienceEntry, type Explicit, type PlaceRef, type Profile, type Reference, type Salary,
+  ASIAN_SUBGROUPS, CLEARANCE_LEVELS, CONTACT_METHODS, EMPLOYMENT_TYPES, NAME_PREFIXES, PHONE_DEVICE_TYPES,
+  REFERRAL_CATEGORIES, SEXUAL_ORIENTATIONS, WEEKDAYS, WORK_SHIFTS, type AsianSubgroup, type EducationEntry,
+  type ExperienceEntry, type Explicit, type PhoneNumber, type PlaceRef, type Profile, type Reference, type Salary,
   type SensitiveState, type SexualOrientation, type StartDate, type Supervisor, type WorkAuthorization, type YearMonth,
   type Ymd,
 } from '../types/profile';
@@ -422,13 +433,56 @@ function distinct(texts: readonly string[]): string[] {
  * left blank and flagged. A number with no code takes the phone's own country, else the address's.
  */
 function phoneCountryOf(code: string | undefined, own: string | undefined, address: string | undefined,
-  issues: Issues): string | undefined {
+  issues: Issues, path = 'contact.phone.country'): string | undefined {
   if (code === undefined) return own ?? address;
   const sharing = CALLING_CODES[code]!;
   if (own !== undefined && sharing.includes(own)) return own;
   if (own === undefined && address !== undefined && sharing.includes(address)) return address;
   if (own === undefined && sharing.length === 1) return sharing[0];
-  if (own !== undefined || address !== undefined) issues.add('contact.phone.country', 'phone-country-mismatch');
+  if (own !== undefined || address !== undefined) issues.add(path, 'phone-country-mismatch');
+  return undefined;
+}
+
+/** 2026-12-13: a second phone, read as the main phone is (its calling code, then its country from the code or the
+ *  address); undefined when not given. */
+function altPhoneOf(text: string, address: string | undefined, issues: Issues): PhoneNumber | undefined {
+  const phoneText = tidy(text);
+  if (phoneText === '') return undefined;
+  const callingCode = callingCodeOf(phoneText);
+  const country = phoneCountryOf(callingCode, undefined, address, issues, 'contact.altPhone.country');
+  return { text: phoneText, digits: phoneText.replace(/\D/g, ''),
+    ...(callingCode !== undefined ? { countryCallingCode: callingCode } : {}), ...(country ? { country } : {}) };
+}
+
+/** 2026-12-13: a yes or no the person chose (true, false); undefined when not said, or (with an issue) unknown. */
+function yesNoOf(value: string | null | undefined, path: string, issues: Issues): boolean | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (value === 'yes' || value === 'no') return value === 'yes';
+  issues.add(path, 'value-unknown');
+  return undefined;
+}
+
+/** 2026-12-13: the chosen values of a closed list, each once and in the list's own order; one outside the list is left
+ *  out with an issue. */
+function choicesOf<T extends string>(list: readonly T[], values: readonly string[] | undefined, path: string,
+  issues: Issues): T[] {
+  const chosen = values ?? [];
+  if (chosen.some((value) => !inList(list, value))) issues.add(path, 'value-unknown');
+  return list.filter((item) => chosen.includes(item));
+}
+
+/** 2026-12-13: the entries of `values` that hold a value (a choice not said is left out). */
+function givenOf<T extends Record<string, boolean | undefined>>(values: T): { [K in keyof T]?: boolean } {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as
+    { [K in keyof T]?: boolean };
+}
+
+/** 2026-12-13: a whole number from `min` to `max`; undefined when not said, or (with an issue) out of range. */
+function wholeOf(value: number | null | undefined, min: number, max: number, path: string,
+  issues: Issues): number | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (Number.isInteger(value) && value >= min && value <= max) return value;
+  issues.add(path, 'value-unknown');
   return undefined;
 }
 
@@ -442,6 +496,13 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
   const last = tidy(name.last);
   const suffix = tidy(name.suffix);
   const preferred = tidy(name.preferred);
+  // 2026-12-13: the name's new parts; absent in a copy older than them.
+  const wirePrefix = name.prefix ?? null;
+  if (wirePrefix !== null && !inList(NAME_PREFIXES, wirePrefix)) issues.add('identity.prefix', 'value-unknown');
+  const prefix = wirePrefix !== null && inList(NAME_PREFIXES, wirePrefix) ? wirePrefix : undefined;
+  const preferredLast = tidy(name.preferredLast ?? '');
+  const otherNames = distinct(name.otherNames ?? []).slice(0, 5);
+  const pronunciation = tidy(name.pronunciation ?? '');
   const pronouns = sensitive ? explicit(sensitive.eeo.pronouns, 'identity.pronouns', issues,
     (value: string) => (tidy(value) === '' ? null : tidy(value))) : undefined;
 
@@ -469,7 +530,10 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
   const addressParts = {
     ...(tidy(wireAddress.line1) !== '' ? { line1: tidy(wireAddress.line1) } : {}),
     ...(tidy(wireAddress.line2) !== '' ? { line2: tidy(wireAddress.line2) } : {}),
+    // 2026-12-13: absent in a copy older than them.
+    ...(tidy(wireAddress.line3 ?? '') !== '' ? { line3: tidy(wireAddress.line3 ?? '') } : {}),
     ...(tidy(wireAddress.city) !== '' ? { city: tidy(wireAddress.city) } : {}),
+    ...(tidy(wireAddress.county ?? '') !== '' ? { county: tidy(wireAddress.county ?? '') } : {}),
     ...(addressRegion ? { region: addressRegion } : {}),
     ...(tidy(wireAddress.postalCode) !== '' ? { postalCode: tidy(wireAddress.postalCode) } : {}),
     ...(addressCountry ? { country: addressCountry } : {}),
@@ -503,6 +567,29 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
   const criminalRecord = sensitive?.legal.criminalRecord === undefined ? undefined
     : explicit(sensitive.legal.criminalRecord, 'screening.criminalRecord', issues, (value: boolean) => value);
   const travel = preferences.travelPercent;
+  // 2026-12-13: a second phone and email, and the person's new choices; each absent in a copy older than them.
+  const altPhone = altPhoneOf(contact.altPhone ?? '', addressCountry, issues);
+  const altEmail = tidy(contact.altEmail ?? '');
+  const choices = {
+    textMessages: yesNoOf(preferences.textMessages, 'preferences.textMessages', issues),
+    whatsappMessages: yesNoOf(preferences.whatsappMessages, 'preferences.whatsappMessages', issues),
+    otherJobs: yesNoOf(preferences.otherJobs, 'preferences.otherJobs', issues),
+    onCall: yesNoOf(preferences.onCall, 'preferences.onCall', issues),
+    overtime: yesNoOf(preferences.overtime, 'preferences.overtime', issues),
+    driversLicense: yesNoOf(preferences.driversLicense, 'preferences.driversLicense', issues),
+    transportation: yesNoOf(preferences.transportation, 'preferences.transportation', issues),
+  };
+  const wireMethod = preferences.contactMethod ?? null;
+  if (wireMethod !== null && !inList(CONTACT_METHODS, wireMethod)) {
+    issues.add('preferences.contactMethod', 'value-unknown');
+  }
+  const contactMethod = wireMethod !== null && inList(CONTACT_METHODS, wireMethod) ? wireMethod : undefined;
+  const employmentTypes = choicesOf(EMPLOYMENT_TYPES, preferences.employmentTypes, 'preferences.employmentTypes',
+    issues);
+  const availableDays = choicesOf(WEEKDAYS, preferences.availableDays, 'preferences.availableDays', issues);
+  const shifts = choicesOf(WORK_SHIFTS, preferences.shifts, 'preferences.shifts', issues);
+  const hoursPerWeek = wholeOf(preferences.hoursPerWeek, 1, 80, 'preferences.hoursPerWeek', issues);
+  const officeDays = wholeOf(preferences.officeDays, 0, 5, 'preferences.officeDays', issues);
 
   const canonical: Profile = {
     identity: {
@@ -513,9 +600,14 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
       ...(preferred !== '' ? { preferredName: preferred } : {}),
       ...(suffix !== '' ? { suffix } : {}),
       ...(pronouns ? { pronouns } : {}),
+      ...(prefix ? { prefix } : {}),
+      ...(preferredLast !== '' ? { preferredLastName: preferredLast } : {}),
+      ...(otherNames.length > 0 ? { otherNames } : {}),
+      ...(pronunciation !== '' ? { pronunciation } : {}),
       nameSplitDerived: false,
     },
-    contact: { email: tidy(contact.email), ...(phone ? { phone } : {}) },
+    contact: { email: tidy(contact.email), ...(phone ? { phone } : {}), ...(altPhone ? { altPhone } : {}),
+      ...(altEmail !== '' ? { altEmail } : {}) },
     ...(Object.keys(addressParts).length > 0 ? { address: addressParts } : {}),
     links: {
       ...(linkedin ? { linkedin } : {}), ...(github ? { github } : {}), ...(portfolio ? { portfolio } : {}),
@@ -540,6 +632,13 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
         ? { travelPercent: travel } : {}),
       ...(relocationPlaces.length > 0 ? { relocationPlaces } : {}),
       ...(referredByEmployee ? { referredByEmployee } : {}),
+      ...givenOf(choices),
+      ...(contactMethod ? { contactMethod } : {}),
+      ...(employmentTypes.length > 0 ? { employmentTypes } : {}),
+      ...(availableDays.length > 0 ? { availableDays } : {}),
+      ...(shifts.length > 0 ? { shifts } : {}),
+      ...(hoursPerWeek !== undefined ? { hoursPerWeek } : {}),
+      ...(officeDays !== undefined ? { officeDays } : {}),
     },
     ...(certifications.length > 0 ? { certifications } : {}),
     ...(references.length > 0 ? { references } : {}),

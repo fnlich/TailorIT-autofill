@@ -12,6 +12,7 @@ import {
   AUTOFILL_SIGN_IN_PATH_MAX,
   AUTOFILL_AI_LIMITS,
   AUTOFILL_API_VERSION,
+  AUTOFILL_BASIC_CATEGORIES,
   AUTOFILL_FIELD_CATEGORIES,
   AUTOFILL_NEEDS_USER_CATEGORIES,
   AUTOFILL_PICK_CATEGORIES,
@@ -22,15 +23,23 @@ import {
   AUTOFILL_SAVED_ANSWER_FIELD_KINDS,
   AUTOFILL_SAVED_ANSWER_LIMITS,
   AUTOFILL_UNSAVED_CATEGORIES,
+  AutofillFormsKnownResponseSchema,
+  AutofillKnownQuestionSchema,
+  type AutofillFormsKnownResponse,
   ASIAN_SUBGROUPS as CONTRACT_ASIAN_SUBGROUPS,
   CLEARANCE_LEVELS as CONTRACT_CLEARANCE_LEVELS,
+  CONTACT_METHODS as CONTRACT_CONTACT_METHODS,
   DEGREE_LEVELS as CONTRACT_DEGREE_LEVELS,
+  EMPLOYMENT_TYPES as CONTRACT_EMPLOYMENT_TYPES,
   GENDER_IDENTITIES,
   LANGUAGE_PROFICIENCIES,
+  NAME_PREFIXES as CONTRACT_NAME_PREFIXES,
   PHONE_DEVICE_TYPES as CONTRACT_PHONE_DEVICE_TYPES,
   RACE_CATEGORIES,
   REFERRAL_CATEGORIES as CONTRACT_REFERRAL_CATEGORIES,
   SEXUAL_ORIENTATIONS as CONTRACT_SEXUAL_ORIENTATIONS,
+  WEEKDAYS as CONTRACT_WEEKDAYS,
+  WORK_SHIFTS as CONTRACT_WORK_SHIFTS,
   WORK_STATUSES as CONTRACT_WORK_STATUSES,
   cutAtWord as contractCutAtWord,
   signInHostCovered,
@@ -42,9 +51,12 @@ import {
 } from '../src/core/confidence';
 import { REASON_CODES } from '../src/core/types/fill';
 import {
-  ASIAN_SUBGROUPS, CLEARANCE_LEVELS, PHONE_DEVICE_TYPES, REFERRAL_CATEGORIES, SEXUAL_ORIENTATIONS,
+  ASIAN_SUBGROUPS, CLEARANCE_LEVELS, CONTACT_METHODS, EMPLOYMENT_TYPES, NAME_PREFIXES, PHONE_DEVICE_TYPES,
+  REFERRAL_CATEGORIES, SEXUAL_ORIENTATIONS, WEEKDAYS, WORK_SHIFTS,
 } from '../src/core/types/profile';
 import { MAX_POSTING_TEXT } from '../src/messaging/schemas';
+import { knownSpecsOf } from '../src/background/known-forms';
+import { draftAnswersOf, submittedAnswersOf } from '../src/background/submitted-forms';
 import { COPY } from '../src/shared/copy';
 import { PICK_CATEGORIES } from '../src/core/matcher/types';
 import { SERVER_CATEGORY_MAP } from '../src/core/resolver/classify';
@@ -173,6 +185,45 @@ describe('the examples (v1/fixtures)', () => {
   });
 });
 
+// 2026-12-14 (cross-check; TailorIT's forms.ts CATEGORY_NAME, as its migration 0089 checks a kept category): a known
+// question's category is any name in a category's form, or null, never only one of TailorIT's 95 of the day, so a
+// category a later TailorIT adds never fails this extension's whole POST /forms/known answer (server-client.ts parses
+// it with AutofillFormsKnownResponseSchema). Nothing of the extension reads it (known-forms.ts knownSpecsOf,
+// submitted-forms.ts submittedAnswersOf and draftAnswersOf): a known question is read by the rules, or classified.
+// Undo proof: with forms.ts's enum of the 95, the later name fails the whole answer.
+describe("a known question's category (POST /forms/known; the cross-check of 2026-12-14)", () => {
+  const drafts = readExample('AutofillFormsKnownResponse/valid/drafts.json') as AutofillFormsKnownResponse;
+  const asked = (category: unknown) => ({ ...drafts.questions[0]!, category });
+
+  it("parses a name a later TailorIT adds, and refuses one not in a category's form", () => {
+    const later = readExample('AutofillFormsKnownResponse/valid/later-category.json') as AutofillFormsKnownResponse;
+    const name = later.questions[0]!.category!;
+    expect((AUTOFILL_FIELD_CATEGORIES as readonly string[]).includes(name), `${name} is one of today's`).toBe(false);
+    const parsed = AutofillFormsKnownResponseSchema.safeParse(later);
+    expect(parsed.error ? issuesOf(parsed.error) : []).toEqual([]);
+    for (const category of ['commute_minutes', 'county', 'text_messages', 'a', `x${'y'.repeat(59)}`, 'q2_answer', null]) {
+      expect(AutofillKnownQuestionSchema.safeParse(asked(category)).success, String(category)).toBe(true);
+    }
+    expect(AutofillKnownQuestionSchema.safeParse(drafts.questions[0]).success).toBe(true);
+    for (const category of ['County', '', '2nd_phone', '_county', 'county-name', 'county name', 'county.name',
+      `x${'y'.repeat(60)}`, 42, true]) {
+      expect(AutofillKnownQuestionSchema.safeParse(asked(category)).success, String(category)).toBe(false);
+    }
+  });
+
+  it('is read by nothing of the extension: the same plans and earlier answers whatever the categories', () => {
+    const withCategory = (category: unknown) => AutofillFormsKnownResponseSchema.parse({ ...drafts,
+      questions: drafts.questions.map((question) => ({ ...question, category })) });
+    const reads = (known: AutofillFormsKnownResponse) => ({ specs: knownSpecsOf(known.questions, 'greenhouse'),
+      answers: submittedAnswersOf(known), drafts: draftAnswersOf(known) });
+    const plain = reads(AutofillFormsKnownResponseSchema.parse(drafts));
+    expect([plain.specs.length, plain.answers.length, plain.drafts.length].every((count) => count > 0)).toBe(true);
+    for (const category of ['commute_minutes', 'county', 'other_names', null]) {
+      expect(reads(withCategory(category)), String(category)).toEqual(plain);
+    }
+  });
+});
+
 describe("the every-site sign-in's hosts (TailorIT's API 5)", () => {
   it('cover login.icims.com, a Taleo Business Edition portal and a region-less Oracle tenant, as decided', () => {
     for (const host of ['login.icims.com', 'acme.tbe.taleo.net', 'jpmc.fa.oraclecloud.com', 'elhr.fa.us2.oraclecloud.com',
@@ -261,13 +312,33 @@ describe('the value lists the two sides share', () => {
     expect(CONTRACT_SEXUAL_ORIENTATIONS).toEqual(SEXUAL_ORIENTATIONS);
     expect(CONTRACT_CLEARANCE_LEVELS).toEqual(CLEARANCE_LEVELS);
     expect(CONTRACT_REFERRAL_CATEGORIES).toEqual(REFERRAL_CATEGORIES);
+    // 2026-12-13 (the owner: "Profile should include all possible choice"): the basic information's lists, the core's
+    // copies in src/core/types/profile.ts; EMPLOYMENT_TYPES' order is the priority a form taking one kind is answered
+    // by. (Its yes or no answers are booleans in the core, which keeps no copy of YES_NO.)
+    expect(CONTRACT_NAME_PREFIXES).toEqual(NAME_PREFIXES);
+    expect(CONTRACT_CONTACT_METHODS).toEqual(CONTACT_METHODS);
+    expect(CONTRACT_EMPLOYMENT_TYPES).toEqual(EMPLOYMENT_TYPES);
+    expect(CONTRACT_WEEKDAYS).toEqual(WEEKDAYS);
+    expect(CONTRACT_WORK_SHIFTS).toEqual(WORK_SHIFTS);
   });
 
   // The AI contract (Phase 4): the lists the core keeps of its own, since it may import none of the contract at run time.
   it('give the core the pick categories, a mapping for every classification category and TailorIT’s caps', () => {
     expect(PICK_CATEGORIES).toEqual(AUTOFILL_PICK_CATEGORIES);
     expect(Object.keys(SERVER_CATEGORY_MAP)).toEqual([...AUTOFILL_FIELD_CATEGORIES]);
-    expect(AUTOFILL_FIELD_CATEGORIES).toHaveLength(73);
+    // 2026-12-13 (TailorIT's contract of the day): 95, its 22 basic-information categories (AUTOFILL_BASIC_CATEGORIES)
+    // after 'reference_years_known' and before the needs-user ones, each mapped to a category of the core's own, no two
+    // to the same one (submitted-forms.ts names a submitted question by the reverse of the map).
+    expect(AUTOFILL_FIELD_CATEGORIES).toHaveLength(95);
+    const basicAt = AUTOFILL_FIELD_CATEGORIES.indexOf(AUTOFILL_BASIC_CATEGORIES[0]);
+    expect(AUTOFILL_FIELD_CATEGORIES[basicAt - 1]).toBe('reference_years_known');
+    expect(AUTOFILL_FIELD_CATEGORIES.slice(basicAt, basicAt + AUTOFILL_BASIC_CATEGORIES.length))
+      .toEqual([...AUTOFILL_BASIC_CATEGORIES]);
+    const basicMapped = AUTOFILL_BASIC_CATEGORIES.map((category) => SERVER_CATEGORY_MAP[category]);
+    expect(basicMapped.filter((mapped) => mapped === null || mapped === 'needs-user')).toEqual([]);
+    expect(new Set(basicMapped).size).toBe(AUTOFILL_BASIC_CATEGORIES.length);
+    expect(Object.values(SERVER_CATEGORY_MAP).filter((mapped) => basicMapped.includes(mapped as never)))
+      .toHaveLength(AUTOFILL_BASIC_CATEGORIES.length);
     expect(AUTOFILL_NEEDS_USER_CATEGORIES.map((category) => SERVER_CATEGORY_MAP[category]))
       .toEqual(AUTOFILL_NEEDS_USER_CATEGORIES.map(() => 'needs-user'));
     const { pick, classify } = AUTOFILL_AI_LIMITS;

@@ -61,14 +61,16 @@ import type { Vocab } from '../vocab/types';
 import { none, NOTE_REASONS, SHAPE_OF_KIND, value, type Candidate, type Choice, type ValueResult } from './candidate';
 import { policyClassOf } from './categories';
 import { NORMALIZED_CLOSED_CATEGORIES, screenForClassify, type LlmClassification } from './classify';
-import { classifyByRules, consentChoice, consentChoiceOption, type RuleClassification } from './classifyRules';
+import {
+  classifyByRules, consentChoice, consentChoiceOption, legacyConsentKindsOf, textsNameMoreOf, type RuleClassification,
+} from './classifyRules';
 import { dateIso, dateText, type DateParts } from './format';
 import {
   AI_OPENABLE_CAUSES, asksToAgree, EEO_DECLINE_BOX_RULE, statementPolarity, type NeedsUserCause,
 } from './labelRules';
 import type { PayContext } from './pay';
 import {
-  consentValue, countriesNamed, eeoDeclineBoxValue, eeoDeclineDefault, eeoValue, handOffValue, inCountryValue,
+  consentChoiceOf, consentValue, countriesNamed, eeoDeclineBoxValue, eeoDeclineDefault, eeoValue, handOffValue, inCountryValue,
   inListedRegionValue, legalValue, policyResidenceValue, residesInValue, sensitiveGate, signatureDateValue,
   type LegalContext,
 } from './policy';
@@ -522,6 +524,11 @@ function intendedOf(shaped: Shaped): IntendedValue {
 /** s2 core-gh (decision 8): the kinds the N/A rule types its placeholder into. */
 const PLACEHOLDER_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kind']>(['text', 'textarea']);
 
+/** 2026-12-13: the consent kinds of the basic information that were read as other kinds before (policy.ts
+ *  ConsentContext.legacy). */
+const PROFILE_CHOSEN_CONSENTS: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['consent.whatsapp',
+  'consent.otherJobs']);
+
 /** The kinds a consent may be asked on as a choice among options (policy.ts ConsentContext.list). */
 const LIST_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kind']>(['radio', 'select', 'combobox']);
 
@@ -554,7 +561,13 @@ function valueOf(category: FieldCategory, rules: RuleClassification, spec: Field
           // consent read from its help text alone is decided by its kinds, as any (the v4 review, security M3).
           ...(rules.needsUser === 'binding-waiver' ? { bindingWaiver: true as const } : {}),
           // jr7 RULES-7 R2 (UKGR-V2): a prompt that shows the name to type.
-          ...(NAME_SHOWN.test(`${spec.label} ${spec.description}`) ? { namePrompt: true as const } : {}) });
+          ...(NAME_SHOWN.test(`${spec.label} ${spec.description}`) ? { namePrompt: true as const } : {}),
+          // 2026-12-13: how a WhatsApp or other-jobs consent was read before, for a person who has made no choice.
+          ...((rules.consentKinds ?? [category]).some((kind) => PROFILE_CHOSEN_CONSENTS.has(kind))
+            ? { legacy: legacyConsentKindsOf(spec) } : {}),
+          // 2026-12-14 (the final review): a text-message consent that names more than texts about the application.
+          ...((rules.consentKinds ?? [category]).includes('consent.sms') && textsNameMoreOf(spec)
+            ? { textsBeyond: true as const } : {}) });
     case 'attention':
       return none('attention-check', true, true);
     case 'free-text':
@@ -704,6 +717,25 @@ function answerFromLlm(spec: FieldSpec, ctx: ResolveContext, llm: LlmClassificat
   // (judgeClassification took it where the field's own words or options agree) takes the person's own answer from the
   // sensitive part, as a rule's reading does (valueOf), and nothing else: flagged as an LLM's classification.
   if (NORMALIZED_CLOSED_CATEGORIES.has(category)) return closedFromLlm(spec, ctx, base);
+  // 2026-12-13 (the owner's basic information): a lone box TailorIT named as text messages, WhatsApp messages or other
+  // jobs, its own words agreeing (judgeClassification), is decided by the person's own choice on that kind, as a
+  // consent: by a rule, never the AI's word alone. With no choice made it stays the unrecognised consent the rules read.
+  if (spec.kind === 'checkbox' && policyClassOf(category) === 'consent') {
+    const kind: FieldCategory = consentChoiceOf(category, ctx.profile) === undefined ? 'consent.other' : category;
+    const decided = consentValue(kind, [kind], ctx.profile, ctx.settings,
+      { required: spec.required, aiFree: ctx.aiFree === true, box: true });
+    const boxBase = { ...base, category: kind };
+    if (!decided.ok) {
+      const { reason, flagged, needsUser } = decided.none;
+      return answer(withoutValue(boxBase, spec, reason, flagged, needsUser === true));
+    }
+    const boxShaped = shapeFor(spec, decided.candidate, ctx.vocab);
+    if (boxShaped === null) return answer(withoutValue(boxBase, spec, 'format-unsupported', true, false));
+    const boxConfidence = round(Math.min(CLASSIFY_LLM, decided.candidate.confidence));
+    return answer({ ...boxBase, confidence: boxConfidence, intended: intendedOf(boxShaped.shaped),
+      origin: decided.candidate.origin, action: actionFor(boxConfidence, true), reason: 'llm-classified-needs-review' },
+    boxShaped.shaped);
+  }
   // judgeClassification lets only the profile class through, whose values need no sensitive part; checked again.
   if (sensitiveGate(category, ctx.sensitiveState) !== 'ready' || policyClassOf(category) !== 'profile') {
     return answer(withoutValue(base, spec, 'llm-disabled-for-category', true, true));
@@ -718,8 +750,12 @@ function answerFromLlm(spec: FieldSpec, ctx: ResolveContext, llm: LlmClassificat
   const { candidate } = result;
   const shaped = shapeFor(spec, candidate, ctx.vocab);
   if (shaped === null) return answer(withoutValue(base, spec, 'format-unsupported', true, false));
-  // Never a tick on the LLM's word alone.
-  if (shaped.shaped.shape === 'check') return answer(withoutValue(base, spec, 'llm-disabled-for-category', true, true));
+  // Never a tick on the LLM's word alone. 2026-12-13: "I have a preferred or chosen name" named by TailorIT (its own
+  // words agreeing: judgeClassification) is ticked from the profile where the box says so plainly.
+  if (shaped.shaped.shape === 'check' && !(category === 'identity.hasPreferredName'
+    && statementPolarity(normalizeLabel(spec.label)) === 'affirmative')) {
+    return answer(withoutValue(base, spec, 'llm-disabled-for-category', true, true));
+  }
   const confidence = round(Math.min(CLASSIFY_LLM, CLASSIFY_LLM * candidate.confidence));
   const action = actionFor(confidence, true);
   return answer({ ...base, confidence, intended: intendedOf(shaped.shaped), origin: candidate.origin, action,
@@ -843,8 +879,9 @@ export function resolveField(spec: FieldSpec, ctx: ResolveContext, classificatio
   }
   // s2 core-gh (decision 8): a box of a profile category the profile holds nothing for, whose own visible words tell an
   // applicant without the answer to type a placeholder, gets it from our own list (values.ts placeholderAsked).
+  // 2026-12-13: never a referrer's box, whose No or N/A follows the referral's decision (values.ts referrerNameValue).
   if (!result.ok && result.none.reason === 'no-profile-value' && policy === 'profile' && !needsSensitive
-    && PLACEHOLDER_KINDS.has(spec.kind)) {
+    && PLACEHOLDER_KINDS.has(spec.kind) && category !== 'referral.referrerName') {
     const placeholder = placeholderAsked(spec);
     if (placeholder !== null) {
       result = value({ origin: { provenance: 'rule', ruleId: 'placeholder.no-profile' }, confidence: VALUE_EXPLICIT,

@@ -1082,6 +1082,43 @@ describe('jr6 P2 ADP-4, ADP-5, ADP-14, adp-new-3: the Personal Information step'
       expect([ran.write(label), ran.asked(label)], label).toEqual([undefined, null]);
     }
   });
+
+  // 2026-12-13 (the owner: "Country, City, County, I have a preferred or chosen name, `I would like to receive text
+  // message to this number about my job application` ... should be in profile info. so they should be filled from
+  // profile(not AI, or the other)"): the golden profile holds none of them (the pins above); one that does has Address
+  // Line 3 and County typed from it, the preferred-name box ticked by its preferred name, and the text-message box
+  // decided by its own choice before Consent boxes (All agreements, which ticks it otherwise); none is asked of the AI.
+  it('jr6-personal-filled: Address Line 3, County, the preferred-name box and the text-message box follow the profile '
+    + '(2026-12-13)', async () => {
+    const basic: Profile = { ...golden, identity: { ...golden.identity, preferredName: 'Lex' },
+      address: { ...golden.address!, line3: 'Building 4', county: 'Travis County' },
+      preferences: { ...golden.preferences, textMessages: false } };
+    const ran = await planned('jr6-personal-filled', { profile: basic });
+    for (const [label, path, text] of [['Address Line 3', 'address.line3', 'Building 4'],
+      ['County', 'address.county', 'Travis County']] as const) {
+      expect(ran.row(label), label).toMatchObject({ category: path, status: 'verified' });
+      expect(ran.write(label), label).toMatchObject({ value: { kind: 'text', text },
+        origin: { provenance: 'profile', path } });
+      expect(ran.asked(label), label).toBeNull();
+    }
+    expect(ran.write('I have a preferred or chosen name')).toMatchObject({ value: { kind: 'check' },
+      origin: { provenance: 'profile', path: 'identity.preferredName' } });
+    const sms = (plan: Planned) => plan.out.results.find((row) => row.category === 'consent.sms')!;
+    const smsWrite = (plan: Planned) => plan.out.writes.find((write) => write.key === sms(plan).key);
+    // The profile's no: left as the page has it, unticked.
+    expect(sms(ran)).toMatchObject({ kind: 'checkbox', status: 'skipped', reason: 'already-correct' });
+    expect([smsWrite(ran), ran.asked(sms(ran).label)]).toEqual([undefined, null]);
+    removeFixtures(document);
+    // No choice: ticked as before, by Consent boxes; a yes: ticked by the profile's choice.
+    const before = await planned('jr6-personal-filled');
+    expect(smsWrite(before)).toMatchObject({ value: { kind: 'check' },
+      origin: { provenance: 'rule', ruleId: 'consent.preapproved' } });
+    removeFixtures(document);
+    const yes = await planned('jr6-personal-filled', { profile: { ...golden,
+      preferences: { ...golden.preferences, textMessages: true } } });
+    expect(smsWrite(yes)).toMatchObject({ value: { kind: 'check' },
+      origin: { provenance: 'rule', ruleId: 'consent.profile-choice' } });
+  });
 });
 
 describe('jr6 P2 ADP-17: the self-ID decline box beside the lists (self-id, jr6-self-id-blank, jr6-self-id-filled)', () => {

@@ -194,8 +194,6 @@ describe('classifyByRules: real-world labels (§8.3)', () => {
     // whatever the attributes say: s2 core-wd reads both as their own (below).
     ['Phone type', 'text'],
     ['', 'text'],
-    // A second email is no address line (label.address2 reads "address 2" only at the label's start).
-    ['Email Address 2', 'text'],
   ])('%j (%s) is unclassified', (label, kind, extra) => {
     expect(classifyByRules(field(label, kind, extra))).toBeNull();
   });

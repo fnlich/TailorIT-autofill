@@ -28,7 +28,7 @@ import type { SubmittedAnswer } from '../types/submitted';
 import { canariesIn, collidesWithProfile, profileIndex, type ProfileIndex } from './canary';
 import { checkHoneypot } from './honeypot';
 import { cutInjected } from './injected';
-import { checkMarkAll, type MarkAllOption } from './markAll';
+import { checkMarkAll, coverAllowedFor, type MarkAllOption } from './markAll';
 import {
   checkCategoryPolicy, checkProvenance, checkProvenanceShape, llmPickStillValid, type GuardVerdict,
 } from './provenance';
@@ -161,8 +161,11 @@ export function guardWrite(write: PlannedWrite, subject: WriteSubject, ctx: Guar
   if (!canary.ok) return canary;
   if (write.value.kind === 'options') {
     const multi = subject.multi;
+    // 2026-12-14 (the owner: "Tick them all"): a whole group only for a write that says so, of the profile's days,
+    // shifts or kinds of work (guard/markAll.ts).
     const verdict = checkMarkAll({ options: markAllOptions(spec, multi?.exclusive ?? new Set()),
-      added: write.value.indices, kept: multi?.kept ?? 0, profileSetSize: multi?.profileSetSize ?? 0 });
+      added: write.value.indices, kept: multi?.kept ?? 0, profileSetSize: multi?.profileSetSize ?? 0,
+      coverAllowed: write.value.coverAllowed === true && coverAllowedFor(write.origin, category) });
     if (!verdict.ok) return verdict;
   }
   return { ok: true };
@@ -183,7 +186,8 @@ export function guardWriteInFrame(write: PlannedWrite, spec: FieldSpec, canaries
   const canary = canaryVerdict(write, spec, canaries);
   if (!canary.ok) return canary;
   if (write.value.kind === 'options') {
-    const verdict = checkMarkAll({ options: markAllOptions(spec, new Set()), added: write.value.indices });
+    const verdict = checkMarkAll({ options: markAllOptions(spec, new Set()), added: write.value.indices,
+      coverAllowed: write.value.coverAllowed === true && coverAllowedFor(write.origin) });
     if (!verdict.ok) return verdict;
   }
   return { ok: true };

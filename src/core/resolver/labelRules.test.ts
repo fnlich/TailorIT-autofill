@@ -609,7 +609,8 @@ describe('consent first, on a lone checkbox and on a radio that asks for it', ()
     ['I consent to the collection of my veteran status for EEO reporting', 'checkbox', 'consent.other'],
     ['I acknowledge that this position requires travel', 'checkbox', 'consent.other'],
     ['I understand that this is a remote position', 'checkbox', 'consent.other'],
-    ['I consent to Acme retaining my CV for future opportunities', 'checkbox', 'consent.dataRetention'],
+    // 2026-12-14 (cross-check): retaining it for future opportunities is other jobs too (B1, below).
+    ['I consent to Acme retaining my CV for 12 months', 'checkbox', 'consent.dataRetention'],
     ['I agree that my resume may be shared with affiliated companies', 'checkbox', 'consent.other'],
     ['I understand that former employees must be eligible for rehire', 'checkbox', 'consent.other'],
     ['I authorize a criminal background check', 'checkbox', 'consent.backgroundCheck'],
@@ -710,7 +711,7 @@ describe('consent covers every object the box binds the person to', () => {
       ['consent.other', 'consent.privacy']],
     ['I certify that my answers are true and that I will submit to a drug test', ['consent.other', 'consent.certify']],
     ['Keep my information on file for future opportunities and enroll me in binding arbitration',
-      ['consent.other', 'consent.dataRetention']],
+      ['consent.other', 'consent.dataRetention', 'consent.otherJobs']],
   ])('%j (checkbox) is %j: nothing pre-approved covers the extra object', (label, consentKinds) => {
     expect(labelHit(label, 'checkbox')).toMatchObject({ category: consentKinds[0], consentKinds });
   });
@@ -726,7 +727,7 @@ describe('consent covers every object the box binds the person to', () => {
     ['I certify that my answers are accurate and complete to the best of my knowledge', ['consent.certify']],
     ['I certify that the above is true and agree to the privacy policy', ['consent.certify', 'consent.privacy']],
     ['I acknowledge that I have read and understood the privacy notice', ['consent.privacy']],
-    ['I consent to Acme retaining my CV for future opportunities', ['consent.dataRetention']],
+    ['I consent to Acme retaining my CV for future opportunities', ['consent.dataRetention', 'consent.otherJobs']],
     ['I agree to receive marketing emails and text messages', ['consent.marketing', 'consent.sms']],
     ['I agree to receive text messages at the phone number provided', ['consent.sms']],
   ])('%j (checkbox) keeps %j', (label, consentKinds) => {
@@ -825,7 +826,8 @@ describe('self-identification questions', () => {
 
   it('reads "eligible to work" as authorization only with a place or "legally"', () => {
     expect(labelHit('Are you eligible to work overtime?', 'radio')).toBeNull();
-    expect(labelHit('Are you permitted to work weekends?', 'radio')).toBeNull();
+    // 2026-12-13: the weekends are the days the person works (labelRules BASIC_INFO_RULES), never an authorization.
+    expect(labelHit('Are you permitted to work weekends?', 'radio')?.category).toBe('availability.days');
     expect(labelHit('Are you eligible to work in Canada?', 'select')?.category).toBe('workAuth.authorized');
     expect(labelHit('Are you legally eligible to work?', 'radio')?.category).toBe('workAuth.authorized');
     expect(labelHit('Are you entitled to work in the UK?', 'radio')?.category).toBe('workAuth.authorized');
@@ -850,7 +852,6 @@ describe('an entity rule needs the label’s own noun, not a word in a question'
     ['Are you entitled to work overtime?', 'text'],
     ['Do you require relocation assistance?', 'radio'],
     ['Do you have any travel restrictions?', 'radio'],
-    ['Are you comfortable working in the office three days a week in this role?', 'combobox'],
   ])('%j (%s) takes no profile value', (label, kind) => {
     const hit = labelHit(label, kind);
     expect(hit === null || hit.category === 'screening.other' || hit.category === 'unknown', JSON.stringify(hit))
@@ -1020,19 +1021,26 @@ describe('the language rule’s widening (Phase 2)', () => {
 
 describe('marketing and data retention (the Phase E review, B1)', () => {
   it.each<[string, FieldKind, FieldCategory[]]>([
-    // Being contacted, emailed or told about future roles, or a talent community or pool: marketing.
-    ['Spotify has my consent to contact me about future job opportunities.', 'checkbox', ['consent.marketing']],
-    ['I agree to be contacted about future job opportunities', 'checkbox', ['consent.marketing']],
-    ['Please contact me about future job opportunities', 'checkbox', ['consent.marketing']],
+    // Being contacted, emailed or told about future roles, or a talent community or pool: marketing. 2026-12-13 (the
+    // owner's basic information): being contacted about, or considered for, other or future jobs is other jobs, the
+    // person's own choice (labelRules BASIC_CONSENT_RULES), and no longer marketing too.
+    ['Spotify has my consent to contact me about future job opportunities.', 'checkbox', ['consent.otherJobs']],
+    ['I agree to be contacted about future job opportunities', 'checkbox', ['consent.otherJobs']],
+    ['Please contact me about future job opportunities', 'checkbox', ['consent.otherJobs']],
     ['Yes, I would like to receive emails about future roles', 'checkbox', ['consent.marketing']],
     ['Would you like to join our talent community?', 'radio', ['consent.marketing']],
-    ['May we contact you about future openings?', 'radio', ['consent.marketing']],
+    ['May we contact you about future openings?', 'radio', ['consent.otherJobs']],
     ['Would you like to hear about other roles at Acme?', 'radio', ['consent.marketing']],
     ['I would like to be considered for future roles and join the talent community', 'checkbox',
-      ['consent.marketing']],
-    // Retaining or keeping the application on file: retention.
-    ['Keep my information on file for future opportunities', 'checkbox', ['consent.dataRetention']],
-    ['I consent to Acme retaining my CV for future opportunities', 'checkbox', ['consent.dataRetention']],
+      ['consent.marketing', 'consent.otherJobs']],
+    // Retaining or keeping the application on file: retention. 2026-12-14 (cross-check: Tripledot's "... to retain my
+    // data for future opportunities for employment ..." was ticked by the person's no to other jobs): for future or
+    // other jobs, other jobs too, each kind approved (labelRules OTHER_JOBS).
+    ['Keep my information on file for future opportunities', 'checkbox',
+      ['consent.dataRetention', 'consent.otherJobs']],
+    ['I consent to Acme retaining my CV for future opportunities', 'checkbox',
+      ['consent.dataRetention', 'consent.otherJobs']],
+    ['I consent to Acme retaining my CV for 12 months', 'checkbox', ['consent.dataRetention']],
     // Both: every kind must be pre-approved, so the default leaves it.
     ['Do you consent to us storing your CV in our talent pool?', 'radio', ['consent.dataRetention', 'consent.marketing']],
   ])('%j (%s) is %j', (label, kind, kinds) => {

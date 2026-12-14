@@ -196,13 +196,51 @@ export const AUTOFILL_NEEDS_USER_CATEGORIES = [
 export type AutofillNeedsUserCategory = (typeof AUTOFILL_NEEDS_USER_CATEGORIES)[number];
 
 /**
+ * 2026-12-13 (the owner: "`I would like to receive text message ...`, `Were you referred by a current employee?`, ...
+ * can be changed the exact letter. It is same, that's okay, but If this is different a little, AI will match this. so
+ * AI request will be run only 1(not for every user, just first user)"): the basic-information categories, each a
+ * question the extension answers from the person's profile by its own rules (who the person is, how to reach them,
+ * where they live, how they want to be contacted, what work and hours they want), never with an answer an AI writes:
+ * TailorIT's AI only names one for a wording no rule knows, once for every account (the shared classification). The
+ * last of the finer categories, in this order. Only a request with `basicInfo` is answered them, since the extension
+ * that sends `normalize` alone refuses a category its copy lacks; any other gets the category each stands for there
+ * (AUTOFILL_COARSE_CATEGORIES: a text-message, WhatsApp or other-jobs opt-in `consent`, the rest none).
+ */
+export const AUTOFILL_BASIC_CATEGORIES = [
+  'name_prefix',
+  'preferred_last_name',
+  'other_names',
+  'name_pronunciation',
+  'has_preferred_name',
+  'address_line3',
+  'county',
+  'alt_phone',
+  'alt_email',
+  'text_messages',
+  'whatsapp_messages',
+  'contact_method',
+  'other_jobs',
+  'employment_type',
+  'available_days',
+  'work_shifts',
+  'hours_per_week',
+  'on_call',
+  'overtime',
+  'office_days',
+  'drivers_license',
+  'transportation',
+] as const;
+export type AutofillBasicCategory = (typeof AUTOFILL_BASIC_CATEGORIES)[number];
+
+/**
  * 2026-12-11 (the owner: "server AI runs and then normalize the question so that extension can answer itself with basic
  * profile info"): the finer categories, each an answer the extension takes from the person's profile as it takes one
  * its own rules read: a self-identification question by its topic (from the sensitive part, under the person's own
  * choices), whether a relative works at the company, an employee referral and the referrer's name, an employment
  * entry's employer details, supervisor, permission to contact and reason for leaving, and a reference's details. Only
  * a request with `normalize` is answered them; any other gets the category each stood for before
- * (AUTOFILL_COARSE_CATEGORIES), so an extension that does not know them never reads one.
+ * (AUTOFILL_COARSE_CATEGORIES), so an extension that does not know them never reads one. 2026-12-13: then the
+ * basic-information ones (AUTOFILL_BASIC_CATEGORIES), which go by `basicInfo` instead.
  */
 export const AUTOFILL_NORMALIZED_CATEGORIES = [
   'eeo_gender',
@@ -231,6 +269,7 @@ export const AUTOFILL_NORMALIZED_CATEGORIES = [
   'reference_phone',
   'reference_email',
   'reference_years_known',
+  ...AUTOFILL_BASIC_CATEGORIES,
 ] as const;
 export type AutofillNormalizedCategory = (typeof AUTOFILL_NORMALIZED_CATEGORIES)[number];
 
@@ -239,6 +278,9 @@ export type AutofillNormalizedCategory = (typeof AUTOFILL_NORMALIZED_CATEGORIES)
  * for (a self-identification question or pronouns `sensitive_eeo`, a relative at the company `sensitive_legal`), else
  * null, as `unknown`: before them no category named an employer's details, a supervisor, a referee or a referral by an
  * employee (the nearest, `website`, `full_name`, `phone` or `referral_source`, would fill the person's own).
+ * 2026-12-13: what a request without `basicInfo` is answered for each basic-information category: `consent` for a
+ * text-message, WhatsApp or other-jobs opt-in, the consent it is to such a request; else null, as `unknown` (the
+ * nearest, `preferred_name`, `address_line2`, `region`, `phone` or `email`, would fill another of the person's answers).
  */
 export const AUTOFILL_COARSE_CATEGORIES: Readonly<Record<AutofillNormalizedCategory, AutofillNeedsUserCategory | null>> = {
   eeo_gender: 'sensitive_eeo',
@@ -267,6 +309,29 @@ export const AUTOFILL_COARSE_CATEGORIES: Readonly<Record<AutofillNormalizedCateg
   reference_phone: null,
   reference_email: null,
   reference_years_known: null,
+  // 2026-12-13: the basic-information categories.
+  name_prefix: null,
+  preferred_last_name: null,
+  other_names: null,
+  name_pronunciation: null,
+  has_preferred_name: null,
+  address_line3: null,
+  county: null,
+  alt_phone: null,
+  alt_email: null,
+  text_messages: 'consent',
+  whatsapp_messages: 'consent',
+  contact_method: null,
+  other_jobs: 'consent',
+  employment_type: null,
+  available_days: null,
+  work_shifts: null,
+  hours_per_week: null,
+  on_call: null,
+  overtime: null,
+  office_days: null,
+  drivers_license: null,
+  transportation: null,
 };
 
 /**
@@ -274,6 +339,7 @@ export const AUTOFILL_COARSE_CATEGORIES: Readonly<Record<AutofillNormalizedCateg
  * categories, by the field's section where one needs it: `employer`, `job_title`, `location`, `start_date`, `end_date`
  * and `role_description` in an employment entry are that entry's; `start_date` elsewhere is when the person can start.
  * 2026-12-11: the finer categories (AUTOFILL_NORMALIZED_CATEGORIES) before the needs-user ones, which stay last.
+ * 2026-12-13: the basic-information ones (AUTOFILL_BASIC_CATEGORIES) the last of the finer ones: 95 in all.
  */
 export const AUTOFILL_FIELD_CATEGORIES = [
   'first_name',
@@ -323,10 +389,20 @@ export const AUTOFILL_FIELD_CATEGORIES = [
 export type AutofillFieldCategory = (typeof AUTOFILL_FIELD_CATEGORIES)[number];
 
 const NORMALIZED: ReadonlySet<string> = new Set(AUTOFILL_NORMALIZED_CATEGORIES);
+const BASIC: ReadonlySet<string> = new Set(AUTOFILL_BASIC_CATEGORIES);
 const NEEDS_USER: ReadonlySet<string> = new Set(AUTOFILL_NEEDS_USER_CATEGORIES);
 
-/** 2026-12-11: a category as a request is answered it: itself under `normalize`, else a finer one as its coarse one. */
-export function categoryFor(category: AutofillFieldCategory, normalize: boolean): AutofillFieldCategory | null {
+/**
+ * 2026-12-11: a category as a request is answered it: itself under `normalize`, else a finer one as its coarse one.
+ * 2026-12-13: a basic-information category (AUTOFILL_BASIC_CATEGORIES) itself only under `basicInfo`, else its coarse
+ * one, whatever `normalize` says; the other finer ones by `normalize` alone, as before.
+ */
+export function categoryFor(
+  category: AutofillFieldCategory,
+  normalize: boolean,
+  basicInfo = false,
+): AutofillFieldCategory | null {
+  if (BASIC.has(category)) return basicInfo ? category : AUTOFILL_COARSE_CATEGORIES[category as AutofillBasicCategory];
   if (normalize || !NORMALIZED.has(category)) return category;
   return AUTOFILL_COARSE_CATEGORIES[category as AutofillNormalizedCategory];
 }
@@ -335,7 +411,8 @@ export function categoryFor(category: AutofillFieldCategory, normalize: boolean)
  * 2026-12-11: true for a category the extension answers from the person's profile (every one but the needs-user
  * categories): its value, or the extension's own ask where the profile holds none, never an answer asked with the
  * question's category. Under `normalize` such an item of an answer request is answered `no_answer` with its
- * classification, without asking Claude (AutofillAnswerRequestSchema).
+ * classification, without asking Claude (AutofillAnswerRequestSchema). 2026-12-13: every basic-information category is
+ * one (a text-message, WhatsApp or other-jobs opt-in included: the person's own choice in the profile).
  */
 export const isProfileCategory = (category: AutofillFieldCategory): boolean => !NEEDS_USER.has(category);
 
@@ -492,6 +569,9 @@ export type AutofillClassifyItem = z.infer<typeof AutofillClassifyItemSchema>;
  * accurately describes how you identify yourself") is classified by its text and options, never answered: the extension
  * answers it from the person's own self-identification. Any other sensitive question is still `sensitive`. Without it,
  * as before (AUTOFILL_COARSE_CATEGORIES).
+ * 2026-12-13 (`basicInfo`, additive within API 11): the basic-information categories (AUTOFILL_BASIC_CATEGORIES) may be
+ * answered too; without it each is answered as its coarse category, as to an extension that sends `normalize` alone. A
+ * TailorIT older than it drops the key and answers as before.
  */
 export const AutofillClassifyRequestSchema = z
   .object({
@@ -500,6 +580,8 @@ export const AutofillClassifyRequestSchema = z
     items: z.array(AutofillClassifyItemSchema).min(1).max(AUTOFILL_AI_LIMITS.classify.items),
     /** 2026-12-11: the finer categories, and self-identification questions classified. */
     normalize: z.literal(true).optional(),
+    /** 2026-12-13: the basic-information categories (AUTOFILL_BASIC_CATEGORIES), sent with `normalize`. */
+    basicInfo: z.literal(true).optional(),
   })
   .superRefine((request, ctx) => checkItems('items', request.items, request, ctx));
 export type AutofillClassifyRequest = z.infer<typeof AutofillClassifyRequestSchema>;
@@ -931,6 +1013,12 @@ export const AutofillAnswerRequestSchema = z
      * one, or a relative at the company) `sensitive`. Absent: as before.
      */
     normalize: z.literal(true).optional(),
+    /**
+     * 2026-12-13 (additive within API 11): an item's classification may name a basic-information category
+     * (AUTOFILL_BASIC_CATEGORIES, as POST …/ai/classify with `basicInfo` names one), which the profile fills; sent with
+     * `normalize`. Absent: each is answered as its coarse category (AUTOFILL_COARSE_CATEGORIES), as before.
+     */
+    basicInfo: z.literal(true).optional(),
   })
   .superRefine(checkAnswerRequest);
 export type AutofillAnswerRequest = z.infer<typeof AutofillAnswerRequestSchema>;

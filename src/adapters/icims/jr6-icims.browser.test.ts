@@ -1516,11 +1516,13 @@ describe('P2: what the rules decide on the snapshots (RULES R1-R4 on the iCIMS a
     }
   });
 
-  it('icims-new-3 (githubinc-profile.frame-1): "Preferred Last Name" is the last name', async () => {
+  // 2026-12-13 (the owner: "Profile should include all possible choice"; TailorIT's profile's name.preferredLast): read
+  // as the preferred last name, whose value is the last name while the profile holds none (core/resolver/values.ts).
+  it('icims-new-3 (githubinc-profile.frame-1): "Preferred Last Name" is the preferred last name, else the last name', async () => {
     const fixture = await load('githubinc-profile.frame-1');
     const ran = planOn(fixture.doc);
     expect([ran.row('rcf2034').label, ran.row('rcf2034').category, ran.rule('rcf2034')])
-      .toEqual(['Preferred Last Name', 'identity.lastName', 'label.last-name']);
+      .toEqual(['Preferred Last Name', 'identity.preferredLastName', 'label.preferred-last-name']);
     expect(textOf(ran.write('rcf2034'))).toBe('Rivera');
   });
 

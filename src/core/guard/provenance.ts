@@ -67,6 +67,10 @@ const DATES: readonly FieldCategory[] = ['education.startDate', 'education.endDa
 /** The consent categories a person may pre-approve (settings' CONSENT_CATEGORIES, signature apart). */
 const PREAPPROVABLE: readonly FieldCategory[] = ['consent.privacy', 'consent.terms', 'consent.certify',
   'consent.dataRetention', 'consent.marketing', 'consent.sms', 'consent.backgroundCheck'];
+/** 2026-12-13: the consents the person's own profile choice decides (policy.ts consentValue), which a box may name
+ *  beside the kinds above; with no choice made, the Consents setting approves them as it approved the kinds the same
+ *  words were read as before (consent.preapproved). */
+const PROFILE_CHOSEN: readonly FieldCategory[] = ['consent.whatsapp', 'consent.otherJobs'];
 const OPEN_FOR_FOLLOW_UP: readonly PolicyClass[] = ['profile', 'free-text', 'unknown'];
 
 /**
@@ -77,7 +81,9 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   // 2026-12-11: a supervisor's or a reference's first or last name too.
   'name.split': (category) => IDENTITY_NAMES.includes(category) || category === 'experience.supervisorName'
     || category === 'reference.name',
-  'phone.format': (category) => category === 'contact.phone' || category === 'contact.phoneCountry',
+  // 2026-12-13: a second phone (the profile's altPhone) is formatted as the main one is.
+  'phone.format': (category) => category === 'contact.phone' || category === 'contact.phoneCountry'
+    || category === 'contact.altPhone',
   'date.format': (category) => DATES.includes(category),
   'location.compose': (category) => category === 'location.current' || category === 'experience.location',
   'years.from-experience': (category) => category === 'experience.totalYears',
@@ -93,7 +99,7 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   'legal.sponsorship-combined': (category) => category === 'workAuth.sponsorship',
   'legal.posting-country': (category) => category.startsWith('workAuth.'),
   'legal.work-basis': (category) => category.startsWith('workAuth.'),
-  'consent.preapproved': (category) => PREAPPROVABLE.includes(category),
+  'consent.preapproved': (category) => PREAPPROVABLE.includes(category) || PROFILE_CHOSEN.includes(category),
   'consent.signature-preapproved': (category) => category === 'consent.signature',
   // A required consent (the owner's decision of 2026-11-01): any but the AI attestation, which has its own rule.
   'consent.required': (category) => policyClassOf(category) === 'consent' && category !== 'consent.aiAttestation',
@@ -156,6 +162,16 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   'salary.currency-from-posting': (category) => category === 'salary.currency',
   'salary.currency-from-country': (category) => category === 'salary.currency',
   'salary.period-default': (category) => category === 'salary.period',
+  // 2026-12-13 (policy.ts consentValue, values.ts): a consent the person's own choice decides, whichever of its kinds
+  // the field is read as (a box that names texts beside a privacy policy is the privacy policy's; a No, even where an
+  // unrecognised clause is the strictest), never an AI attestation nor a signature; a Yes or No from the profile's
+  // lists, and from its numbers; the No or N/A of a referrer's box.
+  'consent.profile-choice': (category) => policyClassOf(category) === 'consent' && category !== 'consent.aiAttestation'
+    && category !== 'consent.signature' && category !== 'consent.signatureDate',
+  'preferences.includes': (category) => category === 'preferences.employmentType' || category === 'availability.days'
+    || category === 'availability.shifts',
+  'preferences.compare': (category) => category === 'availability.hoursPerWeek' || category === 'preferences.officeDays',
+  'referral.no-referrer': (category) => category === 'referral.referrerName',
 };
 
 /** s2 core-gh: the yes/no legal questions a text box may ask (legal.yes-no-text), and the texts composed from the
@@ -331,7 +347,9 @@ const CLASS_RULES: Readonly<Record<PolicyClass, readonly RuleId[] | 'any'>> = {
   eeo: ['eeo.decline', 'eeo.decline-default', 'eeo.not-offered', 'guard.revert'],
   consent: ['consent.preapproved', 'consent.signature-preapproved', 'consent.required', 'consent.no-ai-attestation',
     // jr6 RULES (JV-1): today's date beside a signature, approved as the signature is.
-    'consent.signature-date', 'guard.revert'],
+    'consent.signature-date', 'guard.revert',
+    // 2026-12-13: a consent the person's own profile choice decides.
+    'consent.profile-choice'],
   attention: [],
   'free-text': ['other.free-text', 'conditional.not-applicable', 'guard.revert'],
   file: [],

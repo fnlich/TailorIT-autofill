@@ -54,6 +54,15 @@
  *   subgroups (beside Asian), race and sexual orientation in the person's words, active duty, transgender, and the
  *   screening answers (a non-compete, U.S. military or government service, relatives at a company, essential
  *   functions, a security clearance, citizenships). An empty place, company or certification is left out of a save.
+ * - 2026-12-13 (the owner: "Country, City, County, I have a preferred or chosen name, `I would like to receive text
+ *   message to this number about my job application`, `Were you referred by a current employee? If yes, enter their
+ *   name.`, .... should be in profile info"; "Profile should include all possible choice"; TailorIT's contract of the
+ *   same day): the basic information. Personal: the prefix, the preferred last name, how to say the name and the other
+ *   names used (an empty one left out of a save), a second phone and email, an address's third line and its county.
+ *   Preference: "Were you referred by an employee?" (the contract's since 2026-12-11), and two sections of their own,
+ *   Contact Preferences (text messages, WhatsApp, the contact method, other or future jobs) and Work And Availability
+ *   (the kinds of work, the days and shifts, each ticked in its list's own order, the hours, the days on site, on-call
+ *   work, overtime, a driver's license, transportation); each yes or no and each choice may be Not set (null).
  *
  * The person's own data, shown to them alone: held in this component's state while it is open, never stored, logged
  * or put in an attribute. It talks to the worker through messaging only.
@@ -65,6 +74,8 @@ import {
   RACE_CATEGORIES,
   REFERRAL_CATEGORIES, SEXUAL_ORIENTATIONS, WORK_ARRANGEMENTS, WORK_STATUSES, type AutofillCertification,
   type AutofillEducation, type AutofillExperience, type AutofillProfile, type AutofillSensitive, type SensitiveAnswer,
+  // 2026-12-13: the basic information's lists.
+  CONTACT_METHODS, EMPLOYEE_REFERRAL_ANSWERS, EMPLOYMENT_TYPES, NAME_PREFIXES, WEEKDAYS, WORK_SHIFTS, YES_NO,
 } from '../../contract/tailorit';
 import type { ErrorCode } from '../../messaging/envelope';
 import type { ResumeFactsAnswer, TailorKind } from '../../messaging/page-schemas';
@@ -90,7 +101,10 @@ const SETTINGS_WORDS = COPY.settingsView;
 
 /** The lists' choices, as their selects and boxes draw them. */
 const DEGREE_CHOICES = DEGREE_LEVELS.map((level) => [level, WORDS.degreeLevels[level]] as const);
-const RELOCATE_CHOICES = [['', WORDS.choices.unset], ['yes', WORDS.choices.yes], ['no', WORDS.choices.no]] as const;
+/** A yes or no the profile may leave unsaid (willing to relocate; 2026-12-13: the basic information's), Not set
+ *  first. */
+const YES_NO_CHOICES = [['', WORDS.choices.unset],
+  ...YES_NO.map((answer) => [answer, WORDS.choices[answer]] as const)] as const;
 const ARRANGEMENT_CHOICES = WORK_ARRANGEMENTS.map((arrangement) =>
   [arrangement, WORDS.arrangements[arrangement]] as const);
 // s2 profile (snapshot round 2): the new lists' choices, "Not set" first where none may be chosen.
@@ -98,6 +112,20 @@ const PHONE_TYPE_CHOICES = [['', WORDS.choices.unset],
   ...PHONE_DEVICE_TYPES.map((type) => [type, WORDS.phoneTypes[type]] as const)] as const;
 const REFERRAL_CATEGORY_CHOICES = [['', WORDS.choices.unset],
   ...REFERRAL_CATEGORIES.map((category) => [category, WORDS.referralCategories[category]] as const)] as const;
+// 2026-12-13 (the owner: "Profile should include all possible choice"): the basic information's lists, Not set first
+// where none may be chosen; the kinds of work, days and shifts in their lists' own order, which a save keeps.
+const PREFIX_CHOICES = [['', WORDS.choices.unset],
+  ...NAME_PREFIXES.map((prefix) => [prefix, WORDS.namePrefixes[prefix]] as const)] as const;
+const CONTACT_METHOD_CHOICES = [['', WORDS.choices.unset],
+  ...CONTACT_METHODS.map((method) => [method, WORDS.contactMethods[method]] as const)] as const;
+const REFERRED_CHOICES = [['', WORDS.choices.unset],
+  ...EMPLOYEE_REFERRAL_ANSWERS.map((answer) => [answer, WORDS.employeeReferral[answer]] as const)] as const;
+const EMPLOYMENT_TYPE_CHOICES = EMPLOYMENT_TYPES.map((type) => [type, WORDS.employmentTypes[type]] as const);
+const WEEKDAY_CHOICES = WEEKDAYS.map((day) => [day, WORDS.weekdays[day]] as const);
+const SHIFT_CHOICES = WORK_SHIFTS.map((shift) => [shift, WORDS.workShifts[shift]] as const);
+/** The ticked ones of `all`, in its order (a list's own order, whatever order they were ticked in). */
+const inOrder = <T extends string>(all: readonly T[]) => (ticked: readonly string[]): T[] =>
+  all.filter((each) => ticked.includes(each));
 
 /** What an empty date or choice is stored as: none. */
 const noneIfEmpty = (value: string) => (value === '' ? null : value);
@@ -183,10 +211,12 @@ const blankCertification = (entry: AutofillCertification) => entry.name.trim() =
   && entry.year === null;
 
 /** The profile to save: the skills from their line; s2 profile: X and Telegram as links, the empty places and
- *  certifications left out; 2026-12-06: a language never filled in (no name, no proficiency) left out. */
+ *  certifications left out; 2026-12-06: a language never filled in (no name, no proficiency) left out; 2026-12-13: an
+ *  empty other name left out. */
 const profileOf = (draft: Draft): AutofillProfile => {
-  const { links, preferences, certifications, languages } = draft.profile;
+  const { name, links, preferences, certifications, languages } = draft.profile;
   return { ...draft.profile, skills: skillsOf(draft.skills),
+    name: { ...name, otherNames: name.otherNames.map((other) => other.trim()).filter((other) => other !== '') },
     languages: languages.filter((entry) => entry.language.trim() !== '' || entry.proficiency !== null),
     links: { ...links, x: socialLink(links.x, X_SITE), telegram: socialLink(links.telegram, TELEGRAM_SITE) },
     preferences: { ...preferences, relocationPlaces: preferences.relocationPlaces.map((place) => place.trim())
@@ -300,6 +330,8 @@ function labelOf(path: Path): string {
   if (root === 'name' || root === 'links') return field(second);
   if (root === 'contact') {
     if (second === 'email') return FIELDS.email;
+    // 2026-12-13: the second phone and email, each a value of its own.
+    if (second === 'altPhone' || second === 'altEmail') return FIELDS[second];
     if (second === 'phone') return third === 'number' ? FIELDS.phone : third === 'country' ? FIELDS.phoneCountry
       : third === 'type' ? FIELDS.phoneType : FIELDS.phoneExtension;
     return field(third);
@@ -804,9 +836,21 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
                     <Text label={FIELDS.last} value={p.name.last} {...bind<string>(['name', 'last'])}
                       autoComplete="family-name" />
                     <Text label={FIELDS.middle} value={p.name.middle} {...bind<string>(['name', 'middle'])} />
-                    <Text label={FIELDS.preferred} value={p.name.preferred} {...bind<string>(['name', 'preferred'])} />
+                    <Text label={FIELDS.preferred} value={p.name.preferred} help={WORDS.preferredHelp}
+                      {...bind<string>(['name', 'preferred'])} />
+                    {/* 2026-12-13 (header): after the fields forms ask most, as TailorIT's Profile page has them. */}
+                    <Text label={FIELDS.preferredLast} value={p.name.preferredLast} help={WORDS.preferredLastHelp}
+                      {...bind<string>(['name', 'preferredLast'])} />
                     <Text label={FIELDS.suffix} value={p.name.suffix} {...bind<string>(['name', 'suffix'])} />
+                    <Select label={FIELDS.prefix} value={p.name.prefix ?? ''} choices={PREFIX_CHOICES}
+                      {...bind<string>(['name', 'prefix'], noneIfEmpty)} />
+                    <Text label={FIELDS.pronunciation} value={p.name.pronunciation}
+                      {...bind<string>(['name', 'pronunciation'])} />
                   </div>
+                  <TextList legend={FIELDS.otherNames} itemLabel={FIELDS.otherName} add={WORDS.add.otherName} max={5}
+                    help={WORDS.otherNamesHelp} items={p.name.otherNames}
+                    onChange={(items) => edit(['name', 'otherNames'], items)}
+                    error={firstUnder(problems, 'name.otherNames')} />
                   <Text label={FIELDS.email} type="email" value={p.contact.email} {...bind<string>(['contact', 'email'])}
                     autoComplete="email" help={ready.accountEmail === null ? undefined : WORDS.emailHelp(ready.accountEmail)} />
                   <div className="tia-profile__grid">
@@ -819,13 +863,22 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
                     <Select label={FIELDS.phoneType} value={phone.type ?? ''} choices={PHONE_TYPE_CHOICES}
                       {...bind<string>(['contact', 'phone', 'type'], noneIfEmpty)} />
                   </div>
+                  <div className="tia-profile__grid">
+                    <Text label={FIELDS.altPhone} type="tel" value={p.contact.altPhone}
+                      {...bind<string>(['contact', 'altPhone'])} />
+                    <Text label={FIELDS.altEmail} type="email" value={p.contact.altEmail}
+                      {...bind<string>(['contact', 'altEmail'])} />
+                  </div>
                   <Text label={FIELDS.line1} value={address.line1} {...bind<string>(['contact', 'address', 'line1'])} />
                   <Text label={FIELDS.line2} value={address.line2} {...bind<string>(['contact', 'address', 'line2'])} />
+                  <Text label={FIELDS.line3} value={address.line3} {...bind<string>(['contact', 'address', 'line3'])} />
                   <div className="tia-profile__grid">
                     <Text label={FIELDS.city} value={address.city} {...bind<string>(['contact', 'address', 'city'])} />
                     <Text label={FIELDS.region} value={address.region} {...bind<string>(['contact', 'address', 'region'])} />
                     <Text label={FIELDS.postalCode} value={address.postalCode}
                       {...bind<string>(['contact', 'address', 'postalCode'])} />
+                    <Text label={FIELDS.county} value={address.county} help={WORDS.countyHelp}
+                      {...bind<string>(['contact', 'address', 'county'])} />
                     <Country label={FIELDS.country} value={address.country}
                       {...bind<string | null>(['contact', 'address', 'country'])} />
                   </div>
@@ -961,7 +1014,7 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
                     <Whole label={FIELDS.noticePeriodWeeks} value={preferences.noticePeriodWeeks} min={0} max={52}
                       {...bind<number | null>(['preferences', 'noticePeriodWeeks'])} />
                     <Select label={FIELDS.willingToRelocate} value={preferences.willingToRelocate ?? ''}
-                      choices={RELOCATE_CHOICES} {...bind<string>(['preferences', 'willingToRelocate'], noneIfEmpty)} />
+                      choices={YES_NO_CHOICES} {...bind<string>(['preferences', 'willingToRelocate'], noneIfEmpty)} />
                     <Whole label={FIELDS.travelPercent} value={preferences.travelPercent} min={0} max={100}
                       {...bind<number | null>(['preferences', 'travelPercent'])} />
                   </div>
@@ -973,10 +1026,53 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
                   <Select label={FIELDS.referralSourceCategory} value={preferences.referralSourceCategory ?? ''}
                     choices={REFERRAL_CATEGORY_CHOICES}
                     {...bind<string>(['preferences', 'referralSourceCategory'], noneIfEmpty)} />
+                  {/* 2026-12-13 (the owner's decision: a referrer's box gets "No, or N/A"): what decides the employee
+                      referral question and the referrer's box (core/resolver/values.ts employeeReferredValue). */}
+                  <Select label={FIELDS.referredByEmployee} value={preferences.referredByEmployee ?? ''}
+                    choices={REFERRED_CHOICES} help={WORDS.referredByEmployeeHelp}
+                    {...bind<string>(['preferences', 'referredByEmployee'], noneIfEmpty)} />
                   <TextList legend={FIELDS.relocationPlaces} itemLabel={FIELDS.place} add={WORDS.add.place} max={10}
                     help={WORDS.relocationHelp} items={preferences.relocationPlaces}
                     onChange={(items) => edit(['preferences', 'relocationPlaces'], items)}
                     error={firstUnder(problems, 'preferences.relocationPlaces')} />
+                </Section>
+
+                {/* 2026-12-13 (header): how employers may contact the person (text messages and WhatsApp two choices,
+                    the owner's decision), then the work, days and hours they want. */}
+                <Section name={WORDS.sections.contactPreferences} id="contact-preferences"
+                  help={WORDS.contactPreferencesHelp}>
+                  <Select label={FIELDS.textMessages} value={preferences.textMessages ?? ''} choices={YES_NO_CHOICES}
+                    help={WORDS.textMessagesHelp} {...bind<string>(['preferences', 'textMessages'], noneIfEmpty)} />
+                  <Select label={FIELDS.whatsappMessages} value={preferences.whatsappMessages ?? ''}
+                    choices={YES_NO_CHOICES} help={WORDS.whatsappMessagesHelp}
+                    {...bind<string>(['preferences', 'whatsappMessages'], noneIfEmpty)} />
+                  <Select label={FIELDS.contactMethod} value={preferences.contactMethod ?? ''}
+                    choices={CONTACT_METHOD_CHOICES} help={WORDS.contactMethodHelp}
+                    {...bind<string>(['preferences', 'contactMethod'], noneIfEmpty)} />
+                  <Select label={FIELDS.otherJobs} value={preferences.otherJobs ?? ''} choices={YES_NO_CHOICES}
+                    help={WORDS.otherJobsHelp} {...bind<string>(['preferences', 'otherJobs'], noneIfEmpty)} />
+                </Section>
+
+                <Section name={WORDS.sections.workAvailability} id="work-availability"
+                  help={WORDS.workAvailabilityHelp}>
+                  <Checks legend={FIELDS.employmentTypes} chosen={preferences.employmentTypes}
+                    choices={EMPLOYMENT_TYPE_CHOICES} help={WORDS.employmentTypesHelp}
+                    {...bind<string[]>(['preferences', 'employmentTypes'], inOrder(EMPLOYMENT_TYPES))} />
+                  <Checks legend={FIELDS.availableDays} chosen={preferences.availableDays} choices={WEEKDAY_CHOICES}
+                    help={WORDS.availableDaysHelp}
+                    {...bind<string[]>(['preferences', 'availableDays'], inOrder(WEEKDAYS))} />
+                  <Checks legend={FIELDS.shifts} chosen={preferences.shifts} choices={SHIFT_CHOICES}
+                    {...bind<string[]>(['preferences', 'shifts'], inOrder(WORK_SHIFTS))} />
+                  <div className="tia-profile__grid">
+                    <Whole label={FIELDS.hoursPerWeek} value={preferences.hoursPerWeek} min={1} max={80}
+                      help={WORDS.hoursPerWeekHelp} {...bind<number | null>(['preferences', 'hoursPerWeek'])} />
+                    <Whole label={FIELDS.officeDays} value={preferences.officeDays} min={0} max={5}
+                      help={WORDS.officeDaysHelp} {...bind<number | null>(['preferences', 'officeDays'])} />
+                  </div>
+                  {(['onCall', 'overtime', 'driversLicense', 'transportation'] as const).map((key) => (
+                    <Select key={key} label={FIELDS[key]} value={preferences[key] ?? ''} choices={YES_NO_CHOICES}
+                      {...bind<string>(['preferences', key], noneIfEmpty)} />
+                  ))}
                 </Section>
 
                 {sensitive === null ? (
@@ -1295,9 +1391,9 @@ function Whole({ value, onChange, min, max, ...field }: FieldProps & { value: nu
   );
 }
 
-/** A list to choose one of. */
+/** A list to choose one of (2026-12-13: with its explanation, where it has one). */
 function Select({ value, choices, onChange, ...field }: FieldProps & { value: string;
-  choices: ReadonlyArray<readonly [string, string]>; onChange(value: string): void }) {
+  choices: ReadonlyArray<readonly [string, string]>; onChange(value: string): void; help?: string }) {
   return (
     <Labelled {...field}>
       {({ id, describedBy, invalid }) => (
@@ -1310,16 +1406,26 @@ function Select({ value, choices, onChange, ...field }: FieldProps & { value: st
   );
 }
 
-/** Boxes to tick any of, under one legend. */
-function Checks<T extends string>({ legend, chosen, choices, onChange, error }: { legend: string;
-  chosen: readonly T[]; choices: ReadonlyArray<readonly [T, string]>; onChange(value: T[]): void;
+/** Boxes to tick any of, under one legend; 2026-12-13: with its explanation, where it has one, the "?" beside the
+ *  legend, as TextList has it (the group named by the legend's words alone). */
+function Checks<T extends string>({ legend, chosen, choices, onChange, help, error }: { legend: string;
+  chosen: readonly T[]; choices: ReadonlyArray<readonly [T, string]>; onChange(value: T[]): void; help?: string;
   error?: string | undefined }) {
+  const legendId = useId();
+  const helpId = useId();
   const errorId = useId();
+  const described = [help === undefined ? null : helpId, error === undefined ? null : errorId].filter(Boolean);
   const toggle = (choice: T, on: boolean) =>
     onChange(on ? [...chosen, choice] : chosen.filter((each) => each !== choice));
   return (
-    <fieldset className="tia-profile__checks" aria-describedby={error === undefined ? undefined : errorId}>
-      <legend className="tia-profile__label">{legend}</legend>
+    <fieldset className="tia-profile__checks" aria-labelledby={help === undefined ? undefined : legendId}
+      aria-describedby={described.length === 0 ? undefined : described.join(' ')}>
+      {help === undefined ? <legend className="tia-profile__label">{legend}</legend> : (
+        <legend className="tia-profile__label tia-profile__labelrow">
+          <span id={legendId}>{legend}</span>
+          <HelpTip text={help} topic={legend} id={helpId} />
+        </legend>
+      )}
       {choices.map(([choice, words]) => (
         <label key={choice} className="tia-profile__check">
           <input type="checkbox" checked={chosen.includes(choice)}

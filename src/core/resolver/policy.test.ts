@@ -321,10 +321,11 @@ describe('consent values (§8.7; the owner\'s decisions of 2026-11-01)', () => {
       optional))).toBe('consent-optional-unticked');
     expect(candidate(consentValue('consent.other', undefined, profile, DEFAULT_SETTINGS, required))?.origin)
       .toEqual({ provenance: 'rule', ruleId: 'consent.required' });
-    // Spotify's optional "contact me about future job opportunities" is ticked through the planner too.
+    // Spotify's optional "contact me about future job opportunities" is ticked through the planner too. 2026-12-13: it
+    // is other jobs now, which a person with no choice made keeps as the marketing it was read as (consentValue).
     const spotify = specOf('Spotify has my consent to contact me about future job opportunities.', 'checkbox');
     expect(fieldOf(planOf([spotify]), spotify)).toMatchObject({ write: { value: { kind: 'check' } },
-      row: { category: 'consent.marketing', needsUserAction: false } });
+      row: { category: 'consent.otherJobs', needsUserAction: false } });
     const texts = specOf('I agree to receive text messages about my application.', 'checkbox');
     expect(fieldOf(planOf([texts]), texts).write?.value).toEqual({ kind: 'check' });
   });
@@ -333,7 +334,7 @@ describe('consent values (§8.7; the owner\'s decisions of 2026-11-01)', () => {
     const settings = requiredOnly();
     const spotify = specOf('Spotify has my consent to contact me about future job opportunities.', 'checkbox');
     expect(fieldOf(planOf([spotify], { settings }), spotify)).toMatchObject({ write: undefined,
-      row: { category: 'consent.marketing', reason: 'consent-optional-unticked', status: 'skipped',
+      row: { category: 'consent.otherJobs', reason: 'consent-optional-unticked', status: 'skipped',
         needsUserAction: false, wrote: false } });
     const onFile = specOf('Keep my information on file for future opportunities', 'checkbox');
     expect(fieldOf(planOf([onFile], { settings }), onFile).write?.value).toEqual({ kind: 'check' });

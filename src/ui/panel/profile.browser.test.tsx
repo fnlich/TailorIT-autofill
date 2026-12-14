@@ -100,11 +100,13 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     expect(control(root, WORDS.fields.company).value).toBe('Northwind');
     expect(control(root, WORDS.fields.skills).value).toBe('TypeScript, PostgreSQL');
     expect(control<HTMLTextAreaElement>(root, WORDS.fields.anythingElse).value).toBe(PROFILE.anythingElse);
-    // 2026-12-06: the sections by category, each category's panel in the dialog's order.
+    // 2026-12-06: the sections by category, each category's panel in the dialog's order. 2026-12-13: Contact
+    // Preferences and Work And Availability after Preferences.
     expect([...root.querySelectorAll('[data-profile-section] h3')].map((heading) => heading.textContent)).toEqual([
       WORDS.sections.personal, WORDS.sections.links, WORDS.infoSections.workAuthorization, WORDS.infoSections.eeo,
       WORDS.infoSections.legal, WORDS.sections.experience, WORDS.sections.education, WORDS.sections.skills,
       WORDS.infoSections.languages, WORDS.sections.certifications, WORDS.sections.preferences,
+      WORDS.sections.contactPreferences, WORDS.sections.workAvailability,
       WORDS.infoSections.compensation, WORDS.sections.anythingElse, WORDS.infoSections.defaultResume,
       WORDS.infoSections.resumeTemplates, WORDS.infoSections.letterTemplates, WORDS.categories.signup]);
     // The shared sensitive part: a yes, a no and a decline, as each answer's three states.
@@ -202,6 +204,94 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     // Asian unticked: its subgroups go with it.
     await click(box(WORDS.races.asian)!);
     expect(box(WORDS.asianSubgroups['east-asian'])).toBeNull();
+  });
+
+  // 2026-12-13 (the owner: "Country, City, County, I have a preferred or chosen name, `I would like to receive text
+  // message to this number about my job application`, `Were you referred by a current employee? If yes, enter their
+  // name.`, .... should be in profile info"; "Profile should include all possible choice"): the basic information,
+  // shown as TailorIT holds it, each value edited here and saved; Not set is saved as null.
+  it('edits and saves the basic information: the names, a second phone and email, the address, contact and work (2026-12-13)', async () => {
+    const held: AutofillProfile = { ...PROFILE, name: { ...PROFILE.name, prefix: 'dr', otherNames: ['Morgan Smith'] },
+      contact: { ...PROFILE.contact, address: { ...PROFILE.contact.address, county: 'Travis County' } },
+      preferences: { ...PROFILE.preferences, textMessages: 'no', availableDays: ['mon', 'tue'], hoursPerWeek: 30 } };
+    const fake = worker(view({ profile: held }));
+    const root = await open(fake);
+    const box = (words: string) => [...root.querySelectorAll<HTMLLabelElement>('label.tia-profile__check')]
+      .find((label) => label.textContent === words)!.querySelector('input')!;
+    expect(control<HTMLSelectElement>(root, WORDS.fields.prefix).value).toBe('dr');
+    expect(control(root, `${WORDS.fields.otherName} 1`).value).toBe('Morgan Smith');
+    expect(control(root, WORDS.fields.county).value).toBe('Travis County');
+    expect(control<HTMLSelectElement>(root, WORDS.fields.textMessages).value).toBe('no');
+    expect([box(WORDS.weekdays.mon).checked, box(WORDS.weekdays.sat).checked]).toEqual([true, false]);
+    expect(control(root, WORDS.fields.hoursPerWeek).value).toBe('30');
+    // Personal: two more names, one left empty (not sent), and the rest.
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.prefix), 'mx');
+    await typeInto(control(root, WORDS.fields.preferredLast), 'Leigh');
+    await typeInto(control(root, WORDS.fields.pronunciation), 'MOR-gan LEE');
+    await click(button(root, WORDS.add.otherName)!);
+    await click(button(root, WORDS.add.otherName)!);
+    await typeInto(control(root, `${WORDS.fields.otherName} 2`), ' Morgan Lee-Smith ');
+    await typeInto(control(root, WORDS.fields.altPhone), '+1 512 555 0101');
+    await typeInto(control(root, WORDS.fields.altEmail), 'morgan.alt@example.test');
+    await typeInto(control(root, WORDS.fields.line3), 'Building 4');
+    await typeInto(control(root, WORDS.fields.county), 'Williamson');
+    // Preference: the referral, the contact choices, and the work ticked out of order, saved in the lists' own.
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.referredByEmployee), 'leave');
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.textMessages), 'yes');
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.whatsappMessages), 'no');
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.contactMethod), 'whatsapp');
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.otherJobs), 'yes');
+    await click(box(WORDS.employmentTypes.contract));
+    await click(box(WORDS.employmentTypes['full-time']));
+    await click(box(WORDS.weekdays.sat));
+    await click(box(WORDS.weekdays.mon));
+    await click(box(WORDS.workShifts.night));
+    await click(box(WORDS.workShifts.day));
+    await typeInto(control(root, WORDS.fields.hoursPerWeek), '40');
+    await typeInto(control(root, WORDS.fields.officeDays), '0');
+    for (const [key, answer] of [['onCall', 'no'], ['overtime', 'yes'], ['driversLicense', 'yes'],
+      ['transportation', 'yes']] as const) await choose(control<HTMLSelectElement>(root, WORDS.fields[key]), answer);
+    await click(button(root, WORDS.save)!);
+    expect(root.querySelector('[data-profile-problems]')).toBeNull();
+    const profile = saves(fake)[0]!.profile as AutofillProfile;
+    expect(profile.name).toEqual({ ...held.name, prefix: 'mx', preferredLast: 'Leigh', pronunciation: 'MOR-gan LEE',
+      otherNames: ['Morgan Smith', 'Morgan Lee-Smith'] });
+    expect(profile.contact).toEqual({ ...held.contact, altPhone: '+1 512 555 0101', altEmail: 'morgan.alt@example.test',
+      email: '', address: { ...held.contact.address, line3: 'Building 4', county: 'Williamson' } });
+    expect(profile.preferences).toEqual({ ...held.preferences, referredByEmployee: 'leave', textMessages: 'yes',
+      whatsappMessages: 'no', contactMethod: 'whatsapp', otherJobs: 'yes', employmentTypes: ['full-time', 'contract'],
+      availableDays: ['tue', 'sat'], shifts: ['day', 'night'], hoursPerWeek: 40, officeDays: 0, onCall: 'no',
+      overtime: 'yes', driversLicense: 'yes', transportation: 'yes' });
+    // Not set again: null, as TailorIT keeps "not said".
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.prefix), '');
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.textMessages), '');
+    await typeInto(control(root, WORDS.fields.hoursPerWeek), '');
+    await click(button(root, WORDS.save)!);
+    expect(saves(fake)[1]!.profile).toMatchObject({ name: { prefix: null },
+      preferences: { textMessages: null, hoursPerWeek: null } });
+  });
+
+  it('checks the basic information as TailorIT does, naming each field and opening its category (2026-12-13)', async () => {
+    const fake = worker();
+    const root = await open(fake);
+    await typeInto(control(root, WORDS.fields.altEmail), 'not an email');
+    await typeInto(control(root, WORDS.fields.altPhone), 'call me');
+    await typeInto(control(root, WORDS.fields.hoursPerWeek), '81');
+    await typeInto(control(root, WORDS.fields.officeDays), '6');
+    await click(button(root, WORDS.save));
+    expect(saves(fake)).toHaveLength(0);
+    const problems = root.querySelector('[data-profile-problems]')?.textContent ?? '';
+    for (const field of [WORDS.fields.altEmail, WORDS.fields.altPhone, WORDS.fields.hoursPerWeek,
+      WORDS.fields.officeDays]) expect(problems).toContain(`${field}: `);
+    expect(control(root, WORDS.fields.altEmail).getAttribute('aria-invalid')).toBe('true');
+    expect([...root.querySelectorAll<HTMLElement>('[role="tab"][data-troubled]')].map((tab) => tab.dataset.infoTab))
+      .toEqual(['personal', 'preference']);
+    // The work's lists' "?"s beside their legends, describing their groups.
+    const group = [...root.querySelectorAll<HTMLFieldSetElement>('fieldset')]
+      .find((each) => each.querySelector(':scope > legend span')?.textContent === WORDS.fields.employmentTypes)!;
+    expect(document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent)
+      .toBe(WORDS.fields.employmentTypes);
+    expect(group.querySelector(':scope > legend [role="tooltip"]')?.textContent).toBe(WORDS.employmentTypesHelp);
   });
 
   it('never sends the sensitive part it could not read, and says so', async () => {

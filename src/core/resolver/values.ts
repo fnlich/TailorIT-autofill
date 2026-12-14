@@ -25,11 +25,15 @@ import { cutInjected } from '../guard/injected';
 import { DEGREE_LEVEL_RANK } from '../profile/degreeParse';
 import { placeText } from '../profile/canonicalize';
 import { normalize, normalizeLabel } from '../text/normalize';
-import type { FieldSpec } from '../types/field';
+import type { FieldSpec, Option } from '../types/field';
 import { COVER_LETTER_TEXT_PATH, type FieldCategory, type NoValuePlaceholder, type ProfilePath, type RuleId,
   type ValueOrigin } from '../types/intent';
 import type {
   EducationEntry, ExperienceEntry, PhoneDeviceType, Profile, Reference, YearMonth, Ymd,
+} from '../types/profile';
+import {
+  EMPLOYMENT_TYPES, WEEKDAYS, WORK_SHIFTS, type AutofillEmploymentType, type AutofillWeekday, type ContactMethod,
+  type NamePrefix, type WorkShift,
 } from '../types/profile';
 import type { RepeatableKind } from '../types/run';
 import { keyFor } from '../vocab/lookup';
@@ -37,7 +41,9 @@ import type { Vocab } from '../vocab/types';
 import { none, value, type Choice, type ValueResult } from './candidate';
 import { phoneText } from './format';
 import {
-  EMPLOYED_NOW, entryOf, EXPERIENCE_WITH, IN_TIME_ZONE, KIN_NAMED, namePartAsked, NOT_COMPLETED, referenceField, X_LINK,
+  EMPLOYED_NOW, entryOf, EXPERIENCE_WITH, hoursAsked, IN_TIME_ZONE, KIN_NAMED, namePartAsked, NOT_COMPLETED,
+  officeDaysAsked, OTHER_NAMES_ASKED, REFERRED_BY_EMPLOYEE, referenceField, schedulesJoined, workDoneAsked, workNotWanted,
+  X_LINK,
   YEARS_IN,
 } from './labelRules';
 import { nameIdText } from './nameId';
@@ -273,6 +279,9 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
   if ((HOME_PLACE_CATEGORIES.has(category) || OWN_CONTACT_CATEGORIES.has(category)) && entryOf(spec.section) !== null) {
     return none('no-profile-value', false);
   }
+  // 2026-12-13: the basic information (basicValue).
+  const basic = basicValue(category, ctx);
+  if (basic !== undefined) return basic;
   const jr6 = jr6Value(category, ctx);
   if (jr6 !== undefined) return jr6;
   switch (category) {
@@ -300,7 +309,8 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
     case 'contact.email':
       // jr7 RULES-7 R4 (UKGREADY-7 P2: UKG Ready's "Secondary Email", snapshot7 secure7.saashr): a second email is no
       // repeat of the first; the profile holds one.
-      if (secondContact(spec, SECOND_EMAIL_LABEL, SECOND_EMAIL_ID)) return none('no-profile-value', false);
+      // 2026-12-13: the profile's second email (contact.altEmail) where it holds one.
+      if (secondContact(spec, SECOND_EMAIL_LABEL, SECOND_EMAIL_ID)) return textValue(contact.altEmail, 'contact.altEmail');
       return textValue(contact.email, 'contact.email');
     case 'contact.phone': {
       const phone = contact.phone;
@@ -309,6 +319,11 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
       // one phone is marked a work phone; a home, cell or mobile phone keeps the person's own number.
       if (phone.type !== 'work' && secondContact(spec, WORK_PHONE_LABEL, WORK_PHONE_ID)) {
         return none('no-profile-value', false);
+      }
+      // 2026-12-13 (the review: a phone box whose name or id says secondary or alternate took the main number though the
+      // profile holds a second one): the profile's second phone (contact.altPhone) where it holds one, as the email's.
+      if (contact.altPhone !== undefined && secondContact(spec, SECOND_PHONE_LABEL, SECOND_PHONE_ID)) {
+        return altPhoneValue(contact.altPhone, spec, ctx);
       }
       const text = phoneText(phone, spec.constraints, ctx.separatePhoneCountry);
       return text === phone.text ? textValue(text, 'contact.phone')
@@ -336,7 +351,7 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
     case 'identity.suffix':
       return suffixValue(identity.suffix, vocab);
     case 'identity.hasPreferredName':
-      return hasPreferredNameValue(identity);
+      return hasPreferredNameValue(spec, identity);
     // end s2 core-wd
     // jr6 RULES R3 (O2): a search's results that start with the street or the postal code, and name the city or the
     // state after it (Choice.street).
@@ -897,11 +912,15 @@ const SUFFIX_WORDS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** "I have a preferred name" (Workday's formField-preferredCheck): ticked, or answered yes, only when the person's
- *  preferred name is set and is not their first name; otherwise nothing is written (the box stays as it is). */
-function hasPreferredNameValue(identity: Profile['identity']): ValueResult {
+ *  preferred name is set and is not their first name; otherwise nothing is written on a box (it stays as it is), and
+ *  2026-12-13 (the owner: "I have a preferred or chosen name ... should be in profile info") a Yes/No question ("Do you
+ *  have a chosen name?") answers No. */
+function hasPreferredNameValue(spec: FieldSpec, identity: Profile['identity']): ValueResult {
   const preferred = identity.preferredName?.trim() ?? '';
-  if (preferred === '' || preferred.toLowerCase() === identity.firstName.trim().toLowerCase()) {
-    return none('no-profile-value', false);
+  const first = identity.firstName.trim();
+  if (preferred === '' || preferred.toLowerCase() === first.toLowerCase()) {
+    if (spec.kind === 'checkbox' || first === '') return none('no-profile-value', false);
+    return yesNoValue(spec, false, fromProfile(preferred === '' ? 'identity.firstName' : 'identity.preferredName'));
   }
   return value({ origin: fromProfile('identity.preferredName'), confidence: VALUE_EXPLICIT, check: true,
     choice: { intended: { kind: 'boolean', value: true }, domain: 'polarity' } });
@@ -1308,6 +1327,11 @@ function currentEndDate(ctx: ValueContext, at: string): ValueResult {
  *  or id, which the profile's one email never fills. */
 const SECOND_EMAIL_LABEL = /\b(?:secondary|alternate|alternative|alt|additional|second|2nd|backup|another|other)\s+(?:e\s?mail|email)\b|\be\s?mail\s+(?:address\s+)?(?:2|two)\b/;
 const SECOND_EMAIL_ID = /secondary_?e_?mail|alternat\w*_?e_?mail|alt_?e_?mail|e_?mail_?2(?:[_ ]|$)|other_?e_?mail|additional_?e_?mail|backup_?e_?mail/;
+/** 2026-12-13 (the review): a second phone ("Secondary Phone", "Phone 2"), by its label, or by its name or id in words
+ *  ("SecondaryPhone", "alternatePhone", "other_phone", never "mother_phone"): never a bare "phone2", which may be the
+ *  middle part of a split number. */
+const SECOND_PHONE_LABEL = /\b(?:secondary|alternate|alternative|alt|additional|second|2nd|backup|another|other)\s+(?:(?:tele)?phone|mobile|cell)\b|\b(?:(?:tele)?phone|mobile|cell)\s+(?:(?:number|no)\s+)?(?:2|two)$/;
+const SECOND_PHONE_ID = /(?:secondary|alternat\w*|additional|backup|second)_?(?:tele)?(?:phone|mobile|cell)|(?:^|[_ ])(?:alt|other)_?(?:tele)?(?:phone|mobile|cell)/;
 /** jr7 RULES-7 R4: a work phone ("Work Phone", "Business phone number", "Office telephone"), by its label or its name or
  *  id. */
 const WORK_PHONE_LABEL = /\b(?:work|business|office)\s+(?:tele)?phone\b|\bphone\s+(?:number\s+)?\(?(?:work|business|office)\)?$/;
@@ -1322,12 +1346,16 @@ function secondContact(spec: FieldSpec, label: RegExp, id: RegExp): boolean {
  *  entryOf): ClearCompany's and iCIMS's employer blocks hold an Address and a City of the employer's. */
 const HOME_PLACE_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['address.line1', 'address.line2',
   'address.city', 'address.region', 'address.postalCode', 'address.country', 'address.full', 'address.county',
-  'address.lookup', 'location.current']);
+  'address.lookup', 'location.current',
+  // 2026-12-13: the home address's third line.
+  'address.line3']);
 /** jr7 RULES-7 R3 (safety; DFPC-7 P2, Dayforce's "Employer Phone Number" in each Employment block, snapshot7
  *  dayforce1): the person's own phone, its country code and email, which a job's or a school's own block never takes:
  *  there they are the employer's or the school's, the person's (or an AI's where the posting allows) to give. */
 const OWN_CONTACT_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['contact.phone',
-  'contact.phoneCountry', 'contact.email']);
+  'contact.phoneCountry', 'contact.email',
+  // 2026-12-13: the person's second phone and email.
+  'contact.altPhone', 'contact.altEmail']);
 
 /** A region as a place part: typed by its code (else its name), chosen in its country's list. */
 function regionValue(region: { code?: string; name: string } | undefined, country: string | undefined, at: string,
@@ -1420,14 +1448,19 @@ const COUNTY_SUFFIX = /\s+(?:county|parish|borough|census\s+area|municipality|ci
 
 /**
  * JV-3, WD-26, ADP-14, O3: a county as a list chooses it, matched with or without its County, Parish, Borough or
- * Census Area ("Travis" and "Travis County" alike). The profile holds no county yet (owner question 13: a county
- * worked out once from the ZIP code, or a table here), so profileValue gives none: the question is skipped, and never
- * sent to an AI (address.county is no category an AI answers).
+ * Census Area ("Travis" and "Travis County" alike). 2026-12-13 (the owner's decision: County, "Type it once"): the
+ * profile's own county (address.county); with none the question is skipped, and never sent to an AI (address.county is
+ * a personal detail, categories.ts PERSONAL_DETAIL_CATEGORIES).
  */
 export function countyChoice(county: string, vocab: Vocab): Choice {
   const base = county.trim().replace(COUNTY_SUFFIX, '');
   const spellings = [base, `${base} County`, `${base} Parish`, `${base} Borough`, `${base} Census Area`];
-  return { intended: intendedUnknown('generic', county.trim(), spellings, vocab), domain: 'generic' };
+  const intended = intendedUnknown('generic', county.trim(), spellings, vocab);
+  // 2026-12-13 (the owner's spec: "Travis" = "Travis County"; the review: such an option was chosen at the alias stage,
+  // flagged for the person): each spelling is the county as the person typed it, matched as exactly.
+  return { intended: intended.kind !== 'entity' ? intended : { ...intended,
+    surfaces: intended.surfaces.map((surface) => (surface.tier === 'curated' ? { ...surface, tier: 'primary' } : surface)) },
+  domain: 'generic' };
 }
 
 /** JV-15, ADP-19, U-11: the referral sources that may name a person at the company (an employee's referral, a friend,
@@ -1618,6 +1651,315 @@ function qualificationsValue(spec: FieldSpec, profile: Profile, now: Ymd): Value
     set, flag: 'filled-low-confidence', ...(set.length === 1 ? { choice: set[0]! } : {}) });
 }
 
+// ── 2026-12-13: the basic information (the owner: "Country, City, County, I have a preferred or chosen name, ... should
+// be in profile info. so they should be filled from profile(not AI, or the other). Current Profile info is not
+// enough"; "Profile should include all possible choice") ──────────────────────────────────────────────────────────────
+
+/** How each prefix is written: the first typed, every one matched to a list's options. */
+const PREFIX_WORDS: Readonly<Record<NamePrefix, readonly string[]>> = {
+  mr: ['Mr.', 'Mr', 'Mister'], ms: ['Ms.', 'Ms'], mrs: ['Mrs.', 'Mrs'], miss: ['Miss'], mx: ['Mx.', 'Mx'],
+  dr: ['Dr.', 'Dr', 'Doctor'], prof: ['Prof.', 'Prof', 'Professor'],
+};
+/** How each contact method is written (Email; Phone, Phone call, Call; Text, Text message, SMS; WhatsApp). */
+const CONTACT_METHOD_WORDS: Readonly<Record<ContactMethod, readonly string[]>> = {
+  email: ['Email', 'E-mail', 'Email address'], phone: ['Phone', 'Phone call', 'Call', 'Telephone'],
+  text: ['Text', 'Text message', 'SMS', 'Text message (SMS)'], whatsapp: ['WhatsApp'],
+};
+/** Each kind of work: the options that name it (normalized), and how it is written. */
+const EMPLOYMENT_TYPE_WORDS: Readonly<Record<AutofillEmploymentType, { re: RegExp; words: readonly string[] }>> = {
+  'full-time': { re: /\bfull\s?time\b/, words: ['Full-time', 'Full time', 'Fulltime'] },
+  'part-time': { re: /\bpart\s?time\b/, words: ['Part-time', 'Part time', 'Parttime'] },
+  contract: { re: /\bcontract(?:or|s)?\b(?!\s+to\s+(?:hire|perm))/, words: ['Contract', 'Contractor'] },
+  'contract-to-hire': { re: /\b(?:contract|temp(?:orary)?)\s+to\s+(?:hire|perm(?:anent)?)\b/,
+    words: ['Contract-to-hire', 'Contract to hire', 'Temp to hire', 'Temp to perm'] },
+  temporary: { re: /\btemp(?:orary)?\b(?!\s+to\s+(?:hire|perm))/, words: ['Temporary', 'Temp'] },
+  seasonal: { re: /\bseasonal\b/, words: ['Seasonal'] },
+  internship: { re: /\bintern(?:ship)?s?\b/, words: ['Internship', 'Intern'] },
+};
+/** Each day: the option that is that day alone (normalized), and how it is written. */
+const DAY_WORDS: Readonly<Record<AutofillWeekday, { re: RegExp; words: readonly string[] }>> = {
+  mon: { re: /^(?:mon|monday|mondays)$/, words: ['Monday', 'Mon'] },
+  tue: { re: /^(?:tue|tues|tuesday|tuesdays)$/, words: ['Tuesday', 'Tue'] },
+  wed: { re: /^(?:wed|wednesday|wednesdays)$/, words: ['Wednesday', 'Wed'] },
+  thu: { re: /^(?:thu|thur|thurs|thursday|thursdays)$/, words: ['Thursday', 'Thu'] },
+  fri: { re: /^(?:fri|friday|fridays)$/, words: ['Friday', 'Fri'] },
+  sat: { re: /^(?:sat|saturday|saturdays)$/, words: ['Saturday', 'Sat'] },
+  sun: { re: /^(?:sun|sunday|sundays)$/, words: ['Sunday', 'Sun'] },
+};
+/** A weekend, asked of as yes or no ("Are you able to work weekends?"). */
+const WEEKEND = /\bweekends?\b/;
+/** Each shift: the options and questions that name it ("nights" is the night shift), and how it is written. */
+const SHIFT_WORDS: Readonly<Record<WorkShift, { re: RegExp; words: readonly string[] }>> = {
+  day: { re: /\b(?:day|days|daytime|first|1st|mornings?)\b/, words: ['Day', 'Day shift', 'Days'] },
+  evening: { re: /\b(?:evenings?|second|2nd|swing|afternoons?)\b/, words: ['Evening', 'Evening shift', 'Evenings'] },
+  night: { re: /\b(?:nights?|overnights?|graveyard|third|3rd)\b/, words: ['Night', 'Night shift', 'Nights', 'Overnight'] },
+  rotating: { re: /\b(?:rotating|rotation|rotational)\b/, words: ['Rotating', 'Rotating shifts'] },
+};
+
+/** 2026-12-14 (the final review): what a shift's option may not name besides its shift ("Weekend days", "Weekday
+ *  nights": a day), and a kind of work's besides its kind ("Full-time nights", "Part-time remote"). */
+const SHIFT_OPTION_OTHERS = /\b(?:weekends?|weekdays?|holidays?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b/;
+const TYPE_OPTION_OTHERS = /\b(?:days?|daytime|nights?|evenings?|overnights?|mornings?|afternoons?|weekends?|weekdays?|shifts?|remote|hybrid|on\s?site|onsite|in\s+office|in\s+person)\b/;
+
+/** A choice the profile names in its own words: the first typed, every one matched to a list's options. */
+function wordsValue(words: readonly string[], at: string, vocab: Vocab): ValueResult {
+  return value({ origin: fromProfile(at), confidence: VALUE_EXPLICIT, text: words[0]!,
+    choice: { intended: intendedUnknown('generic', words[0]!, words.slice(1), vocab), domain: 'generic' } });
+}
+
+/**
+ * What the person picked (`picked`, in the order of priority) among the kinds of `all` (kinds of work, days, shifts):
+ * where the options name them (`names`), a group ticks each one offered and a single choice takes the first the person
+ * picked that is offered (the person's own answer where none is); a question that names some, asked as yes or
+ * no ("Are you looking for full-time work?"), answers whether the person picked every one it names, or (2026-12-13,
+ * the review: "Are you interested in full-time or part-time work?" was No for a person who wants full-time work) any
+ * one of those it names as alternatives ("or"); a text box types them all. A yes or no that names another topic besides
+ * (`joined`: "evenings and weekends") is not the profile's to answer.
+ */
+function pickedValue<T extends string>(spec: FieldSpec, picked: readonly T[], all: readonly T[],
+  names: Readonly<Record<T, { re: RegExp; words: readonly string[] }>>, at: string, vocab: Vocab,
+  joined = false, others?: RegExp): ValueResult {
+  if (picked.length === 0) return none('no-profile-value', false);
+  const named = (text: string) => all.filter((item) => names[item].re.test(normalizeLabel(text)));
+  const options: readonly Option[] = spec.options === 'lazy' ? [] : spec.options.filter((option) => !option.disabled);
+  const choiceOf = (text: string, aliases: readonly string[] = []): Choice => ({
+    intended: intendedUnknown('generic', text, aliases, vocab), domain: 'generic' });
+  // 2026-12-14 (the final review: "Full-time contract" and "Full-time temporary" were ticked for a person who wants
+  // full-time work alone, "Weekend days" among the shifts for one who works days, and every box of such a group ticked
+  // whole): an option is the person's only where every kind it names is one they picked, and it names no other topic
+  // (`others`: a day in a shift's option, a shift or a day in a kind of work's).
+  const own = (option: Option) => {
+    const kinds = named(option.label);
+    return kinds.length > 0 && kinds.every((item) => picked.includes(item))
+      && others?.test(normalizeLabel(option.label)) !== true;
+  };
+  if (options.some((option) => named(option.label).length > 0)) {
+    const offered = options.filter(own);
+    if (offered.length === 0) return none('no-match', true, true);
+    if (SEVERAL.includes(spec.kind)) {
+      return value({ origin: fromProfile(at), confidence: VALUE_EXPLICIT,
+        set: offered.map((option) => choiceOf(option.label)) });
+    }
+    const first = picked.find((item) => offered.some((option) => named(option.label).includes(item)))!;
+    const option = offered.find((candidate) => named(candidate.label).includes(first))!;
+    return value({ origin: fromProfile(at), confidence: VALUE_EXPLICIT, choice: choiceOf(option.label) });
+  }
+  const asked = named(spec.label);
+  if (asked.length > 0 && !SEVERAL.includes(spec.kind)) {
+    if (joined) return none('no-profile-value', false);
+    const either = asked.length > 1 && /\bor\b/.test(normalizeLabel(spec.label));
+    const holds = either ? asked.some((item) => picked.includes(item)) : asked.every((item) => picked.includes(item));
+    return yesNoValue(spec, holds, fromProfile(at, 'preferences.includes'));
+  }
+  return manyValues(picked.map((item) => choiceOf(names[item].words[0]!, names[item].words.slice(1))),
+    picked.map((item) => names[item].words[0]!), at, spec);
+}
+
+/** The days the person works: a weekend asked of as yes or no is Yes with both Saturday and Sunday, No with neither, and
+ *  the person's own answer with one; anything else as pickedValue. */
+function daysValue(spec: FieldSpec, days: readonly AutofillWeekday[], vocab: Vocab): ValueResult {
+  const at = 'preferences.availableDays';
+  // 2026-12-13 (the review: "weekends and holidays"): a yes or no that names a shift or the holidays besides is not the
+  // profile's to answer (pickedValue `joined`).
+  const joined = schedulesJoined(normalizeLabel(spec.label), 'days');
+  if (days.length > 0 && WEEKEND.test(normalizeLabel(spec.label)) && !SEVERAL.includes(spec.kind)) {
+    if (joined) return none('no-profile-value', false);
+    const saturday = days.includes('sat');
+    if (saturday !== days.includes('sun')) return none('low-confidence', true, true);
+    return yesNoValue(spec, saturday, fromProfile(at, 'preferences.includes'));
+  }
+  return pickedValue(spec, WEEKDAYS.filter((day) => days.includes(day)), WEEKDAYS, DAY_WORDS, at, vocab, joined);
+}
+
+/** The numbers an option holds ("20", "20-29", "30 to 39", "40+", "Less than 10", "Up to 20"), inclusive, or null. */
+function numberBounds(label: string): { low: number; high: number } | null {
+  const text = label.toLowerCase();
+  const range = /(\d+)\s*(?:-|–|to)\s*(\d+)/.exec(text);
+  if (range !== null) return { low: Number(range[1]), high: Number(range[2]) };
+  const atLeast = /(\d+)\s*(?:\+|or\s+more|and\s+(?:up|above|over))/.exec(text);
+  if (atLeast !== null) return { low: Number(atLeast[1]), high: Number.MAX_SAFE_INTEGER };
+  const under = /(?:less\s+than|under|fewer\s+than)\s+(\d+)/.exec(text);
+  if (under !== null) return { low: 0, high: Number(under[1]) - 1 };
+  const upTo = /(?:up\s+to|no\s+more\s+than|at\s+most)\s+(\d+)/.exec(text);
+  if (upTo !== null) return { low: 0, high: Number(upTo[1]) };
+  const exact = /^\s*(\d+)\s*(?:hours?|days?)?\s*$/.exec(text);
+  return exact === null ? null : { low: Number(exact[1]), high: Number(exact[1]) };
+}
+
+/** A list's option whose number or range holds `count`, else null: the tightest that does (2026-12-13, the review: 40
+ *  hours chose "10+" of "10+", "20+", "30+", "40+"): the exact number, then the narrowest range, the highest "N or
+ *  more", the lowest "under N"; the list's first of equals. */
+function numberOption(options: readonly Option[], count: number): string | null {
+  let best: { label: string; width: number } | null = null;
+  for (const option of options) {
+    const bounds = numberBounds(option.label);
+    if (bounds === null || count < bounds.low || count > bounds.high) continue;
+    const width = bounds.high - bounds.low;
+    if (best === null || width < best.width) best = { label: option.label, width };
+  }
+  return best?.label ?? null;
+}
+
+/** A number the profile holds (hours a week, office days a week): asked as yes or no of N (`asked`), Yes when N is at
+ *  most the person's; else the number, typed or chosen by the option that holds it. */
+function numberValue(spec: FieldSpec, count: number | undefined, asked: number | null, at: string,
+  vocab: Vocab): ValueResult {
+  if (count === undefined) return none('no-profile-value', false);
+  if (asked !== null) return yesNoValue(spec, asked <= count, fromProfile(at, 'preferences.compare'));
+  const text = String(count);
+  if (spec.kind === 'text' || spec.kind === 'textarea' || spec.options === 'lazy') {
+    return value({ origin: fromProfile(at), confidence: VALUE_EXPLICIT, text,
+      choice: { intended: intendedUnknown('generic', text, [], vocab), domain: 'generic' } });
+  }
+  const option = numberOption(spec.options.filter((candidate) => !candidate.disabled), count);
+  if (option === null) return none('no-match', true, true);
+  return value({ origin: fromProfile(at), confidence: VALUE_EXPLICIT, text,
+    choice: { intended: intendedUnknown('generic', option, [], vocab), domain: 'generic' } });
+}
+
+/** A yes or no the profile holds (on-call work, overtime, a driver's license, transportation), or nothing. */
+function heldYesNo(spec: FieldSpec, answer: boolean | undefined, at: string): ValueResult {
+  return answer === undefined ? none('no-profile-value', false) : yesNoValue(spec, answer, fromProfile(at));
+}
+
+/** "Were you referred …?" asked in the referrer's own box ("Were you referred by a current employee of RouteOne? If
+ *  yes, enter their name."). 2026-12-14 (cross-check): or an employee's referral asked there in any of its wordings
+ *  (labelRules REFERRED_BY_EMPLOYEE: "Did any of our employees inform you about this position?", "Employee Referral"). */
+const REFERRAL_ASKED = new RegExp(String.raw`\b(?:are|were|was|have|has)\s+you\s+(?:been\s+)?referred\b|\bdid\s+(?:\w+\s+){0,4}?refer\s+you\b|\bis\s+this\s+(?:an?\s+)?(?:employee\s+)?referral\b|${REFERRED_BY_EMPLOYEE.source}`);
+/** 2026-12-14 (the final review: "Employee Referral (Name)", "Employee Referral (if applicable, enter name)" and
+ *  "Referred by employee (name)" were given "No"): the bare words of an employee's referral (normalized: a parenthetical
+ *  is left out), and words beside them that ask for the referrer's name, in the label as written or its help text. Such
+ *  a box asks only for the name. */
+const BARE_REFERRAL = /^(?:(?:is\s+this\s+an?\s+)?employee\s+referral|referred\s+by\s+(?:an?\s+)?(?:current\s+)?employee|employee\s+referred)$/;
+const NAME_ASIDE = /\([^)]*\bnames?\b[^)]*\)|\b(?:enter|provide|type|list|give|include|add)\s+(?:[\w'’]+\s+){0,3}?names?\b|\bnames?\s+of\s+(?:the\s+|your\s+|an?\s+)?(?:employee|referrer|person|referring)\b/i;
+
+/**
+ * 2026-12-13 (the owner: "`Were you referred by a current employee? If yes, enter their name.` ... should be in profile
+ * info"; the owner's decision: the referral box gets "No, or N/A"): a referrer's box, by the decision the employee
+ * referral question gets (employeeReferredValue). Left for the person: theirs. A No: the question asked in the box gets
+ * "No" (or the placeholder its own words ask for); a box that asks only for the name gets "N/A" where the form requires
+ * it, and otherwise only the placeholder its own words ask for. No decision (a source that names a person, or none):
+ * nothing, flagged where the form requires it; never the AI's, nor a placeholder (resolve.ts).
+ */
+function referrerNameValue(spec: FieldSpec, profile: Profile): ValueResult {
+  const decision = employeeReferredValue(profile);
+  if (!decision.ok) {
+    return decision.none.needsUser === true ? decision : none('no-profile-value', spec.required, spec.required);
+  }
+  const origin = byRule('referral.no-referrer', profile.preferences.referredByEmployee === 'no'
+    ? 'preferences.referredByEmployee' : 'referralSource');
+  const label = normalizeLabel(spec.label);
+  if (REFERRAL_ASKED.test(label)
+    && !(BARE_REFERRAL.test(label) && NAME_ASIDE.test(`${spec.label} ${spec.description}`))) {
+    return value({ origin, confidence: VALUE_TRANSFORM, text: placeholderForNo(spec) ?? placeholderAsked(spec) ?? 'No' });
+  }
+  if (spec.required) return value({ origin, confidence: VALUE_TRANSFORM, text: 'N/A' });
+  const asked = placeholderAsked(spec);
+  return asked === null ? none('no-profile-value', false) : value({ origin, confidence: VALUE_TRANSFORM, text: asked });
+}
+
+/** 2026-12-13 (the review): the categories of the work the person wants, which a job's or a school's own entry, and a
+ *  question about work done ("Did you work overtime?"), never take from the profile (labelRules WORK_DONE): where TailorIT's
+ *  AI names one there, the profile has no answer, as before. */
+const WANTED_WORK_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['preferences.employmentType',
+  'availability.days', 'availability.shifts', 'availability.hoursPerWeek', 'preferences.onCall', 'preferences.overtime',
+  'preferences.officeDays']);
+/** 2026-12-13 (the review: "Former Last Name", "Maiden Name", "Previous First Name" and "Name at birth" were given every
+ *  other name the person has used, joined): a label that asks one part of a name, or one name alone. */
+const NAME_PART_ASKED = /\b(?:first|given|middle|last|family)\s+names?\b|\bsurnames?\b|\bmaiden\b/;
+const ONE_NAME_ASKED = /\bname\s+at\s+birth\b|\bbirth\s+name\b/;
+
+/** An alternate phone, formatted as the field asks. */
+function altPhoneValue(phone: NonNullable<Profile['contact']['altPhone']>, spec: FieldSpec, ctx: ValueContext): ValueResult {
+  const text = phoneText(phone, spec.constraints, ctx.separatePhoneCountry);
+  return text === phone.text ? textValue(text, 'contact.altPhone')
+    : textValue(text, 'contact.altPhone', VALUE_TRANSFORM, 'phone.format');
+}
+
+/** The value of a basic-information category, or undefined for a category another table answers. */
+function basicValue(category: FieldCategory, ctx: ValueContext): ValueResult | undefined {
+  const { spec, profile, vocab } = ctx;
+  const { identity, contact, preferences } = profile;
+  if (WANTED_WORK_CATEGORIES.has(category)
+    && (entryOf(spec.section) !== null || workDoneAsked(normalizeLabel(spec.label)))) {
+    return none('no-profile-value', false);
+  }
+  // 2026-12-14 (the final review): work asked of in the negative ("Which shifts are you unable to work?"), however it
+  // was read (TailorIT's AI names it), is the person's: the profile holds the work they want, never what they do not.
+  if (WANTED_WORK_CATEGORIES.has(category) && workNotWanted(normalizeLabel(spec.label))) {
+    return none('low-confidence', true, true);
+  }
+  switch (category) {
+    case 'identity.prefix':
+      return identity.prefix === undefined ? none('no-profile-value', false)
+        : wordsValue(PREFIX_WORDS[identity.prefix], 'identity.prefix', vocab);
+    case 'identity.preferredLastName':
+      return (identity.preferredLastName?.trim() ?? '') !== ''
+        ? textValue(identity.preferredLastName, 'identity.preferredLastName')
+        : textValue(identity.lastName, 'identity.lastName');
+    // Other names used: all of them, joined; none written where there are none (the N/A only where the label asks for
+    // it: resolve.ts placeholderAsked). One part of a name, or one name alone, is the person's to give: the profile
+    // holds whole names, any number of them.
+    // 2026-12-14 (cross-check: "Have you ever used any other names?" as a Yes/No went to TailorIT's AI): whether there
+    // are any, asked as a choice or a box (or typed: OTHER_NAMES_ASKED), is Yes where the profile lists some (typed:
+    // the names), and the person's where it lists none ([] is not a No), never the AI's.
+    case 'identity.formerName': {
+      const names = identity.otherNames ?? [];
+      const label = normalizeLabel(spec.label);
+      const typed = spec.kind === 'text' || spec.kind === 'textarea';
+      const asked = !typed || OTHER_NAMES_ASKED.test(label);
+      if (names.length === 0) return none('no-profile-value', asked, asked);
+      if (NAME_PART_ASKED.test(label) || ONE_NAME_ASKED.test(label)) return none('low-confidence', true, true);
+      return typed ? textValue(names.join(', '), 'identity.otherNames')
+        : yesNoValue(spec, true, fromProfile('identity.otherNames'));
+    }
+    case 'identity.pronunciation':
+      return textValue(identity.pronunciation, 'identity.pronunciation');
+    case 'address.line3':
+      return textValue(profile.address?.line3, 'address.line3');
+    case 'address.county': {
+      const county = profile.address?.county?.trim() ?? '';
+      if (county === '') return none('no-profile-value', false);
+      return value({ origin: fromProfile('address.county'), confidence: VALUE_EXPLICIT, text: county,
+        choice: countyChoice(county, vocab) });
+    }
+    case 'contact.altPhone':
+      return contact.altPhone === undefined ? none('no-profile-value', false) : altPhoneValue(contact.altPhone, spec, ctx);
+    case 'contact.altEmail':
+      return textValue(contact.altEmail, 'contact.altEmail');
+    case 'preferences.contactMethod':
+      return preferences.contactMethod === undefined ? none('no-profile-value', false)
+        : wordsValue(CONTACT_METHOD_WORDS[preferences.contactMethod], 'preferences.contactMethod', vocab);
+    case 'preferences.employmentType':
+      return pickedValue(spec, EMPLOYMENT_TYPES.filter((type) => preferences.employmentTypes?.includes(type)),
+        EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_WORDS, 'preferences.employmentTypes', vocab, false, TYPE_OPTION_OTHERS);
+    case 'availability.days':
+      return daysValue(spec, preferences.availableDays ?? [], vocab);
+    case 'availability.shifts':
+      return pickedValue(spec, WORK_SHIFTS.filter((shift) => preferences.shifts?.includes(shift)), WORK_SHIFTS,
+        SHIFT_WORDS, 'preferences.shifts', vocab, schedulesJoined(normalizeLabel(spec.label), 'shifts'),
+        SHIFT_OPTION_OTHERS);
+    case 'availability.hoursPerWeek':
+      return numberValue(spec, preferences.hoursPerWeek, hoursAsked(normalizeLabel(spec.label)),
+        'preferences.hoursPerWeek', vocab);
+    case 'preferences.officeDays':
+      return numberValue(spec, preferences.officeDays, officeDaysAsked(normalizeLabel(spec.label)),
+        'preferences.officeDays', vocab);
+    case 'preferences.onCall':
+      return heldYesNo(spec, preferences.onCall, 'preferences.onCall');
+    case 'preferences.overtime':
+      return heldYesNo(spec, preferences.overtime, 'preferences.overtime');
+    case 'preferences.driversLicense':
+      return heldYesNo(spec, preferences.driversLicense, 'preferences.driversLicense');
+    case 'preferences.transportation':
+      return heldYesNo(spec, preferences.transportation, 'preferences.transportation');
+    case 'referral.referrerName':
+      return referrerNameValue(spec, profile);
+    default:
+      return undefined;
+  }
+}
+
 /** The value of a jr6 category, or undefined for a category the table above answers. */
 function jr6Value(category: FieldCategory, ctx: ValueContext): ValueResult | undefined {
   switch (category) {
@@ -1638,9 +1980,6 @@ function jr6Value(category: FieldCategory, ctx: ValueContext): ValueResult | und
       return entryPlaceValue(category, ctx);
     case 'address.lookup':
       return addressLookupValue(ctx.profile, ctx.vocab);
-    // The profile holds no county yet (owner question 13; countyChoice).
-    case 'address.county':
-      return none('no-profile-value', false);
     case 'referral.employeeReferred':
       return employeeReferredValue(ctx.profile);
     case 'skills.list':
@@ -1658,16 +1997,12 @@ function jr6Value(category: FieldCategory, ctx: ValueContext): ValueResult | und
       return yearsInValue(ctx.spec, ctx.profile, ctx.now);
     case 'skills.experienceWith':
       return experienceWithValue(ctx.spec, ctx.profile);
-    // jr6 RULES R3 (U-11): a former name the profile never holds: left as the page has it, never asked of an AI.
-    case 'identity.formerName':
-      return none('no-profile-value', false);
     // jr6 RULES R3 (ADP-7): the pay's currency, by its ISO code in the list's own words.
     case 'salary.currency':
       return currencyValue(ctx.spec, ctx.profile, ctx.pay);
-    // jr6 RULES R4 (WD-25, ADP-14, JV-19): a prefix, an address's third line, a mailing address only where it differs:
-    // the profile holds none of them, so they are left as the page has them, never asked of an AI.
-    case 'identity.prefix':
-    case 'address.line3':
+    // jr6 RULES R4 (JV-19): a mailing address only where it differs: the profile holds none, so it is left as the page
+    // has it, never asked of an AI. 2026-12-13: a prefix, other names and an address's third line are the profile's
+    // (basicValue).
     case 'address.mailing':
       return none('no-profile-value', false);
     // jr6 RULES R4 (ICIMS-25, ADP-16, ADP-18, ADP-20, SR-13, O13).

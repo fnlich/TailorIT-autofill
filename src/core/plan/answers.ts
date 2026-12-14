@@ -71,7 +71,7 @@ import { llmMaySeeLabel } from '../guard/honeypot';
 import { cutInjected } from '../guard/injected';
 import { chooseable, prepareOptions } from '../matcher/prepare';
 import {
-  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, policyClassOf, USER_ONLY_CATEGORIES,
+  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, PERSONAL_DETAIL_CATEGORIES, policyClassOf, USER_ONLY_CATEGORIES,
 } from '../resolver/categories';
 import { classifiable, openAnswerTopics, sectionWordsOfKey, type ScreenTopic } from '../resolver/classify';
 import { GUARDIAN_COMPANY, namesAnotherPerson } from '../resolver/classifyRules';
@@ -302,6 +302,14 @@ const PROFILE_GAPS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['no-profile-v
 /** The reasons an AI-only tie leaves (a list only the LLM classified, whose match the tiebreak may not settle). */
 const TIE_GAPS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['ambiguous-options', 'low-confidence']);
 
+/** 2026-12-13: the basic information's logistics questions TailorIT's AI may answer only where the profile holds no
+ *  answer (no-profile-value): the contact method, the kinds of work, the days, shifts and hours, on-call work, overtime,
+ *  office days, a driver's license and transportation. */
+const LOGISTICS_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['preferences.contactMethod',
+  'preferences.employmentType', 'availability.days', 'availability.shifts', 'availability.hoursPerWeek',
+  'preferences.onCall', 'preferences.overtime', 'preferences.officeDays', 'preferences.driversLicense',
+  'preferences.transportation']);
+
 /** Whether the field's gap is one an AI answer may fill (module header), by its class, its row and how it was
  *  classified. */
 function answerableGap(spec: FieldSpec, resolution: Resolution, row: FillResult): boolean {
@@ -316,6 +324,12 @@ function answerableGap(spec: FieldSpec, resolution: Resolution, row: FillResult)
       return resolution.reason === 'free-text-requires-user' && max !== undefined && max < DRAFT_MIN_LENGTH;
     }
     case 'profile':
+      // 2026-12-13 (the owner: "... should be in profile info. so they should be filled from profile(not AI, or the
+      // other)"): a personal detail (a prefix, other names, a county, a second phone, a referrer's name, …) is never
+      // the AI's, not even to settle a tie; a logistics question (the kinds of work, the days, the hours, …) is only
+      // where the profile holds no answer to it, as when it was an unknown question.
+      if (PERSONAL_DETAIL_CATEGORIES.has(category)) return false;
+      if (LOGISTICS_CATEGORIES.has(category)) return row.reason === 'no-profile-value';
       if (ANSWERABLE_PROFILE_CATEGORIES.has(category)) return PROFILE_GAPS.has(row.reason);
       return resolution.classifiedBy === 'llm-classify' && CHOICE_KINDS.has(spec.kind) && TIE_GAPS.has(row.reason);
     default:

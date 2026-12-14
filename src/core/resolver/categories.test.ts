@@ -36,7 +36,10 @@ const PROFILE_FAMILIES = ['identity.', 'contact.', 'address.', 'location.', 'lin
   // jr6 RULES R4 (ADP-18): how the résumé is given, from the run's résumé.
   'application.',
   // 2026-12-11 (the owner's "basic information"): the person's references, as the profile lists them.
-  'reference.'];
+  'reference.',
+  // 2026-12-13 (the owner's basic information): how the person likes to be contacted and the work they want.
+  'preferences.contactMethod', 'preferences.employmentType', 'preferences.onCall', 'preferences.overtime',
+  'preferences.officeDays', 'preferences.driversLicense', 'preferences.transportation'];
 
 describe('CATEGORY_CLASS (§8.2)', () => {
   it('covers exactly the field categories', () => {

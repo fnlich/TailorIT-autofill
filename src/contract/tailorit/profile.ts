@@ -141,6 +141,54 @@ export const AUTOFILL_REFERENCES_MAX = 10;
 export const EMPLOYEE_REFERRAL_ANSWERS = ['no', 'leave'] as const;
 export type EmployeeReferralAnswer = (typeof EMPLOYEE_REFERRAL_ANSWERS)[number];
 
+// 2026-12-13 (the owner: "Country, City, County, I have a preferred or chosen name, `I would like to receive text
+// message to this number about my job application`, `Were you referred by a current employee? If yes, enter their
+// name.`, .... should be in profile info. so they should be filled from profile(not AI, or the other). Current Profile
+// info is not enough"; "Profile should include all possible choice"): the rest of a form's basic information, which the
+// extension answers from the profile by its own rules, never with an answer an AI wrote: the name's prefix, preferred
+// last name, other names and pronunciation; a third address line, the county, a second phone and a second email; and
+// how the person wants to be contacted and what work, days, shifts and hours they want. Each one optional in what is
+// sent and with a default, as 2026-12-11's are, so a page or a copy that does not know it still parses, and a save
+// without it keeps the answer already stored (repository.ts ADDED_PLACES). Not set (null, []) leaves a question as it
+// was before them. No value was added to a list an older copy reads: it would refuse GET /profile whole.
+
+/** 2026-12-13: a name's prefix ("Prefix", "Title", "Salutation"), shown Mr., Ms., Mrs., Miss, Mx., Dr., Prof. */
+export const NAME_PREFIXES = ['mr', 'ms', 'mrs', 'miss', 'mx', 'dr', 'prof'] as const;
+export type NamePrefix = (typeof NAME_PREFIXES)[number];
+
+/** 2026-12-13: a yes or no the person answers once for every form (null where it may be: not said). */
+export const YES_NO = ['yes', 'no'] as const;
+export type YesNo = (typeof YES_NO)[number];
+
+/** 2026-12-13: how the person prefers to be contacted ("Preferred method of contact"): email, a phone call, a text
+ *  message (SMS) or WhatsApp. */
+export const CONTACT_METHODS = ['email', 'phone', 'text', 'whatsapp'] as const;
+export type ContactMethod = (typeof CONTACT_METHODS)[number];
+
+/**
+ * 2026-12-13: the kinds of work a person may want ("Employment type", "Are you looking for full-time work?"), in kebab
+ * case: not the job listings' list of the same name in TailorIT's root package, which writes its fewer kinds in snake
+ * case. This order is the priority order where a form takes one: the first of the person's that the form offers.
+ */
+export const EMPLOYMENT_TYPES = [
+  'full-time',
+  'part-time',
+  'contract',
+  'contract-to-hire',
+  'temporary',
+  'seasonal',
+  'internship',
+] as const;
+export type AutofillEmploymentType = (typeof EMPLOYMENT_TYPES)[number];
+
+/** 2026-12-13: the days of the week, Monday first ("Which days are you available to work?"). */
+export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+export type AutofillWeekday = (typeof WEEKDAYS)[number];
+
+/** 2026-12-13: the shifts a person may work ("Which shifts are you available to work?"). */
+export const WORK_SHIFTS = ['day', 'evening', 'night', 'rotating'] as const;
+export type WorkShift = (typeof WORK_SHIFTS)[number];
+
 /** Where a school or a job is; '' or null for what is not known. */
 export const AutofillPlaceSchema = z.object({
   city: textOf(100),
@@ -222,8 +270,17 @@ export const AutofillProfileSchema = z.object({
     last: textOf(100),
     /** "Jr.", "III". */
     suffix: textOf(20),
-    /** "Preferred first name"; '' = the same as `first`. */
+    /** "Preferred first name"; '' = the same as `first`. 2026-12-13: it also answers "I have a preferred or chosen
+     *  name": yes when it is set and is not `first`. */
     preferred: textOf(100),
+    /** 2026-12-13: "Prefix" (NAME_PREFIXES); null when not said. */
+    prefix: z.enum(NAME_PREFIXES).nullable().default(null),
+    /** 2026-12-13: "Preferred last name"; '' = the same as `last`. */
+    preferredLast: textOf(100).default(''),
+    /** 2026-12-13: former, maiden or other names the person has used ("Other names used"), at most five. */
+    otherNames: z.array(textOf(100).min(1, 'Required')).max(5).default([]),
+    /** 2026-12-13: how to say the name ("Name pronunciation"); '' when not said. */
+    pronunciation: textOf(100).default(''),
   }),
   contact: z.object({
     /** '' = the account's sign-in address (GET answers with it filled in, when this rule takes it; else ''). */
@@ -242,12 +299,20 @@ export const AutofillProfileSchema = z.object({
     address: z.object({
       line1: textOf(200),
       line2: textOf(200),
+      /** 2026-12-13: "Address Line 3"; '' for none. */
+      line3: textOf(200).default(''),
       city: textOf(100),
+      /** 2026-12-13: "County" as the person types it ("Travis County" or "Travis"); '' when not said. */
+      county: textOf(100).default(''),
       /** A US state or Canadian province code ("TX", "ON"), else the region as written. */
       region: textOf(100),
       postalCode: textOf(20),
       country: CountryCodeSchema.nullable(),
     }),
+    /** 2026-12-13: a second phone number ("Alternate phone"), as written, as `phone.number` is; '' for none. */
+    altPhone: PhoneTextSchema.default(''),
+    /** 2026-12-13: a second email address ("Alternate email"); '' for none. */
+    altEmail: EmailOrBlankSchema.default(''),
   }),
   links: z.object({
     linkedin: WebUrlSchema,
@@ -272,7 +337,7 @@ export const AutofillProfileSchema = z.object({
   preferences: z.object({
     earliestStartDate: CalendarDateSchema.nullable(),
     noticePeriodWeeks: z.number().int().min(0).max(52).nullable(),
-    willingToRelocate: z.enum(['yes', 'no']).nullable(),
+    willingToRelocate: z.enum(YES_NO).nullable(),
     workArrangements: z.array(z.enum(WORK_ARRANGEMENTS)).max(3),
     travelPercent: z.number().int().min(0).max(100).nullable(),
     /** The usual answer to "How did you hear about us?"; '' = ask each time. */
@@ -287,6 +352,37 @@ export const AutofillProfileSchema = z.object({
      * when it is a job board, a site or the like; left when it could name someone at the company).
      */
     referredByEmployee: z.enum(EMPLOYEE_REFERRAL_ANSWERS).nullable().default(null),
+    // 2026-12-13 (the owner: "Profile should include all possible choice"): how the person wants to be contacted about
+    // their applications, and what work, days, shifts and hours they want. Null or [] is not said: such a question is
+    // then answered as before (an opt-in by the extension's Consents setting).
+    /** Text messages (SMS) about the person's applications ("I would like to receive text messages to this number
+     *  about my job application"): yes or no; null when not said. */
+    textMessages: z.enum(YES_NO).nullable().default(null),
+    /** WhatsApp messages about the person's applications, a choice apart from text messages; null when not said. */
+    whatsappMessages: z.enum(YES_NO).nullable().default(null),
+    /** "Preferred method of contact" (CONTACT_METHODS); null when not said. */
+    contactMethod: z.enum(CONTACT_METHODS).nullable().default(null),
+    /** Being contacted about, or considered for, other or future jobs ("Please consider me for other positions");
+     *  null when not said. */
+    otherJobs: z.enum(YES_NO).nullable().default(null),
+    /** The kinds of work the person wants (EMPLOYMENT_TYPES); [] when not said. */
+    employmentTypes: z.array(z.enum(EMPLOYMENT_TYPES)).max(EMPLOYMENT_TYPES.length).default([]),
+    /** The days the person can work (WEEKDAYS); [] when not said. */
+    availableDays: z.array(z.enum(WEEKDAYS)).max(WEEKDAYS.length).default([]),
+    /** The shifts the person can work (WORK_SHIFTS); [] when not said. */
+    shifts: z.array(z.enum(WORK_SHIFTS)).max(WORK_SHIFTS.length).default([]),
+    /** The most hours a week the person can work, 1 to 80; null when not said. */
+    hoursPerWeek: z.number().int().min(1).max(80).nullable().default(null),
+    /** Can be on call; null when not said. */
+    onCall: z.enum(YES_NO).nullable().default(null),
+    /** Can work overtime; null when not said. */
+    overtime: z.enum(YES_NO).nullable().default(null),
+    /** The most days a week the person can work on site, 0 (remote only) to 5; null when not said. */
+    officeDays: z.number().int().min(0).max(5).nullable().default(null),
+    /** Holds a valid driver's license; null when not said. */
+    driversLicense: z.enum(YES_NO).nullable().default(null),
+    /** Has reliable transportation to work; null when not said. */
+    transportation: z.enum(YES_NO).nullable().default(null),
   }),
   /** Snapshot round 2: the person's certifications, at most twenty. */
   certifications: z.array(AutofillCertificationSchema).max(20).default([]),
@@ -685,11 +781,23 @@ export type AutofillResumeFacts = z.infer<typeof AutofillResumeFactsSchema>;
 
 /** Empty strings and lists, and null for what may be null: what GET answers before the first save. */
 export const EMPTY_AUTOFILL_PROFILE: AutofillProfile = {
-  name: { first: '', middle: '', last: '', suffix: '', preferred: '' },
+  name: {
+    first: '',
+    middle: '',
+    last: '',
+    suffix: '',
+    preferred: '',
+    prefix: null,
+    preferredLast: '',
+    otherNames: [],
+    pronunciation: '',
+  },
   contact: {
     email: '',
     phone: { number: '', country: null, extension: '', type: null },
-    address: { line1: '', line2: '', city: '', region: '', postalCode: '', country: null },
+    address: { line1: '', line2: '', line3: '', city: '', county: '', region: '', postalCode: '', country: null },
+    altPhone: '',
+    altEmail: '',
   },
   links: { linkedin: '', github: '', portfolio: '', website: '', x: '', telegram: '', other: [] },
   education: [],
@@ -706,6 +814,19 @@ export const EMPTY_AUTOFILL_PROFILE: AutofillProfile = {
     referralSourceCategory: null,
     relocationPlaces: [],
     referredByEmployee: null,
+    textMessages: null,
+    whatsappMessages: null,
+    contactMethod: null,
+    otherJobs: null,
+    employmentTypes: [],
+    availableDays: [],
+    shifts: [],
+    hoursPerWeek: null,
+    onCall: null,
+    overtime: null,
+    officeDays: null,
+    driversLicense: null,
+    transportation: null,
   },
   certifications: [],
   references: [],
