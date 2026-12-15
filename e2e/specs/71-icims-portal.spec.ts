@@ -77,8 +77,12 @@ test.describe('iCIMS portals: Apply to the gate, and the Candidate Profile under
     const tabId = await ext.tabIdOf(page);
     const frameId = await formFrameOf(ext, tabId);
     const ui = await PageUi.of(page);
-    await expect.poll(async () => (await ui.elements('[data-sidebar] button[data-main-action="fill"]'))[0]
-      ?.attributes.disabled === undefined, { timeout: 20_000, message: 'no Autofill in the sidebar' }).toBe(true);
+    // The button must be drawn: a missing one's `disabled` reads undefined too, which let this poll pass
+    // before the sidebar opened, and e2e 71 R1 read the page's padding too soon (2026-12-15).
+    await expect.poll(async () => {
+      const [main] = await ui.elements('[data-sidebar] button[data-main-action="fill"]');
+      return main !== undefined && main.attributes.disabled === undefined;
+    }, { timeout: 20_000, message: 'no Autofill in the sidebar' }).toBe(true);
     // The page is pushed, and the portal's frame still reaches under the sidebar.
     expect(await page.evaluate(() => getComputedStyle(document.body).paddingRight)).toBe(`${SIDEBAR_WIDTH_PX}px`);
     const edge = await page.evaluate(() => ({ right: document.querySelector('iframe#icims_content_iframe')!
@@ -201,8 +205,12 @@ test.describe('iCIMS portals: Apply to the gate, and the Candidate Profile under
         await page.bringToFront();
       } else {
         const ui = await PageUi.of(page);
-        await expect.poll(async () => (await ui.elements('[data-sidebar] button[data-main-action="fill"]'))[0]
-          ?.attributes.disabled === undefined, { timeout: 20_000, message: 'no Autofill in the sidebar' }).toBe(true);
+        // The button must be drawn: a missing one's `disabled` reads undefined too, which let this poll pass
+        // before the sidebar opened, and e2e 71 R1 read the page's padding too soon (2026-12-15).
+        await expect.poll(async () => {
+          const [main] = await ui.elements('[data-sidebar] button[data-main-action="fill"]');
+          return main !== undefined && main.attributes.disabled === undefined;
+        }, { timeout: 20_000, message: 'no Autofill in the sidebar' }).toBe(true);
         // The portal stays under the sidebar, over the IForm's top-right corner where its frame's launcher sits.
         const right = await page.evaluate(() => document.querySelector('iframe#icims_content_iframe')!
           .getBoundingClientRect().right);

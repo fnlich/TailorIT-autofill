@@ -55,8 +55,12 @@ test('the sidebar opens by itself on the page, pushes it, fills from its Autofil
   expect((await ui.launcher())?.shown).toBe(false);
 
   // The person's Autofill in the sidebar fills the form; the rows come into the sidebar's review.
-  await expect.poll(async () => (await ui.elements('[data-sidebar] button[data-main-action="fill"]'))[0]
-    ?.attributes.disabled === undefined, { message: 'no Autofill in the sidebar' }).toBe(true);
+  // The button must be drawn: a missing one's `disabled` reads undefined too, which let this poll pass
+  // before the sidebar opened, and e2e 71 R1 read the page's padding too soon (2026-12-15).
+  await expect.poll(async () => {
+    const [main] = await ui.elements('[data-sidebar] button[data-main-action="fill"]');
+    return main !== undefined && main.attributes.disabled === undefined;
+  }, { message: 'no Autofill in the sidebar' }).toBe(true);
   // Read again just before the click: every read of the root names its nodes afresh.
   const [main] = await ui.elements('[data-sidebar] button[data-main-action="fill"]');
   await ui.click(main!);
