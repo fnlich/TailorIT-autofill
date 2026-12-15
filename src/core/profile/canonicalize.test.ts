@@ -365,6 +365,46 @@ describe('the basic information of 2026-12-13 (TailorIT’s example basic-inform
   });
 });
 
+// 2026-12-15 (the owner: "When each roles on work experience ask for address, city, state, They should be fetched from
+// profile info"; on COCC's "Have you previously applied for employment by COCC?": "If needed, you can add some field to
+// profile info"): a role's street address, and how "Have you applied to us before?" is answered.
+describe('a role’s address and the answer to applying before (2026-12-15)', () => {
+  it('maps each role’s address, tidied, and leaves a blank one out', () => {
+    const wire = structuredClone(goldenWire().profile);
+    wire.experience[0]!.address = '  6830 Coal Creek Pkwy SE\n Suite 200 ';
+    wire.experience[1]!.address = '   ';
+    const { profile, issues } = canonical(wire);
+    expect(issues).toEqual([]);
+    expect(profile.experience[0]!.address).toBe('6830 Coal Creek Pkwy SE Suite 200');
+    expect(profile.experience[1]).not.toHaveProperty('address');
+  });
+
+  it('maps "Answer No" and "Leave it for me", and nothing for not set or a value outside the two', () => {
+    const answered = (previouslyApplied: unknown) => {
+      const wire = structuredClone(goldenWire().profile);
+      wire.preferences.previouslyApplied = previouslyApplied as 'no';
+      return canonical(wire).profile.preferences;
+    };
+    expect(answered('no').previouslyApplied).toBe('no');
+    expect(answered('leave').previouslyApplied).toBe('leave');
+    expect(answered(null)).not.toHaveProperty('previouslyApplied');
+    expect(answered('yes')).not.toHaveProperty('previouslyApplied');
+  });
+
+  it('reads a copy older than them (no such keys) as not given, and the defaults as nothing', () => {
+    const older = structuredClone(goldenWire().profile) as unknown as {
+      experience: Array<Record<string, unknown>>; preferences: Record<string, unknown> };
+    for (const entry of older.experience) delete entry.address;
+    delete older.preferences.previouslyApplied;
+    const { profile, issues } = canonical(older as unknown as AutofillProfile);
+    expect(issues).toEqual([]);
+    const golden = canonical(goldenWire().profile).profile;
+    expect(profile).toEqual(golden);
+    expect(golden.experience.some((entry) => 'address' in entry)).toBe(false);
+    expect(golden.preferences).not.toHaveProperty('previouslyApplied');
+  });
+});
+
 describe('the phone’s calling code and country', () => {
   /** The golden wire with this phone number, phone country and address country. */
   const withPhone = (number: string, country: string | null, addressCountry: string | null) => {

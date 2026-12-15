@@ -13,7 +13,7 @@
     "forms.ts": "0f280c076ea1e8b411218fcdc26a860d12245b15931e3738ad1788e95d76989c",
     "index.ts": "86cab394a8793ebd0f760d842347b29e2d7eed9fea531b91d8286f7619ed0cad",
     "lookup.ts": "e2fc0d0d5e150e7831ae0b2a970e73343beeeea2d323ed9fb6a0c45e1ce73061",
-    "profile.ts": "84987d7b71708937b63b6a48bdf46fa313c2fe89efef9d2b6aaa07d53ba0d062",
+    "profile.ts": "d8d0f8734dbbf7d020d1eae325216b8bbd34b6256086032a0cf96f09f5f394fd",
     "registry.ts": "db68ba400ff3c4f3a439385f8694ec5ce1dc0c19801da27f60e3372097168432",
     "resumes.ts": "1505b849fa46a4461e0f5d121c954f01041834cde900924b6367df0cadee7f39",
     "sites.ts": "8277ea2ad73f9b4253f89c460af91c4635d3aee2b6f29b94024e5482e3abf3ef",
@@ -1655,6 +1655,11 @@
                 "default": "",
                 "type": "string",
                 "maxLength": 300
+              },
+              "address": {
+                "default": "",
+                "type": "string",
+                "maxLength": 200
               }
             },
             "required": [
@@ -1670,7 +1675,8 @@
               "phone",
               "supervisor",
               "mayContact",
-              "reasonForLeaving"
+              "reasonForLeaving",
+              "address"
             ],
             "additionalProperties": false
           }
@@ -1818,6 +1824,21 @@
               }
             },
             "referredByEmployee": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "no",
+                    "leave"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "previouslyApplied": {
               "default": null,
               "anyOf": [
                 {
@@ -2039,6 +2060,7 @@
             "referralSourceCategory",
             "relocationPlaces",
             "referredByEmployee",
+            "previouslyApplied",
             "textMessages",
             "whatsappMessages",
             "contactMethod",
@@ -4292,6 +4314,11 @@
                     "default": "",
                     "type": "string",
                     "maxLength": 300
+                  },
+                  "address": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 200
                   }
                 },
                 "required": [
@@ -4307,7 +4334,8 @@
                   "phone",
                   "supervisor",
                   "mayContact",
-                  "reasonForLeaving"
+                  "reasonForLeaving",
+                  "address"
                 ],
                 "additionalProperties": false
               }
@@ -4455,6 +4483,21 @@
                   }
                 },
                 "referredByEmployee": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "no",
+                        "leave"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "previouslyApplied": {
                   "default": null,
                   "anyOf": [
                     {
@@ -4676,6 +4719,7 @@
                 "referralSourceCategory",
                 "relocationPlaces",
                 "referredByEmployee",
+                "previouslyApplied",
                 "textMessages",
                 "whatsappMessages",
                 "contactMethod",
@@ -6964,6 +7008,11 @@
                     "default": "",
                     "type": "string",
                     "maxLength": 300
+                  },
+                  "address": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 200
                   }
                 },
                 "required": [
@@ -6979,7 +7028,8 @@
                   "phone",
                   "supervisor",
                   "mayContact",
-                  "reasonForLeaving"
+                  "reasonForLeaving",
+                  "address"
                 ],
                 "additionalProperties": false
               }
@@ -7127,6 +7177,21 @@
                   }
                 },
                 "referredByEmployee": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "no",
+                        "leave"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "previouslyApplied": {
                   "default": null,
                   "anyOf": [
                     {
@@ -7348,6 +7413,7 @@
                 "referralSourceCategory",
                 "relocationPlaces",
                 "referredByEmployee",
+                "previouslyApplied",
                 "textMessages",
                 "whatsappMessages",
                 "contactMethod",
@@ -9595,6 +9661,11 @@
                     "default": "",
                     "type": "string",
                     "maxLength": 300
+                  },
+                  "address": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 200
                   }
                 },
                 "required": [
@@ -9610,7 +9681,8 @@
                   "phone",
                   "supervisor",
                   "mayContact",
-                  "reasonForLeaving"
+                  "reasonForLeaving",
+                  "address"
                 ],
                 "additionalProperties": false
               }
@@ -9758,6 +9830,21 @@
                   }
                 },
                 "referredByEmployee": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "no",
+                        "leave"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "previouslyApplied": {
                   "default": null,
                   "anyOf": [
                     {
@@ -9979,6 +10066,7 @@
                 "referralSourceCategory",
                 "relocationPlaces",
                 "referredByEmployee",
+                "previouslyApplied",
                 "textMessages",
                 "whatsappMessages",
                 "contactMethod",
@@ -12269,6 +12357,11 @@
                     "default": "",
                     "type": "string",
                     "maxLength": 300
+                  },
+                  "address": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 200
                   }
                 },
                 "required": [
@@ -12284,7 +12377,8 @@
                   "phone",
                   "supervisor",
                   "mayContact",
-                  "reasonForLeaving"
+                  "reasonForLeaving",
+                  "address"
                 ],
                 "additionalProperties": false
               }
@@ -12432,6 +12526,21 @@
                   }
                 },
                 "referredByEmployee": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "no",
+                        "leave"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "previouslyApplied": {
                   "default": null,
                   "anyOf": [
                     {
@@ -12653,6 +12762,7 @@
                 "referralSourceCategory",
                 "relocationPlaces",
                 "referredByEmployee",
+                "previouslyApplied",
                 "textMessages",
                 "whatsappMessages",
                 "contactMethod",
@@ -13039,6 +13149,11 @@
                 "default": "",
                 "type": "string",
                 "maxLength": 300
+              },
+              "address": {
+                "default": "",
+                "type": "string",
+                "maxLength": 200
               }
             },
             "required": [
@@ -13054,7 +13169,8 @@
               "phone",
               "supervisor",
               "mayContact",
-              "reasonForLeaving"
+              "reasonForLeaving",
+              "address"
             ],
             "additionalProperties": false
           }

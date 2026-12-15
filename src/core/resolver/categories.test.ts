@@ -39,7 +39,10 @@ const PROFILE_FAMILIES = ['identity.', 'contact.', 'address.', 'location.', 'lin
   'reference.',
   // 2026-12-13 (the owner's basic information): how the person likes to be contacted and the work they want.
   'preferences.contactMethod', 'preferences.employmentType', 'preferences.onCall', 'preferences.overtime',
-  'preferences.officeDays', 'preferences.driversLicense', 'preferences.transportation'];
+  'preferences.officeDays', 'preferences.driversLicense', 'preferences.transportation',
+  // 2026-12-15 (the owner's COCC report): working anywhere now, from the experience entries; applied to the employer
+  // before, by the profile's choice.
+  'screening.currentlyEmployed', 'screening.previouslyApplied'];
 
 describe('CATEGORY_CLASS (§8.2)', () => {
   it('covers exactly the field categories', () => {

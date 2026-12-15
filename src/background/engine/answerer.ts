@@ -453,6 +453,8 @@ const EMPLOYER_DETAIL_PARTS: Readonly<Partial<Record<FieldCategory, (entry: Expe
   'experience.supervisorEmail': (entry) => entry.supervisor?.email,
   'experience.mayContact': (entry) => (entry.mayContact === undefined ? undefined : entry.mayContact ? 'Yes' : 'No'),
   'experience.reasonForLeaving': (entry) => entry.reasonForLeaving,
+  // 2026-12-15: the role's street address (an employment row's "Address Line 1"); absent, the field is the person's.
+  'experience.address': (entry) => entry.address,
 };
 
 /** A job's place part as the profile holds it: typed as `text`, chosen as the first of `choices` a list offers. */

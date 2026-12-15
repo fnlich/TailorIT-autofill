@@ -97,6 +97,11 @@ export const CATEGORY_CLASS: Readonly<Record<FieldCategory, PolicyClass>> = {
   'availability.shifts': 'profile', 'availability.hoursPerWeek': 'profile', 'preferences.onCall': 'profile',
   'preferences.overtime': 'profile', 'preferences.officeDays': 'profile', 'preferences.driversLicense': 'profile',
   'preferences.transportation': 'profile',
+  // 2026-12-15 (the owner's COCC report): working anywhere now, from the experience entries; applied to the employer
+  // before, by the profile's choice. The profile's alone: no AI answers either (not ANSWERABLE_PROFILE_CATEGORIES).
+  'screening.currentlyEmployed': 'profile', 'screening.previouslyApplied': 'profile',
+  // 2026-12-15: a job entry's street address, the profile's (no AI answers it).
+  'experience.address': 'profile',
   unknown: 'unknown',
 };
 
@@ -282,6 +287,10 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'availability.shifts': [...YES_NO_TEXT, 'checkbox-group', 'multiselect'], 'availability.hoursPerWeek': YES_NO_TEXT,
   'preferences.onCall': YES_NO_TEXT, 'preferences.overtime': YES_NO_TEXT, 'preferences.officeDays': YES_NO_TEXT,
   'preferences.driversLicense': YES_NO_TEXT, 'preferences.transportation': YES_NO_TEXT,
+  // 2026-12-15: yes or no, also typed.
+  'screening.currentlyEmployed': YES_NO_TEXT, 'screening.previouslyApplied': YES_NO_TEXT,
+  // 2026-12-15: a street address typed in a line, or a box of text.
+  'experience.address': PROSE,
   unknown: ANY,
 };
 

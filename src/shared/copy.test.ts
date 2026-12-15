@@ -278,6 +278,7 @@ describe('the copy', () => {
       'profile.textMessages': COPY.profile.textMessagesHelp, 'profile.whatsapp': COPY.profile.whatsappMessagesHelp,
       'profile.contactMethod': COPY.profile.contactMethodHelp, 'profile.otherJobs': COPY.profile.otherJobsHelp,
       'profile.referred': COPY.profile.referredByEmployeeHelp, 'profile.work': COPY.profile.workAvailabilityHelp,
+      'profile.previouslyApplied': COPY.profile.previouslyAppliedHelp,
       'profile.employmentTypes': COPY.profile.employmentTypesHelp, 'profile.days': COPY.profile.availableDaysHelp,
       'profile.hours': COPY.profile.hoursPerWeekHelp, 'profile.officeDays': COPY.profile.officeDaysHelp,
       'queue.start.auto': COPY.queue.startHelp('auto', 'auto'), 'queue.start.manual': COPY.queue.startHelp('manual', 'manual'),

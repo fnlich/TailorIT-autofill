@@ -1385,6 +1385,10 @@ function entryPlaceValue(category: FieldCategory, ctx: ValueContext): ValueResul
   const part = category.slice(category.indexOf('.') + 1);
   if (category.startsWith('experience.')) {
     const index = entryIndex(spec, profile.experience, 'experience', ctx.blockEntries);
+    // 2026-12-15: the role's street address (absent: the person's, never the home address nor an AI's).
+    if (index !== null && part === 'address') {
+      return textValue(profile.experience[index]!.address, `experience[${index}].address`);
+    }
     const place = index === null ? undefined : profile.experience[index]!.location;
     if (index === null || place === undefined) return none('no-profile-value', false);
     const at = `experience[${index}].location`;
@@ -1824,6 +1828,30 @@ function heldYesNo(spec: FieldSpec, answer: boolean | undefined, at: string): Va
   return answer === undefined ? none('no-profile-value', false) : yesNoValue(spec, answer, fromProfile(at));
 }
 
+/**
+ * 2026-12-15 (the owner's COCC report: "Are you employed now? If so, date available (MM/DD/YYYY)" was left unanswered):
+ * whether the person works anywhere now (rule screening.employed-now), from their own work history: Yes where an entry
+ * is a current role, No where it lists roles and none is current. A profile with no roles has no value: the person's,
+ * never the AI's (a profile category no AI answer fills).
+ */
+function currentlyEmployedValue(spec: FieldSpec, profile: Profile): ValueResult {
+  if (profile.experience.length === 0) return none('no-profile-value', false);
+  return yesNoValue(spec, profile.experience.some((entry) => entry.current),
+    { provenance: 'rule', ruleId: 'screening.employed-now' });
+}
+
+/**
+ * 2026-12-15 (the owner's COCC report: "Have you previously applied for employment by COCC?"; "If needed, you can add
+ * some field to profile info"): applied to the employer before, by the profile's choice (preferences.previouslyApplied):
+ * `no` answers No; `leave` leaves it to the person, as no choice does (never the AI, which cannot know).
+ */
+function previouslyAppliedValue(spec: FieldSpec, profile: Profile): ValueResult {
+  const chosen = profile.preferences.previouslyApplied;
+  if (chosen === 'leave') return none('left-for-you', true, true);
+  return chosen === 'no' ? yesNoValue(spec, false, fromProfile('preferences.previouslyApplied'))
+    : none('no-profile-value', false);
+}
+
 /** "Were you referred …?" asked in the referrer's own box ("Were you referred by a current employee of RouteOne? If
  *  yes, enter their name."). 2026-12-14 (cross-check): or an employee's referral asked there in any of its wordings
  *  (labelRules REFERRED_BY_EMPLOYEE: "Did any of our employees inform you about this position?", "Employee Referral"). */
@@ -1955,6 +1983,10 @@ function basicValue(category: FieldCategory, ctx: ValueContext): ValueResult | u
       return heldYesNo(spec, preferences.driversLicense, 'preferences.driversLicense');
     case 'preferences.transportation':
       return heldYesNo(spec, preferences.transportation, 'preferences.transportation');
+    case 'screening.currentlyEmployed':
+      return currentlyEmployedValue(spec, profile);
+    case 'screening.previouslyApplied':
+      return previouslyAppliedValue(spec, profile);
     case 'referral.referrerName':
       return referrerNameValue(spec, profile);
     default:
@@ -1973,6 +2005,7 @@ function jr6Value(category: FieldCategory, ctx: ValueContext): ValueResult | und
       return formLanguageValue(ctx.spec, ctx.vocab);
     case 'languages.preferred':
       return preferredLanguageValue(ctx.profile, ctx.vocab);
+    case 'experience.address':
     case 'experience.city':
     case 'experience.region':
     case 'experience.country':

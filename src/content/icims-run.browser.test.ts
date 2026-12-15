@@ -530,6 +530,50 @@ describe('the owner’s report of 2026-12-15: the profile served again after the
     expect(accountBoxes(fixture.doc)).toEqual({ ...EMPTY, login: SIGNUP.email });
     expect(worker.of('signin/credential')).toEqual([]);
   }, 60_000);
+
+  // 2026-12-15 (the owner: "Password is sometimes filled on icims, but sometimes, not filled"): the run's second attempt
+  // at the profile was validating or pressing its Submit when iCIMS served the profile again; the step's attempts are
+  // spent, so it rests at review unfilled (machine.ts scanned: step-retry-limit), and the account section alone is
+  // typed there (orchestrator.ts reviewAtFilled).
+  it.each(['validate', 'advance', 'wait-transition'] as const)(
+    'served again while the second attempt was at %s: review, Password and Re-enter typed, nothing else written',
+    async (status) => {
+      const probe = await page('jr6-sentinel-basic-info.frame-1.html', BASIC_ADDRESS);
+      const profile = stepSignature(icimsAdapter.stepSignature!(probe.doc));
+      removeFixtures(document);
+      const worker = workerHolding(restingAt(profile, 1_000, { status }), { settings: settingsWith({ signIn: 'auto',
+        next: 'auto' }), typeSignIn: true,
+      script: { 'signin/credential': [SECTION_CREDENTIAL] } as FakeWorkerOptions['script'] });
+      const fixture = await page('jr6-sentinel-basic-info.frame-1.html', BASIC_ADDRESS);
+      (fixture.doc.getElementById('PersonProfileFields.Login') as HTMLInputElement).value = SIGNUP.email;
+      const runtime = await runtimeIn(fixture, BASIC_ADDRESS, worker);
+      await vi.waitFor(() => expect(accountBoxes(fixture.doc)).toEqual(TYPED), { timeout: 15_000 });
+      expect(runtime.run?.ended).toBe('review');
+      expect(runtime.ui!.launcher.view).toMatchObject({ action: 'open-review' });
+      expect(worker.of('signin/credential')).toEqual([expect.objectContaining({ wall: 'create-account', typing: true })]);
+      await deadline(300);
+      expect(valueOf(fixture.doc, 'PersonProfileFields.FirstName')).toBe('');
+      expect(worker.of('plan/request')).toEqual([]);
+      const sent = JSON.stringify(worker.messages.filter((message) => message.type !== 'signin/credential'));
+      expect(sent).not.toContain(SIGNUP.password);
+      expect(JSON.stringify(worker.runStates)).not.toContain(SIGNUP.password);
+    }, 60_000);
+
+  it('the same review with Sign-in Manual and no password saved: nothing typed', async () => {
+    const probe = await page('jr6-sentinel-basic-info.frame-1.html', BASIC_ADDRESS);
+    const profile = stepSignature(icimsAdapter.stepSignature!(probe.doc));
+    removeFixtures(document);
+    const worker = workerHolding(restingAt(profile, 1_000, { status: 'wait-transition' }),
+      { settings: settingsWith({ signIn: 'manual', next: 'auto' }), typeSignIn: false,
+        script: { 'signin/credential': [SECTION_CREDENTIAL] } as FakeWorkerOptions['script'] });
+    const fixture = await page('jr6-sentinel-basic-info.frame-1.html', BASIC_ADDRESS);
+    (fixture.doc.getElementById('PersonProfileFields.Login') as HTMLInputElement).value = SIGNUP.email;
+    const runtime = await runtimeIn(fixture, BASIC_ADDRESS, worker);
+    await vi.waitFor(() => expect(runtime.run?.ended).toBe('review'), { timeout: 15_000 });
+    await deadline(500);
+    expect(accountBoxes(fixture.doc)).toEqual({ ...EMPTY, login: SIGNUP.email });
+    expect(worker.of('signin/credential')).toEqual([]);
+  }, 60_000);
 });
 
 // ── iCIMS FX7: a refilled step moves on past the server's stale error banner, once ────────────────────────────────────

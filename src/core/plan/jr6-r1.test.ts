@@ -148,6 +148,42 @@ describe('7 (ICIMS-09, O7): a job’s and a school’s City, State and Country a
     const city = specOf('City', 'text', { section: { id: 'employment-application' } });
     expect(written(planned([city], city).write)).toBe('Austin');
   });
+
+  // 2026-12-15 (the owner: "When each roles on work experience ask for address, city, state, They should be fetched from
+  // profile info. If user profile doesn't include them, you should leave them for user"; iCIMS's Professional
+  // Experience "Address").
+  it('writes a job block’s Address from its role, and leaves it where the role has none', () => {
+    const addressed: Profile = { ...golden, experience: golden.experience.map((entry, at) => (at === 0
+      ? { ...entry, address: '6830 Coal Creek Pkwy SE', location: undefined } : entry)) };
+    const fields = [0, 1].map((at) => specOf('Address', 'text', { section: { id: 'experience', block: at } }));
+    const out = planOf(fields, { profile: addressed });
+    expect(fieldOf(out, fields[0]!).write).toMatchObject({ value: { text: '6830 Coal Creek Pkwy SE' },
+      origin: { provenance: 'profile', path: 'experience[0].address' } });
+    expect(fieldOf(out, fields[1]!).write).toBeUndefined();
+    expect(fieldOf(out, fields[1]!).row).toMatchObject({ category: 'experience.address', reason: 'no-profile-value' });
+    // Never asked of an AI.
+    expect(out.ask?.answers ?? []).toEqual([]);
+    // Outside a job's block it is the home address, as before.
+    const home = specOf('Address', 'text', { section: { id: 'employment-application' } });
+    expect(fieldOf(planOf([home], { profile: addressed }), home).row.category).toBe('address.line1');
+  });
+
+  it('reads an employer’s address, street address or first line as the role’s; a second line or a zip still left', () => {
+    const addressed: Profile = { ...golden, experience: golden.experience.map((entry, at) => (at === 0
+      ? { ...entry, address: '6830 Coal Creek Pkwy SE' } : entry)) };
+    for (const label of ['Company Address', 'Employer Street Address', 'Employer’s Address', 'Company Address Line 1',
+      'Work Address']) {
+      const spec = specOf(label, 'text', { section: { id: 'experience', block: 0 } });
+      const { write, row } = fieldOf(planOf([spec], { profile: addressed }), spec);
+      expect(row.category, label).toBe('experience.address');
+      expect(write?.origin, label).toMatchObject({ provenance: 'profile', path: 'experience[0].address' });
+    }
+    for (const label of ['Company Address Line 2', 'Company Zip Code', 'Employer Postal Code']) {
+      const spec = specOf(label, 'text', { section: { id: 'experience', block: 0 } });
+      const { write, row } = fieldOf(planOf([spec], { profile: addressed }), spec);
+      expect([row.category, write], label).toEqual(['experience.detail', undefined]);
+    }
+  });
 });
 
 describe('8 (ICIMS-11): "Opt Out" is a decline option', () => {

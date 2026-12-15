@@ -2824,6 +2824,9 @@ export class FillRun {
     this.end('review');
     // Core pass Z1, item 24: Sign-in mode Auto presses the step's declared sign-in container now it rests.
     if (status === 'review') void this.signInContainerNow().catch(() => undefined);
+    // 2026-12-15 (reviewAtFilled): a step the run filled in an earlier document, served again past its attempts: the
+    // account section the page drew back empty is typed, as where Continue is offered (sectionAtRest); nothing pressed.
+    if (status === 'review' && this.reviewAtFilled()) void this.sectionAtRest().catch(() => undefined);
     if (status !== 'review' || !this.stepped || this.request.dryRun) return null;
     // A page whose step keeps changing with nothing to fill is no longer followed (X-S5).
     if (this.idleTransitions >= MAX_IDLE_TRANSITIONS) {
@@ -4626,6 +4629,18 @@ export class FillRun {
     const signature = this.state.stepSignature;
     return from?.event.type === 'RESUMED' && from.event.by === 'load' && signature !== null
       && signature === this.signatureNow() && (this.state.stepAttempts[signature] ?? 0) > 0;
+  }
+
+  /**
+   * 2026-12-15 (the owner: "Password is sometimes filled on icims, but sometimes, not filled"): whether a review the run
+   * comes to rests on the step it filled in an earlier document with none of it tried in this one: the step served
+   * again once its attempts are spent (machine.ts scanned: step-retry-limit), as iCIMS serves its profile again after a
+   * Submit it refused, or after the résumé's own post the run's attempt had moved on from. Every box comes back as
+   * posted but Password and Password (Re-enter); the run fills nothing there, so the account section alone is typed
+   * (sectionAtRest, every Sign-in rule as at review).
+   */
+  private reviewAtFilled(): boolean {
+    return this.offeredAtFilled() && !this.accountTries.has(this.state.stepSignature ?? '');
   }
   // ── end 2026-12-10 ──
 

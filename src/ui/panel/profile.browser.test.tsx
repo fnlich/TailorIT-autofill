@@ -237,6 +237,8 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     await typeInto(control(root, WORDS.fields.county), 'Williamson');
     // Preference: the referral, the contact choices, and the work ticked out of order, saved in the lists' own.
     await choose(control<HTMLSelectElement>(root, WORDS.fields.referredByEmployee), 'leave');
+    // 2026-12-15: applied to the employer before, answered No on every form.
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.previouslyApplied), 'no');
     await choose(control<HTMLSelectElement>(root, WORDS.fields.textMessages), 'yes');
     await choose(control<HTMLSelectElement>(root, WORDS.fields.whatsappMessages), 'no');
     await choose(control<HTMLSelectElement>(root, WORDS.fields.contactMethod), 'whatsapp');
@@ -258,17 +260,19 @@ describe('Your autofill information (v3 Phase 3b)', () => {
       otherNames: ['Morgan Smith', 'Morgan Lee-Smith'] });
     expect(profile.contact).toEqual({ ...held.contact, altPhone: '+1 512 555 0101', altEmail: 'morgan.alt@example.test',
       email: '', address: { ...held.contact.address, line3: 'Building 4', county: 'Williamson' } });
-    expect(profile.preferences).toEqual({ ...held.preferences, referredByEmployee: 'leave', textMessages: 'yes',
+    expect(profile.preferences).toEqual({ ...held.preferences, referredByEmployee: 'leave', previouslyApplied: 'no',
+      textMessages: 'yes',
       whatsappMessages: 'no', contactMethod: 'whatsapp', otherJobs: 'yes', employmentTypes: ['full-time', 'contract'],
       availableDays: ['tue', 'sat'], shifts: ['day', 'night'], hoursPerWeek: 40, officeDays: 0, onCall: 'no',
       overtime: 'yes', driversLicense: 'yes', transportation: 'yes' });
     // Not set again: null, as TailorIT keeps "not said".
     await choose(control<HTMLSelectElement>(root, WORDS.fields.prefix), '');
     await choose(control<HTMLSelectElement>(root, WORDS.fields.textMessages), '');
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.previouslyApplied), '');
     await typeInto(control(root, WORDS.fields.hoursPerWeek), '');
     await click(button(root, WORDS.save)!);
     expect(saves(fake)[1]!.profile).toMatchObject({ name: { prefix: null },
-      preferences: { textMessages: null, hoursPerWeek: null } });
+      preferences: { textMessages: null, previouslyApplied: null, hoursPerWeek: null } });
   });
 
   it('checks the basic information as TailorIT does, naming each field and opening its category (2026-12-13)', async () => {

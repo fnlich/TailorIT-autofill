@@ -113,6 +113,8 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   'typeahead.query': (category) => policyClassOf(category) === 'profile',
   'eeo.decline-default': (category) => policyClassOf(category) === 'eeo',
   'screening.previously-employed': (category) => category === 'screening.previouslyEmployed',
+  // 2026-12-15 (the owner's COCC report): working anywhere now, from the experience entries.
+  'screening.employed-now': (category) => category === 'screening.currentlyEmployed',
   // s2 core-gh: the N/A an instruction asks for, in a profile category the profile holds no value for (decision 8); a
   // link's handle (decision 9); the portfolio for a website and a Yes or No typed for a legal question (decision 11);
   // the Hispanic or Latino option of a race list, and a self-identification answer the list does not offer, declined

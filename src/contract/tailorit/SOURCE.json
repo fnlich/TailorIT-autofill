@@ -1,7 +1,7 @@
 {
   "repository": "TailorIT",
   "branch": "heads/v3.9.4",
-  "commit": "fe6046026a010113cb5c31481b5901ab0b535b74",
+  "commit": "710172d49203141bcfcbfca5410cba21b174e7b2",
   "folders": [
     "packages/shared/src/autofill",
     "packages/shared/contract/autofill/v1",

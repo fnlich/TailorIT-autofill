@@ -115,14 +115,19 @@ describe("a job's employer details", () => {
     const location = specOf('Company Location', 'text', { ...JOB(0), ordinal: 6 });
     const specs = inOrder([zip, starting, ending, rate, address, street, location]);
     const left = [zip, starting, ending, rate, address, street];
-    for (const spec of left) {
+    for (const spec of [zip, starting, ending, rate]) {
       expect(classifyField(spec, vocab), spec.label).toMatchObject({ by: 'rules', rules: { category: 'experience.detail' } });
+    }
+    // 2026-12-15: the employer's address or street address is the role's own (ExperienceEntry.address), which the
+    // golden profile's roles do not hold (jr6-r1.test.ts writes it where a role holds one).
+    for (const spec of [address, street]) {
+      expect(classifyField(spec, vocab), spec.label).toMatchObject({ by: 'rules', rules: { category: 'experience.address' } });
     }
     const out = planOf(specs);
     for (const spec of left) expect(writeOf(out, spec), spec.label).toBeUndefined();
     expect(askedOf(out)).toEqual([]);
-    // The profile holds no employer's address (the owner: "if address 2 or other profile details is not mentioned in
-    // the profile, you don't need to write this"); a field asking where the job was takes its place ("Austin, TX").
+    // What the profile does not hold is left (the owner: "if address 2 or other profile details is not mentioned in the
+    // profile, you don't need to write this"); a field asking where the job was takes its place ("Austin, TX").
     const city = goldenProfile().experience[0]!.location!.city!;
     expect(writeOf(out, location)).toMatchObject({ kind: 'text', text: expect.stringContaining(city) });
   });

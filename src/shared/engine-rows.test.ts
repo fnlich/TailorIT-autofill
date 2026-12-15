@@ -74,9 +74,14 @@ describe("the reference's labels", () => {
   // state or country the place's own part; a field asking the place whole the place; and a place is never read as the
   // job's title or company.
   it("names an employer's address parts apart, never the whole place", () => {
-    for (const label of ['Address Line 1', 'Address Line 2 (optional)', 'County', 'Zip Code', 'Postal Code',
-      'Street Address', 'Company Address', 'Apt / Suite', 'Business Unit', 'Fairfax County', 'Country Code']) {
+    for (const label of ['Address Line 2 (optional)', 'County', 'Zip Code', 'Postal Code', 'Apt / Suite',
+      'Business Unit', 'Fairfax County', 'Country Code', 'Email Address', 'Company Address Line 2']) {
       expect(entryCategoryOf('experience', label), label).toBe('experience.detail');
+    }
+    // 2026-12-15: the street address, or its first line, the role's own (ExperienceEntry.address).
+    for (const label of ['Address Line 1', 'Street Address', 'Company Address', 'Address', 'Address 1', 'Street',
+      "Employer's Address", 'Employer Street Address:']) {
+      expect(entryCategoryOf('experience', label), label).toBe('experience.address');
     }
     for (const label of ['City', 'City / Town', 'Employer City']) {
       expect(entryCategoryOf('experience', label), label).toBe('experience.city');

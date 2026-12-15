@@ -78,6 +78,11 @@ const EXPERIENCE_CATEGORIES: ReadonlyArray<readonly [RegExp, FieldCategory]> = [
   // need to write this"): the employer's street, county or postal code is no part the profile holds; its city, state
   // or country the place's own part; only a field asking the place whole ("Location", "City, State") the place. Read
   // before the job's title or company, so "Job Location" or "Company Address" is never the title or the company.
+  // 2026-12-15 (the owner: "When each roles on work experience ask for address, city, state, They should be fetched
+  // from profile info"): the street address, its first line or the employer's address, is the role's address, which
+  // the profile now holds (ExperienceEntry.address); a second line, the county or the zip still none.
+  [/^(?:(?:employer|company|job|work)(?:'?s)?\s+)?(?:street\s+address|address(?:\s+line)?(?:\s*(?:1|one))?|street)\s*:?$/,
+    'experience.address'],
   [/\baddress\b|\bstreet\b|\bcounty\b|\bzip\b|postal|post ?code|\bapt\b|\bsuite\b|\bunit\b|country code|\bdial/,
     'experience.detail'],
   [/\blocation\b|\boffice\b|\b(?:city|town)\b.*\b(?:state|province|region|country)\b/, 'experience.location'],

@@ -36,7 +36,8 @@ import {
 } from '../confidence';
 import { CONSENT_CATEGORIES, type ConsentCategory, type FieldKind, type WorkStatus } from '../enums';
 import { intendedCountry, intendedDecline, intendedEntity, intendedText, intendedUnknown } from '../matcher/intended';
-import type { MatchDomain } from '../matcher/types';
+import { leadingPolarity } from '../matcher/polarity';
+import type { MatchDomain, PreparedOption } from '../matcher/types';
 import { conditionOf, notApplicableOption } from '../plan/conditional';
 import type { PlanSensitiveState } from '../plan/types';
 import { normalize } from '../text/normalize';
@@ -157,6 +158,9 @@ export function placesNamed(text: string, vocab: Vocab): PlacesNamed {
 interface PlacesRead extends PlacesNamed {
   /** The ISO alpha-2 codes of the countries the regions read belong to, each once. */
   regionCountries: string[];
+  /** 2026-12-15: the text's words (`tokens`), and where each country it names stands among them, in order. */
+  tokens: readonly string[];
+  spans: ReadonlyArray<{ start: number; end: number }>;
 }
 
 /** The places a text names, read left to right, longest first (placesNamed), with its regions' countries. */
@@ -166,6 +170,7 @@ function readPlaces(text: string, vocab: Vocab): PlacesRead {
   const regions = vocab.phrases('region');
   const found = new Set<string>();
   const ofRegions = new Set<string>();
+  const spans: Array<{ start: number; end: number }> = [];
   let ambiguous = false;
   let at = 0;
   while (at < tokens.length) {
@@ -186,11 +191,36 @@ function readPlaces(text: string, vocab: Vocab): PlacesRead {
       ambiguous = true;
     } else {
       const entity = vocab.entity(country.id!);
-      if (entity?.kind === 'country') found.add(entity.alpha2);
+      if (entity?.kind === 'country') {
+        found.add(entity.alpha2);
+        spans.push({ start: at, end: at + country.length });
+      }
     }
     at += country.length;
   }
-  return { countries: [...found], ambiguous, regionCountries: [...ofRegions] };
+  return { countries: [...found], ambiguous, regionCountries: [...ofRegions], tokens, spans };
+}
+
+/** 2026-12-15: the words that may stand between countries named as alternatives (countriesAsAlternatives). */
+const BETWEEN_ALTERNATIVES: ReadonlySet<string> = new Set(['or', 'the', 'and']);
+
+/**
+ * 2026-12-15 (the owner's Greenhouse report: "Are you currently legally authorized to work for any employer in either
+ * the US or Canada?" was left for them): whether a text names its countries as alternatives, any one of them enough:
+ * nothing but "or", "the" or "and/or" between them, the last two joined by "or" ("either the US or Canada", "the US,
+ * the UK or Canada", "the US and/or Canada"). Never "the US and Canada", which asks of both.
+ */
+function countriesAsAlternatives(text: string, vocab: Vocab): boolean {
+  const { spans, tokens } = readPlaces(text, vocab);
+  if (spans.length < 2) return false;
+  let joined = false;
+  for (let at = 1; at < spans.length; at += 1) {
+    const between = tokens.slice(spans[at - 1]!.end, spans[at]!.start);
+    if (!between.every((token) => BETWEEN_ALTERNATIVES.has(token))) return false;
+    if (between.includes('and') && !between.includes('or')) return false;
+    joined = between.includes('or');
+  }
+  return joined;
 }
 
 /** The countries a question names, as ISO alpha-2 codes (placesNamed's countries). */
@@ -224,23 +254,38 @@ export interface LegalContext {
 
 /** The work-authorization entry for the one country a question names (its label, else its description), or, under
  *  interpretation 1, the posting's country for a question that names none; or why there is none. A question that also
- *  names a place that may or may not be a country ("Georgia") names no one country. */
-function authorizationEntry(spec: FieldSpec, profile: Profile, vocab: Vocab, legal: LegalContext):
+ *  names a place that may or may not be a country ("Georgia") names no one country. 2026-12-15: `alternatives`, a
+ *  question of the right itself (workAuth.authorized), which may name its countries as alternatives (eitherEntry). */
+function authorizationEntry(spec: FieldSpec, profile: Profile, vocab: Vocab, legal: LegalContext, alternatives = false):
   { index: number; fromPosting: boolean; located?: true }
   | { reason: 'work-auth-country-unknown' | 'legal-not-in-profile' } {
-  let places = placesNamed(spec.label, vocab);
+  let text = spec.label;
+  let places = placesNamed(text, vocab);
   if (places.countries.length === 0 && !places.ambiguous && spec.description !== '') {
-    places = placesNamed(spec.description, vocab);
+    text = spec.description;
+    places = placesNamed(text, vocab);
   }
   if (places.ambiguous) return { reason: 'work-auth-country-unknown' };
   let countries = places.countries;
   // jr6 RULES (SR-4): countries each qualified by where the person is located.
   if (countries.length > 1) {
     const located = locatedCountry(spec.label, countries, profile, vocab, legal.postingCountry);
-    if (located === null) return { reason: 'work-auth-country-unknown' };
+    // 2026-12-15: else, for the right itself, countries named as alternatives, any one of them enough (eitherEntry).
+    if (located === null) {
+      return (alternatives ? eitherEntry(text, countries, profile, vocab) : null)
+        ?? { reason: 'work-auth-country-unknown' };
+    }
     const index = profile.workAuthorization.findIndex((entry) => entry.country === located.country);
     if (index < 0) return { reason: 'legal-not-in-profile' };
     return located.own ? { index, fromPosting: false, located: true } : { index, fromPosting: true };
+  }
+  // 2026-12-15 (the owner's COCC report): a question asked of the application's own country ("… to work in the country
+  // to which you are applying …": APPLIED_COUNTRY) names the posting's country: where that is known, its entry is read
+  // as a country the question names, never an interpretation; else as below.
+  if (countries.length === 0 && legal.postingCountry !== undefined
+    && APPLIED_COUNTRY_ASKED.test(normalize(spec.label, 'label').key)) {
+    const index = profile.workAuthorization.findIndex((entry) => entry.country === legal.postingCountry);
+    return index < 0 ? { reason: 'legal-not-in-profile' } : { index, fromPosting: false };
   }
   // The posting's country, else the one country the person answered for (interpretation 1).
   const posting = legal.postingCountry
@@ -251,6 +296,25 @@ function authorizationEntry(spec: FieldSpec, profile: Profile, vocab: Vocab, leg
   if (countries.length !== 1) return { reason: 'work-auth-country-unknown' };
   const index = profile.workAuthorization.findIndex((entry) => entry.country === countries[0]);
   return index < 0 ? { reason: 'legal-not-in-profile' } : { index, fromPosting };
+}
+
+/**
+ * 2026-12-15 (the owner's Greenhouse report, countriesAsAlternatives): the entry a question that names its countries as
+ * alternatives reads, any one of them enough: one the person is authorized in (their own answer settles the question:
+ * Yes); else, where every country named has an entry that says they are not, the first (No); else theirs
+ * (legal-not-in-profile: a country named with no answer of theirs may be the one they hold). Null where the countries
+ * are not alternatives.
+ */
+function eitherEntry(text: string, countries: readonly string[], profile: Profile, vocab: Vocab):
+  { index: number; fromPosting: boolean } | { reason: 'legal-not-in-profile' } | null {
+  // Never countries each qualified by where the person is located (SR-4: locatedCountry's, or no one country).
+  if (text.search(LOCATED_IN) >= 0 || !countriesAsAlternatives(text, vocab)) return null;
+  const indexes = countries.map((country) => profile.workAuthorization.findIndex((entry) => entry.country === country));
+  const answerAt = (index: number) => index < 0 ? null : stated(profile.workAuthorization[index]!.authorized);
+  const held = indexes.find((index) => answerAt(index) === true);
+  if (held !== undefined) return { index: held, fromPosting: false };
+  return indexes.every((index) => answerAt(index) === false) ? { index: indexes[0]!, fromPosting: false }
+    : { reason: 'legal-not-in-profile' };
 }
 
 /** jr6 RULES (SR-4): "if you are located (based, residing) in <country>", as a question qualifies each country it names
@@ -1052,8 +1116,16 @@ const RIGHT_HELD = String.raw`${LAWFULLY}${RIGHT_WORD}(?:\s(?:and\s)?${LAWFULLY}
 const TO_WORK = String.raw`to\s(?:(?:live|reside)\s(?:and\s)?)?${LAWFULLY}work(?:\s(?:and\s)?(?:live|reside))?`;
 /** The right to work ("the legal right to work", "the right to live and work"). */
 const RIGHT_TO_WORK = String.raw`the\s(?:legal\s)?right\s${TO_WORK}`;
-/** The place a right is held in, a few words countryAt reads as one country ("in the United States"). */
-const IN_PLACE = String.raw`(?:\s(?:in|within)\s(?<place>(?:\w+\s){0,4}?\w+))?`;
+/** 2026-12-15 (the owner's COCC report: "Are you legally authorized to work in the country to which you are applying
+ *  without the need for sponsorship now or in the future?"): the country of the application, named as such ("the
+ *  country to which you are applying", "the country where the position is located"): no place of its own, so the
+ *  country authorizationEntry reads (one the label names, else the posting's). */
+const APPLIED_COUNTRY = String.raw`the\scountry\s(?:(?:to|in|for)\swhich|where|that)\syou\s(?:are\s|re\s)?(?:applying|apply)(?:\s(?:to|for|in))?|the\scountry\s(?:where|in\swhich)\s(?:the|this)\s(?:position|job|role)\sis\s(?:located|based)|the\scountry\sof\s(?:the|this)\s(?:position|job|role)`;
+/** A right asked in the application's own country (authorizationEntry). */
+const APPLIED_COUNTRY_ASKED = new RegExp(String.raw`\b(?:in|within)\s(?:${APPLIED_COUNTRY})\b`);
+/** The place a right is held in, a few words countryAt reads as one country ("in the United States"), or the
+ *  application's own country (APPLIED_COUNTRY). */
+const IN_PLACE = String.raw`(?:\s(?:in|within)\s(?:${APPLIED_COUNTRY}|(?<place>(?:\w+\s){0,4}?\w+)))?`;
 /** Years of age after an age ("18 years of age", "21 years old", "18 of age"). */
 const AGE_YEARS = String.raw`(?:\syears(?:\sof\sage|\sold)?|\sof\sage)?`;
 
@@ -1320,7 +1392,8 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
     || (spec.options !== 'lazy' && namesStatusList(spec.options.map((option) => option.label))))) {
     return workStatusValue(spec, profile, vocab, legal);
   }
-  const found = authorizationEntry(spec, profile, vocab, legal);
+  // 2026-12-15: the right itself may name its countries as alternatives ("in either the US or Canada": eitherEntry).
+  const found = authorizationEntry(spec, profile, vocab, legal, category === 'workAuth.authorized');
   if ('reason' in found) return none(found.reason);
   const entry = profile.workAuthorization[found.index]!;
   const at = `workAuthorization[${found.index}]`;
@@ -1425,8 +1498,11 @@ const JOINED_AND_EACH = new RegExp(JOINED_AND.source, 'g');
 /** 2026-12-12 (review, round 3): an "and" that joins no other requirement: in a country's name ("Trinidad and Tobago",
  *  "Bosnia and Herzegovina"), between two words for the one right ("live and work", "work and reside", "authorized
  *  and eligible to work"), or before the right the age of majority gives (jr6 RULES WD-12: "Are you at least the age
- *  of majority … and have the right to contract in your own name?"). */
-const AND_OF_ONE = /(?<=\b(?:trinidad|bosnia|antigua|kitts|tome|turks|vincent|britain|england)\s)and\s(?=(?:the\s)?(?:tobago|herzegovina|barbuda|nevis|principe|caicos|grenadines|northern\sireland|wales)\b)|(?<=\b(?:live|living|reside|residing|stay|remain)\s)and\s(?=work\b)|(?<=\bwork\s)and\s(?=(?:live|reside|stay|remain)\b)|(?<=\b(?:authori[sz]ed|eligible|entitled|permitted|able|allowed)\s)and\s(?=(?:legally\s)?(?:authori[sz]ed|eligible|entitled|permitted|able|allowed)\sto\b)|\band\s(?=(?:have|has|having)\s(?:the\s)?(?:legal\s)?(?:right|capacity)\sto\s(?:enter\s(?:into\s)?)?contracts?\b)/g;
+ *  of majority … and have the right to contract in your own name?"). 2026-12-15 (the owner's Greenhouse screenshot:
+ *  "Do you have unlimited and unrestricted authorization to work in the United States …?", left unanswered): or between
+ *  two words for how full the one right is ("unlimited and unrestricted", "full and unconditional"). Later that day
+ *  (the owner's Greenhouse report, countriesAsAlternatives): or the "and" of "and/or" ("in the US and/or Canada"). */
+const AND_OF_ONE = /(?<=\b(?:trinidad|bosnia|antigua|kitts|tome|turks|vincent|britain|england)\s)and\s(?=(?:the\s)?(?:tobago|herzegovina|barbuda|nevis|principe|caicos|grenadines|northern\sireland|wales)\b)|(?<=\b(?:live|living|reside|residing|stay|remain)\s)and\s(?=work\b)|(?<=\bwork\s)and\s(?=(?:live|reside|stay|remain)\b)|(?<=\b(?:authori[sz]ed|eligible|entitled|permitted|able|allowed)\s)and\s(?=(?:legally\s)?(?:authori[sz]ed|eligible|entitled|permitted|able|allowed)\sto\b)|\band\s(?=(?:have|has|having)\s(?:the\s)?(?:legal\s)?(?:right|capacity)\sto\s(?:enter\s(?:into\s)?)?contracts?\b)|(?<=\b(?:unlimited|unrestricted|full|unconditional|permanent|indefinite)\s)and\s(?=(?:unlimited|unrestricted|full|unconditional|permanent|indefinite)\b)|\band\s(?=or\s)/g;
 
 /** 2026-12-12 (review, round 3): whether a question's words join another requirement by "and" (JOINED_AND), past an
  *  "and" that joins none (AND_OF_ONE). */
@@ -1524,6 +1600,12 @@ const VISA_NAMED = String.raw`(?:h\s?1\s?b1?(?:\s(?:visa|transfer|status))?|tn(?
 const VISA_LIST = new RegExp(String.raw`^(?:(?:eg|e\sg|ie|i\se|such\sas|for\sexample|for\sinstance|including|like)\s)?(?:an?\s)?${VISA_NAMED}(?:\s(?:(?:or|and)\s)?(?:an?\s)?${VISA_NAMED}){0,7}(?:\s(?:etc|and\sothers|or\sothers|or\ssimilar))?$`);
 const TIME_ASIDE = /^(?:(?:either|both)\s)?(?:now|currently|presently)\s(?:or|and)\s(?:(?:in\s(?:the\s)?)?future|later|going\sforward|at\sany\s(?:time|point)(?:\sin\s(?:the\s)?future)?)$/;
 const FORM_ASIDE = /^(?:required|optional|yes\s(?:or\s)?no|y\s(?:or\s)?n)$/;
+/** 2026-12-15 (the owner's COCC report): the I-9 notice after a without-sponsorship question ("(Candidates for
+ *  employment in the United States, in compliance with federal law, will be required to verify identity and eligibility
+ *  to work in the United States and to complete the required employment eligibility verification document form upon
+ *  hire.)"): what every hire shows, no part of the question asked; never one that names a sponsorship, a visa, a status,
+ *  a condition or an answer besides. */
+const I9_ASIDE = /^(?!.*\b(?:sponsor\w*|visas?|opt|cpt|stem|h\s?1\s?b|tn|e\s?3|green\scard|citizens?|residents?|answer|select|choose|check|mark|if|unless|only|except)\b)(?:.*\b(?:verify|verification\sof|confirm)\s(?:(?:your|their|the)\s)?identity\sand\s(?:(?:employment|work)\s)?eligibility\b|.*\bemployment\seligibility\sverification\b|.*\bform\si\s?9\b|.*\bi\s?9\s(?:form|verification|documentation)\b)/;
 /** 2026-12-12 (review, round 4): what may follow a hand-off's question mark besides one harmless parenthetical:
  *  FORM_TRAILER, the form's own ask ("Please select one.", "Answer Yes or No."); MINORS_PERMIT, an age line's own
  *  statement ("Applicants under 18 must have a work permit."). */
@@ -1775,7 +1857,7 @@ function withoutSponsorshipValue(spec: FieldSpec, takes: YesNoTaken, profile: Pr
   const asked = entryAsked(spec, profile, vocab, legal);
   if ('reason' in asked) return none(asked.reason);
   const { entry, at, fromPosting, located } = asked;
-  const question = handOffKey(spec, [VISA_LIST, TIME_ASIDE, FORM_ASIDE]);
+  const question = handOffKey(spec, [VISA_LIST, TIME_ASIDE, FORM_ASIDE, I9_ASIDE]);
   const both = question === null ? null : templateOf(question, spec.label, WITHOUT_SPONSORSHIP_ASKED, vocab);
   const later = question === null || both !== null || question.times ? null
     : templateOf(question, spec.label, LATER_WITHOUT_SPONSORSHIP_ASKED, vocab);
@@ -1844,7 +1926,7 @@ function unclearTimeValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, 
   if ('reason' in asked) return none(asked.reason);
   const { entry, at, fromPosting, located } = asked;
   const answers = [entry.sponsorshipNow, entry.sponsorshipFuture];
-  const question = handOffKey(spec, [VISA_LIST, TIME_ASIDE, FORM_ASIDE]);
+  const question = handOffKey(spec, [VISA_LIST, TIME_ASIDE, FORM_ASIDE, I9_ASIDE]);
   // The past tense alone reads no answer of theirs; joined to a need ("Have you been sponsored before, and will you
   // require sponsorship?"), it is theirs where they hold either answer. 2026-12-12 (review, round 5): so too joined
   // by a condition ("…, if yes will you require a transfer?", "…, if so will you need sponsorship again?":
@@ -2940,7 +3022,45 @@ export function inListedRegionValue(spec: FieldSpec, profile: Profile, vocab: Vo
     return none('no-profile-value', false);
   }
   if (named && !namedRegionSettles(key, listed, profile)) return none('no-profile-value', false);
-  return yesNo(listed, fromProfile('address.region'), VALUE_TRANSFORM, { flag: 'filled-low-confidence' });
+  // 2026-12-15 (labelRules IN_LISTED_REGIONS): a move to one of them asked too, from the relocation answer where the
+  // address is in none of them.
+  if (!listed && !named && LISTED_MOVE.test(key)) {
+    const move = profile.preferences.relocation;
+    if (move === undefined || move.kind === 'decline') return none('no-profile-value', false);
+    return listedAnswer(spec, vocab, move.value ? 'moves' : 'no', fromProfile('preferences.relocation'));
+  }
+  return listedAnswer(spec, vocab, listed ? 'lives' : 'no', fromProfile('address.region'));
+}
+
+/** 2026-12-15 (the owner's Greenhouse screenshot: "Do you currently reside in, or are you willing and able to relocate
+ *  to, one of the states listed below before your start date?"): a move to one of the listed states asked too. */
+const LISTED_MOVE = /\b(?:relocat\w*|move|moving)\b/;
+/** An option's words for living there now ("Yes, I currently reside in one of the listed states"), and for moving
+ *  there ("Yes, I am willing and able to relocate to one of the listed states prior to my start date"). */
+const LIVES_THERE = /\b(?:currently|already|reside|resides|residing|resident|live|lives|living|located|based)\b/;
+const MOVES_THERE = /\b(?:relocat\w*|move|moving|willing)\b/;
+
+/**
+ * The listed-states answer: yes from living in one of them or a move to one, else no; flagged, read from the address.
+ * Where the form offers more than one yes ("Yes, I currently reside in …" / "Yes, I am willing and able to relocate
+ * to …"), the one whose words say which: living there now, or moving there; none that says so alone is
+ * ambiguous-options, left as it is.
+ */
+function listedAnswer(spec: FieldSpec, vocab: Vocab, answer: 'lives' | 'moves' | 'no', origin: ValueOrigin):
+  ValueResult {
+  const extra: Partial<Candidate> = { flag: 'filled-low-confidence' };
+  const yeses = answer === 'no' || spec.options === 'lazy' ? []
+    : prepareOptions(spec.options, 'generic', vocab).list
+      .filter((option) => !option.unusable && !option.disabled && !option.injected && leadingPolarity(option) === true);
+  if (yeses.length < 2) return yesNo(answer !== 'no', origin, VALUE_TRANSFORM, extra);
+  const says = (option: PreparedOption) => {
+    const key = option.norm.tokens.join(' ');
+    return answer === 'lives' ? LIVES_THERE.test(key) && !MOVES_THERE.test(key) : MOVES_THERE.test(key);
+  };
+  const chosen = yeses.filter(says);
+  if (chosen.length !== 1) return none('ambiguous-options');
+  return value({ origin, confidence: VALUE_TRANSFORM, choice: { intended: intendedText(chosen[0]!.clean),
+    domain: 'generic' }, ...extra });
 }
 
 /** A place smaller than a state, or around one: "the greater Boston area", "Denver metro", "Cook County". */

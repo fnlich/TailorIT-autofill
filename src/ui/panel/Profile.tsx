@@ -76,6 +76,8 @@ import {
   type AutofillEducation, type AutofillExperience, type AutofillProfile, type AutofillSensitive, type SensitiveAnswer,
   // 2026-12-13: the basic information's lists.
   CONTACT_METHODS, EMPLOYEE_REFERRAL_ANSWERS, EMPLOYMENT_TYPES, NAME_PREFIXES, WEEKDAYS, WORK_SHIFTS, YES_NO,
+  // 2026-12-15: how "Have you applied to us before?" is answered.
+  PREVIOUS_APPLICATION_ANSWERS,
 } from '../../contract/tailorit';
 import type { ErrorCode } from '../../messaging/envelope';
 import type { ResumeFactsAnswer, TailorKind } from '../../messaging/page-schemas';
@@ -120,6 +122,8 @@ const CONTACT_METHOD_CHOICES = [['', WORDS.choices.unset],
   ...CONTACT_METHODS.map((method) => [method, WORDS.contactMethods[method]] as const)] as const;
 const REFERRED_CHOICES = [['', WORDS.choices.unset],
   ...EMPLOYEE_REFERRAL_ANSWERS.map((answer) => [answer, WORDS.employeeReferral[answer]] as const)] as const;
+const PREVIOUSLY_APPLIED_CHOICES = [['', WORDS.choices.unset],
+  ...PREVIOUS_APPLICATION_ANSWERS.map((answer) => [answer, WORDS.previousApplication[answer]] as const)] as const;
 const EMPLOYMENT_TYPE_CHOICES = EMPLOYMENT_TYPES.map((type) => [type, WORDS.employmentTypes[type]] as const);
 const WEEKDAY_CHOICES = WEEKDAYS.map((day) => [day, WORDS.weekdays[day]] as const);
 const SHIFT_CHOICES = WORK_SHIFTS.map((shift) => [shift, WORDS.workShifts[shift]] as const);
@@ -1031,6 +1035,11 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
                   <Select label={FIELDS.referredByEmployee} value={preferences.referredByEmployee ?? ''}
                     choices={REFERRED_CHOICES} help={WORDS.referredByEmployeeHelp}
                     {...bind<string>(['preferences', 'referredByEmployee'], noneIfEmpty)} />
+                  {/* 2026-12-15 (the owner's COCC report: "Have you previously applied for employment by COCC?"): No on
+                      every form, or left for the person (core/resolver/values.ts previouslyAppliedValue). */}
+                  <Select label={FIELDS.previouslyApplied} value={preferences.previouslyApplied ?? ''}
+                    choices={PREVIOUSLY_APPLIED_CHOICES} help={WORDS.previouslyAppliedHelp}
+                    {...bind<string>(['preferences', 'previouslyApplied'], noneIfEmpty)} />
                   <TextList legend={FIELDS.relocationPlaces} itemLabel={FIELDS.place} add={WORDS.add.place} max={10}
                     help={WORDS.relocationHelp} items={preferences.relocationPlaces}
                     onChange={(items) => edit(['preferences', 'relocationPlaces'], items)}

@@ -324,6 +324,22 @@ describe('getGptResults, answered from TailorIT', () => {
       expect(await rows(named, { type: 'select', label: 'State', options: ['Ohio', 'Washington'] })).toBe('Washington');
       expect(await rows(named, { type: 'select', label: 'State', options: ['Alaska', 'Oregon'] })).toBeUndefined();
     });
+
+    // 2026-12-15 (the owner: "When each roles on work experience ask for address, city, state, They should be fetched
+    // from profile info. If user profile doesn't include them, you should leave them for user"): the role's address.
+    it("writes the role's own address into Address Line 1, never Line 2, County or Zip, nor another role's", async () => {
+      const golden = goldenProfile();
+      const [first, ...rest] = golden.experience;
+      const addressed: Profile = { ...golden, experience: [{ ...first!, address: '6830 Coal Creek Pkwy SE' }, ...rest] };
+      const { planner } = fakePlanner({});
+      const answer = await answerRules(deps(planner), { ...runOf(), profile: addressed }, PAYLOCITY_JOB);
+      const employment = answer.profile_data.Employment as Array<Record<string, unknown>>;
+      expect(employment[0]).toMatchObject({ 'Address Line 1': '6830 Coal Creek Pkwy SE', City: 'Austin', State: 'TX' });
+      for (const label of ['Address Line 2 (optional)', 'County', 'Zip Code']) {
+        expect(employment[0]![label], label).toBeUndefined();
+      }
+      expect(employment[1]!['Address Line 1']).toBeUndefined();
+    });
   });
 
   it("refuses when the planner refuses the run", async () => {

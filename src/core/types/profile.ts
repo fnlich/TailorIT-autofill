@@ -87,6 +87,10 @@ export interface ExperienceEntry {
   mayContact?: boolean;
   /** 2026-12-11: why the person left the role, in their words; absent when not given. */
   reasonForLeaving?: string;
+  /** 2026-12-15 (the owner: "When each roles on work experience ask for address, city, state, They should be fetched
+   *  from profile info"): the employer's street address for this role ("6830 Coal Creek Pkwy SE"), its city, region and
+   *  country in `location`; absent when not given. */
+  address?: string;
 }
 
 /** 2026-12-11: a role's supervisor ("Supervisor's Name", "Supervisor Phone"). */
@@ -260,6 +264,10 @@ export interface Profile {
      *  employee?" is answered: `no`, No on every form; `leave`, left for the person; absent, by the referral source as
      *  before. */
     referredByEmployee?: 'no' | 'leave';
+    /** 2026-12-15 (the owner's COCC report: "Have you previously applied for employment by COCC?"; "If needed, you can
+     *  add some field to profile info"): how "Have you applied to us before?" is answered: `no`, No on every form;
+     *  `leave`, or absent, left for the person (never the AI, which cannot know). */
+    previouslyApplied?: 'no' | 'leave';
     /** 2026-12-13 (the owner: "`I would like to receive text message to this number about my job application` ...
      *  should be in profile info"): the person's own yes (true) or no (false) to text messages about their
      *  applications, to WhatsApp messages, to being considered for other or future jobs, to on-call work, to overtime,

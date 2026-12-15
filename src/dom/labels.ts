@@ -29,7 +29,8 @@
  * control's own wrapping label that reads otherwise comes before that label's whole text (Workable's question beside
  * its required star in one <label>). An adapter's upload control (uploadWidgets: Workable's "Choose file", a
  * label[for] its input's aria-labelledby also names) never labels its input. Help text is the visible aria-describedby
- * targets, else the elements the adapter's descriptionFor names.
+ * targets outside the box of the control's declared widget (its placeholder and answer are its own), else the elements
+ * the adapter's descriptionFor names.
  */
 import type { LabelSource } from '../core/enums';
 import type { Adapter } from '../adapters/types';
@@ -504,9 +505,10 @@ function drawnWords(el: Element, ctx: LabelContext): string[] {
 }
 // ── end jr7 ENGINE-7 E1 item 5 ──
 
-/** Visible help text: the aria-describedby targets a person can see, joined; else the adapter's (descriptionFor). */
+/** Visible help text: the aria-describedby targets a person can see, joined; else the adapter's (descriptionFor).
+ *  2026-12-15: never a target inside the control's own widget box (besideWidget). */
 export function descriptionOf(el: Element, ctx: LabelContext): string {
-  let text = joinedText(referenced(el, 'aria-describedby'), ctx).text;
+  let text = joinedText(besideWidget(el, referenced(el, 'aria-describedby'), ctx), ctx).text;
   if (text === '' && ctx.adapter?.descriptionFor !== undefined) {
     let declared: Element[];
     try {
@@ -517,6 +519,22 @@ export function descriptionOf(el: Element, ctx: LabelContext): string {
     text = joinedText(declared, ctx).text;
   }
   return capCodePoints(text.replace(/\s+/g, ' ').trim(), TEXT_CAP_DESCRIPTION);
+}
+
+/** 2026-12-15 (the owner's Greenhouse screenshot: the eligible states listed under a list question, never read): the
+ *  aria-describedby targets outside the box of the widget the adapter declares for the control (WidgetDecl.box). A
+ *  target inside it is the widget's own text, its placeholder or its answer, never help: react-select names its own
+ *  "Select..." first (aria-describedby="react-select-<id>-placeholder <id>-error",
+ *  fixtures/greenhouse/figma-legacy-host.html), which stood for the question's help text under it. */
+function besideWidget(el: Element, targets: Element[], ctx: LabelContext): Element[] {
+  if (targets.length === 0 || ctx.adapter?.widgetFor === undefined) return targets;
+  let box: Element | undefined;
+  try {
+    box = ctx.adapter.widgetFor(el)?.box;
+  } catch {
+    box = undefined;
+  }
+  return box === undefined ? targets : targets.filter((target) => !box.contains(target));
 }
 
 /** The first legend child of a fieldset. */

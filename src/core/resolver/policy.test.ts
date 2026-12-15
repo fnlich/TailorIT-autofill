@@ -115,7 +115,10 @@ describe('legal values (§8.7)', () => {
 
   it('leaves a question that names no country, several, or one the profile lacks blank and flagged', () => {
     expect(reason(legal('workAuth.authorized', 'Are you legally authorized to work?'))).toBe('work-auth-country-unknown');
-    expect(reason(legal('workAuth.authorized', 'Authorized to work in the US or Canada?')))
+    // 2026-12-15 (the owner's Greenhouse report): several asked of together; several as alternatives below.
+    expect(reason(legal('workAuth.authorized', 'Authorized to work in both the US and Canada?')))
+      .toBe('work-auth-country-unknown');
+    expect(reason(legal('workAuth.sponsorship', 'Will you require sponsorship to work in the US or Canada?')))
       .toBe('work-auth-country-unknown');
     expect(reason(legal('workAuth.authorized', 'Are you authorized to work in Canada?'))).toBe('legal-not-in-profile');
   });
@@ -129,9 +132,14 @@ describe('legal values (§8.7)', () => {
     expect(candidate(legal('workAuth.authorized', 'Are you legally authorized to work?', profile, on))).toMatchObject({
       origin: { path: 'workAuthorization[0].authorized', transform: 'legal.posting-country' }, confidence: 0.776,
       flag: 'filled-low-confidence', choice: { intended: { kind: 'boolean', value: true } } });
-    // Never for a question that names countries itself.
-    expect(reason(legal('workAuth.authorized', 'Authorized to work in the US or Canada?', profile, on)))
+    // Never for a question that names countries itself: as alternatives, the one the person holds (eitherEntry).
+    expect(reason(legal('workAuth.authorized', 'Authorized to work in both the US and Canada?', profile, on)))
       .toBe('work-auth-country-unknown');
+    expect(candidate(legal('workAuth.authorized', 'Authorized to work in the US or Canada?', profile,
+      { ...on, postingCountry: 'CA' }))).toMatchObject({ origin: { path: 'workAuthorization[0].authorized' },
+      choice: { intended: { kind: 'boolean', value: true } } });
+    expect(candidate(legal('workAuth.authorized', 'Authorized to work in the US or Canada?', profile, on))?.origin)
+      .not.toHaveProperty('transform', 'legal.posting-country');
     expect(reason(legal('workAuth.authorized', 'Are you legally authorized to work?', profile, { ...on,
       postingCountry: 'FR' }))).toBe('legal-not-in-profile');
   });

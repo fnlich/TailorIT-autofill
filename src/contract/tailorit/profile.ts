@@ -141,6 +141,11 @@ export const AUTOFILL_REFERENCES_MAX = 10;
 export const EMPLOYEE_REFERRAL_ANSWERS = ['no', 'leave'] as const;
 export type EmployeeReferralAnswer = (typeof EMPLOYEE_REFERRAL_ANSWERS)[number];
 
+/** 2026-12-15: how "Have you previously applied to us?" is answered: `no`, No on every form; `leave`, left for the
+ *  person. */
+export const PREVIOUS_APPLICATION_ANSWERS = ['no', 'leave'] as const;
+export type PreviousApplicationAnswer = (typeof PREVIOUS_APPLICATION_ANSWERS)[number];
+
 // 2026-12-13 (the owner: "Country, City, County, I have a preferred or chosen name, `I would like to receive text
 // message to this number about my job application`, `Were you referred by a current employee? If yes, enter their
 // name.`, .... should be in profile info. so they should be filled from profile(not AI, or the other). Current Profile
@@ -250,17 +255,22 @@ export const AutofillExperienceSchema = z.object({
   mayContact: z.boolean().nullable().default(null),
   /** 2026-12-11: "Reason for Leaving"; '' when not said. */
   reasonForLeaving: textOf(300).default(''),
+  /** 2026-12-15 (the owner: "When each roles on work experience ask for address, city, state, They should be fetched
+   *  from profile info ... User Profile work experience on frontend should include address as well"): the employer's
+   *  street address for this role ("6830 Coal Creek Pkwy SE"), its city, region and country in `location`; '' when not
+   *  said. */
+  address: textOf(200).default(''),
 });
 export type AutofillExperience = z.infer<typeof AutofillExperienceSchema>;
 
-/** 2026-12-11: a role's employer details. */
+/** 2026-12-11: a role's employer details. 2026-12-15: and its street address. */
 export type AutofillEmployerDetails = Pick<AutofillExperience, 'website' | 'phone' | 'supervisor' | 'mayContact' |
-  'reasonForLeaving'>;
+  'reasonForLeaving' | 'address'>;
 
 /** 2026-12-11: a role's employer details when nothing is known of them, as the schema's defaults give them (a role read
  *  off a resume, which names none). */
 export function blankEmployerDetails(): AutofillEmployerDetails {
-  return { website: '', phone: '', supervisor: noSupervisor(), mayContact: null, reasonForLeaving: '' };
+  return { website: '', phone: '', supervisor: noSupervisor(), mayContact: null, reasonForLeaving: '', address: '' };
 }
 
 export const AutofillProfileSchema = z.object({
@@ -352,6 +362,12 @@ export const AutofillProfileSchema = z.object({
      * when it is a job board, a site or the like; left when it could name someone at the company).
      */
     referredByEmployee: z.enum(EMPLOYEE_REFERRAL_ANSWERS).nullable().default(null),
+    /**
+     * 2026-12-15 (the owner: "Have you previously applied for employment by COCC?" was left unanswered; "If needed, you
+     * can add some field to profile info"): how "Have you previously applied to us?" is answered: `no`, No; `leave`,
+     * left for the person; null, not said (left for the person too: no AI answers it, since none can know).
+     */
+    previouslyApplied: z.enum(PREVIOUS_APPLICATION_ANSWERS).nullable().default(null),
     // 2026-12-13 (the owner: "Profile should include all possible choice"): how the person wants to be contacted about
     // their applications, and what work, days, shifts and hours they want. Null or [] is not said: such a question is
     // then answered as before (an opt-in by the extension's Consents setting).
@@ -814,6 +830,7 @@ export const EMPTY_AUTOFILL_PROFILE: AutofillProfile = {
     referralSourceCategory: null,
     relocationPlaces: [],
     referredByEmployee: null,
+    previouslyApplied: null,
     textMessages: null,
     whatsappMessages: null,
     contactMethod: null,

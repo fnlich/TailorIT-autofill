@@ -102,6 +102,14 @@ export const FIELD_CATEGORIES = [
   'consent.otherJobs', 'preferences.contactMethod', 'preferences.employmentType', 'availability.days',
   'availability.shifts', 'availability.hoursPerWeek', 'preferences.onCall', 'preferences.overtime',
   'preferences.officeDays', 'preferences.driversLicense', 'preferences.transportation',
+  // 2026-12-15 (the owner's COCC report: "It is not answered. Fix them"): whether the person works anywhere now ("Are
+  // you employed now?"), from the experience entries; and whether they applied to the employer before ("Have you
+  // previously applied for employment by COCC?"), by the profile's choice (preferences.previouslyApplied).
+  'screening.currentlyEmployed', 'screening.previouslyApplied',
+  // 2026-12-15 (the owner: "When each roles on work experience ask for address, city, state, They should be fetched
+  // from profile info. If user profile doesn't include them, you should leave them for user"): a job entry's street
+  // address (an iCIMS role's "Address"), the role's own, never the home address.
+  'experience.address',
   'unknown',
 ] as const;
 export type FieldCategory = (typeof FIELD_CATEGORIES)[number];
@@ -185,6 +193,9 @@ export const RULE_IDS = ['name.split', 'phone.format', 'date.format', 'location.
   // a night shift); a Yes or No from comparing the number a question names with the profile's (hours a week, office
   // days); and the No, or the N/A, a referrer's box takes once the person was referred by no employee.
   'consent.profile-choice', 'preferences.includes', 'preferences.compare', 'referral.no-referrer',
+  // 2026-12-15 (the owner's COCC report): Yes or No to "Are you employed now?" from whether an experience entry is a
+  // current role (values.ts currentlyEmployedValue).
+  'screening.employed-now',
 ] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 

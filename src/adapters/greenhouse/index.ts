@@ -37,6 +37,9 @@
  *   select__value-container--is-multi is a multiselect; every other one is a combobox (Yes/No, EEOC and demographic
  *   questions, months, Degree, Discipline, the phone country). react-select's required shim (an aria-hidden input with
  *   no id) and intl-tel-input's hidden country search are no fields: neither is declared, and neither is visible.
+ * - Help text (descriptionFor, 2026-12-15): a question's div#<id>-description.question-description under it, which a
+ *   react-select's input never names (its aria-describedby names its own placeholder, which is no help: dom/labels.ts
+ *   besideWidget).
  * - Buttons never pressed (neverPress, all type="button", so assertNotSubmit alone would allow them): the header's
  *   "Autofill my application", "Locate me", each upload group's Dropbox, Google Drive and "Enter manually", a chosen
  *   select's "Clear selections" and a chip's remove button; and (the owner's captures of 2026-11-06) an attached file's
@@ -177,6 +180,18 @@ function labelFor(control: Element): Element | null {
   if (group === null || id === '' || /\s/.test(id)) return null;
   const label = control.ownerDocument.getElementById(id);
   return label !== null && group.contains(label) ? label : null;
+}
+
+/** 2026-12-15 (the owner's Greenhouse screenshot: the eligible states listed under a list question, never read): a
+ *  question's help text, which a react-select list's own aria-describedby never names (it names its placeholder and
+ *  its error). fixtures/greenhouse/figma-legacy-host.html: <div class="body body__secondary"><div
+ *  id="question_12497121004-description" class="question-description"><p>If you'd like to, please let us know your
+ *  pronouns.</p></div></div> after the list whose input is input#question_12497121004; a box of text names its own
+ *  in aria-describedby ("question_12497120004-description question_12497120004-error ..."). */
+function descriptionFor(control: Element): Element[] {
+  if (control.id === '') return [];
+  const help = control.ownerDocument.getElementById(`${control.id}-description`);
+  return help !== null && help.matches('.question-description') && help !== control ? [help] : [];
 }
 
 /** Each upload group's file input and the visible Attach button beside it. */
@@ -429,6 +444,7 @@ export const greenhouseAdapter: Adapter = {
   // s2 lists: the phone's country by its own label, with "code" (decision 2).
   labelFirst,
   labelSuffix,
+  descriptionFor,
   uploadWidgets,
   uploadState,
   excluded,

@@ -11,7 +11,7 @@
 import type {
   AutofillAgentFinishedState, AutofillAgentReason, AutofillEmploymentType, AutofillFileKind, AutofillWeekday,
   ContactMethod, DegreeLevel, EmployeeReferralAnswer, ExpectedSalaryPeriod, GenderIdentity, LanguageProficiency,
-  NamePrefix, RaceCategory, ResumeChoiceReason, WorkArrangement, WorkShift, WorkStatus,
+  NamePrefix, PreviousApplicationAnswer, RaceCategory, ResumeChoiceReason, WorkArrangement, WorkShift, WorkStatus,
 } from '../contract/tailorit';
 import type { ConsentCategory, FieldKind, FillStatus, MatcherStage, Platform, Provenance } from '../core/enums';
 import type { ReasonCode } from '../core/types/fill';
@@ -994,6 +994,9 @@ const PROFILE = {
     contactMethod: 'Preferred contact method',
     otherJobs: 'Be considered for other or future jobs?',
     referredByEmployee: 'Were you referred by an employee?',
+    // 2026-12-15 (the owner's COCC report: "If needed, you can add some field to profile info"), in the words of
+    // TailorIT's Profile page (QuestionSections.tsx PreviouslyAppliedField).
+    previouslyApplied: 'Have you applied to the employer before?',
     employmentTypes: 'Employment types you want',
     availableDays: 'Days you can work',
     shifts: 'Shifts you can work',
@@ -1097,6 +1100,8 @@ const PROFILE = {
   workShifts: { day: 'Day', evening: 'Evening', night: 'Night', rotating: 'Rotating' } satisfies
     Record<WorkShift, string>,
   employeeReferral: { no: 'Answer No', leave: 'Leave it for me' } satisfies Record<EmployeeReferralAnswer, string>,
+  previousApplication: { no: 'Answer No', leave: 'Leave it for me' } satisfies
+    Record<PreviousApplicationAnswer, string>,
   // 2026-12-14 (cross-check): five "?"s said what the extension does not do, now in the same words as TailorIT's
   // Profile page (PersonalSections.tsx, QuestionSections.tsx). A preferred name equal to the first name answers No; a
   // box for one part of a name is the person's (values.ts NAME_PART_ASKED), and "Have you ever used any other names?"
@@ -1119,6 +1124,7 @@ const PROFILE = {
   contactMethodHelp: 'Not set: AI may answer it where your settings allow.',
   otherJobsHelp: 'Not set: "Consider me for other positions" stays unticked; one read before as another consent follows Consent boxes; else a Yes/No is yours.',
   referredByEmployeeHelp: 'Not set: No when your usual source is a job board, site or event; else name boxes are yours, and AI may guess a Yes/No under AI answers All.',
+  previouslyAppliedHelp: 'Not set: left for you on every form, as with Leave it for me; AI never answers it.',
   workAvailabilityHelp: 'Set, forms that ask are answered from these, never by AI; left empty, AI may answer where your settings allow.',
   employmentTypesHelp: 'A form that takes one gets the first of yours it offers, in this order.',
   availableDaysHelp: 'For "Can you work weekends?": Yes with both Saturday and Sunday, No with weekdays only.',

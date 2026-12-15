@@ -549,6 +549,13 @@ const NEED_TO_SPONSOR = /\b(?:require|requires|required|requiring|need|needs|nee
 // visa?", "Immigration support required?"); VISA_SPONSORSHIP still refines it. Never support the person gives
 // ("Have you provided immigration support to clients?"): a need comes first.
 const NEED_IMMIGRATION_SUPPORT = /\b(?:require|requires|required|requiring|need|needs|needed|needing)\b(?:\s+\w+){0,3}?\s+(?:(?:immigration|visa)\s+(?:support|assistance|help|sponsorship)|(?:support|assistance|help)\s+(?:with|for|in|on)\s+(?:(?:your|an?|the|any)\s+)?(?:immigration|visas?)\b)|^(?:immigration|visa)\s+(?:support|assistance)\b(?:\s+\w+){0,2}?\s+(?:required|needed)\b/;
+// 2026-12-15 (the owner's screenshot, Alarm.com on Greenhouse: "Are you currently on a nonimmigrant visa (ex. F-1)? If
+// you are, will you now or in the future require Alarm.com to provide a written submission to your school or a
+// government agency for you to maintain your employment eligibility (ex. CPT/OPT/STEM OPT)?", handed to the person as a
+// sensitive topic): a need for the employer to provide, file or submit something so the person keeps or gets the right
+// to work, or immigration paperwork, is sponsorship too (the employer's immigration filings, as NEED_TO_SPONSOR's);
+// VISA_SPONSORSHIP still refines it, and label.work-auth's `unless` keeps the authorization rule off it.
+const EMPLOYER_FILING_NEED = /\b(?:require|requires|required|requiring|need|needs|needed|needing)\b(?:\s+\w+){0,4}?\s+to\s+(?:provide|file|submit|complete|prepare|sign)\b(?:\s+\w+){0,16}?\s+(?:(?:maintain|obtain|extend|keep|secure|continue)\s+(?:\w+\s+)?(?:employment|work)\s+(?:eligibility|authori[sz]ation|status|permits?|visas?)|(?:immigration|visa)\s+(?:petitions?|paperwork|filings?|documents?|documentation|forms?|applications?))\b/;
 // s2 core-gh end
 
 // Self-identification wordings: a topic word without one ("experience supporting individuals with disabilities") is a
@@ -593,7 +600,10 @@ const TRANSGENDER_SELF = /^transgender(?:\s+(?:status|identity|experience|histor
  *  over 180 pounds?", "Have you served in the military for at least 180 days?". Years of age ("at least 18 years of
  *  age", "18 years in age", "18 years old") stay the age. */
 const AGE_18_COUNT = /\b(?:at\s+least|over|older\s+than)\s+(?:18\d|(?:18|eighteen)\b(?=\s+(?:months?|weeks?|days?|hours?|hrs?|minutes?|pounds?|lbs?|kgs?|kilograms?|miles?|kilometers?|kilometres?|km|credits?|units?|percent|inches?|feet|foot|people|persons?|employees|dollars?)\b|\s+years?\s+(?!(?:(?:of|in)\s+age|old|or\s+(?:older|over|above)|and\s+(?:older|over|above))\b)(?:of|in|with|as|at|doing|working|experience|professional|relevant|related)\b))/;
-const OVER18_WIDE = /\b(?:over|above|older\s+than)\s+the\s+age\s+of\s+(?:18|eighteen)\b|\b(?:18|eighteen)\s+(?:years\s+)?(?:of\s+age\s+)?(?:old\s+)?(?:or|and)\s+(?:older|over|above)\b|\b(?:at\s+least|over|older\s+than)\s+eighteen\b|\beighteen\s+years\s+(?:of\s+age|or\s+older)\b|\bage\s+of\s+majority\b/;
+/** 2026-12-15 (the owner's COCC report: "Have you reached your 18th birthday?" was read as a date of birth): an 18th
+ *  birthday reached, attained or passed is the over-18 question, never an age or a date asked (label.age). */
+const BIRTHDAY_18 = /\b(?:reached|attained|turned|passed|past|celebrated|had)\s+(?:your\s+|the\s+)?(?:18th|eighteenth)\s+birthday\b/;
+const OVER18_WIDE = new RegExp(String.raw`\b(?:over|above|older\s+than)\s+the\s+age\s+of\s+(?:18|eighteen)\b|\b(?:18|eighteen)\s+(?:years\s+)?(?:of\s+age\s+)?(?:old\s+)?(?:or|and)\s+(?:older|over|above)\b|\b(?:at\s+least|over|older\s+than)\s+eighteen\b|\beighteen\s+years\s+(?:of\s+age|or\s+older)\b|\bage\s+of\s+majority\b|${BIRTHDAY_18.source}`);
 /** Criminal-history wordings §8.3's rule misses ("unspent convictions", "found guilty", "an offence"). */
 const CRIMINAL_WIDE = /\bconvictions?\b|\boffen[cs]es?\b|\boffenders?\b|\bguilty\b|\barrested\b|\bunspent\b|\bmisdemeanou?rs?\b|\bnolo\s+contendere\b|\bcharged\s+with\s+(?:a\s+|an\s+|any\s+)?(?:crime|criminal|offen[cs]e|felony|misdemeanou?r)\b|\bcrimes?\b/;
 /** Data retention as the Phase E review reads it (B1): the employer retaining, storing or keeping the application on
@@ -1109,6 +1119,12 @@ const CERTIFY_WIDE = /\btruthful\s+(?:and\s+)?(?:complete|accurate|correct)\b|\b
 /** UP7-08 (UltiPro's "If offered employment by <employer>, would you be legally eligible in the United States to begin
  *  employment immediately?", snapshot7 ultipro1): legally eligible to begin, start or take up employment. */
 const ELIGIBLE_TO_BEGIN = /\b(?:legally|lawfully)\s+eligible\b(?:\s+\w+){0,5}?\s+to\s+(?:begin|start|commence|take\s+up|accept)\s+(?:employment|work)\b/;
+/** 2026-12-15 (the owner's screenshot, a Greenhouse select: "Do you have unlimited and unrestricted authorization to work
+ *  in the United States (or, if the position is not based in the United States., do you have unlimited and unrestricted
+ *  authorization to work in the country where the position is located)?", left unanswered): the noun, authorization to
+ *  (legally) work. Only the verb's form ("authorized to work") was read, so the fallback handed it to the person as a
+ *  sensitive topic. */
+const AUTHORIZATION_TO_WORK = /\bauthori[sz]ation\s+to\s+(?:legally\s+|lawfully\s+)?work\b/;
 
 /** jr7 RULES-7 R3: a box that states the person has no middle name. */
 const NO_MIDDLE_NAME = /^i\s+(?:do\s+not|dont|have\s+no)\s+(?:have\s+)?(?:a\s+)?(?:legal\s+)?middle\s+(?:name|initial)$|^no\s+(?:legal\s+)?middle\s+(?:name|initial)$/;
@@ -1122,8 +1138,11 @@ const EMPLOYER_PLACE = /^(?:employer|company|job|work)\s+(city|state|region|prov
  *  the job entry's place; its address, street address, address line, zip or postal code ("Company Address", "Company
  *  Zip") an entry detail the profile does not hold, left empty, never the place nor the person's own (the owner: "if
  *  address 2 or other profile details is not mentioned in the profile, you don't need to write this"; an employment
- *  row reads it so too, shared/engine-rows.ts EXPERIENCE_CATEGORIES). Captured: location. */
-const EMPLOYER_ADDRESS = /^(?:employer|company|job|work)(?:\s?s)?\s+(?:(location)|address|street\s+address|address\s+line(?:\s+\d)?|zip(?:\s+code)?|postal\s+code|post\s?code)$/;
+ *  row reads it so too, shared/engine-rows.ts EXPERIENCE_CATEGORIES). Captured: location. 2026-12-15 (the owner: "When
+ *  each roles on work experience ask for address, city, state, They should be fetched from profile info. If user
+ *  profile doesn't include them, you should leave them for user"): its address, street address or first address line
+ *  is the role's address (`experience.address`, captured second); a second line, a zip or a postal code is still left. */
+const EMPLOYER_ADDRESS = /^(?:employer|company|job|work)(?:\s?s)?\s+(?:(location)|(address|street\s+address|address\s+line(?:\s+1)?)|address\s+line\s+\d|zip(?:\s+code)?|postal\s+code|post\s?code)$/;
 /** 2026-12-11: in a job's entry, the job's pay ("Starting Salary", "Ending Salary", "Hourly Rate", "Pay Rate"): an
  *  entry detail the profile does not hold, never the pay the person expects (`salary.expected`) nor an AI's figure. */
 const ENTRY_PAY = /\b(?:salary|salaries|wages?|pay|pay\s+rate|hourly\s+rate|rate\s+of\s+pay|compensation|earnings)\b/;
@@ -1211,7 +1230,8 @@ function entryFieldHit(text: string, section: SectionKind, kind: FieldKind, cont
   }
   const address = EMPLOYER_ADDRESS.exec(text);
   if (address !== null) {
-    const category: FieldCategory = address[1] !== undefined ? 'experience.location' : 'experience.detail';
+    const category: FieldCategory = address[1] !== undefined ? 'experience.location'
+      : address[2] !== undefined ? 'experience.address' : 'experience.detail';
     return kindAllowed(category, kind) ? hitOf(ENTRY_FIELD_RULE, category) : null;
   }
   // 2026-12-11 (the owner's Paylocity report, then "Company website on every role"): the employer's website and phone
@@ -1384,7 +1404,11 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // UltiPro's), which no rule read and TailorIT's AI was asked to place, is the profile's, left where it holds none.
   'label.address2': { also: /^(?:street\s+)?address\s*2\b/, only: ADDRESS2_NOUN },
   // jr7 RULES-7 (UKGR-16, UKG Ready's required Address "Street", snapshot7 secure7.saashr): the street alone.
-  'label.address1': { also: /^(?:street|street\s+name|street\s+and\s+number)$/ },
+  // 2026-12-15 (the owner: "When each roles on work experience ask for address, city, state, They should be fetched
+  // from profile info"): in a job's own block, the role's street address (iCIMS's Professional Experience "Address");
+  // in a school's, the home address's category, which the block never takes (values.ts HOME_PLACE_CATEGORIES).
+  'label.address1': { also: /^(?:street|street\s+name|street\s+and\s+number)$/,
+    category: (c) => (c.entry === 'experience' ? 'experience.address' : 'address.line1') },
   // jr7 RULES-7 (J7-GH-1, Greenhouse's "Do you now or will you in the future require any form of immigration sponsorship
   // or work authorization support from Zip to legally work in the United States …?", snapshot7 greenhouse): "zip" is the
   // postal code only as the label's own noun, never inside a yes-or-no question nor right after a preposition naming
@@ -1421,9 +1445,14 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // s2 core-gh review (C1): read in the question alone, so a disclaimer after it ("Are you authorized to work in the
   // US? Candidates requiring sponsorship are not eligible.") leaves the authorization question authorization.
   // jr7 RULES-7 (UP7-08): legally eligible to begin employment (ELIGIBLE_TO_BEGIN).
-  'label.work-auth': { also: new RegExp(`${WORK_AUTH_WIDE.source}|${ELIGIBLE_TO_BEGIN.source}`), only: WORK_AUTH_LEGAL,
-    unless: new RegExp(`${SPONSORED_NEED.source}|${NEED_TO_SPONSOR.source}`), unlessQuestionsOnly: true },
-  'label.sponsorship': { also: new RegExp(`${SPONSORED_NEED.source}|${NEED_IMMIGRATION_SUPPORT.source}`),
+  // 2026-12-15: authorization to work, the noun (AUTHORIZATION_TO_WORK); never the employer's filings for it
+  // (EMPLOYER_FILING_NEED).
+  'label.work-auth': { also: new RegExp(`${WORK_AUTH_WIDE.source}|${ELIGIBLE_TO_BEGIN.source}|${AUTHORIZATION_TO_WORK.source}`),
+    only: new RegExp(`${WORK_AUTH_LEGAL.source}|${AUTHORIZATION_TO_WORK.source}`),
+    unless: new RegExp(`${SPONSORED_NEED.source}|${NEED_TO_SPONSOR.source}|${EMPLOYER_FILING_NEED.source}`),
+    unlessQuestionsOnly: true },
+  // 2026-12-15: the employer's filings to keep the right to work (EMPLOYER_FILING_NEED).
+  'label.sponsorship': { also: new RegExp(`${SPONSORED_NEED.source}|${NEED_IMMIGRATION_SUPPORT.source}|${EMPLOYER_FILING_NEED.source}`),
     only: VISA_SPONSORSHIP, readsQualifiers: true,
     needsUser: (c) => (sponsorshipTime(c.label) === 'unclear' ? 'unclear-time' : null) },
   // 2026-12-12: never a count of something else (AGE_18_COUNT).
@@ -1602,7 +1631,8 @@ export const PRE_RULES: ReadonlyArray<PreRule> = [
   // the future require sponsorship …? You must be work authorized in the United States without the need for employer
   // sponsorship."): only the question sentences are read, so a requirement stated after the question joins no second
   // answer to it.
-  { id: 'label.authorization-and-sponsorship', re: /\bwithout\b(?:\s+\w+){0,5}?\s+sponsor\w*|\b(?:not|never|dont|wont|doesnt|cannot|cant|no\s+longer)\b(?:\s+\w+){0,6}?\s+(?:need|require)\w*(?:\s+\w+){0,4}?\s+sponsor\w*|\bno\s+(?:need\s+for\s+|requirement\s+for\s+)?(?:\w+\s+)?sponsorship\b|(?:authori[sz]ed|eligible|permitted|entitled)\s+to\s+work\b.*\bsponsor\w*|\bsponsor\w*\b.*\b(?:authori[sz]ed|eligible|permitted|entitled)\s+to\s+work\b/,
+  // 2026-12-15: authorization to work, the noun, as the verb's form (AUTHORIZATION_TO_WORK).
+  { id: 'label.authorization-and-sponsorship', re: /\bwithout\b(?:\s+\w+){0,5}?\s+sponsor\w*|\b(?:not|never|dont|wont|doesnt|cannot|cant|no\s+longer)\b(?:\s+\w+){0,6}?\s+(?:need|require)\w*(?:\s+\w+){0,4}?\s+sponsor\w*|\bno\s+(?:need\s+for\s+|requirement\s+for\s+)?(?:\w+\s+)?sponsorship\b|(?:authori[sz]ed|authori[sz]ation|eligible|permitted|entitled)\s+to\s+work\b.*\bsponsor\w*|\bsponsor\w*\b.*\b(?:authori[sz]ed|authori[sz]ation|eligible|permitted|entitled)\s+to\s+work\b/,
     questionsOnly: true, category: 'workAuth.authorized', strength: 'strong', needsUser: 'authorization-and-sponsorship' },
   // 2026-12-12 (review, round 2): read after the label's preamble ("Applicants under 18 must have a work permit. Are you
   // under 18?" asks an age line: label.age). 2026-12-12 (review, round 3): and before a statement after the question
@@ -1619,7 +1649,8 @@ export const PRE_RULES: ReadonlyArray<PreRule> = [
     readsQualifiers: true, category: 'workAuth.status', strength: 'normal', needsUser: 'nationality' },
   // An age, a date of birth, or an age line other than 18 ("under 18" inverts the over-18 answer; 21 is another line).
   { id: 'label.age', re: /^(?:what\s+is\s+)?(?:your\s+)?(?:current\s+)?age(?:\s+(?:range|group|bracket|in\s+years))?$|\bdate\s+of\s+birth\b|\bbirth\s*date\b|\bbirthday\b|\bdob\b|\bhow\s+old\s+are\s+you\b|\byear\s+of\s+birth\b|\bbirth\s+year\b|\byour\s+age\b|\b(?:under|younger\s+than|below)\s+(?:the\s+age\s+of\s+)?(?:18|eighteen|21|twenty\s+one)\b|\b(?:21|twenty\s+one)\s+(?:years\s+)?(?:of\s+age\s+)?(?:old\s+)?(?:or|and)\s+(?:older|over|above)\b|\b(?:over|at\s+least|older\s+than)\s+(?:the\s+age\s+of\s+)?(?:21|twenty\s+one)\b/,
-    readsQualifiers: true, category: 'screening.over18', strength: 'normal', needsUser: 'age' },
+    // 2026-12-15: never an 18th birthday reached ("Have you reached your 18th birthday?"), the over-18 question.
+    unless: BIRTHDAY_18, readsQualifiers: true, category: 'screening.over18', strength: 'normal', needsUser: 'age' },
 ];
 
 // s2 core-wd: Workday's My Information and My Experience (the wd study §4-5), each from a snapshot.
@@ -1786,8 +1817,13 @@ const CURRENCY_ALONE = /^(?:(?:select|choose|enter|your|the|preferred|desired|ex
 export const IN_COUNTRY = /^(?:will|would|do|are|can|could)\s+you\s+(?:\w+\s+){0,4}?(?:(?:live|living|reside|residing|located|based)\b(?:\s+\w+){0,5}?\s+(?:inside|within|in)|(?:work|working)\b(?:\s+\w+){0,4}?\s+(?:inside|within|from\s+(?:\w+\s+){0,3}?(?:inside|within|in)))\s+(?:the\s+)?(?!(?:a|an|any|one|this|that|our|your|which|what)\b)(?!(?:\w+\s+){0,3}?(?:county|counties|area|metro|metropolitan|city|town|region|district|borough|parish|state|province|office|campus)\b)(\w+(?:\s+\w+){0,3})$/;
 /** jr7 RULES-7 R2 (RBP7-08, Rippling's required "<employer> can only hire candidates with a primary residence in the
  *  following States: AZ, CA, … TX, …", snapshot7 rippling1; BambooHR's "Do you currently reside in one of the states
- *  where <employer> is au…", snapshot7 bamboohr2): whether the person lives in one of the states a question lists. */
-const IN_LISTED_REGIONS = /\b(?:residen(?:ce|cy|t|ts)|resides?|reside|live|lives|located|based)\b(?:\s+\w+){0,4}?\s+in\s+(?:one\s+of\s+)?the\s+(?:following|listed|below)\s+(?:states|provinces|regions)\b|\b(?:reside|live|located|based)\s+in\s+one\s+of\s+the\s+(?:states|provinces)\s+(?:where|in\s+which|listed|below)\b/;
+ *  where <employer> is au…", snapshot7 bamboohr2): whether the person lives in one of the states a question lists.
+ *  2026-12-15 (the owner's Greenhouse screenshot: "This role requires you to be based in one of the following eligible
+ *  states prior to your start date. Do you currently reside in, or are you willing and able to relocate to, one of the
+ *  states listed below before your start date?", read as the start date): a word or two before the states ("the
+ *  following eligible states"), and a move to them asked in between ("reside in, or … relocate to, one of the states
+ *  listed below"), which policy.ts inListedRegionValue answers from the relocation answer. */
+const IN_LISTED_REGIONS = /\b(?:residen(?:ce|cy|t|ts)|resides?|reside|live|lives|located|based)\b(?:\s+\w+){0,4}?\s+in\s+(?:one\s+of\s+)?the\s+(?:following|listed|below)\s+(?:\w+\s+){0,2}?(?:states|provinces|regions)\b|\b(?:reside|live|located|based)\s+in\s+(?:(?:\w+\s+){1,10}?(?:to|in)\s+)?one\s+of\s+the\s+(?:\w+\s+){0,2}?(?:states|provinces|regions)\s+(?:where|in\s+which|listed|below)\b/;
 /** jr6 RULES R3 (JZ-11): never a preference, a move, a commute or travel ("Are you willing to relocate to the United
  *  States?"), and never the right to work there (work authorization's own question). */
 const IN_COUNTRY_NOT = /\b(?:willing|open|prepared|happy|want|wish|like|prefer|plan|planning|intend|intending|relocat\w*|move|moving|commut\w*|travel\w*|authori[sz]\w*|eligib\w*|permit\w*|entitled|right|legal\w*|lawful\w*|citizen\w*|visas?|sponsor\w*|resident|residency|remote\s+role)\b/;
@@ -2035,10 +2071,28 @@ const NAMES_SHIFT = /\b(?:evenings?|nights?|overnights?|mornings?|afternoons?|gr
 /** Transportation to work ("Do you have reliable transportation?", "… to and from work?"), asked as yes or no. */
 const TRANSPORTATION = /\b(?:reliable|dependable|own|personal)\s+(?:means\s+of\s+|form\s+of\s+)?(?:transportation|transport|vehicle|car|automobile)\b|\baccess\s+to\s+(?:a\s+)?(?:reliable\s+|dependable\s+)?(?:vehicle|car|transportation)\b|\btransportation\s+to\s+(?:and\s+from\s+)?(?:work|the\s+(?:job|office|site|workplace|job\s+site))\b|^(?:reliable\s+)?transportation$/;
 
+/** 2026-12-15 (the owner's COCC report: "Are you employed now? If so, date available (MM/DD/YYYY)"): whether the person
+ *  works anywhere now, asked as yes or no ("Are you currently employed?", "Are you employed now?", "Are you presently
+ *  working?", "Currently employed?"). Never employed or working by, at, for or with someone (EMPLOYED_NOW, the
+ *  company's own employee; "working with a recruiter"), as or in something, full or part time. */
+const EMPLOYED_ANYWHERE = /\bare\s+you\s+(?:currently\s+|presently\s+|now\s+)?(?:employed|working)\s+(?:now|currently|presently|at\s+(?:this\s+time|present|the\s+moment))\b|\bare\s+you\s+(?:currently|presently|now)\s+(?:employed|working)\b(?!\s+(?:by|at|with|for|in|as|on|under|toward|towards|or|and|full|part|remotely|from|through|via)\b)|\bare\s+you\s+(?:currently\s+|presently\s+)?employed(?:\s+(?:anywhere|elsewhere))?$|^(?:currently|presently)\s+employed$/;
+/** Nor a second question joined after "if so" ("Are you presently employed? If so, may we contact your employer?"). */
+const EMPLOYED_ANYWHERE_NOT = /\bif\s+(?:so|yes)\b(?:\s+\w+){0,3}?\s+(?:may|can|could|do|does|will|would|should|is|are|have)\s+(?:we|you|i|they)\b/;
+/** 2026-12-15 (the owner's COCC report: "Have you previously applied for employment by COCC? If "Yes", please give
+ *  date(s) and location(s)"): applied to the employer before ("Have you ever applied to Acme before?", "Have you applied
+ *  for a position with us in the past?", "… in the last 12 months?", "Previously applied?"). */
+const APPLIED_BEFORE = /\bhave\s+you\s+(?:ever\s+|previously\s+|already\s+)?applied\b(?:\s+\w+){0,8}?\s+(?:before|previously|in\s+the\s+past|prior|in\s+the\s+(?:last|past)\s+(?:\w+\s+){0,2}?(?:days?|weeks?|months?|years?))\b|\bhave\s+you\s+(?:ever|previously|already)\s+applied\s+(?:for|to|with|at)\b|\b(?:previously|ever)\s+applied\s+(?:for\s+(?:employment|a\s+(?:job|position|role))|to|with|at)\b|^(?:previously|prior)\s+applied$|\bprevious\s+applicant\b/;
+/** Never applied for something else (a benefit, a clearance, a visa, a licence), nor joined to having worked there
+ *  ("Have you ever applied for or been employed by Acme?": screening.previouslyEmployed's too). */
+const APPLIED_FOR_ELSE = /\b(?:benefits?|unemployment|clearances?|visas?|patents?|loans?|licen[cs]es?|permits?|green\s+card|citizenship|naturali[sz]ation|asylum|grants?|scholarships?|credit|insurance|mortgage|employed|worked|interned)\b/;
 /** A yes-or-no topic's category: on a text box only where the label asks it as yes or no; never a question joined to
  *  another (JOINED_QUESTION). */
 const yesNoOn = (category: FieldCategory) => (c: RuleCtx): FieldCategory | null => ((c.kind === 'text'
   && !YES_NO_QUESTION.test(c.label)) || JOINED_QUESTION.test(c.label) ? null : category);
+/** A Yes or No from the profile alone (screening.currentlyEmployed, screening.previouslyApplied): never in a job's or a
+ *  school's own entry, nor a text box that asks for a date ("If so, date available (MM/DD/YYYY)"). */
+const profileYesNo = (category: FieldCategory) => (c: RuleCtx): FieldCategory | null => (c.entry !== undefined
+  || (c.kind === 'text' && /\b(?:date|when|mm|dd|yyyy)\b/.test(c.label)) ? null : yesNoOn(category)(c));
 /** A number's category (hours, office days): asked for the number on any kind, or as yes or no of N (a text box only
  *  where the label asks it as yes or no). */
 const numberOn = (category: FieldCategory, asked: RegExp) => (c: RuleCtx): FieldCategory | null => (asked.test(c.label)
@@ -2094,6 +2148,11 @@ const BASIC_INFO_RULES: readonly Jr6Rule[] = [
   { id: 'label.transportation', re: TRANSPORTATION, unless: /\bdriv(?:er|ers|ing)\s+licen[cs]es?\b/,
     category: (c) => (YES_NO_QUESTION.test(c.label) || /^(?:reliable\s+)?transportation$/.test(c.label)
       ? yesNoOn('preferences.transportation')(c) : null), strength: 'normal' },
+  // 2026-12-15 (the owner's COCC report): working anywhere now; applied to the employer before.
+  { id: 'label.employed-now', re: EMPLOYED_ANYWHERE, unless: EMPLOYED_ANYWHERE_NOT, strength: 'normal',
+    category: profileYesNo('screening.currentlyEmployed') },
+  { id: 'label.previously-applied', re: APPLIED_BEFORE, unless: APPLIED_FOR_ELSE, strength: 'normal',
+    category: profileYesNo('screening.previouslyApplied') },
 ];
 
 /** 2026-12-13 (the review): whether a label (normalized) asks of work done, now or before, rather than the work the

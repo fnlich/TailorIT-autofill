@@ -524,3 +524,17 @@ The owner: "Country, City, County, I have a preferred or chosen name, … should
 ### The tests that check the copy
 - `test/contract.test.ts`: `AUTOFILL_FIELD_CATEGORIES` 101, the six after the basic-information ones in their order, each mapped by SERVER_CATEGORY_MAP (`speaks_language` to the proficiency `language_proficiency` names first); the core's copy of the words (`classify.ts` `WORK_AUTH_WORDS`, `showsWorkAuthAlone`) reads as the contract's does.
 - `background/ai-tasks.test.ts` and `background/planner-ai.test.ts` (`screening: true`; the worker's screen); `core/plan/screening-classify-2026-12-14.test.ts`.
+
+## 2026-12-15 (still API 11, additive; the extension pulled TailorIT `v3.9.4` `710172d`)
+The owner: "It is not answered. Fix them  If needed, you can add some field to profile info" (COCC's "Have you previously applied for employment by COCC?"); "When each roles on work experience ask for address, city, state, They should be fetched from profile info … And also User Profile work experience on frontend should include address as well" (docs/SPEC-AMENDMENTS.md §51). Everything is additive within `AUTOFILL_API_VERSION` 11: no route, scope or version changed. `npm run contract:pull -- F:\Develop\TailorIT` copied it from that commit (`SOURCE.json`). docs/ARCHITECTURE.md "The owner's reports of 2026-12-15: two more answers from the profile, the 18th birthday, a role's address" has the extension's side.
+
+### What changed
+- **The profile** (`profile.ts`): each work-history entry gains `address` (the role's street address, at most 200 characters, or ''; `blankEmployerDetails()` gives ''), and `preferences` gains `previouslyApplied` (`PREVIOUS_APPLICATION_ANSWERS`: `no` or `leave`, or null). An older client's save that leaves them out keeps them (TailorIT's `repository.ts` `ADDED_PLACES`, `ADDED_EXPERIENCE_PLACES`).
+- **TailorIT's side** (outside the contract): its Profile page edits both (`HistorySections.tsx`: Address beside City, State and Country; `QuestionSections.tsx`: "Have you applied to the employer before?"), and its career profile's summary names the answer. No AI category was added: the extension's rules read both questions, and the categories they map to (`screening.previouslyApplied`, `experience.address`) are submitted as null (`submitted-forms.ts` `serverCategoryOf`).
+
+### What the extension reads
+- `core/profile/canonicalize.ts` `employerDetailsOf` keeps a role's `address` only when it is not blank (spaces made one), and `previouslyApplied` only when it is one of the two; a copy older than them reads as not given.
+- The panel's Preference section edits `previouslyApplied` (`ui/panel/Profile.tsx`, `PREVIOUSLY_APPLIED_CHOICES`); its own role editor has no place fields, as before.
+
+### The tests that check the copy
+- `test/contract.test.ts` (the copy against its `contract.json`), `src/core/profile/canonicalize.test.ts` (the golden profile, `fixtures/profiles/alex-rivera.profile.json`, with the new fields' defaults; "a role's address and the answer to applying before (2026-12-15)"), `src/ui/panel/profile.browser.test.tsx`.

@@ -205,9 +205,11 @@ function experienceOf(entry: AutofillProfile['experience'][number], index: numbe
 }
 
 /** 2026-12-11: a work entry's employer details (its website and phone, the supervisor, whether the employer may be
- *  contacted, the reason for leaving), each only when given. A copy older than them (no such key) maps as not given. */
+ *  contacted, the reason for leaving), each only when given. A copy older than them (no such key) maps as not given.
+ *  2026-12-15: and the role's street address (the owner: "When each roles on work experience ask for address, city,
+ *  state, They should be fetched from profile info"), likewise. */
 function employerDetailsOf(entry: Partial<Pick<AutofillProfile['experience'][number], 'website' | 'phone'
-  | 'supervisor' | 'mayContact' | 'reasonForLeaving'>>): Partial<ExperienceEntry> {
+  | 'supervisor' | 'mayContact' | 'reasonForLeaving' | 'address'>>): Partial<ExperienceEntry> {
   const website = (entry.website ?? '').trim();
   const phone = tidy(entry.phone ?? '');
   const given = entry.supervisor;
@@ -217,12 +219,14 @@ function employerDetailsOf(entry: Partial<Pick<AutofillProfile['experience'][num
     if (text !== '') supervisor[part] = text;
   }
   const reason = (entry.reasonForLeaving ?? '').trim();
+  const address = tidy(entry.address ?? '');
   return {
     ...(website !== '' ? { website } : {}),
     ...(phone !== '' ? { phone } : {}),
     ...(Object.keys(supervisor).length > 0 ? { supervisor } : {}),
     ...(typeof entry.mayContact === 'boolean' ? { mayContact: entry.mayContact } : {}),
     ...(reason !== '' ? { reasonForLeaving: reason } : {}),
+    ...(address !== '' ? { address } : {}),
   };
 }
 
@@ -561,6 +565,9 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
   // 2026-12-11: how "Were you referred by an employee?" is answered; an older copy (no such key) as not set.
   const referredByEmployee = preferences.referredByEmployee === 'no' || preferences.referredByEmployee === 'leave'
     ? preferences.referredByEmployee : undefined;
+  // 2026-12-15: how "Have you applied to us before?" is answered; an older copy (no such key) as not set.
+  const previouslyApplied = preferences.previouslyApplied === 'no' || preferences.previouslyApplied === 'leave'
+    ? preferences.previouslyApplied : undefined;
   const over18 = sensitive ? explicit(sensitive.legal.atLeast18, 'screening.over18', issues, (value: boolean) => value)
     : undefined;
   // Version 2: an older copy of the sensitive part has no criminal record, which reads as not provided.
@@ -632,6 +639,7 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
         ? { travelPercent: travel } : {}),
       ...(relocationPlaces.length > 0 ? { relocationPlaces } : {}),
       ...(referredByEmployee ? { referredByEmployee } : {}),
+      ...(previouslyApplied ? { previouslyApplied } : {}),
       ...givenOf(choices),
       ...(contactMethod ? { contactMethod } : {}),
       ...(employmentTypes.length > 0 ? { employmentTypes } : {}),
