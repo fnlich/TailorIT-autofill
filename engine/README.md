@@ -257,6 +257,19 @@ iCIMS (`sites/icims`), 2026-12-09 (the gate's email was emptied by the engine's 
   iCIMS application frame (`service.ts contentRunsFrame`, `panel.ts`): the content run fills it, its steps by the
   engine. Tests: src/background/engine/service.test.ts "starts the filler with the job site's email", "never runs its
   own filler on an iCIMS application frame"; src/background/icims-run-worker.test.ts "iCIMS FX4".
+- 2026-12-14 (the owner: "Currently autofill put the resume several on some platform(especially icims)"): the résumé
+  is never uploaded again on the page an upload returned to (`resume-upload-policy.ts shouldUploadIcimsResume`'s
+  `uploadedHere`, `index.ts isPageAfterUpload`): the page shows a résumé on record and its address carries iCIMS's flag
+  of an upload taken (`isReadyForSecondPhase`: "uploadResume=1", "resumeSubmitted=1"), or this tab's own upload record
+  names the page and the page changed since (`readPendingUploadAutofill`, `hasUploadRefreshTransition`). The upload's
+  form posts the page and iCIMS reloads it to read the résumé; the reference's own continuation then filled it without
+  uploading, but here the content run goes on by itself on the new document and asks a new filler to fill it (its
+  memo of filled steps is the old document's), and a fill that was not the continuation uploaded again ("Replace
+  Resume"), so each reload brought one more upload, up to the run's reloads and attempts on the step. The owner's
+  captures show it in their addresses (`fixtures/icims/githubinc-profile`, `jr6-nyu-profile-parsed`,
+  `jr6-ars-profile-address`: "&uploadResume=1&uploadResume=1", one flag for each upload's post). A résumé on record from
+  before (a returning candidate's) is still replaced on a fill, as the reference replaced it on each press. Tests:
+  engine-fixes "iCIMS's résumé, uploaded once (2026-12-14)".
 
 Background tabs and unfocused windows, 2026-12-09, the owner: "every element filled and the application completed end to
 end with no human, in every case, including background tabs and unfocused windows" (decision D2: only what needs no new
@@ -380,6 +393,17 @@ while an entry's editor is open (data-ui=editor, its Update data-ui=save-section
   field it could not write, and adds the next", "leaves an entry Workable will not save in its editor, for the person",
   "presses nothing once the person has stopped"; `src/adapters/workable/engine-editors.browser.test.ts` (the capture's
   own buttons).
+- 2026-12-14 (the owner: "worable has some error when auto-fill is finished. when it is finished, I can't submit"): the
+  editors the fill's "+ Add" opened before the rules were read, and that hold no entry of it, are closed when the fill
+  ends before its entries (`workable.ts closeEditorsLeftUnused`, called where `doFillForm` returns for a form not ready
+  to read or for the answers' request refused, the worker's error status, and where the fill throws): the reference left
+  them open there, and Submit refused again with "You have unsaved changes". Never after the person's Stop. An editor
+  whose "+ Add" the fill pressed is the fill's even where its fields came after the wait for them
+  (`operations.ts preclickAddButtons`). Tests: engine-fixes "Workable's editors the fill opened, closed when it ends
+  early (2026-12-14)"; `engine-editors.browser.test.ts` "still closes an editor its "+ Add" opened whose fields came
+  after its wait". On the content side, beside it (docs/ARCHITECTURE.md "The owner's reports of 2026-12-14: a résumé
+  uploaded once, and Workable's Submit"): TailorIT's own fill after the engine's puts no file in but a cover letter
+  (which the engine is never given), and Workable's adapter reads a drop zone showing a file as holding it.
 
 On the worker's side (`src/background/engine`), beside these: the autofill information carries the job site's email
 as the reference's `regenerationEmail` (the Sign-up Information email, else the profile's; none where the worker gives

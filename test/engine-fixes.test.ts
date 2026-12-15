@@ -970,3 +970,160 @@ describe("Workable's entries, never left in an open editor", () => {
     await expect(fill({ education: [{}], workExperience: [] }, { stopped: true })).rejects.toThrow(CancelledError);
   });
 });
+
+describe("iCIMS's résumé, uploaded once (2026-12-14)", () => {
+  const ICIMS = 'sites/icims/index.ts';
+  const OPERATIONS_ICIMS = 'sites/icims/operations.ts';
+  const POLICY = '../engine/src/sites/icims/resume-upload-policy.ts';
+  const ICIMS_CONSTANTS = '../engine/src/constants/sites/icims.ts';
+  const PAGE = 'https://careers-acme.icims.com/jobs/1/engineer/candidate?from=login&hashed=x';
+  type Policy = { shouldUploadIcimsResume: (options: Record<string, unknown>) => boolean };
+  type Filler = { shouldUploadResumeFirst(): boolean; savePendingUploadAutofill(fromAgent: boolean): string | null };
+
+  /** The iCIMS filler's résumé decision (Icims.shouldUploadResumeFirst and what it reads), on a page at `href` that
+   *  shows a résumé on record or not, its tab's session storage `stored`, a fill the continuation's or not. */
+  async function filler(page: { href: string; onRecord: boolean; prefill?: string; automatic?: boolean },
+    stored: Map<string, string>): Promise<Filler> {
+    const { shouldUploadIcimsResume } = await import(/* @vite-ignore */ POLICY) as Policy;
+    const { UPLOAD_PENDING_AUTOFILL_KEY, UPLOAD_PENDING_AUTOFILL_TTL_MS } = await import(/* @vite-ignore */ ICIMS_CONSTANTS) as
+      { UPLOAD_PENDING_AUTOFILL_KEY: string; UPLOAD_PENDING_AUTOFILL_TTL_MS: number };
+    const window = { location: { href: page.href }, sessionStorage: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    } };
+    const hasUploadedResumeQueryFlag = functionOf(OPERATIONS_ICIMS, 'function hasUploadedResumeQueryFlag(', { window });
+    const scope = { window, shouldUploadIcimsResume, hasUploadedResumeQueryFlag, hasUploadedResume: () => page.onRecord,
+      hasResumeSection: () => true, UPLOAD_PENDING_AUTOFILL_KEY, UPLOAD_PENDING_AUTOFILL_TTL_MS };
+    const methods = ['shouldUploadResumeFirst() {', 'isPageAfterUpload() {', 'isReadyForSecondPhase() {',
+      'readPendingUploadAutofill() {', 'savePendingUploadAutofill(fromAgent) {', 'clearPendingUploadAutofill(raw?) {',
+      'getUploadPendingSignature() {', 'isSamePendingUploadPage(pending) {', 'hasUploadRefreshTransition(pending) {'];
+    return Object.assign({ disableUploadResume: false, automaticContinuation: page.automatic === true,
+      resumeInfo: { resumeId: 'r1' }, getIcimsPrefillSignature: () => page.prefill ?? '1:0' },
+    ...methods.map((head) => ({ [head.slice(0, head.indexOf('('))]: methodOf(ICIMS, `  ${head}`, scope) }))) as unknown as Filler;
+  }
+
+  it('never uploads again on the page its upload came back to, whoever asks the filler', async () => {
+    const after = { href: `${PAGE}&uploadResume=1`, onRecord: true };
+    expect((await filler(after, new Map())).shouldUploadResumeFirst()).toBe(false);
+    expect((await filler({ ...after, href: `${PAGE}&resumeSubmitted=1` }, new Map())).shouldUploadResumeFirst()).toBe(false);
+    expect((await filler({ ...after, automatic: true }, new Map())).shouldUploadResumeFirst()).toBe(false);
+  });
+
+  it("uploads where nothing says an upload came back: a page with no résumé, or a returning candidate's from before",
+    async () => {
+      expect((await filler({ href: PAGE, onRecord: false }, new Map())).shouldUploadResumeFirst()).toBe(true);
+      // iCIMS's flag with no résumé on record is no upload taken.
+      expect((await filler({ href: `${PAGE}&uploadResume=1`, onRecord: false }, new Map())).shouldUploadResumeFirst())
+        .toBe(true);
+      // A résumé on record from before is replaced, as the reference replaced it on each press.
+      expect((await filler({ href: PAGE, onRecord: true }, new Map())).shouldUploadResumeFirst()).toBe(true);
+      // The continuation's own rule is the reference's: nothing uploaded where a résumé is on record.
+      expect((await filler({ href: PAGE, onRecord: true, automatic: true }, new Map())).shouldUploadResumeFirst())
+        .toBe(false);
+    });
+
+  it("never uploads again where this tab's own upload of the page is recorded and the page changed since", async () => {
+    const stored = new Map<string, string>();
+    const before = await filler({ href: PAGE, onRecord: false }, stored);
+    expect(before.shouldUploadResumeFirst()).toBe(true);
+    expect(before.savePendingUploadAutofill(false)).not.toBeNull();
+    // The page came back with no flag in its address, its résumé on record now (or iCIMS's error instead).
+    expect((await filler({ href: PAGE, onRecord: true }, stored)).shouldUploadResumeFirst()).toBe(false);
+    expect((await filler({ href: PAGE, onRecord: false, prefill: '1:3' }, stored)).shouldUploadResumeFirst()).toBe(false);
+    // Nothing changed on the page: no upload came back to it.
+    expect((await filler({ href: PAGE, onRecord: false }, stored)).shouldUploadResumeFirst()).toBe(true);
+    // Another page of the portal is never the upload's.
+    const other = new Map<string, string>();
+    (await filler({ href: PAGE, onRecord: false }, other)).savePendingUploadAutofill(false);
+    expect((await filler({ href: 'https://careers-acme.icims.com/jobs/2/analyst/candidate', onRecord: true }, other))
+      .shouldUploadResumeFirst()).toBe(true);
+  });
+
+  it('forgets its record of an upload once it is older than the record lasts', async () => {
+    const stored = new Map<string, string>();
+    (await filler({ href: PAGE, onRecord: false }, stored)).savePendingUploadAutofill(false);
+    const [key, raw] = [...stored][0]!;
+    stored.set(key, JSON.stringify({ ...JSON.parse(raw), startedAt: Date.now() - 10 * 60 * 1000 }));
+    expect((await filler({ href: PAGE, onRecord: true }, stored)).shouldUploadResumeFirst()).toBe(true);
+    expect(stored.size).toBe(0);
+  });
+});
+
+describe("Workable's editors the fill opened, closed when it ends early (2026-12-14)", () => {
+  const WORKABLE = 'sites/workable.ts';
+  class SkippedError extends Error {}
+  class CancelledError extends Error {}
+
+  /** sites/workable.ts Workable.doFillForm, run with its preclick's editors stood in for (`opened`: the sections whose
+   *  editor the fill's own "+ Add" opened and still holds no entry of it) and the answers' request answering as
+   *  `answers` says ('ok', 'refused': the worker's error status, 'fails': an error, 'stopped': the person's Stop).
+   *  Answers what was pressed and said, in order, and the fill's end. */
+  async function run({ ready = true, answers = 'ok' as 'ok' | 'refused' | 'fails' | 'stopped' } = {}) {
+    const log: string[] = [];
+    let stopped = false;
+    const opened = new Set(['education', 'experience']);
+    const withSkip = async (task: () => unknown) => {
+      if (stopped) throw new CancelledError();
+      return await task();
+    };
+    const close = (section: string) => async () => {
+      if (!opened.delete(section)) return true;
+      log.push(`cancel ${section}`);
+      return true;
+    };
+    const closeUnusedEditor = functionOf(WORKABLE, 'async function closeUnusedEditor(', { withSkip, SkippedError });
+    const closeEditorsLeftUnused = functionOf(WORKABLE, 'async function closeEditorsLeftUnused(', { closeUnusedEditor,
+      closeUnusedEducationEditor: close('education'), closeUnusedExperienceEditor: close('experience') });
+    const doFillForm = methodOf<(this: unknown, fromAgent: boolean) => Promise<unknown>>(WORKABLE, 'async doFillForm(', {
+      closeEditorsLeftUnused, CancelledError, CUSTOM_ERROR_CODES: { NO_ELEMENTS: 'no-elements' },
+      sendHttpStatusMessage: (code: string) => void log.push(`said ${code}`), bindSubmitButton: () => undefined,
+      getSubmitButtonText: () => 'Submit', fillDateInDetailsSection: async () => undefined, blurPage: () => undefined,
+    });
+    const filler = {
+      workableFormReady: ready, timeTrace: {},
+      initializeFillForm: async () => undefined,
+      extractAndPrepareFormRules: async () => [],
+      progressTracker: { setFieldsRequiredStatus: () => undefined, fieldStatus: {} },
+      fetchFormAnswers: async () => {
+        if (answers === 'refused') return '403';
+        if (answers === 'fails') throw new Error('no answers');
+        if (answers === 'stopped') {
+          stopped = true;
+          throw new CancelledError();
+        }
+        return undefined;
+      },
+      ensureAgreementCheckboxAnswers: () => undefined, fillRegularFields: async () => undefined,
+      // The 2026-12-11 path: entries in both sections, so the fill's editors hold them.
+      fillEducationAndEmployment: async () => {
+        opened.clear();
+        log.push('entries saved');
+      },
+      handleResumeUpload: async () => undefined, taskQueue: { add: () => undefined, run: async () => undefined },
+      fillCoverLetterFields: async () => undefined, hasAgreementCheckboxRules: () => false,
+      executeSiteSpecificSteps: async () => undefined, finalizeFillForm: () => 'progress',
+    };
+    try {
+      return { log, end: await doFillForm.call(filler, false) };
+    } catch (error) {
+      return { log, end: error };
+    }
+  }
+
+  it('closes them where the answers were refused, the form was not ready, or the fill failed', async () => {
+    expect(await run({ answers: 'refused' })).toEqual({ log: ['cancel education', 'cancel experience'], end: '403' });
+    expect(await run({ ready: false })).toEqual({ log: ['cancel education', 'cancel experience', 'said no-elements'],
+      end: 'no-elements' });
+    const failed = await run({ answers: 'fails' });
+    expect(failed.log).toEqual(['cancel education', 'cancel experience']);
+    expect(failed.end).toBeInstanceOf(Error);
+  });
+
+  it('presses nothing after the person has stopped, and nothing more where the fill put its entries in', async () => {
+    const stopped = await run({ answers: 'stopped' });
+    expect(stopped.log).toEqual([]);
+    expect(stopped.end).toBeInstanceOf(CancelledError);
+    expect(await run()).toEqual({ log: ['entries saved'], end: 'progress' });
+  });
+});

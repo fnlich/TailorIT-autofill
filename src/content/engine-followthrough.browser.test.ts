@@ -23,8 +23,8 @@ import { CAUTIOUS_SETTINGS } from '../core/plan/settings.testkit';
 import type { Settings } from '../core/types/settings';
 import { loadFixture, removeFixtures, type Fixture } from '../dom/fixture.testkit';
 import { monotonicNow, startDeadline } from '../dom/time';
-import { createFakeWorker, goldenProfile, testVocab, trapUrl, type FakeEngineState, type FakeWorker,
-  type FakeWorkerOptions } from './content.testkit';
+import { createFakeWorker, fakePdf, GOLDEN_RESUME, goldenProfile, testVocab, trapUrl, type FakeEngineState,
+  type FakeWorker, type FakeWorkerOptions } from './content.testkit';
 import { startContentRuntime, type ContentRuntime, type RuntimeOptions } from './runtime';
 
 const PAGE = `<!doctype html><html><body><main>
@@ -175,6 +175,45 @@ describe("the owner's D9: TailorIT's own fill writes what the engine left empty"
     expect(valueOf(document, 'last')).toBe('Page-Default');
     expect(city.value).toBe('');
     expect(worker.of('plan/request')).toHaveLength(0);
+  });
+
+  it("never puts the résumé in after the engine: an upload widget empties its input once it has the file (2026-12-14)", async () => {
+    const fixture = await loadFixture(document, PAGE.replace('<button type="button" id="next">',
+      '<label for="cv">Resume</label><input id="cv" name="cv" type="file" required><button type="button" id="next">'));
+    const cv = fixture.doc.getElementById('cv') as HTMLInputElement;
+    let changes = 0;
+    cv.addEventListener('change', () => {
+      changes += 1;
+    });
+    // The filler uploaded the résumé, and the page's widget emptied its input as it took it (Workable's).
+    const worker = createFakeWorker({ resume: { bytes: fakePdf(4096), name: GOLDEN_RESUME.fileName,
+      mime: 'application/pdf' }, engine: { fill: () => write(fixture.doc, 'first', 'Alex') } } as FakeWorkerOptions);
+    const runtime = await runIn(fixture, worker, adapterOf());
+    expect(await runtime.fill({ dryRun: false })).toBe('waiting');
+    expect(valueOf(fixture.doc, 'last')).toBe(goldenProfile().identity.lastName);
+    expect(plannedLabels(worker)).toEqual(new Set(['Last name', 'City']));
+    expect(cv.files?.length ?? 0).toBe(0);
+    expect(changes).toBe(0);
+  });
+
+  it("still puts the run's cover letter in, which the engine is never given (2026-12-14)", async () => {
+    const fixture = await loadFixture(document, PAGE.replace('<button type="button" id="next">',
+      '<label for="cv">Resume</label><input id="cv" name="cv" type="file" required>'
+      + '<label for="letter">Cover letter</label><input id="letter" name="letter" type="file" required>'
+      + '<button type="button" id="next">'));
+    const letterBytes = fakePdf(3000);
+    const worker = createFakeWorker({ resume: { bytes: fakePdf(4096), name: GOLDEN_RESUME.fileName,
+      mime: 'application/pdf' }, letter: { state: { state: 'ready', aiWritten: false }, file: { bytes: letterBytes,
+      name: 'Cover Letter.pdf', mime: 'application/pdf' } },
+    engine: { fill: () => write(fixture.doc, 'first', 'Alex') } } as FakeWorkerOptions);
+    const runtime = await runIn(fixture, worker, adapterOf());
+    expect(await runtime.fill({ dryRun: false })).toBe('waiting');
+    const planned = plannedLabels(worker);
+    expect(planned.has('Cover letter')).toBe(true);
+    expect(planned.has('Resume')).toBe(false);
+    const letter = (fixture.doc.getElementById('letter') as HTMLInputElement).files;
+    expect([letter?.length, letter?.[0]?.name, letter?.[0]?.size]).toEqual([1, 'Cover Letter.pdf', letterBytes.length]);
+    expect((fixture.doc.getElementById('cv') as HTMLInputElement).files?.length ?? 0).toBe(0);
   });
 
   it('never fills what the page draws once a Submit of the application was pressed in the document', async () => {

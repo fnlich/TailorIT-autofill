@@ -40,9 +40,10 @@ function mountForm(): HTMLElement {
 }
 
 /** Answers the form's presses as live Workable does: "+ Add" draws an editor (the capture's own Education editor) at
- *  the top of its section's list and is disabled while it is open; an editor's Cancel takes it away. Answers the
- *  presses, as "<section> <button>". */
-function answerPresses(form: HTMLElement): string[] {
+ *  the top of its section's list and is disabled while it is open; an editor's Cancel takes it away. With `bare`, the
+ *  editor "+ Add" draws shows no field yet (a page slower than the fill's wait). Answers the presses, as "<section>
+ *  <button>". */
+function answerPresses(form: HTMLElement, { bare = false } = {}): string[] {
   const presses: string[] = [];
   const editor = form.querySelector('[data-ui="education"] li:has([data-ui="editor"])');
   if (editor === null) throw new Error('no open editor in the capture');
@@ -53,7 +54,9 @@ function answerPresses(form: HTMLElement): string[] {
     presses.push(`${section.getAttribute('data-ui') ?? ''} ${button.dataset.ui ?? ''}`);
     if (button.dataset.ui === 'add-section') {
       const list = section.querySelector('ul') ?? section.appendChild(document.createElement('ul'));
-      list.prepend(editor.cloneNode(true));
+      const drawn = editor.cloneNode(true) as Element;
+      if (bare) for (const field of drawn.querySelectorAll('input, textarea, select')) field.remove();
+      list.prepend(drawn);
       button.disabled = true;
     } else if (button.dataset.ui === 'cancel-section') {
       button.closest('li')?.remove();
@@ -109,4 +112,19 @@ describe("Workable's editors a fill leaves", () => {
     expect(presses).toEqual(['experience add-section']);
     expect(editorOf(form, 'experience')).not.toBeNull();
   });
+
+  it('still closes an editor its "+ Add" opened whose fields came after its wait, as a fill that ends early does',
+    async () => {
+      const form = mountForm();
+      const presses = answerPresses(form, { bare: true });
+      const engine = await operations();
+      // The form is not ready to read (2026-12-14: workable.ts closeEditorsLeftUnused closes what the press opened).
+      expect(await engine.preclickAddButtons({ timeoutMs: 50 })).toBe(false);
+      expect(editorOf(form, 'experience')).not.toBeNull();
+      expect(await engine.closeUnusedExperienceEditor()).toBe(true);
+      expect(presses).toEqual(['experience add-section', 'experience cancel-section']);
+      expect(editorOf(form, 'experience')).toBeNull();
+      // The person's own editor stays.
+      expect(editorOf(form, 'education')).not.toBeNull();
+    });
 });

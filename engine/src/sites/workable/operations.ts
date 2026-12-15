@@ -175,8 +175,11 @@ export async function preclickAddButtons(options?) {
     const section = getSection(sectionName);
     if (!section?.querySelector('[data-ui="add-section"], [data-ui="editor"]')) continue;
     const isOpenAlready = !!section.querySelector('[data-ui="editor"]');
-    if (!(await openSectionEditor(sectionName, options))) areSectionsReady = false;
-    else if (!isOpenAlready) editorsOpenedByFill.add(sectionName);
+    const isOpened = await openSectionEditor(sectionName, options);
+    if (!isOpened) areSectionsReady = false;
+    // 2026-12-14 (workable.ts closeEditorsLeftUnused): an editor its press opened though the wait for its fields ran
+    // out is the fill's too, so the fill that ends without reading the form still closes it.
+    if (!isOpenAlready && (isOpened || !!getSection(sectionName)?.querySelector('[data-ui="editor"]'))) editorsOpenedByFill.add(sectionName);
   }
   return areSectionsReady;
 }

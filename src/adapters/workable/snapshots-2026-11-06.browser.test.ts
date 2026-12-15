@@ -11,6 +11,7 @@ import jobsHtml from '../../../fixtures/workable/jobs-salvo-apply.html?raw';
 import labellaHtml from '../../../fixtures/workable/labella-closed.html?raw';
 import raydarHtml from '../../../fixtures/workable/raydar-attached.html?raw';
 import { loadFixture, removeFixtures } from '../../dom/fixture.testkit';
+import { scan } from '../../dom/scan';
 import { platformOfUrl } from '../../shared/hosts';
 import { adaptersFor, applicationOf } from '../index';
 import { compareWithExpectation, readExpectation, scanCase, SNAPSHOT_VIEWPORT } from '../test/expectations.testkit';
@@ -49,6 +50,32 @@ describe('the Workable adapter on the captures of 2026-11-06', () => {
     // The view and delete controls sit in the drop zone, which is never pressed.
     const never = workableAdapter.neverPress!(page.root);
     expect(never.some((part) => part.contains(zone.querySelector('[data-action="delete"]')))).toBe(true);
+  });
+
+  it('reads the file a drop zone shows as held, its input holding none, with the name it shows (2026-12-14)', async () => {
+    const page = await loadWorkable(raydarHtml);
+    const input = page.doc.querySelector<HTMLInputElement>('input[type="file"][data-ui="resume"]')!;
+    const shown = input.closest('[data-role="dropzone"]')!.querySelector('[data-id="filename"]')!;
+    const name = 'Alex_Rivera_Resume_2026.pdf';
+    shown.children[0]!.textContent = name.slice(0, -10);
+    shown.children[1]!.textContent = name.slice(-10);
+    // Workable empties the input once it has the file: it is no longer required, and its button reads Replace file.
+    expect(input.files?.length ?? 0).toBe(0);
+    expect(input.required).toBe(false);
+    expect(workableAdapter.uploadHeld!(input)).toBe(true);
+    expect(workableAdapter.uploadHeldNames!(input)).toEqual([name]);
+    const scanned = scan(page.root, workableAdapter, { platform: 'workable', frameId: 0 });
+    const resume = scanned.fields.find((field) => scanned.target(field.key)?.control === input);
+    expect(resume?.current).toEqual({ kind: 'files', count: 1, held: true, names: [name] });
+    // The Photo's drop zone shows nothing uploaded.
+    const photo = page.doc.querySelector<HTMLInputElement>('input[type="file"][data-ui="avatar"]')!;
+    expect(workableAdapter.uploadHeld!(photo)).toBe(false);
+    expect(workableAdapter.uploadHeldNames!(photo)).toEqual([]);
+    removeFixtures(document);
+    // A drop zone that shows "Choose file" alone holds nothing.
+    const closed = await loadWorkable(labellaHtml);
+    expect(workableAdapter.uploadHeld!(closed.doc.querySelector<HTMLInputElement>('input[type="file"][data-ui="resume"]')!))
+      .toBe(false);
   });
 
   it('jobs.workable.com/view/...: Workable\'s host and adapter, its posting read as the application', async () => {

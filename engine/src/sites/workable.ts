@@ -1,6 +1,6 @@
 import { createSequentialSectionResultReporter } from "../fill/methods/section-results";
 import { isMatched, findValueInRecord, getEducationOperations, getEmploymentOperations } from "../fill/methods/answer";
-import { withSkip, SkippedError, updateCurrentField } from "../fill/methods/cancellation";
+import { withSkip, SkippedError, CancelledError, updateCurrentField } from "../fill/methods/cancellation";
 import { findExactChoice } from "../fill/methods/choice-match";
 import { postCoverLetterStatus } from "../fill/methods/dom";
 import { sendHttpStatusMessage, bindSubmitButton } from "../fill/methods/track";
@@ -68,6 +68,22 @@ async function closeUnusedEditor(close) {
     if (!(error instanceof SkippedError)) throw error;
   }
 }
+/**
+ * 2026-12-14 (the owner: "worable has some error when auto-fill is finished. when it is finished, I can't submit"): the
+ * editors this fill's "+ Add" opened before the rules were read (`preclickAddButtons`) and that hold no entry of it,
+ * closed as `closeUnusedEditor` closes them, when the fill ends before its entries: the form not ready to read, the
+ * answers' request refused (the worker's error status), or the fill failed. The reference left them open there, and
+ * Workable's Submit refuses while an editor is open ("You have unsaved changes"). Never after the person's Stop
+ * (`withSkip` checks first, as for every press of the section); an editor the person had open, or one the fill put an
+ * entry in, is never one (`editorsOpenedByFill`). Whatever fails here leaves the fill's own end as it was.
+ */
+async function closeEditorsLeftUnused() {
+  for (const close of [closeUnusedEducationEditor, closeUnusedExperienceEditor]) {
+    try {
+      await closeUnusedEditor(close);
+    } catch {}
+  }
+}
 function sortCurrentWorkCheckboxFirst(rules) {
   return rules.map(rule => "children" in rule ? {
     ...rule,
@@ -123,34 +139,44 @@ export class Workable extends BaseFiller {
   async doFillForm(fromAgent = false) {
     await this.initializeFillForm();
     if (!this.workableFormReady) {
+      // 2026-12-14 (closeEditorsLeftUnused): one section's editor may be open though the other's would not open.
+      await closeEditorsLeftUnused();
       sendHttpStatusMessage(CUSTOM_ERROR_CODES.NO_ELEMENTS);
       return CUSTOM_ERROR_CODES.NO_ELEMENTS;
     }
-    const rules = await this.extractAndPrepareFormRules();
-    this.progressTracker.setFieldsRequiredStatus(rules);
-    const fetchResult = await this.fetchFormAnswers(rules, fromAgent);
-    if (typeof fetchResult === "string") return fetchResult;
-    this.ensureAgreementCheckboxAnswers(rules);
-    bindSubmitButton(getSubmitButtonText(), this.progressTracker.fieldStatus, this.timeTrace);
-    await this.fillRegularFields(rules);
-    await this.fillEducationAndEmployment(rules);
-    await this.handleResumeUpload();
-    this.taskQueue.add(async () => {
-      await fillDateInDetailsSection();
-    });
-    this.taskQueue.add(() => {
-      blurPage();
-    });
-    await this.taskQueue.run();
-    await this.fillCoverLetterFields();
-    let latestRules = rules;
-    if (this.hasAgreementCheckboxRules(rules)) {
-      latestRules = await this.extractFormRules();
-      await this.recheckAgreementCheckboxes(latestRules);
+    try {
+      const rules = await this.extractAndPrepareFormRules();
+      this.progressTracker.setFieldsRequiredStatus(rules);
+      const fetchResult = await this.fetchFormAnswers(rules, fromAgent);
+      if (typeof fetchResult === "string") {
+        await closeEditorsLeftUnused();
+        return fetchResult;
+      }
+      this.ensureAgreementCheckboxAnswers(rules);
+      bindSubmitButton(getSubmitButtonText(), this.progressTracker.fieldStatus, this.timeTrace);
+      await this.fillRegularFields(rules);
+      await this.fillEducationAndEmployment(rules);
+      await this.handleResumeUpload();
+      this.taskQueue.add(async () => {
+        await fillDateInDetailsSection();
+      });
+      this.taskQueue.add(() => {
+        blurPage();
+      });
+      await this.taskQueue.run();
+      await this.fillCoverLetterFields();
+      let latestRules = rules;
+      if (this.hasAgreementCheckboxRules(rules)) {
+        latestRules = await this.extractFormRules();
+        await this.recheckAgreementCheckboxes(latestRules);
+      }
+      await this.fillCoverLetterFields();
+      await this.executeSiteSpecificSteps(latestRules);
+      return this.finalizeFillForm();
+    } catch (error) {
+      if (!(error instanceof CancelledError)) await closeEditorsLeftUnused();
+      throw error;
     }
-    await this.fillCoverLetterFields();
-    await this.executeSiteSpecificSteps(latestRules);
-    return this.finalizeFillForm();
   }
   async runPreFillForm() {
     this.workableFormReady = (await preFillForm()) !== false;

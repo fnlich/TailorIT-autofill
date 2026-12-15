@@ -203,6 +203,7 @@ import { accountLeft, accountRowsIn } from '../dom/account-section';
 import { signInContainerOf, signInFormOf } from '../dom/sign-in-form';
 import { clickIfAllowed } from '../dom/fillers';
 import { policyClassOf } from '../core/resolver/categories';
+import { classifyField } from '../core/resolver/resolve';
 import {
   captchaElements, captchaErrorsShown, captchaRefusalShown, checkboxCaptchasUnsolved, detectPause, pageChallenged,
   type PauseSignal, withoutSolvedCaptchaErrors,
@@ -681,6 +682,20 @@ const SAVED_LABELS_MAX = 50;
 /** The elements that are a field's own: its control, its group's members, its proxy. */
 function ownElements(target: FieldTarget): Element[] {
   return [target.control, ...target.members, ...(target.proxy === null ? [] : [target.proxy])];
+}
+
+/** 2026-12-14 (the owner: "autofill put the resume several on some platform"): whether TailorIT's own fill after an
+ *  engine step leaves `field` to the engine: a file input, but a cover letter's by its own words (the rules'
+ *  file.coverLetter). The engine puts the résumé in itself, and an upload widget empties its input once it has the file
+ *  (core/loop/bookkeeping.ts, LC-3; Workable's drops its `required` and reads "Replace file":
+ *  fixtures/workable/raydar-attached.html), so a résumé input read empty after the engine's fill may hold its upload
+ *  already: written again, the résumé went up a second time, and Workable shows "Sorry, an unknown error occurred." in
+ *  its form's place when an upload under way is cut off. The engine is never given a cover letter (its run starts with
+ *  none: background/engine/service.ts), so TailorIT's own fill still puts one in, as before. */
+function engineFileLeft(field: ScannedField): boolean {
+  if (field.kind !== 'file') return false;
+  const classification = classifyField(field);
+  return classification.by !== 'rules' || classification.rules.category !== 'file.coverLetter';
 }
 
 /** 2026-12-10 (wave 2 F3; the owner's D5): whether the person's input landed on a box to tick (a native checkbox, or an
@@ -3667,7 +3682,8 @@ export class FillRun {
 
   /** 2026-12-10 (the owner's D9): the part of an engine step TailorIT's own fill may write (engineGapFill), decided for
    *  each field the first time it is seen (by its base key) and kept: empty then, never touched by the person, and
-   *  outside the form's account section. */
+   *  outside the form's account section. 2026-12-14: never a file input the engine is left (engineFileLeft: all but a
+   *  cover letter's). */
   private gapScope(): (field: ScannedField, scanned: ScanResult) => boolean {
     const decided = new Map<BaseKey, boolean>();
     const accounts = new WeakMap<ScanResult, readonly Element[]>();
@@ -3681,7 +3697,7 @@ export class FillRun {
         accounts.set(scanned, rows);
       }
       const elements = target === null ? [] : ownElements(target);
-      const mine = target !== null && emptyNow(field.current) && !elements.some(this.touchedEver)
+      const mine = target !== null && !engineFileLeft(field) && emptyNow(field.current) && !elements.some(this.touchedEver)
         && !elements.some((el) => rows.some((row) => row.contains(el)));
       decided.set(field.baseKey, mine);
       return mine;
@@ -3812,7 +3828,7 @@ export class FillRun {
 
   /** 2026-12-10 (the owner's D9): on a step the engine filled, the errors one more pass of TailorIT's own fill could
    *  address (engineGapFill: only fields still empty): each on a field the page shows empty now, that the person never
-   *  touched and the page lets a person write. */
+   *  touched and the page lets a person write. 2026-12-14: never one of a file input that pass leaves (engineFileLeft). */
   private engineFixable(errors: readonly Element[]): number {
     if (errors.length === 0 || this.request.dryRun) return 0;
     const fresh = this.scanNow();
@@ -3825,7 +3841,9 @@ export class FillRun {
         own = ownElements(target);
         return own.some((el) => el === error || el.contains(error) || error.contains(el));
       });
-      if (field === undefined || field.disabled || field.readOnly || !emptyNow(field.current)) continue;
+      if (field === undefined || engineFileLeft(field) || field.disabled || field.readOnly || !emptyNow(field.current)) {
+        continue;
+      }
       if (!own.some(this.touchedEver)) count += 1;
     }
     return count;

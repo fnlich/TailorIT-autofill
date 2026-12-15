@@ -1108,8 +1108,19 @@ export class Icims extends BaseFiller {
       hasResumeSection: hasResumeSection(),
       automaticContinuation: this.automaticContinuation,
       uploadedResume: hasUploadedResume(),
-      uploadQueryFlag: hasUploadedResumeQueryFlag()
+      uploadQueryFlag: hasUploadedResumeQueryFlag(),
+      uploadedHere: this.isPageAfterUpload()
     });
+  }
+  /** 2026-12-14 (resume-upload-policy.ts): whether this page is the one a résumé upload returned to: it shows a résumé
+   *  on record and its address carries iCIMS's flag of an upload taken (`isReadyForSecondPhase`: "uploadResume=1",
+   *  "resumeSubmitted=1"), or this tab's own upload of the page is still recorded and the page changed since
+   *  (`readPendingUploadAutofill`, `hasUploadRefreshTransition`: an upload that came back with iCIMS's error is not
+   *  tried again either). A résumé on record from before (a returning candidate's) is still replaced, as before. */
+  isPageAfterUpload() {
+    if (this.isReadyForSecondPhase()) return true;
+    const pending = this.readPendingUploadAutofill();
+    return !!pending && this.hasUploadRefreshTransition(pending);
   }
   syncResumeProgress() {
     const resumeInput = document.getElementById?.("PortalProfileFields.Resume_File") as HTMLInputElement;

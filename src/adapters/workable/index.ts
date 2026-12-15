@@ -79,7 +79,9 @@
  *   in two spans, <div data-id="filename"><span>HEAD</span><span>TAIL</span></div>, beside <a data-action="view"
  *   href="<the file's signed storage address>" aria-label="view NAME"> and <button data-action="delete" aria-label="delete
  *   NAME"> (the converter redacts NAME and the address). The confirmed sign is now this page's, no longer only the
- *   synthetic page's guess.
+ *   synthetic page's guess. 2026-12-14: the input there holds no file (it has lost its `required`; its button reads
+ *   "Replace file"), so a drop zone showing a file holds it (uploadHeld, the name read by uploadHeldNames): never
+ *   uploaded again under "Résumé already on the page: Keep it".
  * - Workable's job-search site, jobs.workable.com/view/<id>/<slug> (fixtures/workable/jobs-salvo-apply.html): the
  *   posting's page, showing the same application form in a modal dialog at the same address (both captures show it
  *   open, the page's "Apply now", button[data-ui=overview-apply-now], behind it): <dialog role="dialog"
@@ -468,6 +470,32 @@ function uploadState(input: HTMLInputElement, fileName: string): UploadState | n
   return named && removable && !busy ? 'confirmed' : 'pending';
 }
 
+/** 2026-12-14 (the owner: "autofill put the resume several on some platform"): the file name `input`'s drop zone shows
+ *  (raydar-attached.html: <div data-id="filename"> cut in two spans, read together), '' where it shows a file's
+ *  delete control and no name, or null where it shows no file (labella-closed.html: "Choose file" and the upload icon
+ *  alone). */
+function shownFile(input: HTMLInputElement): string | null {
+  if (!input.matches('input[type="file" i][data-ui]')) return null;
+  const zone = input.closest('[data-role="dropzone"]');
+  if (zone === null) return null;
+  const shown = zone.querySelector('[data-id="filename"]');
+  if (shown === null && zone.querySelector('[data-action="delete"]') === null) return null;
+  return (shown?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** Adapter.uploadHeld, 2026-12-14: a drop zone that shows a file holds it, whatever its input holds. Workable empties
+ *  the input once it has the file (raydar-attached.html's input has no `required` left, its button reads "Replace
+ *  file"), so the field read empty after the engine's upload or the person's, and a fill put the résumé in again. */
+function uploadHeld(input: HTMLInputElement): boolean {
+  return shownFile(input) !== null;
+}
+
+/** Adapter.uploadHeldNames: the name the drop zone shows beside its file, as a person reads it. */
+function uploadHeldNames(input: HTMLInputElement): string[] {
+  const name = shownFile(input);
+  return name === null || name === '' ? [] : [name];
+}
+
 /** The posting's own text on the overview: its description, requirements and benefits, the part of the page that holds
  *  all three (else the description alone). */
 function postingText(doc: Document): Element | null {
@@ -655,6 +683,8 @@ export const workableAdapter: Adapter = {
   postingText,
   uploadWidgets,
   uploadState,
+  uploadHeld,
+  uploadHeldNames,
   widgetFor,
   repeatables,
   prefill: { readEntries },
