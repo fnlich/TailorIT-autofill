@@ -1253,6 +1253,16 @@ Amends iCIMS FX7 (2026-12-10: a step iCIMS refused, served again, is filled agai
 - **What is built** (docs/ARCHITECTURE.md "The owner's report of 2026-12-15: a refused iCIMS step not filled again"): the content run's engine step skips the filler on an adapter whose server serves a refused step again (`quirks.errorsUntilPosted`: iCIMS's), for a step whose attempts already count one before this one and that no filler was asked to fill in this document (`orchestrator.ts` `servedAgain`, `EngineSteps.asked`).
 - **Unchanged:** a document that replaced one mid-attempt (the résumé's parse reloading the profile) goes on with its attempt and is filled by the filler (§46 keeps it from uploading again); a fresh press of Autofill fills the step with the filler, as each press of the reference's did; FX7's one press past the stale banner once the step is answered, and the step's attempts bound it (MAX_STEP_ATTEMPTS); every other adapter's steps; every hard rule below; no new permission.
 
+## 48. The account section typed where a reload offers Continue on a step the run filled (the owner, 2026-12-15)
+
+Amends core-x item 2 and iCIMS FX5 (the form's account section typed once per step, before and after the engine's step and at rest) and the owner's D11 (a run resting at review is offered Continue when its own step comes back in a new document).
+
+**The owner's words (verbatim):** "password and confirm password is not filled even if I registered the password Fix this"
+
+- **The rule:** when a new document shows again the step the run filled in an earlier document, and the run only offers Continue there (it rested at review, it is too old to go on by itself, or Autofill after page turn is Manual), the form's account section is typed as it is at review: the saved job-site sign-in's email and password into Login, Password and Password (Re-enter), under every Sign-in rule as before (Auto, or Manual with a password saved and the tab shown; never in a dry run, a private tab or a hidden frame). Nothing else on the step is written and nothing is pressed; Continue is still the person's.
+- **What is built** (docs/ARCHITECTURE.md "The owner's report of 2026-12-15: the account section typed where Continue is offered"): `orchestrator.ts` `offeredAtFilled` (a Continue offered by a load, on the step stored, attempted once at least), read by `sectionRest`, the rest `sectionAtRest` types at.
+- **Unchanged:** a Continue offered on a step the run never filled (a turned page under Autofill after page turn: Manually) types nothing; ACCOUNT_SECTION_TRIES per step and document; the password goes nowhere but the page's own password boxes; every hard rule below; no new permission.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

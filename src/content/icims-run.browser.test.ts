@@ -468,6 +468,70 @@ describe('iCIMS FX5, password FX2: the account section typed reliably', () => {
     }, 60_000);
 });
 
+// 2026-12-15 (the owner: "password and confirm password is not filled even if I registered the password"): iCIMS serves
+// "Create your profile" again as a new document (its Submit refused, the page reloaded) with every box as posted but
+// Password and Password (Re-enter), which no page draws back. The run had rested at review on it, so that document only
+// offers Continue; the account section alone is typed there, as at review (orchestrator.ts offeredAtFilled).
+describe('the owner’s report of 2026-12-15: the profile served again after the run rested there', () => {
+  /** A fake worker holding the run resting at review on the profile (`at`: its step, by default the profile's own), and
+   *  the profile served again: its Login as posted, its password boxes empty. */
+  async function servedAgain(options: FakeWorkerOptions, at?: string): Promise<{ worker: FakeWorker; fixture: Fixture;
+    runtime: ContentRuntime }> {
+    const probe = await page('jr6-sentinel-basic-info.frame-1.html', BASIC_ADDRESS);
+    const profile = stepSignature(icimsAdapter.stepSignature!(probe.doc));
+    removeFixtures(document);
+    const worker = workerHolding(restingAt(at ?? profile), options);
+    const fixture = await page('jr6-sentinel-basic-info.frame-1.html', BASIC_ADDRESS);
+    (fixture.doc.getElementById('PersonProfileFields.Login') as HTMLInputElement).value = SIGNUP.email;
+    return { worker, fixture, runtime: await runtimeIn(fixture, BASIC_ADDRESS, worker) };
+  }
+
+  it('Sign-in Auto, a password saved: Password and Re-enter typed, Continue still offered, nothing else written',
+    async () => {
+      const { worker, fixture, runtime } = await servedAgain({ settings: settingsWith({ signIn: 'auto' }),
+        typeSignIn: true, script: { 'signin/credential': [SECTION_CREDENTIAL] } as FakeWorkerOptions['script'] });
+      await vi.waitFor(() => expect(accountBoxes(fixture.doc)).toEqual(TYPED), { timeout: 15_000 });
+      expect(runtime.run?.ended).toBe('paused');
+      expect(runtime.ui!.launcher.view).toMatchObject({ action: 'continue' });
+      expect(worker.of('signin/credential')).toEqual([expect.objectContaining({ wall: 'create-account', typing: true })]);
+      await deadline(300);
+      expect(valueOf(fixture.doc, 'PersonProfileFields.FirstName')).toBe('');
+      expect(worker.of('plan/request')).toEqual([]);
+      const sent = JSON.stringify(worker.messages.filter((message) => message.type !== 'signin/credential'));
+      expect(sent).not.toContain(SIGNUP.password);
+      expect(JSON.stringify(worker.runStates)).not.toContain(SIGNUP.password);
+    }, 60_000);
+
+  it('Sign-in Manual with a password saved, the tab hidden: typed once the person shows it', async () => {
+    const probe = await page('jr6-sentinel-basic-info.frame-1.html', BASIC_ADDRESS);
+    const profile = stepSignature(icimsAdapter.stepSignature!(probe.doc));
+    removeFixtures(document);
+    const worker = workerHolding(restingAt(profile), { settings: settingsWith({ signIn: 'manual' }), typeSignIn: true,
+      script: { 'signin/credential': [SECTION_CREDENTIAL] } as FakeWorkerOptions['script'] });
+    const fixture = await page('jr6-sentinel-basic-info.frame-1.html', BASIC_ADDRESS);
+    (fixture.doc.getElementById('PersonProfileFields.Login') as HTMLInputElement).value = SIGNUP.email;
+    const show = hidden(fixture.doc);
+    const runtime = await runtimeIn(fixture, BASIC_ADDRESS, worker);
+    await vi.waitFor(() => expect(runtime.run?.ended).toBe('paused'), { timeout: 15_000 });
+    await deadline(300);
+    expect(accountBoxes(fixture.doc)).toEqual({ ...EMPTY, login: SIGNUP.email });
+    expect(worker.of('signin/credential')).toEqual([]);
+    show();
+    await vi.waitFor(() => expect(accountBoxes(fixture.doc)).toEqual(TYPED), { timeout: 10_000 });
+    expect(worker.of('signin/credential')).toHaveLength(1);
+  }, 60_000);
+
+  it('Continue offered on a step the run never filled (Autofill after page turn: Manually): nothing typed', async () => {
+    const { worker, fixture, runtime } = await servedAgain({ settings: settingsWith({ signIn: 'auto',
+      afterPageTurn: 'manual' }), typeSignIn: true,
+    script: { 'signin/credential': [SECTION_CREDENTIAL] } as FakeWorkerOptions['script'] }, GATE_STEP);
+    await vi.waitFor(() => expect(runtime.run?.ended).toBe('paused'), { timeout: 15_000 });
+    await deadline(500);
+    expect(accountBoxes(fixture.doc)).toEqual({ ...EMPTY, login: SIGNUP.email });
+    expect(worker.of('signin/credential')).toEqual([]);
+  }, 60_000);
+});
+
 // ── iCIMS FX7: a refilled step moves on past the server's stale error banner, once ────────────────────────────────────
 
 /** careers-githubinc's Job Specific Questions as iCIMS serves it again after refusing its Submit

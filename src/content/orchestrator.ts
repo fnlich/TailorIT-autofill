@@ -972,6 +972,8 @@ export class FillRun {
   /** The progress line the latest signature read. */
   private progressRead: string | null = null;
   private offered = false;
+  /** 2026-12-15 (offeredAtFilled): the Continue offered rests on the step this run filled in an earlier document. */
+  private offeredFilled = false;
   /** The run watches for the next step while it rests. */
   private watchingNow = false;
   /** The run's keyed value hasher (made at its first fill, or carried). */
@@ -2800,6 +2802,9 @@ export class FillRun {
       else if (status === 'handoff' && this.state.pauseReason === 'entry-choice') void this.enterChoiceNow();
       // v4 (D10): the run carries on by itself once the page no longer shows its pause.
       if (!this.offered && !signing) void this.watchPauseGone().catch(() => undefined);
+      // 2026-12-15 (offeredAtFilled): a Continue offered on the step the run filled before: the account section the page
+      // drew back empty is typed, as at review (sectionAtRest); nothing else is written, nothing pressed.
+      if (this.offered && this.offeredFilled) void this.sectionAtRest().catch(() => undefined);
       return null;
     }
     if (status === 'stopped' || status === 'done') {
@@ -2968,6 +2973,7 @@ export class FillRun {
         return null;
       case 'offer-continue':
         this.offered = true;
+        this.offeredFilled = this.offeredAtFilled();
         // A run found after a reload that offers Continue rests (the audit of 2026-11-06, m3): its report says so, as
         // a turned page's does (pageTurned), never the status it was stored at while it worked.
         this.reportStatus = 'review';
@@ -4585,19 +4591,41 @@ export class FillRun {
    * where nothing else holds it (Next Auto); at review, Next stays the person's.
    */
   private async sectionAtRest(): Promise<void> {
-    if (this.machine === null || (this.ended !== 'review' && this.ended !== 'waiting')
-      || this.movedOn() !== null || this.controller.signal.aborted) return;
+    if (this.machine === null || !this.sectionRest() || this.movedOn() !== null || this.controller.signal.aborted) return;
     if (!(await this.signInAccountSection())) {
       this.drawToasts();
       return;
     }
-    if (this.controller.signal.aborted || (this.ended !== 'review' && this.ended !== 'waiting')) return;
+    if (this.controller.signal.aborted || !this.sectionRest()) return;
     log('content.account-section', { rest: true });
     this.drawToasts();
     await this.report();
     // 2026-12-10 (wave 2 F3; the owner's D10, F1's note): the section typed, nothing of it holds Next any more
     // (accountLeft 0): a rest whose Next the run may press reads the step again, and presses it where nothing else holds.
     this.answerAtRest();
+  }
+
+  /** Whether the run rests where its step's account section may be typed (sectionAtRest): at review, waiting for the
+   *  person's Next, or (2026-12-15) offering Continue on the step it filled in an earlier document (offeredAtFilled). */
+  private sectionRest(): boolean {
+    return this.ended === 'review' || this.ended === 'waiting'
+      || (this.ended === 'paused' && this.offered && this.offeredFilled);
+  }
+
+  /**
+   * 2026-12-15 (the owner: "password and confirm password is not filled even if I registered the password"): whether
+   * the Continue a new document's load offers (machine.ts resumed: the run rested at review, is too old to go on by
+   * itself, or Autofill after page turn is Manual) is on the very step the run filled in an earlier document: the step
+   * it stored, attempted once at least. iCIMS serves its profile again as a new document (its Submit refused, the page
+   * reloaded) with every box as posted but Password and Password (Re-enter), which no page draws back: left so, Next is
+   * held by them (accountLeft) while the run only offers Continue. That section alone is typed then (sectionAtRest,
+   * every Sign-in rule as at review); the rest of the step stays as the page drew it, and nothing is pressed.
+   */
+  private offeredAtFilled(): boolean {
+    const from = this.request.from;
+    const signature = this.state.stepSignature;
+    return from?.event.type === 'RESUMED' && from.event.by === 'load' && signature !== null
+      && signature === this.signatureNow() && (this.state.stepAttempts[signature] ?? 0) > 0;
   }
   // ── end 2026-12-10 ──
 
