@@ -12,7 +12,9 @@
  *   for the page's own focus() and blur() calls (react-select's input, focused on our mousedown) while a run writes in a
  *   page that has no focus (a background tab, an unfocused window: dom/patch-protocol.ts focusEmulation), each
  *   focus.emulate keeping it FOCUS_EMULATE_MS at most, so one the isolated world never ends (its document gone, the
- *   extension updated) ends by itself.
+ *   extension updated) ends by itself. 2026-12-14 (`offStack`): the page's own focus() and blur() stay the browser's,
+ *   called with none of ours on their stack (Chrome filed the page's own warnings, its font preloads', under the
+ *   extension), their events given once the page's script that called them has run.
  * A second run of the bundle in the same document finds the first listener answering and adds none (a command the
  * page itself answered is no install of ours: the patches are then simply not there, and every write goes on without
  * them). It holds no data and adds no global: the page's world is the page's.
@@ -74,7 +76,7 @@ export function installPatches(doc: Document): () => void {
           break;
         // 2026-12-09 (D2): armed (or kept armed) FOCUS_EMULATE_MS more; ended at once.
         case 'focus.emulate':
-          focus ??= focusEmulation(view);
+          focus ??= focusEmulation(view, { offStack: true });
           if (!focus.armed) focus.arm();
           if (focusEnds !== null) view.clearTimeout(focusEnds);
           focusEnds = view.setTimeout(endFocus, FOCUS_EMULATE_MS);

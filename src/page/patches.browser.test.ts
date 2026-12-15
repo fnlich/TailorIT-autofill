@@ -341,34 +341,45 @@ describe('the page\'s own file picker, armed for one press', () => {
 
 // ── 2026-12-09 (D2; the owner: "... including background tabs and unfocused windows") ──
 describe("the page's focus, emulated while a run writes in a page with none", () => {
+  /** Past the page's running script and its microtasks. */
+  const nextTask = () => deadline(0);
+
   it("gives the page's own focus() and blur() their events only between focus.emulate and focus.release", async () => {
     const fixture = await page('<!doctype html><body><input id="a"><input id="b"></body>');
     const root = fixture.doc.documentElement;
-    const { focus, blur } = fixture.view.HTMLElement.prototype;
+    const proto = fixture.view.HTMLElement.prototype;
+    const { focus, blur } = proto;
+    const own = Object.getOwnPropertyDescriptor(proto, 'focus');
     removals.push(withoutPageFocus(fixture));
     const heard = focusLog(fixture);
     const a = fixture.doc.getElementById('a') as HTMLInputElement;
     const b = fixture.doc.getElementById('b') as HTMLInputElement;
     // Installed, nothing is patched yet.
-    expect(fixture.view.HTMLElement.prototype.focus).toBe(focus);
+    expect(Object.getOwnPropertyDescriptor(proto, 'focus')).toEqual(own);
     a.focus();
     expect(heard).toEqual([]);
     expect(askPatches(root, 'focus.emulate')).toMatchObject({ ok: true, reason: 'ok' });
     b.focus();
+    // 2026-12-14 (offStack): never inside the call, once the script that called it is done.
+    expect(heard).toEqual([]);
+    await nextTask();
     expect(heard).toEqual(['blur:a>b', 'focusout:a>b', 'focus:b>a', 'focusin:b>a']);
     expect(askPatches(root, 'focus.release')).toMatchObject({ ok: true, reason: 'ok' });
     // Left with its events, and put back as it was.
     expect(heard.slice(4)).toEqual(['blur:b', 'focusout:b']);
-    expect(fixture.view.HTMLElement.prototype.focus).toBe(focus);
-    expect(fixture.view.HTMLElement.prototype.blur).toBe(blur);
+    expect(Object.getOwnPropertyDescriptor(proto, 'focus')).toEqual(own);
+    expect(proto.focus).toBe(focus);
+    expect(proto.blur).toBe(blur);
     a.focus();
+    await nextTask();
     expect(heard).toHaveLength(6);
   });
 
   it('ends the emulation by itself FOCUS_EMULATE_MS after the last focus.emulate', async () => {
     const fixture = await page('<!doctype html><body><input id="a"></body>');
     const root = fixture.doc.documentElement;
-    const { focus } = fixture.view.HTMLElement.prototype;
+    const proto = fixture.view.HTMLElement.prototype;
+    const own = Object.getOwnPropertyDescriptor(proto, 'focus');
     const ends: Array<() => void> = [];
     vi.spyOn(fixture.view, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => {
       if (ms === FOCUS_EMULATE_MS) ends.push(run);
@@ -377,10 +388,71 @@ describe("the page's focus, emulated while a run writes in a page with none", ()
     askPatches(root, 'focus.emulate');
     askPatches(root, 'focus.emulate');
     expect(ends).toHaveLength(2);
-    expect(fixture.view.HTMLElement.prototype.focus).not.toBe(focus);
+    expect(Object.getOwnPropertyDescriptor(proto, 'focus')?.get).toBeTypeOf('function');
     ends.at(-1)!();
-    expect(fixture.view.HTMLElement.prototype.focus).toBe(focus);
+    expect(Object.getOwnPropertyDescriptor(proto, 'focus')).toEqual(own);
   });
+
+  it("leaves the page's own focus() the browser's, with none of ours on its stack (2026-12-14)", async () => {
+    const fixture = await page('<!doctype html><body><input id="a"></body>');
+    removals.push(withoutPageFocus(fixture));
+    const proto = fixture.view.HTMLElement.prototype;
+    const { focus } = proto;
+    const heard = focusLog(fixture);
+    expect(askPatches(fixture.doc.documentElement, 'focus.emulate')?.ok).toBe(true);
+    // Looked up, it is the browser's own method.
+    expect(proto.focus).toBe(focus);
+    // The browser reads the call's options inside the call: the stack then holds the page's call and nothing of the
+    // patches, so what the browser warns of while the call lays the page out (Greenhouse's font preloads) names the
+    // page's script, never the extension's.
+    let stack = '';
+    (fixture.doc.getElementById('a') as HTMLInputElement).focus({ get preventScroll() {
+      stack = new Error().stack ?? '';
+      return false;
+    } } as FocusOptions);
+    expect(stack).toContain('patches.browser.test');
+    expect(stack).not.toContain('patch-protocol');
+    await nextTask();
+    expect(heard).toEqual(['focus:a', 'focusin:a']);
+    askPatches(fixture.doc.documentElement, 'focus.release');
+  });
+
+  it("gives each move its events where the page's own listener moves the focus on (2026-12-14)", async () => {
+    const fixture = await page('<!doctype html><body><input id="a"><input id="b"><input id="c"></body>');
+    removals.push(withoutPageFocus(fixture));
+    const input = (id: string) => fixture.doc.getElementById(id) as HTMLInputElement;
+    input('a').focus();
+    const heard = focusLog(fixture);
+    input('b').addEventListener('focus', () => input('c').focus(), { once: true });
+    askPatches(fixture.doc.documentElement, 'focus.emulate');
+    input('b').focus();
+    await nextTask();
+    expect(heard).toEqual(['blur:a>b', 'focusout:a>b', 'focus:b>a', 'focusin:b>a', 'blur:b>c', 'focusout:b>c',
+      'focus:c>b', 'focusin:c>b']);
+    expect(fixture.doc.activeElement).toBe(input('c'));
+    askPatches(fixture.doc.documentElement, 'focus.release');
+  });
+
+  it('keeps what the page puts in place of focus() while emulated: on the prototype, or on an element as its own',
+    async () => {
+      const fixture = await page('<!doctype html><body><input id="a"></body>');
+      const root = fixture.doc.documentElement;
+      const proto = fixture.view.HTMLElement.prototype;
+      const a = fixture.doc.getElementById('a') as HTMLInputElement;
+      askPatches(root, 'focus.emulate');
+      const elements = function focus(this: HTMLElement) {
+        return undefined;
+      };
+      a.focus = elements;
+      expect(Object.getOwnPropertyDescriptor(a, 'focus')?.value).toBe(elements);
+      expect(Object.getOwnPropertyDescriptor(proto, 'focus')?.get).toBeTypeOf('function');
+      const pages = function focus(this: HTMLElement) {
+        return undefined;
+      };
+      proto.focus = pages;
+      askPatches(root, 'focus.release');
+      expect(proto.focus).toBe(pages);
+    });
 
   it("opens a react-select's menu on a mousedown only while emulated: its own focusInput's focus is heard", async () => {
     const fixture = await page('<!doctype html><body><div id="app" style="width:300px"></div></body>');

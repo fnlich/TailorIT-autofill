@@ -13,7 +13,8 @@
  *   v5 p2-fill review, security 4: dialogs.hold-alerts holds the page's alert alone, through a wait),
  *   picker.arm / picker.disarm (the page's own file picker armed for one press: page/picker.ts),
  *   2026-12-09 (D2) focus.emulate / focus.release (the page's focus emulated while a run writes in a page with none:
- *   focusEmulation below, which both worlds run, page/patches.ts and dom/focus-emulation.ts);
+ *   focusEmulation below, which both worlds run, page/patches.ts and dom/focus-emulation.ts; since 2026-12-14 the page's
+ *   world `offStack`, the page's own focus() and blur() left the browser's);
  * - while armed, the page's world tells the isolated world what the page opened with PICKED (a FocusEvent on the armed
  *   control, the one event kind that carries an element across the worlds, as its relatedTarget: the file input the
  *   page clicked, detail PICKED_INPUT; none for its showOpenFilePicker, detail PICKED_FILE_SYSTEM), and the isolated
@@ -164,18 +165,35 @@ export interface FocusEmulation {
  * focused, each the other's relatedTarget. A page with its focus hears the browser's own and nothing more. Both worlds
  * run it, only while a run writes in a page with no focus: the isolated world's for the run's and the engine's own calls
  * (dom/focus-emulation.ts), the page's for the page's own (page/patches.ts, focus.emulate). Nothing but `view`'s own.
+ *
+ * 2026-12-14 (the owner's report: Chrome filed Greenhouse's own warning about its font preloads under the extension, its
+ * stack "page-patches.js (d)"): `offStack`, the page's world's way. A focus() lays the page out, and what the browser
+ * warns of meanwhile (a font the page preloaded without crossorigin, fetched as that layout needs it) names the script
+ * on top of the stack, which was ours: the page's own call ran inside our wrapper. Now the page's world wraps neither
+ * method: an accessor on the prototypes answers the browser's own, so the page calls it with none of ours on its stack;
+ * the lookup notes where the focus was, and the move the call after it made gets its events at the next lookup of
+ * focus or blur, or once the page's running script is done (a microtask), no longer inside the call. What the page
+ * assigns to either meanwhile stands as it would (on the prototype in the accessor's place, on an element as its own).
+ * The isolated world keeps its wrapper: its calls are the run's and the engine's own.
  */
-export function focusEmulation(view: Window & typeof globalThis): FocusEmulation {
+export function focusEmulation(view: Window & typeof globalThis, { offStack = false }: { offStack?: boolean } = {}):
+  FocusEmulation {
   const doc = view.document;
   const nativeHasFocus = view.Document.prototype.hasFocus;
   let depth = 0;
   let restore: (() => void) | null = null;
   /** The element the emulation focused last. */
   let focused: Element | null = null;
-  /** How many focus and blur events the document has heard while armed (one listener, from the arm to the end). */
+  /** How many focus and blur events the document has heard while armed (one listener, from the arm to the end), its own
+   *  events left out (`emitting`: those it sends). */
   let heard = 0;
+  let emitting = 0;
+  /** offStack: where the focus was at the last lookup of focus or blur, and the events heard by then; and whether a
+   *  microtask will settle it. */
+  let pending: { before: Element | null; count: number } | null = null;
+  let queued = false;
   const hear = (): void => {
-    heard += 1;
+    if (emitting === 0) heard += 1;
   };
 
   const pageFocused = (): boolean => {
@@ -194,6 +212,23 @@ export function focusEmulation(view: Window & typeof globalThis): FocusEmulation
   const send = (el: Element, type: string, bubbles: boolean, related: Element | null): void => {
     el.dispatchEvent(new view.FocusEvent(type, { bubbles, composed: true, relatedTarget: related }));
   };
+  /** The events of a move of the focus from `before` to `after` that the browser said nothing of. */
+  const moved = (before: Element | null, after: Element | null): void => {
+    emitting += 1;
+    try {
+      if (before !== null && before.isConnected) {
+        send(before, 'blur', false, after);
+        send(before, 'focusout', true, after);
+      }
+      if (after !== null) {
+        send(after, 'focus', false, before);
+        send(after, 'focusin', true, before);
+      }
+    } finally {
+      emitting -= 1;
+    }
+    focused = after;
+  };
   /** `native` called on `el`; then, where it moved the focus and the browser said nothing of it, the events. */
   const call = (native: (...args: unknown[]) => unknown, el: Element, args: unknown[]): unknown => {
     if (depth === 0 || el?.ownerDocument !== doc || pageFocused()) return Reflect.apply(native, el, args);
@@ -203,41 +238,72 @@ export function focusEmulation(view: Window & typeof globalThis): FocusEmulation
       return Reflect.apply(native, el, args);
     } finally {
       const after = active();
-      if (heard === count && after !== before) {
-        if (before !== null && before.isConnected) {
-          send(before, 'blur', false, after);
-          send(before, 'focusout', true, after);
-        }
-        if (after !== null) {
-          send(after, 'focus', false, before);
-          send(after, 'focusin', true, before);
-        }
-        focused = after;
-      }
+      if (heard === count && after !== before) moved(before, after);
     }
+  };
+  /** offStack: the move made since the last lookup, given its events where the browser gave none; then the move those
+   *  events' listeners made in turn, for a few rounds (a page that moves the focus on every focus would never end). */
+  const settle = (): void => {
+    for (let round = 0; pending !== null && round < 4; round += 1) {
+      const taken = pending;
+      pending = null;
+      const after = active();
+      if (heard === taken.count && after !== taken.before) moved(taken.before, after);
+    }
+    pending = null;
+  };
+  /** offStack: a lookup of focus or blur through the patched prototypes, before the call it is for. */
+  const looked = (): void => {
+    if (depth === 0) return;
+    settle();
+    if (pageFocused()) return;
+    pending = { before: active(), count: heard };
+    if (queued) return;
+    queued = true;
+    view.queueMicrotask(() => {
+      queued = false;
+      settle();
+    });
   };
   const patch = (): (() => void) => {
     const undo: Array<() => void> = [];
     for (const proto of [view.HTMLElement?.prototype, view.SVGElement?.prototype]) {
+      if (proto === undefined) continue;
       for (const name of ['focus', 'blur'] as const) {
-        const own = proto === undefined ? undefined : Object.getOwnPropertyDescriptor(proto, name);
+        const own = Object.getOwnPropertyDescriptor(proto, name);
         const native = own?.value as ((...args: unknown[]) => unknown) | undefined;
         if (own === undefined || typeof native !== 'function') continue;
-        const wrapper = function (this: Element, ...args: unknown[]): unknown {
-          return call(native, this, args);
+        const ours: PropertyDescriptor = offStack ? {
+          configurable: true,
+          enumerable: own.enumerable,
+          get: (): unknown => {
+            looked();
+            return native;
+          },
+          // The page's own assignment stands, as with no accessor: on the prototype in its place, on an element as
+          // that element's own.
+          set(this: object, value: unknown): void {
+            Object.defineProperty(this, name, { value, writable: true, enumerable: true, configurable: true });
+          },
+        } : {
+          ...own,
+          value: function (this: Element, ...args: unknown[]): unknown {
+            return call(native, this, args);
+          },
         };
         try {
-          Object.defineProperty(proto, name, { ...own, value: wrapper });
+          Object.defineProperty(proto, name, ours);
         } catch {
           continue;
         }
         undo.push(() => {
           // The page's own replacement since stands; ours goes.
-          if (Object.getOwnPropertyDescriptor(proto, name)?.value !== wrapper) return;
+          const now = Object.getOwnPropertyDescriptor(proto, name);
+          if (offStack ? now?.get !== ours.get : now?.value !== ours.value) return;
           try {
             Object.defineProperty(proto, name, own);
           } catch {
-            // Left as it is: disarmed, the wrapper calls the browser's own at once.
+            // Left as it is: disarmed, ours gives (or calls) the browser's own at once.
           }
         });
       }
@@ -258,6 +324,8 @@ export function focusEmulation(view: Window & typeof globalThis): FocusEmulation
     },
     release() {
       if (depth === 0) return;
+      // offStack: the page's last move first.
+      settle();
       const left = focused;
       if (depth === 1 && left !== null && left.isConnected && left === active() && !pageFocused()) {
         try {
@@ -265,10 +333,13 @@ export function focusEmulation(view: Window & typeof globalThis): FocusEmulation
         } catch {
           // The page's own blur threw: the element stays as it is.
         }
+        // offStack: the blur's own events, now (its lookup noted where the focus was).
+        settle();
       }
       depth -= 1;
       if (depth > 0) return;
       focused = null;
+      pending = null;
       restore?.();
       restore = null;
     },
