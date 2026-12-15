@@ -123,10 +123,20 @@ function getVisibleHelpTexts(fieldEntry) {
     return computedStyle.visibility !== "hidden" && computedStyle.visibility !== "collapse" && !visibleNode.closest('[hidden], [aria-hidden="true"]');
   }).map(helpNode => normalizeWhitespace(helpNode.innerText)).filter(Boolean);
 }
+// 2026-12-14 (the owner's Paxos report: "Due to the sensitive nature of our work at Paxos, we may conduct identity
+// verification ... confirming candidate location." then, on the title's next line, "Do you understand and consent to
+// this process?"): the label is the title's first line (resolveLabelText), which the fill's progress keys on; the lines
+// after it, the question itself there, are read as the field's description, so its planner reads the question.
+function labelLinesAfterFirst(labelElement) {
+  if (typeof labelElement?.textContent !== "string") return "";
+  const lines = labelElement.textContent.trim().split("\n").slice(1);
+  return normalizeWhitespace(lines.join(" ").replace(classTokens.requiredMarkChar(), ""));
+}
 async function extractFieldRuleWithHelp(fieldEntry, helpTexts) {
   const rule: Record<string, any> = await extractFieldRule(fieldEntry, helpTexts);
   if (!rule) return null;
-  const description = [...new Set([rule.description, ...helpTexts].filter(Boolean))].join("\n");
+  const description = [...new Set([labelLinesAfterFirst(rule.$label), rule.description, ...helpTexts].filter(Boolean))]
+    .join("\n");
   return description ? {
     ...rule,
     description

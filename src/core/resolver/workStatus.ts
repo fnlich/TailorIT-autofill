@@ -29,6 +29,10 @@ const NON_CITIZEN = /\bnon\s?(?:us\s+|u\s+s\s+)?citizens?\b|\bnot\s+(?:an?\s+)?(
 const CITIZEN = /\bcitizens?\b|\bcitizenship\b/;
 /** A permanent resident, or a green card's holder. */
 const RESIDENT = /\bpermanent\s+residen\w*|\bgreen\s+card\w*|\blawful(?:ly)?\s+permanent\b|\blpr\b/;
+/** 2026-12-14 (the owner's report: "Are you a U.S. Citizen or U.S. Person? To conform to ... (ITAR) you must be a U.S.
+ *  citizen, lawful permanent resident of the U.S., ..."): a U.S. person, as export control names one, a citizen or a
+ *  permanent resident, unless its own words say which ("a US Person (green card holder)"). */
+const US_PERSON = /\b(?:us|u\s+s|united\s+states)\s+persons?\b/;
 /** A non-citizen's own right, as the sentences put it. */
 const ANY_EMPLOYER = /\b(?:allowed|authori[sz]ed|permitted|eligible|able|entitled)\s+to\s+work\s+for\s+any\s+(?:us\s+|u\s+s\s+)?employer\b/;
 const CURRENT_EMPLOYER = /\b(?:allowed|authori[sz]ed|permitted|eligible|able|entitled)\s+to\s+work\s+(?:only\s+)?for\s+(?:my\s+|the\s+|a\s+|their\s+)?(?:current|present|specific|sponsoring)\s+employer\b/;
@@ -51,7 +55,7 @@ export function statusMeaningOf(label: string): StatusMeaning | null {
   }
   const citizen = CITIZEN.test(words);
   const resident = RESIDENT.test(words);
-  if (citizen && resident) return 'citizen-or-resident';
+  if ((citizen && resident) || (US_PERSON.test(words) && !resident)) return 'citizen-or-resident';
   if (citizen) return 'citizen';
   if (resident) return 'resident';
   return VISA.test(words) ? 'visa' : null;

@@ -17,8 +17,10 @@
  * - What goes out is visible text only (classifyItemOf): the label, never one known only from aria-label; the
  *   description; the section's slug; the first 20 usable options' clean labels, injected text cut. Each passes
  *   asUntrusted. Fields nothing could be learnt from (a file, a field with no label the LLM may see) are not sent.
- * - SERVER_CATEGORY_MAP maps each of TailorIT's 95 categories (2026-12-11: its 26 finer `normalize` ones among them;
- *   2026-12-13: its 22 basic-information ones, sent only with basicInfo) onto ours, by the field's section where one
+ * - SERVER_CATEGORY_MAP maps each of TailorIT's 101 categories (2026-12-11: its 26 finer `normalize` ones among them;
+ *   2026-12-13: its 22 basic-information ones, sent only with basicInfo; 2026-12-14: its 6 screening ones, sent only
+ *   with screening: work authorization and sponsorship, whose words then pass the screen as self-identification's do,
+ *   and the facts of living in a place, a time zone and a language) onto ours, by the field's section where one
  *   needs it: an employer, a job title, a location, the dates and the role's description in an employment entry are
  *   that entry's; a start date elsewhere is when the person can start. The six needs-user categories map to needs-user;
  *   a free-text question among them is read as freeText.other on a box that can hold one (the owner's amendments,
@@ -50,7 +52,7 @@ import { EEO_QUESTIONS, type EeoQuestion, type Vocab } from '../vocab/types';
 import { CLASS_POLICIES, kindAllowed, PERSONAL_DETAIL_CATEGORIES, policyClassOf, USER_ONLY_CATEGORIES } from './categories';
 import {
   KIN_AT_COMPANY, MILITARY_TRAINING, namesRestrictiveAgreement, RELATIVES_NOT, sectionKindOf, type SectionKind,
-  workNotWanted,
+  sponsorshipKind, workNotWanted,
 } from './labelRules';
 
 /** One of TailorIT's classification categories (AUTOFILL_FIELD_CATEGORIES). */
@@ -166,6 +168,19 @@ export const SERVER_CATEGORY_MAP: Readonly<Record<ServerCategory, ServerCategory
   office_days: 'preferences.officeDays',
   drivers_license: 'preferences.driversLicense',
   transportation: 'preferences.transportation',
+  // 2026-12-14 (the owner's reports: "Do you require immigration support either now OR in the future?", "Do you
+  // currently live in the United States?", "Are you ready to work in the US time zone (CST)?", "Are you fluent in
+  // English (spoken and written)?"; "AI will match them as well"): TailorIT's screening categories (sent only with
+  // screening), each one of ours a rule answers from the profile. Work authorization and sponsorship are answered from
+  // the person's own work-authorization answers, as a rule's reading is, only where the question's own words show them
+  // (judgeClassification; a sponsorship question's now or future is read from its words: sponsorshipKind); living in a
+  // named place, a time zone, working in a named one and speaking a named language from the address and the languages.
+  work_authorized: 'workAuth.authorized',
+  sponsorship: 'workAuth.sponsorship',
+  lives_in_place: 'location.inCountry',
+  time_zone: 'preferences.timeZone',
+  works_in_time_zone: 'location.inTimeZone',
+  speaks_language: 'languages.proficiency',
   sensitive_eeo: 'needs-user',
   sensitive_legal: 'needs-user',
   sensitive_compensation: 'needs-user',
@@ -642,7 +657,10 @@ export function screenForClassify(spec: Pick<FieldSpec, 'label' | 'description' 
   normalize = false): 'sensitive' | 'decline' | null {
   const options = screenedOptions(spec);
   const texts = [spec.label, spec.description, sectionWords(spec.section), ...options];
-  if (normalize) return onlySelfIdentification(texts) && closedPossible(spec, vocab) ? null : 'sensitive';
+  if (normalize) {
+    return onlySelfIdentification(texts, workAuthShownIn([spec.label, spec.description])) && closedPossible(spec, vocab)
+      ? null : 'sensitive';
+  }
   if (texts.some(namesSensitiveTopic)) return 'sensitive';
   if (options.some((label) => isEeoAnswer(label, vocab))) return 'sensitive';
   return options.some((label) => isDeclinePhrase(label, vocab)) ? 'decline' : null;
@@ -657,9 +675,66 @@ function closedPossible(spec: Pick<FieldSpec, 'label' | 'description' | 'options
 }
 
 /** 2026-12-11 (`normalize`): whether texts name no sensitive topic but self-identification (TailorIT's classify screen
- *  under `normalize` reads them the same way: classifyIsSensitive). */
-export function onlySelfIdentification(texts: readonly string[]): boolean {
-  return texts.every((text) => [...sensitiveTopicsOf(text)].every((topic) => topic === 'self_identification'));
+ *  under `normalize` reads them the same way: classifyIsSensitive). 2026-12-14 (`screening`): or work authorization,
+ *  with `authorization` (a question whose own words show work authorization or sponsorship alone: workAuthShownIn). */
+export function onlySelfIdentification(texts: readonly string[], authorization = false): boolean {
+  return texts.every((text) => [...sensitiveTopicsOf(text)].every((topic) => topic === 'self_identification'
+    || (authorization && topic === 'authorization')));
+}
+
+/** 2026-12-14 (`screening`; the owner: "Do you require immigration support either now OR in the future?"; "If this is
+ *  different a little, AI will match this"): the work-authorization questions TailorIT's AI may name, sponsorship and
+ *  the authorization to work. */
+type WorkAuthAsked = 'sponsorship' | 'work_authorized';
+
+/** 2026-12-14 (`screening`): the words that show each work-authorization question, over a text's normalized words:
+ *  TailorIT's AUTOFILL_WORK_AUTH_WORDS, mirrored here (the core imports only types from the contract;
+ *  test/contract.test.ts checks the two read alike). Sponsorship: a sponsor, or a need for a visa, immigration, a work
+ *  permit, a green card or an H-1B, or visa or immigration support. Authorization: authorized, eligible, permitted or
+ *  able to work, the right to work, working legally, work authorization. */
+export const WORK_AUTH_WORDS: Readonly<Record<WorkAuthAsked, RegExp>> = {
+  sponsorship:
+    /\bsponsor\w*|\b(?:require|requires|required|requiring|need|needs|needed|needing)\b(?: \w+){0,5}? (?:visas?|immigra\w*|work permits?|green cards?|h ?1 ?b)\b|\b(?:visa|immigration) (?:support|assistance|help|filings?|processing)\b/,
+  work_authorized:
+    /\b(?:authori[sz]ed|eligible|permitted|entitled|allowed|able|free) to (?:legally |lawfully )?(?:work|be employed|take up employment|accept employment)\b|\bright to work\b|\b(?:legally|lawfully)(?: \w+){0,3}? (?:work|employed|employment)\b|\b(?:work|employment) authori[sz]ation\b/,
+};
+
+/** 2026-12-14 (`screening`): what makes a work-authorization question neither (TailorIT's WORK_AUTH_NEITHER): a
+ *  citizenship, a nationality, permanent residence, a clearance, export control, or the person's visa, its type or
+ *  status, each the person's own question or another rule's. */
+const WORK_AUTH_NEITHER = /\bcitizen\w*|\bnationalit\w*|\bpermanent residen\w*|\bclearances?\b|\bexport\b|\b(?:your|my|current|present) visa (?:type|status|category|class)\b|\b(?:type|kind) of visa\b|\b(?:which|what) visa\b/;
+
+/** 2026-12-14 (`screening`): whether a text's normalized words show one work-authorization question alone: its words,
+ *  not the other's (a question that asks both is the person's), and none of WORK_AUTH_NEITHER (TailorIT's
+ *  showsWorkAuth). */
+export function showsWorkAuthAlone(words: string, asked: WorkAuthAsked): boolean {
+  const other: WorkAuthAsked = asked === 'sponsorship' ? 'work_authorized' : 'sponsorship';
+  return WORK_AUTH_WORDS[asked].test(words) && !WORK_AUTH_WORDS[other].test(words) && !WORK_AUTH_NEITHER.test(words);
+}
+
+/** 2026-12-14 (`screening`): whether any of a question's own texts (its label, its description) shows a
+ *  work-authorization question alone, `asked` or either, as TailorIT reads each (namesWorkAuth). */
+export function workAuthShownIn(texts: readonly string[], asked?: WorkAuthAsked): boolean {
+  const questions: readonly WorkAuthAsked[] = asked === undefined ? ['sponsorship', 'work_authorized'] : [asked];
+  return texts.some((text) => {
+    const words = normalizeLabel(text);
+    return questions.some((one) => showsWorkAuthAlone(words, one));
+  });
+}
+
+/** 2026-12-14 (the owner's reports: "Do you currently live in the United States?", "Are you ready to work in the US
+ *  time zone (CST)?", "Are you fluent in English (spoken and written)?"; "AI will match them as well"): the words of a
+ *  question that may ask a screening fact the profile answers (living in a place, a time zone, speaking a language), in
+ *  its label or description. Such a question nothing classified is classified first, by a classify task that may name
+ *  it (TailorIT answers screening categories only there), never asked with its answer in one round, where TailorIT's AI
+ *  would answer it instead of the profile (plan/frame.ts). Only the route: what it asks is TailorIT's AI's to name. */
+const SCREENING_FACT_WORDS = /\b(?:live|lives|living|reside|resides|residing|resident|residence|located|based)\b|\btime\s?zones?\b|\b[ecmp][sd]t\b|\b(?:eastern|central|mountain|pacific)\s+(?:standard\s+|daylight\s+)?time\b|\b(?:fluent|fluency|fluently|speak|speaks|speaking|spoken|bilingual|proficien\w*)\b/;
+
+/** 2026-12-14: whether a question's own words may ask a screening fact (SCREENING_FACT_WORDS) or show a
+ *  work-authorization question (workAuthShownIn): it is classified first (plan/frame.ts). */
+export function mayAskScreening(spec: Pick<FieldSpec, 'label' | 'description'>): boolean {
+  return SCREENING_FACT_WORDS.test(normalizeLabel(`${spec.label} ${spec.description}`))
+    || workAuthShownIn([spec.label, spec.description]);
 }
 
 /**
@@ -794,11 +869,24 @@ export const SCREENED: LlmClassification = { kind: 'needs-user', category: 'unkn
  * 2026-12-11 (`normalize`, the owner's "basic information"): the closed categories TailorIT's finer classification
  * names (SERVER_CATEGORY_MAP) whose answer then comes from the person's own sensitive answers, exactly as a rule's
  * reading does (resolve.ts answerFromLlm): a self-identification question, pronouns, and relatives at the company.
- * Each is taken only where the field's own words or options agree (closedAgrees), never on a lone box.
+ * Each is taken only where the field's own words or options agree (closedAgrees), never on a lone box. 2026-12-14
+ * (`screening`): and work authorization and sponsorship, from the person's own work-authorization answers (policy.ts
+ * legalValue), where the question's own words show that question alone (WORK_AUTH_ASKED).
  */
 export const NORMALIZED_CLOSED_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['eeo.gender',
   'eeo.race', 'eeo.hispanicLatino', 'eeo.veteran', 'eeo.disability', 'eeo.sexualOrientation', 'eeo.transgender',
-  'identity.pronouns', 'screening.relatives']);
+  'identity.pronouns', 'screening.relatives', 'workAuth.authorized', 'workAuth.sponsorship', 'workAuth.sponsorshipNow',
+  'workAuth.sponsorshipFuture']);
+
+/** 2026-12-14 (`screening`): the work-authorization question each closed work-authorization category asks, which the
+ *  field's own label or description must show alone (workAuthShownIn) for the category to be taken. */
+const WORK_AUTH_ASKED: Readonly<Partial<Record<FieldCategory, WorkAuthAsked>>> = {
+  'workAuth.authorized': 'work_authorized', 'workAuth.sponsorship': 'sponsorship', 'workAuth.sponsorshipNow': 'sponsorship',
+  'workAuth.sponsorshipFuture': 'sponsorship',
+};
+
+/** 2026-12-14 (`screening`): whether a category is one of the work-authorization ones TailorIT's AI may name. */
+export const isWorkAuthCategory = (category: FieldCategory): boolean => WORK_AUTH_ASKED[category] !== undefined;
 
 /** 2026-12-12 (review, round 2): "related to" as kin, never what a subject relates to ("experience related to software
  *  development", "skills related to …"). 2026-12-12 (review, round 3): only where a person follows it within a few
@@ -871,6 +959,8 @@ const CLOSED_TOO: Readonly<Partial<Record<FieldCategory, RegExp>>> = {
  *  (CLOSED_TOO). */
 function closedAgrees(spec: Pick<FieldSpec, 'label' | 'description' | 'options'>, category: FieldCategory,
   vocab: Vocab): boolean {
+  const asked = WORK_AUTH_ASKED[category];
+  if (asked !== undefined) return workAuthShownIn([spec.label, spec.description], asked);
   const words = normalizeLabel(`${spec.label} ${spec.description}`);
   const own = spec.label.includes('?') ? normalizeLabel(spec.label) : words;
   if (CLOSED_NOT[category]?.test(own) === true && CLOSED_TOO[category]?.test(own) !== true) return false;
@@ -915,8 +1005,12 @@ export function judgeClassification(spec: Pick<FieldSpec, 'kind' | 'section' | '
   // 2026-12-14 (cross-check: NinjaOne's "Were you referred to this role by a current NinjaOne employee?" in a text box,
   // named employee_referred, went to TailorIT's AI for its answer): an employee's referral asked in a box of text is the
   // referrer's box, as RouteOne's combined question is (values.ts referrerNameValue: "No", or the person's).
+  // 2026-12-14 (`screening`): a sponsorship question is the combined one, now-only or future-only by its own words, as
+  // the rules read it (labelRules sponsorshipKind).
   const target = verdict.category === 'employee_referred' && (spec.kind === 'text' || spec.kind === 'textarea')
-    ? 'referral.referrerName' : mapServerCategory(verdict.category, spec.section);
+    ? 'referral.referrerName'
+    : verdict.category === 'sponsorship' ? sponsorshipKind(normalizeLabel(spec.label))
+      : mapServerCategory(verdict.category, spec.section);
   if (target !== 'needs-user' && WANTED_WORK.has(target) && workNotWanted(normalizeLabel(spec.label))) {
     return { kind: 'needs-user', category: target, reason: 'llm-disabled-for-category' };
   }

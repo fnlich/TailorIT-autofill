@@ -108,6 +108,24 @@ function labelFor(control: Element): Element | null {
   return question.classList.contains('custom-question') ? label : null;
 }
 
+/**
+ * 2026-12-14 (the owner's report on AHEAD's form, fixtures/lever/s2-ahead-0.html: "AHEAD will consider the contents of
+ * an uploaded resume ... will be disregarded✱" over one box, its own label "I Acknowledge", ticked, an empty circle in
+ * the list): a question of one box, which its own label names (labelFor gives it no question), takes its question as
+ * help text, as Ashby's lone consent box does: <li class="application-question custom-question"><div
+ * class="application-label full-width"><div class="text">AHEAD will consider ...</div></div><div
+ * class="application-field ..."><ul data-qa="checkboxes"><li><label><input type="checkbox" ... value="I Acknowledge"
+ * required><span class="application-answer-alternative">I Acknowledge</span></label></li></ul></div></li>. Never a box
+ * of several in its question, whose question names the group.
+ */
+function descriptionFor(control: Element): Element[] {
+  if (control.localName !== 'input' || (control as HTMLInputElement).type !== 'checkbox') return [];
+  const question = control.closest('.application-question');
+  const label = question?.querySelector('.application-label') ?? null;
+  if (question === null || label === null || label.contains(control)) return [];
+  return question.querySelectorAll('input[type="checkbox" i]').length === 1 ? [label] : [];
+}
+
 /** Lever's location search box (fixtures/lever/*.html): <li class="application-question"
  *  data-qa="structured-contact-location-question"> ... <input class="location-input" data-qa="location-input"
  *  id="location-input" type="text" maxlength="100" name="location"> */
@@ -190,6 +208,7 @@ export const leverAdapter: Adapter = {
   },
   sections,
   labelFor,
+  descriptionFor,
   uploadWidgets,
   widgetFor,
   submitButton,

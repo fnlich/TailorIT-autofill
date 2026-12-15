@@ -24,7 +24,7 @@
 import { TIEBREAK_LABEL_MAX } from '../confidence';
 import { PROVENANCES } from '../enums';
 import {
-  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, policyClassOf, USER_ONLY_CATEGORIES,
+  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, policyClassOf, USER_ONLY_CATEGORIES, VISA_NOT_APPLICABLE,
 } from '../resolver/categories';
 import { normalizeLabel } from '../text/normalize';
 import { sha256Hex } from '../text/sha256';
@@ -72,6 +72,8 @@ const PREAPPROVABLE: readonly FieldCategory[] = ['consent.privacy', 'consent.ter
  *  words were read as before (consent.preapproved). */
 const PROFILE_CHOSEN: readonly FieldCategory[] = ['consent.whatsapp', 'consent.otherJobs'];
 const OPEN_FOR_FOLLOW_UP: readonly PolicyClass[] = ['profile', 'free-text', 'unknown'];
+/** 2026-12-14: the only texts rule conditional.not-applicable-text types (frame.ts notApplicableTextOf). */
+const FOLLOW_UP_NOT_APPLICABLE: readonly string[] = ['N/A', 'Not applicable'];
 
 /**
  * The categories each rule may produce or transform a value for (§7.6: a rule "not allowed for the category" is a
@@ -129,6 +131,8 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   'form.language': (category) => category === 'languages.formLanguage',
   'address.enter-manually': (category) => category === 'address.lookup',
   'conditional.not-applicable': (category) => OPEN_FOR_FOLLOW_UP.includes(policyClassOf(category)),
+  // 2026-12-14: the N/A a follow-up's own words tell to type, an open or a legal question's (never EEO or consent).
+  'conditional.not-applicable-text': (category) => [...OPEN_FOR_FOLLOW_UP, 'legal'].includes(policyClassOf(category)),
   'location.policy-residence': (category) => category === 'location.policyResidence',
   'referral.not-employee': (category) => category === 'referral.employeeReferred',
   'location.not-there': (category) => category === 'location.residesIn',
@@ -138,6 +142,8 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   'legal.work-status': (category) => category.startsWith('workAuth.'),
   'legal.located-country': (category) => category.startsWith('workAuth.'),
   'legal.opt': (category) => category === 'workAuth.opt',
+  // 2026-12-14 (the owner's report): N/A for a visa's type asked only of a person on one (policy.ts visaTypeValue).
+  'legal.visa-not-applicable': (category) => category === 'workAuth.visaType',
   // jr6 RULES R3: each fills its own category.
   'legal.military-training': (category) => category === 'screening.militaryTraining',
   'address.type-home': (category) => category === 'address.type',
@@ -145,7 +151,8 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   'experience.years-in': (category) => category === 'experience.yearsIn',
   'skills.experience-with': (category) => category === 'skills.experienceWith',
   // jr6 RULES R3 (JZ-11): living or working in a country, from the address.
-  'location.in-country': (category) => category === 'location.inCountry',
+  // 2026-12-14: also a country named in a question labelRules asksNamedRegion reads (location.inListedRegion).
+  'location.in-country': (category) => category === 'location.inCountry' || category === 'location.inListedRegion',
   // jr6 RULES R4 (ICIMS-25, ADP-20, ADP-18).
   'education.graduated': (category) => category === 'education.graduated',
   'education.high-school': (category) => category === 'education.highSchool',
@@ -241,6 +248,9 @@ export function checkProvenanceShape(write: PlannedWrite): GuardVerdict {
       if (origin.path === COVER_LETTER_TEXT_PATH && (write.value.kind !== 'text' || origin.transform !== undefined)) {
         return fail('policy-violation');
       }
+      // 2026-12-14: a visa's type from the profile is its N/A and nothing else (policy.ts visaTypeValue).
+      if (origin.transform === 'legal.visa-not-applicable' && write.value.kind === 'text'
+        && write.value.text !== VISA_NOT_APPLICABLE) return fail('policy-violation');
       return origin.transform === undefined || isRuleId(origin.transform) ? PASS : fail('policy-violation');
     case 'saved':
       return nonEmpty(origin.savedAnswerId) ? PASS : fail('missing-provenance');
@@ -249,6 +259,9 @@ export function checkProvenanceShape(write: PlannedWrite): GuardVerdict {
       // s2 core-gh review (C9): the N/A rule writes one of our placeholders and nothing else.
       if (origin.ruleId === 'placeholder.no-profile' && (write.value.kind !== 'text'
         || !(NO_VALUE_PLACEHOLDERS as readonly string[]).includes(write.value.text))) return fail('policy-violation');
+      // 2026-12-14: the follow-up's N/A is that N/A and nothing else.
+      if (origin.ruleId === 'conditional.not-applicable-text' && (write.value.kind !== 'text'
+        || !FOLLOW_UP_NOT_APPLICABLE.includes(write.value.text))) return fail('policy-violation');
       return origin.path === undefined || isPath(origin.path) ? PASS : fail('missing-provenance');
     case 'llm-pick':
       if (!nonEmpty(origin.taskId) || !Number.isInteger(origin.pickedCandidate) || origin.pickedCandidate < 0
@@ -343,7 +356,7 @@ const CLASS_RULES: Readonly<Record<PolicyClass, readonly RuleId[] | 'any'>> = {
   // the posting with no expected salary in the profile (the posted minimum, or the bound an AI's band passed).
   sensitive: ['guard.revert', 'salary.currency-from-posting', 'salary.currency-from-country', 'salary.period-default',
     'salary.fit'],
-  legal: ['legal.decline', 'guard.revert'],
+  legal: ['legal.decline', 'guard.revert', 'conditional.not-applicable-text'],
   eeo: ['eeo.decline', 'eeo.decline-default', 'eeo.not-offered', 'guard.revert'],
   consent: ['consent.preapproved', 'consent.signature-preapproved', 'consent.required', 'consent.no-ai-attestation',
     // jr6 RULES (JV-1): today's date beside a signature, approved as the signature is.
@@ -351,10 +364,11 @@ const CLASS_RULES: Readonly<Record<PolicyClass, readonly RuleId[] | 'any'>> = {
     // 2026-12-13: a consent the person's own profile choice decides.
     'consent.profile-choice'],
   attention: [],
-  'free-text': ['other.free-text', 'conditional.not-applicable', 'guard.revert'],
+  'free-text': ['other.free-text', 'conditional.not-applicable', 'conditional.not-applicable-text', 'guard.revert'],
   file: [],
   // jr6 RULES (JV-6): a follow-up's one "Not Applicable".
-  unknown: ['other.free-text', 'screening.previously-employed', 'conditional.not-applicable', 'guard.revert'],
+  unknown: ['other.free-text', 'screening.previously-employed', 'conditional.not-applicable',
+    'conditional.not-applicable-text', 'guard.revert'],
 };
 
 /** The provenances each class's values may have (§7.6, §8.2): `rule` is narrowed further by CLASS_RULES. */

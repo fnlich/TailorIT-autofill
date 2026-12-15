@@ -201,13 +201,16 @@ export function engineRows(input: EngineRowsInput): EngineRows {
     const state: State = filled.has(normalized) ? 'filled' : missing.has(normalized) ? 'missing' : unreached;
     const label = displayLabel(field.label);
     const link = input.link?.(field.label, taken) ?? null;
-    if (link !== null) taken.add(link.key);
-    const key = link === null ? freshKey(`engine|${slug(label)}`) : link.key;
-    if (link !== null) keys.add(link.key);
+    // 2026-12-14: a field another listed label took first (a lone box listed by its question, then by its own words) is
+    // read for this label too, under a key of its own: each key is one row's.
+    const shared = link !== null && taken.has(link.key);
+    if (link !== null && !shared) taken.add(link.key);
+    const key = link === null || shared ? freshKey(`engine|${slug(label)}`) : link.key;
+    if (link !== null && !shared) keys.add(link.key);
     const guess = guessed.has(normalized);
     // What the page shows wins once the step is over: a field the person (or the page) answered reads filled.
     if (!live && link?.row !== undefined && shownFilled(link.row)) {
-      push({ ...link.row, label: label.slice(0, 300) || link.row.label, required: field.required,
+      push({ ...link.row, key, label: label.slice(0, 300) || link.row.label, required: field.required,
         needsUserAction: false }, 'filled', normalized);
       continue;
     }

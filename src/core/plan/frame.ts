@@ -112,16 +112,16 @@ import { matchPlace, matchStreet } from '../matcher/place';
 import { otherBesideSchoolCompanion, settleSchoolCompanions, settleSecondaryPhones } from './neighbours';
 import { completeTiebreak } from '../matcher/tiebreak';
 import { dialCodeOf } from '../matcher/dialCode';
-import { prepareOptions } from '../matcher/prepare';
+import { chooseable, prepareOptions } from '../matcher/prepare';
 import { noMatchOtherMatch, otherMatch } from '../matcher/other';
 import type { MatchInput, PreparedOptions, TiebreakItem } from '../matcher/types';
 import { parseSelectionHints, selectionLimits } from '../multiselect/hints';
 import { planMultiSelect, type MultiSelectValue } from '../multiselect/plan';
 import { NOTE_REASONS, type Choice } from '../resolver/candidate';
 import { phoneShownNationally } from '../resolver/format';
-import { classifiable, classifyItemOf, judgeClassification, mapServerCategory, NORMALIZED_CLOSED_CATEGORIES, SCREENED,
-  screenForClassify, settledByCategory, type ClassifyItem, type ClassifyVerdict,
-  type LlmClassification } from '../resolver/classify';
+import { classifiable, classifyItemOf, isWorkAuthCategory, judgeClassification, mapServerCategory, mayAskScreening,
+  NORMALIZED_CLOSED_CATEGORIES, SCREENED, screenForClassify, settledByCategory, workAuthShownIn, type ClassifyItem,
+  type ClassifyVerdict, type LlmClassification } from '../resolver/classify';
 import { namesAnotherPerson, SIGNATURE_CONTEXT, typedNameAsSignature } from '../resolver/classifyRules';
 import { referenceField, UNRECOGNISED_FIELD_RULES } from '../resolver/labelRules';
 import { actionFor, classifyField, resolveField, type FieldClassification, type ResolvedField, type Shaped } from
@@ -165,6 +165,8 @@ import type { CacheCandidate, CoverLetterState, PlanInput, PlanOutput } from './
 
 /** 2026-12-13: the rule a lone box no rule reads is classified by (unrecognised consent). */
 const UNRECOGNISED_BOX_RULE = UNRECOGNISED_FIELD_RULES.checkbox!.id;
+/** 2026-12-14 (`screening`): the rule that hands a question to the person for its sensitive words alone. */
+const SENSITIVE_TOPIC_RULE = 'label.sensitive-topic';
 
 /** The match of a write with no options to choose from (text, a box, a date, a file, queries). */
 const NOT_APPLICABLE: Match = { stage: 'not-applicable', optionIndex: null, rule: null, confidence: 1, flags: [],
@@ -876,6 +878,10 @@ function planAnswer(spec: FieldSpec, resolution: Resolution, standing: FillResul
     if (spec.options === 'lazy' || spec.optionSetHash !== verdict.optionSetHash) return left('options-changed');
     const option = spec.options.find((candidate) => candidate.index === verdict.index);
     if (option === undefined || option.disabled) return left('llm-pick-rejected');
+    // 2026-12-14 (JazzHR's "-- No answer --"): only an option the answer was asked with (answers.ts choiceOptions) is
+    // written; a placeholder is the list's empty state, and writing it would mark an empty field filled.
+    const prepared = prepareOptions([option], 'generic', ctx.input.vocab).list[0];
+    if (prepared === undefined || !chooseable(prepared)) return left('llm-pick-rejected');
     const cut = cutInjected(option.label);
     if (cut.injected || cut.clean === '' || sha256Hex(sentLabelOf(option.label)) !== verdict.labelHash) {
       return left('llm-pick-rejected');
@@ -1074,6 +1080,7 @@ function planNotApplicable(spec: FieldSpec, resolution: Resolution, classificati
   if (classification.by === 'tripwire' || classification.by === 'attention') return null;
   const handed = classification.by === 'rules' ? classification.rules.needsUser : undefined;
   if (handed === 'how-made' || handed === 'binding-waiver') return null;
+  if (NOT_APPLICABLE_TEXT_KINDS.has(spec.kind)) return planNotApplicableText(spec, resolution, ctx);
   if (!NOT_APPLICABLE_CLASSES.has(policyClassOf(resolution.category)) || !NOT_APPLICABLE_KINDS.has(spec.kind)
     || spec.options === 'lazy' || spec.optionsPartial === true || spec.disabled || spec.readOnly
     || !checkHoneypot(spec).ok) return null;
@@ -1097,6 +1104,56 @@ function planNotApplicable(spec: FieldSpec, resolution: Resolution, classificati
     section: sectionKey(spec.section), required: spec.required, status: 'flagged', provenance: 'rule',
     matcherStage: 'exact', confidence, reason: 'filled-low-confidence', wrote: false, verification: 'not-checked',
     needsUserAction: false } };
+}
+
+/** 2026-12-14: the text boxes a follow-up's own "answer N/A" is typed into. */
+const NOT_APPLICABLE_TEXT_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kind']>(['text', 'textarea']);
+/** 2026-12-14: a follow-up's own words telling to answer N/A ("If you answered no, you can answer N/A.", "Please enter
+ *  N/A if not applicable", "N/A if no"), read in the raw label or description (the slash is no word). The group is what
+ *  to type, as the page spells it. */
+const SAYS_ANSWER_NOT_APPLICABLE = /\b(?:answer|enter|write|type|put|input|respond\s+with|reply\s+with|state|use|fill\s+in)\s+(?:with\s+)?["“'‘]?(n\s*\/\s*a|not\s+applicable)(?=$|[\s"”'’.,;:!?)])|(?:^|[\s"“'‘(])(n\s*\/\s*a|not\s+applicable)["”'’]?\s+(?:if|when|otherwise)\b/i;
+
+/** The N/A a follow-up's own words tell to type ("N/A" or "Not applicable"), or null when they tell none. */
+export function notApplicableTextOf(spec: Pick<FieldSpec, 'label' | 'description'>): string | null {
+  const said = SAYS_ANSWER_NOT_APPLICABLE.exec(`${spec.label} ${spec.description}`);
+  if (said === null) return null;
+  return /^not/i.test(said[1] ?? said[2] ?? '') ? 'Not applicable' : 'N/A';
+}
+
+/** 2026-12-14: the classes a follow-up's N/A is typed into where its own words tell none (guard/provenance.ts: rule
+ *  conditional.not-applicable-text's own scope); a self-identification, consent or pay box stays as before. */
+const NOT_APPLICABLE_TEXT_CLASSES: ReadonlySet<PolicyClass> = new Set<PolicyClass>(['profile', 'free-text', 'unknown',
+  'legal']);
+
+/**
+ * 2026-12-14 (the owner's screenshot: "If yes, please describe your current visa status. If you answered no, you can
+ * answer N/A.", required, under "Do you require immigration support either now OR in the future?" answered No): a
+ * required text box after an answer that is the opposite of what it follows (conditional.ts conditionOpposed), whose
+ * own words tell to answer N/A, gets that N/A, flagged (rule conditional.not-applicable-text), through guardWrite, whatever
+ * it asks: the page's own instruction after the person's own answer above, never a guess. The same day (the owner: "If
+ * profile info for `Are you willing to relocate if needed?` question is `No`, `If so, where would you be open to
+ * relocating?✱` will be `N/A`"): where its words tell none, "N/A", in a class of NOT_APPLICABLE_TEXT_CLASSES. Null where
+ * it is optional (left empty, as before), it holds text already, or it cannot be typed into.
+ */
+function planNotApplicableText(spec: FieldSpec, resolution: Resolution, ctx: FieldPlanContext): FieldPlan | null {
+  const told = notApplicableTextOf(spec);
+  const text = told ?? (NOT_APPLICABLE_TEXT_CLASSES.has(policyClassOf(resolution.category)) ? 'N/A' : null);
+  if (text === null || !spec.required || spec.disabled || spec.readOnly || !checkHoneypot(spec).ok) return null;
+  const confidence = round(VALUE_DERIVED);
+  if (spec.current.kind === 'text' && spec.current.text.trim() !== '') {
+    return spec.current.text.trim().toLowerCase() === text.toLowerCase()
+      ? { row: rowWithout(spec, resolution.category, 'skipped', 'already-correct', confidence) } : null;
+  }
+  const write: PlannedWrite = { key: spec.key, value: { kind: 'text', text },
+    origin: { provenance: 'rule', ruleId: 'conditional.not-applicable-text' }, match: NOT_APPLICABLE };
+  const verdict = guardWrite(write, { spec, category: resolution.category }, ctx.guard);
+  if (!verdict.ok) {
+    return { row: rowWithout(spec, resolution.category, refusedStatus(spec, verdict.reason), verdict.reason, confidence) };
+  }
+  return { write, row: { key: spec.key, label: spec.label, kind: spec.kind, category: resolution.category,
+    section: sectionKey(spec.section), required: spec.required, status: 'flagged', provenance: 'rule',
+    matcherStage: 'not-applicable', confidence, reason: 'filled-low-confidence', wrote: false,
+    verification: 'not-checked', needsUserAction: false } };
 }
 
 // jr6 RULES end
@@ -1642,6 +1699,30 @@ export function planFrame(asked: PlanInput): PlanOutput {
       // waits for the verdict, unwritten.
       return first.shaped === null ? first : resolveWith(spec, { by: 'none' });
     }
+    // 2026-12-14 (`screening`; the owner: "Explain why? you didn't match with AI? only matching with exact phrase?"): a
+    // question the rules hand to the person only for its sensitive words (label.sensitive-topic: "Going forward, will
+    // you need a work visa from us?"), whose own words show work authorization or sponsorship alone (classify.ts
+    // workAuthShownIn) and nothing else sensitive, is classified once by TailorIT, for every account, and takes only a
+    // work-authorization category it names there: the person's own work-authorization answers fill it, as a rule's
+    // reading does (judgeClassification, resolve.ts closedFromLlm); any other verdict leaves it the rules', as before.
+    if (classification.by === 'rules' && classification.rules.rule === SENSITIVE_TOPIC_RULE
+      && input.settings.llm.classify && writable(spec) && classifiable(spec)
+      && workAuthShownIn([spec.label, spec.description]) && screenForClassify(spec, input.vocab, true) === null) {
+      const verdict = input.ai?.classifications.get(spec.key);
+      if (verdict !== undefined) {
+        const judged = judgeClassification(spec, verdict, input.vocab);
+        if (judged.kind !== 'category' || !isWorkAuthCategory(judged.category)) return first;
+        decided[at] = { by: 'llm', llm: judged };
+        return resolveWith(spec, decided[at]!);
+      }
+      if (spec.options === 'lazy' && READ_FIRST_KINDS.has(spec.kind)) {
+        readFirst.add(spec.key);
+        return first;
+      }
+      const item = classifyItemOf(spec);
+      if (item !== null) classify.push(item);
+      return first;
+    }
     // Step 5: a field nothing classified, not even a saved answer, goes to the LLM (settings.llm.classify), screened
     // first; the run's answer, once it has one, decides it.
     if (classification.by !== 'none' || first.resolution.classifiedBy !== 'none' || !input.settings.llm.classify
@@ -1672,8 +1753,12 @@ export function planFrame(asked: PlanInput): PlanOutput {
     const item = classifyItemOf(spec);
     if (item !== null) {
       // The P2 review (M1): one an answer task held back is classified first, as before one round; and so is
-      // (2026-12-11) a self-identification question, which no answer task ever takes.
-      if (oneRound && !normalizable && input.ai?.classifyFirst?.has(spec.key) !== true) unclassified.set(spec.key, item);
+      // (2026-12-11) a self-identification question, which no answer task ever takes. 2026-12-14 (the owner's
+      // reports; "AI will match them as well"): and one whose words may ask a screening fact or work authorization
+      // (classify.ts mayAskScreening), which only a classify task may name, so the profile answers it, not the AI.
+      if (oneRound && !normalizable && !mayAskScreening(spec) && input.ai?.classifyFirst?.has(spec.key) !== true) {
+        unclassified.set(spec.key, item);
+      }
       else classify.push(item);
     }
     return first;

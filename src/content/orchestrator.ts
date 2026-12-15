@@ -253,7 +253,7 @@ import { chainFactsOf } from './chain-frame'; // jr6 SHELL-B (ICIMS-17)
 import { pressStep, refusalAfter, refusalNow, requiredLeftOf, stepButtonsOf, type PressPage } from './press';
 import { countedAsShown, emptyNow, requiredUnfilledOf, type Touched } from './required-left'; // jr8 WORKDAY
 import { adapterBehind } from './engine-nav';
-import { engineStepRows, engineViewRows } from './engine-step';
+import { engineQuestionsOf, engineStepRows, engineViewRows } from './engine-step';
 import {
   accountConsentsOf, signInChallenged, signInDetailOf, signInHandedOver, signInRefusalWaits, ticksUploadConsent,
   type AccountConsents, type SignInDetail, type SignInOutcome,
@@ -991,6 +991,9 @@ export class FillRun {
   /** The step the engine filled, as its filler last told its progress (engine/poll's `progress`): the report lists
    *  the reference's fields from it (engine-step.ts engineViewRows); null on a step the run filled itself. */
   private engineView: { progress: EngineProgress; guesses: readonly string[]; stopped: boolean } | null = null;
+  /** 2026-12-14: the question each lone box of the engine step's last scan holds as help text (engine-step.ts
+   *  engineQuestionsOf), which the reference's list may name it by. */
+  private engineQuestions: ReadonlyMap<string, string> = new Map();
   /** 2026-12-08: the run asked for an engine step already (engineAgain: only the first step of a fresh press is filled
    *  whatever this document's filler did before). */
   private engineAsked = false;
@@ -2476,8 +2479,8 @@ export class FillRun {
   private shownRows(): readonly FillResult[] {
     const view = this.engineView;
     if (view === null) return this.rows;
-    const listed = engineViewRows(view.progress, this.rows, { live: false, stopped: view.stopped, guesses: view.guesses })
-      .rows;
+    const listed = engineViewRows(view.progress, this.rows, { live: false, stopped: view.stopped, guesses: view.guesses,
+      questions: this.engineQuestions }).rows;
     if (this.gapKeys.size === 0) return listed;
     // 2026-12-10 (the owner's D9): and the fields TailorIT's own fill wrote or left that the reference did not list.
     const taken = new Set<string>(listed.map((row) => row.key));
@@ -3413,7 +3416,9 @@ export class FillRun {
   /** The person's Stop during an engine step: the step reports what the filler had written by then, as a stopped loop
    *  keeps the rows it reached. */
   private engineStopped(end: AnswerData<'engine/poll'>): RunEvent {
-    this.rows = engineStepRows(this.scanNow(), end.guesses ?? []);
+    const scanned = this.scanNow();
+    this.rows = engineStepRows(scanned, end.guesses ?? []);
+    this.engineQuestions = engineQuestionsOf(scanned);
     this.env.onRows(this.rows);
     return { type: 'USER_STOPPED' };
   }
@@ -3562,6 +3567,7 @@ export class FillRun {
     if (gap?.cut !== undefined && gap.cut !== null) return gap.cut;
     const after = this.scanNow();
     const rows = gap === null ? engineStepRows(after, memo.guesses) : this.withGapRows(after, memo.guesses, gap.rows);
+    this.engineQuestions = engineQuestionsOf(after);
     this.engineLegalGuess = memo.legalGuess;
     this.noticesFromRows(rows);
     this.counters = { passes: 1 + (gap?.passes ?? 0), hiddenControlsIgnored: after.counters.hiddenControlsIgnored,

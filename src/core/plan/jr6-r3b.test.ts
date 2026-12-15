@@ -156,10 +156,14 @@ describe('54 (JZ-11): living or working inside a country', () => {
       optionLabels: YES_NO });
     expect(written(planned([pair], pair).write)).toEqual(['Yes']);
   });
-  it('leaves a place no country names to the AI', () => {
+  // 2026-12-14 (the owner's JazzHR report, "do you reside in the greater Boston area or in Massachusetts?", "answer
+  // them as well with profile info"): a state the question names is answered from the address's own, no longer the AI's.
+  it('answers a state the question names from the address', () => {
     const state = specOf('Do you live in Illinois?', 'radio', { optionLabels: YES_NO, required: true });
-    expect(planned([state], state).write).toBeUndefined();
-    expect(scopes([state])).toEqual(['standard']);
+    expect(planned([state], state)).toMatchObject({ write: { value: { cleanLabel: 'No' },
+      origin: { provenance: 'profile', path: 'address.region' } } });
+    expect(written(planned([state], state, { profile: livingIn('US', 'IL') }).write)).toBe('Yes');
+    expect(scopes([state])).toEqual([]);
   });
 });
 

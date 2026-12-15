@@ -16,6 +16,8 @@ import {
   AUTOFILL_FIELD_CATEGORIES,
   AUTOFILL_NEEDS_USER_CATEGORIES,
   AUTOFILL_PICK_CATEGORIES,
+  AUTOFILL_SCREENING_CATEGORIES,
+  AUTOFILL_WORK_AUTH_WORDS,
   AUTOFILL_CONTRACT_SCHEMAS,
   AUTOFILL_FIELD_KINDS,
   AUTOFILL_ROUTES,
@@ -42,6 +44,7 @@ import {
   WORK_SHIFTS as CONTRACT_WORK_SHIFTS,
   WORK_STATUSES as CONTRACT_WORK_STATUSES,
   cutAtWord as contractCutAtWord,
+  showsWorkAuth,
   signInHostCovered,
 } from '../src/contract/tailorit';
 import {
@@ -59,7 +62,8 @@ import { knownSpecsOf } from '../src/background/known-forms';
 import { draftAnswersOf, submittedAnswersOf } from '../src/background/submitted-forms';
 import { COPY } from '../src/shared/copy';
 import { PICK_CATEGORIES } from '../src/core/matcher/types';
-import { SERVER_CATEGORY_MAP } from '../src/core/resolver/classify';
+import { SERVER_CATEGORY_MAP, showsWorkAuthAlone, WORK_AUTH_WORDS } from '../src/core/resolver/classify';
+import { normalizeLabel } from '../src/core/text/normalize';
 import { cutAtWord } from '../src/core/text/fold';
 import {
   DEGREE_LEVELS, FIELD_KINDS, GENDERS, PLATFORMS, PLATFORMS_AHEAD_OF_CONTRACT, PROFICIENCIES, RACES, WORK_STATUSES,
@@ -326,10 +330,19 @@ describe('the value lists the two sides share', () => {
   it('give the core the pick categories, a mapping for every classification category and TailorIT’s caps', () => {
     expect(PICK_CATEGORIES).toEqual(AUTOFILL_PICK_CATEGORIES);
     expect(Object.keys(SERVER_CATEGORY_MAP)).toEqual([...AUTOFILL_FIELD_CATEGORIES]);
-    // 2026-12-13 (TailorIT's contract of the day): 95, its 22 basic-information categories (AUTOFILL_BASIC_CATEGORIES)
+    // 2026-12-13 (TailorIT's contract of the day): its 22 basic-information categories (AUTOFILL_BASIC_CATEGORIES)
     // after 'reference_years_known' and before the needs-user ones, each mapped to a category of the core's own, no two
-    // to the same one (submitted-forms.ts names a submitted question by the reverse of the map).
-    expect(AUTOFILL_FIELD_CATEGORIES).toHaveLength(95);
+    // to the same one (submitted-forms.ts names a submitted question by the reverse of the map). 2026-12-14: 101, its 6
+    // screening ones (AUTOFILL_SCREENING_CATEGORIES) after the basic-information ones, each mapped to a category of the
+    // core's own (speaks_language to the proficiency language_proficiency names first, so the reverse names that one).
+    expect(AUTOFILL_FIELD_CATEGORIES).toHaveLength(101);
+    const screeningAt = AUTOFILL_FIELD_CATEGORIES.indexOf(AUTOFILL_SCREENING_CATEGORIES[0]);
+    expect(AUTOFILL_FIELD_CATEGORIES[screeningAt - 1]).toBe(AUTOFILL_BASIC_CATEGORIES.at(-1));
+    expect(AUTOFILL_FIELD_CATEGORIES.slice(screeningAt, screeningAt + AUTOFILL_SCREENING_CATEGORIES.length))
+      .toEqual([...AUTOFILL_SCREENING_CATEGORIES]);
+    expect(AUTOFILL_SCREENING_CATEGORIES.map((category) => SERVER_CATEGORY_MAP[category])).toEqual(['workAuth.authorized',
+      'workAuth.sponsorship', 'location.inCountry', 'preferences.timeZone', 'location.inTimeZone', 'languages.proficiency']);
+    expect(AUTOFILL_FIELD_CATEGORIES.indexOf('language_proficiency')).toBeLessThan(screeningAt);
     const basicAt = AUTOFILL_FIELD_CATEGORIES.indexOf(AUTOFILL_BASIC_CATEGORIES[0]);
     expect(AUTOFILL_FIELD_CATEGORIES[basicAt - 1]).toBe('reference_years_known');
     expect(AUTOFILL_FIELD_CATEGORIES.slice(basicAt, basicAt + AUTOFILL_BASIC_CATEGORIES.length))
@@ -348,6 +361,27 @@ describe('the value lists the two sides share', () => {
     expect(TIEBREAK_LABEL_MAX).toBeLessThanOrEqual(pick.label);
     expect([CLASSIFY_MAX_ITEMS, CLASSIFY_MAX_OPTIONS, CLASSIFY_TEXT_MAX]).toEqual([classify.items, classify.options,
       classify.text]);
+  });
+
+  // 2026-12-14 (`screening`): the core's own copy of the words that show a work-authorization question, as it may import
+  // none of the contract at run time (classify.ts WORK_AUTH_WORDS, showsWorkAuthAlone).
+  it('give the core TailorIT’s words for a work-authorization question, read alike', () => {
+    expect(Object.fromEntries(Object.entries(WORK_AUTH_WORDS).map(([key, re]) => [key, re.source])))
+      .toEqual(Object.fromEntries(Object.entries(AUTOFILL_WORK_AUTH_WORDS).map(([key, re]) => [key, re.source])));
+    const texts = ['Do you require immigration support either now OR in the future?', 'Will you need a work visa?',
+      'Will you now or in the future require sponsorship for employment visa status?',
+      'Are you legally authorized to work in the United States?', 'Do you have the right to work in the UK?',
+      'Are you authorized to work without sponsorship?', 'Are you a US citizen or do you require sponsorship?',
+      'Please describe your current visa status.', 'What type of visa do you hold?', 'Do you hold a security clearance?',
+      'Are you eligible to work in Canada?', 'Do you need H-1B sponsorship?', 'Can you lawfully take up employment here?',
+      'Are you a permanent resident?', 'Is this role subject to export control?', 'What is your nationality?',
+      'Do you need visa support to relocate?', 'Tell us about yourself.'];
+    for (const text of texts) {
+      const words = normalizeLabel(text);
+      for (const asked of ['sponsorship', 'work_authorized'] as const) {
+        expect(showsWorkAuthAlone(words, asked), `${asked}: ${text}`).toBe(showsWorkAuth(words, asked));
+      }
+    }
   });
 
   // Phase 6: drafts and saved answers.

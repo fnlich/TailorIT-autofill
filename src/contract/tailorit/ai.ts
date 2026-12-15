@@ -233,6 +233,66 @@ export const AUTOFILL_BASIC_CATEGORIES = [
 export type AutofillBasicCategory = (typeof AUTOFILL_BASIC_CATEGORIES)[number];
 
 /**
+ * 2026-12-14 (the owner's screenshot: "Do you require immigration support either now OR in the future?" left empty; "If
+ * this is different a little, AI will match this"): the work-authorization categories, each a question the extension
+ * answers from the person's own work-authorization answers (the sensitive part) by its own rules, never with an answer
+ * an AI writes: TailorIT's AI only names one for a wording no rule knows, once for every account. `work_authorized` is
+ * whether the person may work in a country, `sponsorship` whether they need a sponsor, a visa, immigration support or
+ * a work permit to (the extension reads now, in the future or both from the words). Each is kept only where the
+ * question's own words show it and not the other (showsWorkAuth). Only a request with `screening` is answered them;
+ * any other gets `sensitive_legal`, as before.
+ */
+export const AUTOFILL_WORK_AUTH_CATEGORIES = ['work_authorized', 'sponsorship'] as const;
+export type AutofillWorkAuthCategory = (typeof AUTOFILL_WORK_AUTH_CATEGORIES)[number];
+
+/**
+ * 2026-12-14 (the owner's reports: "For important payroll matters, do you reside in the greater Boston area or in
+ * Massachusetts?", "Are you ready to work in the US time zone (CST)?", "Are you fluent in English (spoken and
+ * written)?", "Do you currently live in the United States?"; "AI will match them as well"): the screening facts, each a
+ * question the extension answers from the person's profile by its own rules (their address, their languages), never
+ * with an answer an AI writes: TailorIT's AI only names one for a wording no rule knows, once for every account.
+ * `lives_in_place` is whether the person lives in a place the question names (a country, a state or province, a city
+ * or an area), asked yes or no; `time_zone` which time zone they are in; `works_in_time_zone` whether they live or can
+ * work in a time zone the question names, asked yes or no; `speaks_language` whether they speak (are fluent or
+ * proficient in) a language the question names, asked yes or no. Only a request with `screening` is answered them; any
+ * other gets none (null, as `unknown`: the nearest, `location` or `language_proficiency`, would fill a box with the
+ * person's place or level).
+ */
+export const AUTOFILL_FACT_CATEGORIES = ['lives_in_place', 'time_zone', 'works_in_time_zone', 'speaks_language'] as const;
+export type AutofillFactCategory = (typeof AUTOFILL_FACT_CATEGORIES)[number];
+
+/** 2026-12-14: the categories a request is answered only under `screening`: work authorization and the facts. */
+export const AUTOFILL_SCREENING_CATEGORIES = [...AUTOFILL_WORK_AUTH_CATEGORIES, ...AUTOFILL_FACT_CATEGORIES] as const;
+export type AutofillScreeningCategory = (typeof AUTOFILL_SCREENING_CATEGORIES)[number];
+
+/**
+ * 2026-12-14: the words that show each work-authorization category, over a text's lower-case words (letters and digits,
+ * single spaces: the extension's normalizeLabel, TailorIT's wordViews). Sponsorship: a sponsor, or a need for a visa,
+ * immigration, a work permit, a green card or an H-1B, or visa or immigration support. Authorization: authorized,
+ * eligible, permitted or able to work (or to be employed), the right to work, working legally, work authorization.
+ */
+export const AUTOFILL_WORK_AUTH_WORDS: Readonly<Record<AutofillWorkAuthCategory, RegExp>> = {
+  sponsorship:
+    /\bsponsor\w*|\b(?:require|requires|required|requiring|need|needs|needed|needing)\b(?: \w+){0,5}? (?:visas?|immigra\w*|work permits?|green cards?|h ?1 ?b)\b|\b(?:visa|immigration) (?:support|assistance|help|filings?|processing)\b/,
+  work_authorized:
+    /\b(?:authori[sz]ed|eligible|permitted|entitled|allowed|able|free) to (?:legally |lawfully )?(?:work|be employed|take up employment|accept employment)\b|\bright to work\b|\b(?:legally|lawfully)(?: \w+){0,3}? (?:work|employed|employment)\b|\b(?:work|employment) authori[sz]ation\b/,
+};
+
+/** 2026-12-14: what makes a work-authorization question neither category: a citizenship, a nationality, permanent
+ *  residence, a clearance, export control, or the person's visa, its type or status ("Are you a US citizen or do you
+ *  require sponsorship?", "Please describe your current visa status"; never "require sponsorship for employment visa
+ *  status", which asks sponsorship). */
+const WORK_AUTH_NEITHER = /\bcitizen\w*|\bnationalit\w*|\bpermanent residen\w*|\bclearances?\b|\bexport\b|\b(?:your|my|current|present) visa (?:type|status|category|class)\b|\b(?:type|kind) of visa\b|\b(?:which|what) visa\b/;
+
+/** 2026-12-14: whether a text's lower-case words show `category` alone: its words, not the other's (a question that
+ *  asks both, "authorized to work without sponsorship", is the person's), and none of WORK_AUTH_NEITHER. */
+export function showsWorkAuth(words: string, category: AutofillWorkAuthCategory): boolean {
+  const other: AutofillWorkAuthCategory = category === 'sponsorship' ? 'work_authorized' : 'sponsorship';
+  return AUTOFILL_WORK_AUTH_WORDS[category].test(words) && !AUTOFILL_WORK_AUTH_WORDS[other].test(words)
+    && !WORK_AUTH_NEITHER.test(words);
+}
+
+/**
  * 2026-12-11 (the owner: "server AI runs and then normalize the question so that extension can answer itself with basic
  * profile info"): the finer categories, each an answer the extension takes from the person's profile as it takes one
  * its own rules read: a self-identification question by its topic (from the sensitive part, under the person's own
@@ -240,7 +300,8 @@ export type AutofillBasicCategory = (typeof AUTOFILL_BASIC_CATEGORIES)[number];
  * entry's employer details, supervisor, permission to contact and reason for leaving, and a reference's details. Only
  * a request with `normalize` is answered them; any other gets the category each stood for before
  * (AUTOFILL_COARSE_CATEGORIES), so an extension that does not know them never reads one. 2026-12-13: then the
- * basic-information ones (AUTOFILL_BASIC_CATEGORIES), which go by `basicInfo` instead.
+ * basic-information ones (AUTOFILL_BASIC_CATEGORIES), which go by `basicInfo` instead. 2026-12-14: then the
+ * work-authorization ones and the screening facts (AUTOFILL_SCREENING_CATEGORIES), which go by `screening`.
  */
 export const AUTOFILL_NORMALIZED_CATEGORIES = [
   'eeo_gender',
@@ -270,6 +331,7 @@ export const AUTOFILL_NORMALIZED_CATEGORIES = [
   'reference_email',
   'reference_years_known',
   ...AUTOFILL_BASIC_CATEGORIES,
+  ...AUTOFILL_SCREENING_CATEGORIES,
 ] as const;
 export type AutofillNormalizedCategory = (typeof AUTOFILL_NORMALIZED_CATEGORIES)[number];
 
@@ -281,6 +343,8 @@ export type AutofillNormalizedCategory = (typeof AUTOFILL_NORMALIZED_CATEGORIES)
  * 2026-12-13: what a request without `basicInfo` is answered for each basic-information category: `consent` for a
  * text-message, WhatsApp or other-jobs opt-in, the consent it is to such a request; else null, as `unknown` (the
  * nearest, `preferred_name`, `address_line2`, `region`, `phone` or `email`, would fill another of the person's answers).
+ * 2026-12-14: what a request without `screening` is answered for a work-authorization category: `sensitive_legal`;
+ * for a screening fact, null.
  */
 export const AUTOFILL_COARSE_CATEGORIES: Readonly<Record<AutofillNormalizedCategory, AutofillNeedsUserCategory | null>> = {
   eeo_gender: 'sensitive_eeo',
@@ -332,6 +396,14 @@ export const AUTOFILL_COARSE_CATEGORIES: Readonly<Record<AutofillNormalizedCateg
   office_days: null,
   drivers_license: null,
   transportation: null,
+  // 2026-12-14: the work-authorization categories, the legal question each is to an older extension.
+  work_authorized: 'sensitive_legal',
+  sponsorship: 'sensitive_legal',
+  // 2026-12-14: the screening facts, none to an older extension.
+  lives_in_place: null,
+  time_zone: null,
+  works_in_time_zone: null,
+  speaks_language: null,
 };
 
 /**
@@ -340,6 +412,7 @@ export const AUTOFILL_COARSE_CATEGORIES: Readonly<Record<AutofillNormalizedCateg
  * and `role_description` in an employment entry are that entry's; `start_date` elsewhere is when the person can start.
  * 2026-12-11: the finer categories (AUTOFILL_NORMALIZED_CATEGORIES) before the needs-user ones, which stay last.
  * 2026-12-13: the basic-information ones (AUTOFILL_BASIC_CATEGORIES) the last of the finer ones: 95 in all.
+ * 2026-12-14: then the work-authorization ones and the screening facts (AUTOFILL_SCREENING_CATEGORIES): 101 in all.
  */
 export const AUTOFILL_FIELD_CATEGORIES = [
   'first_name',
@@ -390,19 +463,26 @@ export type AutofillFieldCategory = (typeof AUTOFILL_FIELD_CATEGORIES)[number];
 
 const NORMALIZED: ReadonlySet<string> = new Set(AUTOFILL_NORMALIZED_CATEGORIES);
 const BASIC: ReadonlySet<string> = new Set(AUTOFILL_BASIC_CATEGORIES);
+const SCREENING: ReadonlySet<string> = new Set(AUTOFILL_SCREENING_CATEGORIES);
 const NEEDS_USER: ReadonlySet<string> = new Set(AUTOFILL_NEEDS_USER_CATEGORIES);
 
 /**
  * 2026-12-11: a category as a request is answered it: itself under `normalize`, else a finer one as its coarse one.
  * 2026-12-13: a basic-information category (AUTOFILL_BASIC_CATEGORIES) itself only under `basicInfo`, else its coarse
- * one, whatever `normalize` says; the other finer ones by `normalize` alone, as before.
+ * one, whatever `normalize` says; the other finer ones by `normalize` alone, as before. 2026-12-14: a work-authorization
+ * category or a screening fact (AUTOFILL_SCREENING_CATEGORIES) itself only under `screening`, else its coarse one
+ * (`sensitive_legal`, or none).
  */
 export function categoryFor(
   category: AutofillFieldCategory,
   normalize: boolean,
   basicInfo = false,
+  screening = false,
 ): AutofillFieldCategory | null {
   if (BASIC.has(category)) return basicInfo ? category : AUTOFILL_COARSE_CATEGORIES[category as AutofillBasicCategory];
+  if (SCREENING.has(category)) {
+    return screening ? category : AUTOFILL_COARSE_CATEGORIES[category as AutofillScreeningCategory];
+  }
   if (normalize || !NORMALIZED.has(category)) return category;
   return AUTOFILL_COARSE_CATEGORIES[category as AutofillNormalizedCategory];
 }
@@ -572,6 +652,11 @@ export type AutofillClassifyItem = z.infer<typeof AutofillClassifyItemSchema>;
  * 2026-12-13 (`basicInfo`, additive within API 11): the basic-information categories (AUTOFILL_BASIC_CATEGORIES) may be
  * answered too; without it each is answered as its coarse category, as to an extension that sends `normalize` alone. A
  * TailorIT older than it drops the key and answers as before.
+ * 2026-12-14 (`screening`, additive within API 11): a question whose only sensitive topic is work authorization, and
+ * whose own words show sponsorship or the authorization to work alone (showsWorkAuth), is classified by its text and
+ * options, never answered, and the work-authorization categories and the screening facts (AUTOFILL_SCREENING_CATEGORIES)
+ * may be answered: the extension answers each from the person's own answers and profile. Without it, as before
+ * (`sensitive`, `sensitive_legal`, or none). A TailorIT older than it drops the key and answers as before.
  */
 export const AutofillClassifyRequestSchema = z
   .object({
@@ -582,6 +667,9 @@ export const AutofillClassifyRequestSchema = z
     normalize: z.literal(true).optional(),
     /** 2026-12-13: the basic-information categories (AUTOFILL_BASIC_CATEGORIES), sent with `normalize`. */
     basicInfo: z.literal(true).optional(),
+    /** 2026-12-14: the work-authorization categories and the screening facts (AUTOFILL_SCREENING_CATEGORIES), sent
+     *  with `normalize`. */
+    screening: z.literal(true).optional(),
   })
   .superRefine((request, ctx) => checkItems('items', request.items, request, ctx));
 export type AutofillClassifyRequest = z.infer<typeof AutofillClassifyRequestSchema>;

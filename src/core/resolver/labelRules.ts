@@ -513,6 +513,11 @@ const WORK_AUTH_TYPE = /\bauthori[sz]ation\s+type\b|\btype\s+of\s+(?:work\s+|emp
 const EXPERIENCE_DESCRIPTION = /^(?:(?:role|job|position)\s+)?(?:summary|description)$|^(?:(?:job|role|position|main|key|primary)\s+)?(?:duties|responsibilities)(?:\s+(?:and|or)\s+(?:duties|responsibilities))?$/;
 const EXPERIENCE_DESCRIPTION_RULE = { id: 'label.experience-description', strength: 'normal' } as const;
 const WORK_AUTH_STATUS_RULE = { id: 'label.work-auth-status', strength: 'strong' } as const;
+/** 2026-12-14 (the owner: "If you are currently on a VISA sponsorship, what type of VISA? (H-1B, J1, F1, OPT, etc.)", a
+ *  required JazzHR box left empty): which visa, asked as which one ("what type of visa", "which visa"), even beside a
+ *  sponsorship, which only qualifies it there: the visa's type, never sponsorship's yes or no. */
+const VISA_KIND_ASKED = /\b(?:what|which)\s+(?:(?:type|kind|category|class|sort)\s+of\s+)?(?:(?:work|immigration|employment|current|nonimmigrant|non\s+immigrant)\s+)?visas?\b/;
+const VISA_TYPE_RULE = { id: 'label.visa-type', strength: 'normal' } as const;
 
 /** A legal reading of "eligible", "permitted" or "entitled to work": a place, "legally", "lawfully" or any employer.
  *  Without one it is a question about the job ("eligible to work overtime"). */
@@ -538,6 +543,12 @@ const SPONSORED_NEED = /\b(?:require|requires|required|requiring|need|needs|need
 // sponsorship by Aristocrat to maintain work authorization (…)?", snapshot7 workday1): five words between the need and
 // the sponsorship, the narrowest width that reads it (the verifier's trial of {0,4} to {0,8}).
 const NEED_TO_SPONSOR = /\b(?:require|requires|required|requiring|need|needs|needed|needing)\b(?:\s+\w+){0,5}?\s+sponsor\w*/;
+// 2026-12-14 (the owner's screenshot: "Do you require immigration support either now OR in the future?", left empty):
+// a need for immigration or visa support, assistance or help, and immigration or visa support asked as required or
+// needed, is sponsorship ("Will you need us to provide immigration support?", "Do you require assistance with your
+// visa?", "Immigration support required?"); VISA_SPONSORSHIP still refines it. Never support the person gives
+// ("Have you provided immigration support to clients?"): a need comes first.
+const NEED_IMMIGRATION_SUPPORT = /\b(?:require|requires|required|requiring|need|needs|needed|needing)\b(?:\s+\w+){0,3}?\s+(?:(?:immigration|visa)\s+(?:support|assistance|help|sponsorship)|(?:support|assistance|help)\s+(?:with|for|in|on)\s+(?:(?:your|an?|the|any)\s+)?(?:immigration|visas?)\b)|^(?:immigration|visa)\s+(?:support|assistance)\b(?:\s+\w+){0,2}?\s+(?:required|needed)\b/;
 // s2 core-gh end
 
 // Self-identification wordings: a topic word without one ("experience supporting individuals with disabilities") is a
@@ -929,9 +940,10 @@ const RELOCATION_PLACES = /\bwhere\b(?:\s+\w+){0,6}?\s+relocat\w*|\brelocat\w*\s
  *  Degree Obtained …"). */
 const EDUCATION_SUMMARY = /\beducation\s+attained\b|^(?:please\s+)?(?:list|provide|describe)\s+(?:all\s+)?(?:of\s+)?(?:your\s+)?(?:post\s+secondary\s+|higher\s+|formal\s+)?education\b/;
 /** A whole address in one box (s2-horacemann-certify-open question_20182381004 "What is your current address?",
- *  s2-ahead-0 "Primary Residence Address"); "Address", "Your address", a home or street address or a line stays the
- *  street's (a form with its own city and postcode boxes asks the street there). */
-const FULL_ADDRESS = /^(?:(?:current|full|complete|primary|permanent|residence|residential)\s+)+address$|^(?:current\s+)?address\s+of\s+(?:current\s+)?residence$/;
+ *  s2-ahead-0 "Primary Residence Address"; 2026-12-14, the owner's report: "Current Legal Address", "Legal Address");
+ *  "Address", "Your address", a home or street address or a line stays the street's (a form with its own city and
+ *  postcode boxes asks the street there). */
+const FULL_ADDRESS = /^(?:(?:current|full|complete|primary|permanent|residence|residential|legal)\s+)+address$|^(?:current\s+)?address\s+of\s+(?:current\s+)?residence$/;
 /** A nationality asked by country (decision 11: "Country of Origin" is the first citizenship; s2-sandtech-salary-open
  *  question_9737048101): never a birth place or a national origin, and never a yes or no about one country. */
 const CITIZENSHIP_ASKED = /\bnationalit(?:y|ies)\b|\bcountr(?:y|ies)\s+of\s+(?:citizenship|nationality|origin)\b|\bcitizenship\s+countr(?:y|ies)\b|\bcountr(?:y|ies)\b(?:\s+\w+){0,4}?\s+citizen(?:ship)?s?\b|\bcitizen(?:ship)?s?\s+(?:\w+\s+){0,2}?countr(?:y|ies)\b|\bpassport\s+(?:country|nationality)\b/;
@@ -1411,7 +1423,8 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // jr7 RULES-7 (UP7-08): legally eligible to begin employment (ELIGIBLE_TO_BEGIN).
   'label.work-auth': { also: new RegExp(`${WORK_AUTH_WIDE.source}|${ELIGIBLE_TO_BEGIN.source}`), only: WORK_AUTH_LEGAL,
     unless: new RegExp(`${SPONSORED_NEED.source}|${NEED_TO_SPONSOR.source}`), unlessQuestionsOnly: true },
-  'label.sponsorship': { also: SPONSORED_NEED, only: VISA_SPONSORSHIP, readsQualifiers: true,
+  'label.sponsorship': { also: new RegExp(`${SPONSORED_NEED.source}|${NEED_IMMIGRATION_SUPPORT.source}`),
+    only: VISA_SPONSORSHIP, readsQualifiers: true,
     needsUser: (c) => (sponsorshipTime(c.label) === 'unclear' ? 'unclear-time' : null) },
   // 2026-12-12: never a count of something else (AGE_18_COUNT).
   'label.over18': { also: OVER18_WIDE, unless: AGE_18_COUNT },
@@ -1736,6 +1749,14 @@ const TIME_ZONE = /^(?:(?:your|current|preferred|local|home)\s+)*time\s?zone$|^(
 /** jr6 RULES R3 (JV-16: VHL's "Question 9: Do you currently reside in a state located within the Eastern US Time
  *  Zone?", fixtures jr6-vhl-step3-filled): whether the person lives in a US time zone (its name captured). */
 export const IN_TIME_ZONE = /\b(?:reside|resides|residing|live|lives|living|located|based)\b(?:\s+\w+){0,6}?\s+(?:within|in)\s+(?:the\s+)?(eastern|central|mountain|pacific|alaska|hawaii)\s+(?:us\s+|u\s+s\s+)?time\s?zone\b/;
+/** 2026-12-14 (the owner's JazzHR report: "Are you ready to work in the US time zone (CST)?"): whether the person can
+ *  work in a time zone the question names, in its words or its brackets (values.ts inTimeZoneValue reads which), or in
+ *  a zone's hours ("work EST hours"). Never across or outside zones, or another one. */
+const WORK_IN_TIME_ZONE = /\bwork(?:ing)?\b(?:\s+\w+){0,5}?\s+time\s?zones?\b|\bwork(?:ing)?\b(?:\s+\w+){0,4}?\s+(?:eastern|central|mountain|pacific|est|edt|cst|cdt|mst|mdt|pst|pdt)\s+(?:(?:us\s+|standard\s+)?(?:business\s+|working\s+|office\s+)?hours|time)\b/;
+const WORK_IN_TIME_ZONE_NOT = /\b(?:outside|other\s+than|different|another|multiple|across|any|all|overlap\w*)\b/;
+/** 2026-12-14 (the owner's JazzHR report: "Are you fluent in English (spoken and written)?"): whether the person is
+ *  fluent in a language the question names (LANGUAGE_PROFICIENCY), asked yes or no (values.ts fluentValue). */
+const FLUENT_IN = /\b(?:fluent|fluency|proficient)\s+in\b|\bspeak\b(?:\s+\w+){1,3}?\s+(?:fluently|proficiently)\b|\b(?:fluent|native)\s+(?:\w+\s+)?speaker\b/;
 /** jr6 RULES R3 (JV-16: VHL's "Question 2: Do you have 10+ years of work experience in Engineering?", "Question 3: Do
  *  you have 5+ years' work experience in a DevOps role?"): N years of experience in or as something (N and it
  *  captured). */
@@ -1770,6 +1791,21 @@ const IN_LISTED_REGIONS = /\b(?:residen(?:ce|cy|t|ts)|resides?|reside|live|lives
 /** jr6 RULES R3 (JZ-11): never a preference, a move, a commute or travel ("Are you willing to relocate to the United
  *  States?"), and never the right to work there (work authorization's own question). */
 const IN_COUNTRY_NOT = /\b(?:willing|open|prepared|happy|want|wish|like|prefer|plan|planning|intend|intending|relocat\w*|move|moving|commut\w*|travel\w*|authori[sz]\w*|eligib\w*|permit\w*|entitled|right|legal\w*|lawful\w*|citizen\w*|visas?|sponsor\w*|resident|residency|remote\s+role)\b/;
+/** 2026-12-14 (the owner's JazzHR report: "For important payroll matters, do you reside in the greater Boston area or
+ *  in Massachusetts?"): whether the person lives in a state or province the question names, asked yes or no anywhere in
+ *  the label. The address answers it (policy.ts inListedRegionValue); TailorIT's AI is never sent the address, so it
+ *  could only guess. One that names no state is the AI's, as before; never a list of states (IN_LISTED_REGIONS, tried
+ *  first), a move, a commute or travel (IN_COUNTRY_NOT). */
+const IN_NAMED_REGION = /\b(?:do|are)\s+you\s+(?:currently\s+|presently\s+|now\s+|still\s+)?(?:live|living|reside|residing|located|based)\s+(?:with)?in\s+\w/;
+/** Never a list, a move or travel; never "What country do you live in?" (a place asked for, not named), nor one whose
+ *  place is only a county, a city or an area ("Do you currently reside in Los Angeles County?": the AI's, as before). */
+const IN_NAMED_REGION_NOT = new RegExp(`${IN_COUNTRY_NOT.source}|\\b(?:following|listed|below|one\\s+of)\\b`
+  + '|\\b(?:what|which|where)\\s+(?:\\w+\\s+){0,3}?(?:do|are)\\s+you\\b'
+  + '|\\b(?:county|counties|city|town|borough|parish|district|metro|metropolitan|area|region|vicinity)$');
+/** Whether a normalized label asks if the person lives in a state it names (IN_NAMED_REGION), not in one of a list. */
+export function asksNamedRegion(label: string): boolean {
+  return IN_NAMED_REGION.test(label) && !IN_NAMED_REGION_NOT.test(label) && !IN_LISTED_REGIONS.test(label);
+}
 /** jr6 RULES R3 (U-11: UltiPro's "Former Name", fixtures/ultipro/application and resume-review): a former, previous,
  *  prior, maiden or other name, which the profile never holds: left as the page has it, never asked of an AI. */
 const FORMER_NAME = /^(?:(?:your|any)\s+)?(?:former|previous|prior|maiden|other)\s+(?:(?:last|first|legal|family|full)\s+)?names?(?:\s+(?:used|if\s+any|if\s+applicable))*$|^name\s+at\s+birth$/;
@@ -1872,6 +1908,12 @@ const JR6_RULES: readonly Jr6Rule[] = [
   // language's, so a search may choose a single zone's result (frame.ts: a remote typeahead chooses in the fill band).
   { id: 'label.time-zone', re: TIME_ZONE, category: 'preferences.timeZone', strength: 'strong' },
   { id: 'label.in-time-zone', re: IN_TIME_ZONE, category: 'location.inTimeZone', strength: 'normal' },
+  // 2026-12-14 (the owner's JazzHR report): a zone to work in, from the address's state.
+  { id: 'label.work-in-time-zone', re: WORK_IN_TIME_ZONE, unless: WORK_IN_TIME_ZONE_NOT, category: 'location.inTimeZone',
+    strength: 'normal' },
+  // 2026-12-14 (the owner's JazzHR report): fluent in a language the question names, from the profile's languages.
+  { id: 'label.fluent-in', re: FLUENT_IN, category: (c) => (LANGUAGE_PROFICIENCY.test(c.label) ? 'languages.proficiency'
+    : null), strength: 'normal' },
   { id: 'label.years-in', re: YEARS_IN, category: 'experience.yearsIn', strength: 'normal' },
   { id: 'label.experience-with', re: EXPERIENCE_WITH, unless: EXPERIENCE_WITH_NOT, category: 'skills.experienceWith',
     strength: 'normal' },
@@ -1884,6 +1926,9 @@ const JR6_RULES: readonly Jr6Rule[] = [
   { id: 'label.in-country', re: IN_COUNTRY, unless: IN_COUNTRY_NOT, category: 'location.inCountry', strength: 'normal' },
   // jr7 RULES-7 R2 (RBP7-08).
   { id: 'label.in-listed-regions', re: IN_LISTED_REGIONS, category: 'location.inListedRegion', strength: 'normal' },
+  // 2026-12-14 (the owner's JazzHR report): one state or more the question names, from the address.
+  { id: 'label.in-named-region', re: IN_NAMED_REGION, unless: IN_NAMED_REGION_NOT, category: 'location.inListedRegion',
+    strength: 'normal' },
   { id: 'label.former-name', re: FORMER_NAME, category: TYPED_NAMES, strength: 'strong' },
   // jr6 RULES R4 (WD-25, ICIMS-25, ADP-14, ADP-16, ADP-18, ADP-20, JV-19, SR-13).
   { id: 'label.prefix', re: PREFIX, category: 'identity.prefix', strength: 'strong' },
@@ -2499,6 +2544,11 @@ export function matchLabelRules(text: string, section: SectionKind, kind: FieldK
   // jr6 RULES (JV-7): the type of an authorization or a visa, never beside a sponsorship.
   if (WORK_AUTH_TYPE.test(text) && !/\bsponsor\w*/.test(text) && kindAllowed('workAuth.status', kind)) {
     return hitOf(WORK_AUTH_STATUS_RULE, 'workAuth.status');
+  }
+  // 2026-12-14 (the owner's report): which visa, even beside a sponsorship (VISA_KIND_ASKED), on a kind the visa's type
+  // takes (a box of text among them, which the status above never takes).
+  if (VISA_KIND_ASKED.test(text) && kindAllowed('workAuth.visaType', kind)) {
+    return hitOf(VISA_TYPE_RULE, 'workAuth.visaType');
   }
   // s2 core-gh: the snapshot round's own rules (S2_RULES), and a consent to an identity check asked as a question
   // (decision 10), which the Consents mode decides as a consent asked as a choice (classifyRules consentChoice).

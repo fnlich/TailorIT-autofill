@@ -1,0 +1,63 @@
+{
+  "platform": "greenhouse",
+  "items": [
+    {
+      "key": "greenhouse|main|do-you-require-immigration-support-either-now-or|c1edc353d244a74f|0",
+      "kind": "select",
+      "label": "Do you require immigration support either now OR in the future?",
+      "hint": "",
+      "section": "Application",
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "key": "greenhouse|main|are-you-legally-authorized-to-work-in-canada|c1edc353d244a74f|0",
+      "kind": "radio",
+      "label": "Are you legally authorized to work in Canada?",
+      "hint": "",
+      "section": "Application",
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "key": "greenhouse|main|do-you-currently-live-in-the-united-states|c1edc353d244a74f|0",
+      "kind": "radio",
+      "label": "Our company can currently only hire candidates who physically reside in the US. Do you currently live in the United States?",
+      "hint": "",
+      "section": "Application",
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "key": "greenhouse|main|are-you-ready-to-work-in-the-us-time-zone|c1edc353d244a74f|0",
+      "kind": "select",
+      "label": "Are you ready to work in the US time zone (CST)?",
+      "hint": "",
+      "section": "Application",
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "key": "greenhouse|main|are-you-fluent-in-english|c1edc353d244a74f|0",
+      "kind": "select",
+      "label": "Are you fluent in English (spoken and written)?",
+      "hint": "",
+      "section": "Application",
+      "options": [
+        "Yes",
+        "No"
+      ]
+    }
+  ],
+  "normalize": true,
+  "basicInfo": true,
+  "screening": true
+}

@@ -106,11 +106,13 @@ test.describe('the LLM steps', () => {
       expect(pick.items).toEqual([expect.objectContaining({ category: 'referral_source', intendedValue: 'LinkedIn',
         label: SOURCE, options: [{ index: 1, label: 'LinkedIn job post' }, { index: 2, label: 'LinkedIn recruiter message' }] })]);
       const classify = JSON.parse(sent.find((request) => request.path.endsWith('/classify'))!.body) as
-        { platform: string; normalize?: true; basicInfo?: true; items: Array<Record<string, unknown>> };
+        { platform: string; normalize?: true; basicInfo?: true; screening?: true; items: Array<Record<string, unknown>> };
       // 2026-12-11 (`normalize`, additive within API 11): a classification request always asks TailorIT's finer
       // categories. "Which perk matters most?" is still never in it: no words of its could bear out one.
       // 2026-12-13 (`basicInfo`, additive within API 11): and the basic information's categories beside them.
-      expect(classify).toEqual({ platform: 'lever', normalize: true, basicInfo: true, items: [{ key: row(report, WORK).key,
+      // 2026-12-14 (`screening`, additive within API 11): and the screening ones (work authorization, living in a place,
+      // a time zone, a language).
+      expect(classify).toEqual({ platform: 'lever', normalize: true, basicInfo: true, screening: true, items: [{ key: row(report, WORK).key,
         kind: 'text', label: WORK, hint: '', section: 'about you', options: [] }] });
       expect(JSON.stringify(sent)).toContain('VISIBLE-MARKER-AI');
       // The task's id is kept by its batch's hash, ids only.

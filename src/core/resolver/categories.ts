@@ -462,3 +462,7 @@ export const ANSWERABLE_PROFILE_CATEGORIES: ReadonlySet<FieldCategory> = new Set
 export const PERSONAL_DETAIL_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['identity.prefix',
   'identity.preferredLastName', 'identity.formerName', 'identity.pronunciation', 'address.line3', 'address.county',
   'contact.altPhone', 'contact.altEmail', 'referral.referrerName']);
+
+/** 2026-12-14: the text a visa's type takes from the profile (policy.ts visaTypeValue), and the only one guard/provenance.ts
+ *  lets rule legal.visa-not-applicable type. */
+export const VISA_NOT_APPLICABLE = 'N/A';

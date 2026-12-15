@@ -685,7 +685,11 @@ function closedFromLlm(spec: FieldSpec, ctx: ResolveContext, base: LlmBase): Res
     return { resolution: withoutValue(base, spec, shaped === null ? 'format-unsupported' : 'llm-disabled-for-category',
       true, shaped !== null), shaped: null, needsSensitive: false };
   }
-  const confidence = round(Math.min(CLASSIFY_LLM, CLASSIFY_LLM * candidate.confidence));
+  // 2026-12-14 (`screening`): a work-authorization answer, its question shown by its own words alone
+  // (judgeClassification), scores what the person's answer does, CLASSIFY_LLM at most, as a consent's does: one read
+  // for the posting's country from the person's one entry (flagged) is still written for a look.
+  const confidence = round(policyClassOf(category) === 'legal' ? Math.min(CLASSIFY_LLM, candidate.confidence)
+    : Math.min(CLASSIFY_LLM, CLASSIFY_LLM * candidate.confidence));
   const action = actionFor(confidence, true);
   const note = candidate.note !== undefined && NOTE_REASONS.has(candidate.note) ? candidate.note : undefined;
   return { resolution: { ...base, confidence, intended: intendedOf(shaped.shaped), origin: candidate.origin, action,
@@ -740,9 +744,12 @@ function answerFromLlm(spec: FieldSpec, ctx: ResolveContext, llm: LlmClassificat
   if (sensitiveGate(category, ctx.sensitiveState) !== 'ready' || policyClassOf(category) !== 'profile') {
     return answer(withoutValue(base, spec, 'llm-disabled-for-category', true, true));
   }
-  const result = profileValue(category, { spec, profile: ctx.profile, vocab: ctx.vocab, now: ctx.now,
-    separatePhoneCountry: ctx.separatePhoneCountry ?? false, ...(ctx.blockEntries ? { blockEntries: ctx.blockEntries } : {}),
-    ...(ctx.referenceAt !== undefined ? { referenceAt: ctx.referenceAt } : {}) });
+  // 2026-12-14 (`screening`, the owner: "Do you currently live in the United States?"; "AI will match them as well"):
+  // living in a place TailorIT named is read from the address, as the rule's reading is.
+  const result = category === 'location.inCountry' ? inCountryValue(spec, ctx.profile, ctx.vocab)
+    : profileValue(category, { spec, profile: ctx.profile, vocab: ctx.vocab, now: ctx.now,
+      separatePhoneCountry: ctx.separatePhoneCountry ?? false, ...(ctx.blockEntries ? { blockEntries: ctx.blockEntries } : {}),
+      ...(ctx.referenceAt !== undefined ? { referenceAt: ctx.referenceAt } : {}) });
   if (!result.ok) {
     const { reason, flagged, needsUser } = result.none;
     return answer(withoutValue(base, spec, reason, flagged, needsUser === true));

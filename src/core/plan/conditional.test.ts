@@ -98,8 +98,11 @@ describe('planFrame and a follow-up', () => {
   it('never drafts or guesses one whose answer above is not the one it follows', () => {
     const no = planOf([{ ...asked, current: { kind: 'selected', labels: ['No'] } }, required], { ai });
     expect(asks(no)).not.toContain(required.key);
-    expect(fieldOf(no, required)).toMatchObject({ write: undefined, row: { status: 'flagged',
-      reason: 'conditional-question', needsUserAction: true } });
+    // 2026-12-14 (the owner: after the profile's No, "If so, where would you be open to relocating?✱" is "N/A"): a
+    // required one is "N/A", flagged, never asked or drafted (frame.ts planNotApplicableText).
+    expect(fieldOf(no, required)).toMatchObject({ write: { value: { kind: 'text', text: 'N/A' },
+      origin: { provenance: 'rule', ruleId: 'conditional.not-applicable-text' } },
+    row: { status: 'flagged', reason: 'filled-low-confidence', needsUserAction: false } });
     const yes = planOf([{ ...asked, current: { kind: 'selected', labels: ['Yes'] } }, optional], { ai });
     expect(asks(yes)).not.toContain(optional.key);
     expect(fieldOf(yes, optional)).toMatchObject({ write: undefined, row: { status: 'skipped',
@@ -141,7 +144,8 @@ describe('planFrame and a follow-up', () => {
       [required, 'Eight']]) });
     expect(fieldOf(out, asked).write?.value).toMatchObject({ kind: 'option', cleanLabel: 'No' });
     expect(fieldOf(out, optional).write?.value).toEqual({ kind: 'text', text: 'I joined another team.' });
-    expect(fieldOf(out, required)).toMatchObject({ write: undefined, row: { reason: 'conditional-question' } });
+    // 2026-12-14: the required one, which follows the opposite answer, is "N/A", never its own answer.
+    expect(fieldOf(out, required).write?.value).toEqual({ kind: 'text', text: 'N/A' });
     expect(out.awaiting).toEqual([]);
   });
 

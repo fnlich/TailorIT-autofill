@@ -99,8 +99,12 @@ const MANIFEST_KEY = readFileSync(join(ROOT, 'keys', 'manifest-key.txt'), 'utf8'
  *  categories.ts, types/intent.ts and guard/provenance.ts, which the content script holds through plan/attestation.ts's
  *  classifyField): 1,138,963 bytes in production and 1,141,809 in the e2e variant, 15,379 more; after its final review
  *  of 2026-12-14, 1,142,289 and 1,145,135, 18,705 more. 1 MiB and 96 KiB: about 4.5 KiB to spare (1.7 KiB in the e2e
- *  variant). */
-const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 96 * 1024;
+ *  variant). 2026-12-14 (the owner's form reports: a place, a time zone or a language asked yes or no, immigration
+ *  support, a visa's type, relocation's N/A, the ITAR status list, the placeholders and veteran wordings, and the
+ *  screening categories TailorIT's AI names once for every account; the owner's yes to the raise): 1,145,880 bytes in
+ *  production and 1,148,726 in the e2e variant, 3,591 more, past 1 MiB and 96 KiB in the e2e variant by 1,846. 1 MiB
+ *  and 112 KiB: about 17 KiB to spare (14 KiB in the e2e variant). */
+const CONTENT_SCRIPT_BUDGET = 1024 * 1024 + 112 * 1024;
 /** v5 p1-shell: the sidebar's bundle (src/entrypoints/sidebar-app.ts: React and react-dom, the side panel's views with
  *  P1-panel's sheet and modals, the in-page card's views, their stylesheets and words, and the zod schemas the views
  *  parse with) must stay under this. The worker runs it in a tab's top frame only when the sidebar or a card opens, never

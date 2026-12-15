@@ -509,3 +509,18 @@ The owner: "Country, City, County, I have a preferred or chosen name, … should
 ### The tests that check the copy
 - `test/contract.test.ts`: the copy against the `contract.json` copied with it, API version 11; `AUTOFILL_FIELD_CATEGORIES` 95, the 22 after `reference_years_known` in their order, each mapped by SERVER_CATEGORY_MAP to a category of the extension's (never null or needs-user, none twice); the contract's five new lists equal to the core's copies (`core/types/profile.ts` `NAME_PREFIXES`, `CONTACT_METHODS`, `EMPLOYMENT_TYPES`, `WEEKDAYS`, `WORK_SHIFTS`); since the cross-check of 2026-12-14, a known question's category (a name a later TailorIT adds parses, one not in a category's form fails, and the extension's plans and earlier answers from POST /forms/known are the same whatever it names).
 - `background/ai-tasks.test.ts`, `background/ai-one-round.test.ts` and `background/planner-ai.test.ts` (`basicInfo: true` beside `normalize: true`); `background/submitted-forms.test.ts` (the opt-ins and the other basic-information questions named, and the two resend steps); `background/server-client.test.ts` (a submission refused once, then twice); `core/profile/canonicalize.test.ts` (the golden profile with the new fields' defaults).
+
+## 2026-12-14 (still API 11, additive; TailorIT `v3.9.4` at `fe604602`)
+
+### What changed
+- **The screening categories** (`ai.ts` `AUTOFILL_SCREENING_CATEGORIES`, 6, after the basic-information ones, so `AUTOFILL_FIELD_CATEGORIES` holds 101): `work_authorized`, `sponsorship` (`AUTOFILL_WORK_AUTH_CATEGORIES`), `lives_in_place`, `time_zone`, `works_in_time_zone`, `speaks_language` (`AUTOFILL_FACT_CATEGORIES`). Only a classify request with `screening: true` (`AutofillClassifyRequestSchema.screening`, `z.literal(true).optional()`; `false` is a 400) is answered them; any other gets the coarse one (`AUTOFILL_COARSE_CATEGORIES`: the work-authorization ones `sensitive_legal`, the facts null; `categoryFor(category, normalize, basicInfo, screening)`). The answer request has no such key. An older TailorIT drops it.
+- **The words** (`AUTOFILL_WORK_AUTH_WORDS`, `showsWorkAuth`): a work-authorization category is kept only where the question's own words show it and not the other, and no citizenship, nationality, permanent residence, clearance, export control or visa type; under `screening`, such a question's words may be classified though work authorization is a sensitive topic.
+- **TailorIT's side** (outside the contract): the classify prompt is version 5, so every wording is classified once more after the deploy.
+
+### What the extension sends
+- Every classify batch (`ai-tasks.ts` `classifyBatches`) says `screening: true` beside `normalize: true, basicInfo: true`. A question whose words may ask a screening fact or work authorization is classified first, never asked with its answer in one round (`core/resolver/classify.ts` `mayAskScreening`).
+- A submitted question of `location.inCountry`, `preferences.timeZone` or `location.inTimeZone` is named `lives_in_place`, `time_zone` or `works_in_time_zone` (`submitted-forms.ts` `serverCategoryOf`); a TailorIT from before them refuses it, and the resend makes it coarse (null), as for the basic-information ones.
+
+### The tests that check the copy
+- `test/contract.test.ts`: `AUTOFILL_FIELD_CATEGORIES` 101, the six after the basic-information ones in their order, each mapped by SERVER_CATEGORY_MAP (`speaks_language` to the proficiency `language_proficiency` names first); the core's copy of the words (`classify.ts` `WORK_AUTH_WORDS`, `showsWorkAuthAlone`) reads as the contract's does.
+- `background/ai-tasks.test.ts` and `background/planner-ai.test.ts` (`screening: true`; the worker's screen); `core/plan/screening-classify-2026-12-14.test.ts`.

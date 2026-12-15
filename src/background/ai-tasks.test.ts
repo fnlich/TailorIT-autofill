@@ -223,6 +223,27 @@ describe('translation: classify', () => {
     expect(classifyItemOfCore(plain)).not.toBeNull();
   });
 
+  // 2026-12-14 (`screening`; the owner: "Do you require immigration support either now OR in the future?" — "Explain
+  // why? you didn't match with AI? only matching with exact phrase?"): a question whose own words show work
+  // authorization or sponsorship alone goes, asked with TailorIT's screening categories; one that asks both, a
+  // citizenship, or another sensitive topic as well never does.
+  it('sends a work-authorization question whose own words show it alone, with the screening categories', () => {
+    const sent = [classifyItem('k1', 'Going forward, will you need a work visa from us?', ['Yes', 'No']),
+      { ...classifyItem('k2', 'Please select one', ['Yes', 'No']), hint: u('Will you need immigration support?') },
+      classifyItem('k3', 'Can you lawfully take up employment here?')];
+    for (const item of sent) expect(classifyItemOfCore(item), item.key).not.toBeNull();
+    const kept = [classifyItem('k4', 'Are you a citizen, or will you need a visa?'),
+      classifyItem('k5', 'Are you authorized to work, or will you need a visa?'),
+      classifyItem('k6', 'Will you need a visa, and have you ever been convicted of a felony?'),
+      { ...classifyItem('k7', 'Will you need a work visa?'), section: u('voluntary self identification'),
+        hint: u('What is your desired hourly rate?') }];
+    for (const item of kept) expect(classifyItemOfCore(item), item.key).toBeNull();
+    const { batches } = classifyBatches(sent);
+    expect(batches.map((batch) => batch.body)).toEqual([expect.objectContaining({ normalize: true, basicInfo: true,
+      screening: true })]);
+    for (const batch of batches) expect(AutofillClassifyRequestSchema.safeParse(batch.body).success).toBe(true);
+  });
+
   it('screens the extension’s own terms again: TailorIT’s server-only ones (resolver/classify.ts)', () => {
     const own = [classifyItem('k1', 'Are you on probation or parole?', ['Yes', 'No']),
       classifyItem('k2', 'Current day rate'), { ...classifyItem('k3', 'Please enter'), hint: u('Your SIN') },

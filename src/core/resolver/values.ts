@@ -485,6 +485,8 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
         languages.map((language) => language.name), 'languages', spec);
     }
     case 'languages.proficiency': {
+      // 2026-12-14 (the owner's JazzHR report): "Are you fluent in English?", asked yes or no.
+      if (offersYesNo(spec)) return fluentValue(spec, profile.languages);
       const index = languageAsked(spec, profile.languages, ctx.blockEntries);
       const proficiency = index === null ? undefined : profile.languages[index]!.proficiency;
       if (index === null || proficiency === undefined) return none('no-profile-value', false);
@@ -2078,6 +2080,7 @@ function timeZoneValue(profile: Profile, vocab: Vocab): ValueResult {
  */
 function inTimeZoneValue(spec: FieldSpec, profile: Profile): ValueResult {
   const asked = IN_TIME_ZONE.exec(questionKey(spec.label))?.[1] as UsTimeZone | undefined;
+  if (asked === undefined) return workZoneValue(spec, profile);
   const zones = personZones(profile);
   if (asked === undefined || !US_TIME_ZONES.includes(asked) || zones === null || zones.length === 0) {
     return none('no-profile-value', false);
@@ -2087,6 +2090,64 @@ function inTimeZoneValue(spec: FieldSpec, profile: Profile): ValueResult {
   return value({ origin: byRule('location.time-zone', 'address.region'), confidence: VALUE_TRANSFORM,
     choice: { intended: { kind: 'boolean', value: yes }, domain: 'polarity' }, check: yes,
     ...(zones.length > 1 ? { flag: 'filled-low-confidence' as const } : {}) });
+}
+
+/** A zone as a question names it, by its name or its letters ("CST", "PT"). */
+const ZONE_NAMED = /\b(eastern|central|mountain|pacific|alaska|hawaii|e[sd]?t|c[sd]?t|m[sd]?t|p[sd]?t)\b/;
+const ZONE_LETTERS: Readonly<Record<string, UsTimeZone>> = { e: 'eastern', c: 'central', m: 'mountain', p: 'pacific' };
+const NAMES_US = /\b(?:us|u\s+s|usa|united\s+states|american)\b/;
+
+/**
+ * 2026-12-14 (the owner's JazzHR report: "Are you ready to work in the US time zone (CST)?", labelRules
+ * WORK_IN_TIME_ZONE): whether the person can work in a zone the question names, in its words or its brackets: yes when
+ * their state keeps it (flagged for a state that spans two), or, a zone named by no name, when they live in a US state
+ * and the question names the US. Nothing otherwise: living elsewhere says nothing of the hours one can keep (TailorIT's
+ * AI answers it: ANSWERABLE_PROFILE_CATEGORIES).
+ */
+function workZoneValue(spec: FieldSpec, profile: Profile): ValueResult {
+  const zones = personZones(profile);
+  if (zones === null || zones.length === 0) return none('no-profile-value', false);
+  const key = normalize(spec.label.replace(/[()[\]{}]/g, ' '), 'label').key;
+  const named = ZONE_NAMED.exec(key)?.[1];
+  const asked = named === undefined ? undefined
+    : (US_TIME_ZONES as readonly string[]).includes(named) ? named as UsTimeZone : ZONE_LETTERS[named[0]!];
+  if (asked === undefined ? !NAMES_US.test(key) : zones[0] !== asked) return none('no-profile-value', false);
+  return value({ origin: byRule('location.time-zone', 'address.region'), confidence: VALUE_TRANSFORM,
+    choice: { intended: { kind: 'boolean', value: true }, domain: 'polarity' }, check: true,
+    ...(asked !== undefined && zones.length > 1 ? { flag: 'filled-low-confidence' as const } : {}) });
+}
+
+/** Whether a list asks yes or no: an option that starts "yes" and one that starts "no", never "-- No answer --"
+ *  (workStatus.ts asksYesOrNo, which this module cannot import). */
+function offersYesNo(spec: FieldSpec): boolean {
+  if (spec.options === 'lazy') return false;
+  const words = spec.options.map((option) => normalize(option.label, 'answer').key);
+  return words.some((text) => /^yes\b/.test(text)) && words.some((text) => /^no\b(?!\s+answer\b)/.test(text));
+}
+
+/** The proficiencies a person is fluent at (yes), and those they are not (no); professional working proficiency is
+ *  fluent, flagged. */
+const FLUENT: ReadonlySet<string> = new Set(['native', 'full-professional', 'professional-working']);
+
+/**
+ * 2026-12-14 (the owner's JazzHR report: "Are you fluent in English (spoken and written)?", labelRules FLUENT_IN): yes
+ * when the profile lists the language the question names at a full professional or native level, yes flagged at
+ * professional working proficiency, no flagged below it; nothing when the question names no language the profile lists
+ * (TailorIT's AI answers it, which reads the profile's languages).
+ */
+function fluentValue(spec: FieldSpec, languages: Profile['languages']): ValueResult {
+  const words = ` ${normalize(spec.label, 'answer').key} `;
+  const named = languages.flatMap((language, index) => {
+    const key = normalize(language.name, 'answer').key;
+    return key !== '' && words.includes(` ${key} `) ? [index] : [];
+  });
+  const proficiency = named.length === 1 ? languages[named[0]!]!.proficiency : undefined;
+  if (proficiency === undefined) return none('no-profile-value', false);
+  const fluent = FLUENT.has(proficiency);
+  return value({ origin: fromProfile(`languages[${named[0]!}].proficiency`), confidence: VALUE_TRANSFORM,
+    choice: { intended: { kind: 'boolean', value: fluent }, domain: 'polarity' }, check: fluent,
+    ...(proficiency === 'native' || proficiency === 'full-professional' ? {}
+      : { flag: 'filled-low-confidence' as const }) });
 }
 
 /** A question's label as the rules read it: normalized, a leading "Question N" set aside (classifyRules). */

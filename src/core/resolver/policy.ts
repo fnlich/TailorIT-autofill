@@ -37,7 +37,7 @@ import {
 import { CONSENT_CATEGORIES, type ConsentCategory, type FieldKind, type WorkStatus } from '../enums';
 import { intendedCountry, intendedDecline, intendedEntity, intendedText, intendedUnknown } from '../matcher/intended';
 import type { MatchDomain } from '../matcher/types';
-import { conditionOf } from '../plan/conditional';
+import { conditionOf, notApplicableOption } from '../plan/conditional';
 import type { PlanSensitiveState } from '../plan/types';
 import { normalize } from '../text/normalize';
 import type { FieldSpec } from '../types/field';
@@ -46,10 +46,11 @@ import type { AsianSubgroup, Explicit, Profile, SexualOrientation, WorkAuthoriza
 import type { Settings } from '../types/settings';
 import type { Vocab } from '../vocab/types';
 import { none, value, type Candidate, type Choice, type ValueResult } from './candidate';
-import { policyClassOf, USER_ONLY_CATEGORIES } from './categories';
+import { policyClassOf, USER_ONLY_CATEGORIES, VISA_NOT_APPLICABLE } from './categories';
 import { prepareOptions } from '../matcher/prepare';
 import {
-  KIN_AT_COMPANY, KIN_NAMED, maskAsides, PAST_SPONSORSHIP, RELATIVES_NOT, residencePlaceOf, YES_NO_QUESTION,
+  asksNamedRegion, KIN_AT_COMPANY, KIN_NAMED, maskAsides, PAST_SPONSORSHIP, RELATIVES_NOT, residencePlaceOf,
+  YES_NO_QUESTION,
   type NeedsUserCause,
 } from './labelRules';
 import { companiesNamed, companyKey, namesPostingCompany, sameCompany } from './values';
@@ -1311,7 +1312,7 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
     default:
       break;
   }
-  if (category === 'workAuth.visaType') return none('legal-not-in-profile');
+  if (category === 'workAuth.visaType') return visaTypeValue(spec, profile, vocab, legal);
   // jr6 RULES (JV-7, JV-11, JZ-7, JZ-8): a work status by its meaning, for the country the question or its options name;
   // a basis set whose options state a sponsorship need is read as before, below (a visa named by its type alone, "H-1B
   // Visa", is a status there).
@@ -2117,6 +2118,56 @@ function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPos
   return none('legal-not-in-profile');
 }
 
+/** 2026-12-14: an option's yes ("Yes - I am a born US Citizen"). */
+const YES_LEAD = /^\s*yes\b/i;
+/** 2026-12-14: a citizen's option that says the person holds or held another citizenship, or was born one. */
+const OTHER_CITIZENSHIPS = /\b(?:other|another|additional|multiple|dual|second)\s+(?:\w+\s+)?(?:citizenships?|nationalit(?:y|ies))\b|\bdual\s+(?:citizens?|nationals?)\b/;
+const BORN_CITIZEN = /\bborn\b|\bby\s+birth\b/;
+
+/**
+ * 2026-12-14 (the owner's report: "Are you a U.S. Citizen or U.S. Person? To conform to ... (ITAR) ...", its options
+ * "Yes - I am a born US Citizen", "Yes - I am a US citizen but I have held other citizenships", "Yes - I am a US Person
+ * (green card holder)", "No - I am not a US Citizen or Person", left empty): a yes or no whose several yes options each
+ * state a status is read by those statuses, for the person's own (personStatus): a permanent resident's option; a
+ * citizen's, the one that says other citizenships where the person holds one beside this country's, else the one that
+ * says born, flagged (the profile does not say how the citizenship was gained). Null for any other status, or a list
+ * these do not settle: statusYesNo reads it as yes or no (a visa's holder, the one "No").
+ */
+function detailedStatusValue(spec: FieldSpec, profile: Profile, vocab: Vocab, country: string, fromPosting: boolean):
+  ValueResult | null {
+  const options = readStatusOptions(spec, vocab);
+  const yes = (options ?? []).filter((option) => YES_LEAD.test(option.clean));
+  if (yes.length < 2 || yes.some((option) => option.meaning === null)) return null;
+  const person = personStatus(profile, country);
+  if (person === null || (person.status !== 'citizen' && person.status !== 'permanent-resident')) return null;
+  const offered = statusOptionsOf(yes, meaningsOfStatus(person.status), country);
+  let chosen: StatusOption | undefined = offered.length === 1 ? offered[0] : undefined;
+  let flagged = fromPosting;
+  if (chosen === undefined && person.status === 'citizen' && offered.length > 1) {
+    const citizenships = profile.screening.citizenships;
+    const other = citizenships?.kind === 'value' && citizenships.value.some((code) => code !== country);
+    const words = (option: StatusOption) => normalize(option.clean, 'label').folded;
+    const pick = offered.filter((option) => (other ? OTHER_CITIZENSHIPS : BORN_CITIZEN).test(words(option))
+      && !(other ? BORN_CITIZEN : OTHER_CITIZENSHIPS).test(words(option)));
+    if (pick.length !== 1) return null;
+    chosen = pick[0];
+    flagged ||= !other;
+  }
+  if (chosen === undefined) return null;
+  const factor = fromPosting ? POSTING_COUNTRY_FACTOR : 1;
+  return value({ origin: fromProfile(person.at, fromPosting ? 'legal.posting-country' : 'legal.work-status'),
+    confidence: (person.derived || flagged ? VALUE_TRANSFORM : VALUE_EXPLICIT) * factor,
+    choice: { intended: intendedText(chosen.clean), domain: 'generic' },
+    ...(flagged ? { flag: 'filled-low-confidence' as const } : {}) });
+}
+
+/** The options of `meanings` that name no country or name `country` (workStatus.ts statusOptionFor, every one). */
+function statusOptionsOf(options: readonly StatusOption[], meanings: readonly StatusMeaning[], country: string):
+  StatusOption[] {
+  return options.filter((option) => option.meaning !== null && meanings.includes(option.meaning)
+    && (option.countries.length === 0 || option.countries.includes(country)));
+}
+
 /**
  * JV-7, JV-11, JZ-7 (FIXPLAN §6.3 items 27 to 29): a work status chosen among a list's statuses by their meaning
  * (workStatus.ts), for the country the question names, or its options name (statusCountry): a citizen's (or a citizen
@@ -2141,7 +2192,10 @@ function workStatusValue(spec: FieldSpec, profile: Profile, vocab: Vocab, legal:
   const found = statusCountry(spec, yesOrNo ? sentence : spec.label, profile, vocab, legal, options);
   if ('reason' in found) return none(found.reason);
   const { country, fromPosting } = found;
-  if (yesOrNo) return statusYesNo(spec, profile, country, fromPosting);
+  if (yesOrNo) {
+    const detailed = detailedStatusValue(spec, profile, vocab, country, fromPosting);
+    return detailed ?? statusYesNo(spec, profile, country, fromPosting);
+  }
   const person = personStatus(profile, country);
   if (person === null) return none('legal-not-in-profile');
   // A status is written by name, never read for a country the question does not name.
@@ -2192,6 +2246,51 @@ function optValue(entry: WorkAuthorization, at: string, fromPosting: boolean): V
 }
 
 // jr6 RULES end
+
+/** 2026-12-14 (the owner: "If you are currently on a VISA sponsorship, what type of VISA? (H-1B, J1, F1, OPT, etc.)",
+ *  a required JazzHR box left empty): a visa's type asked only of a person who holds one or needs one ("If you are
+ *  currently on a visa sponsorship", "If you hold a visa", "If you require sponsorship", "if any", "if applicable"),
+ *  read in the label's words and its parentheticals. */
+const VISA_ASKED_IF = /\bif\s+(?:you\s+(?:\w+\s+){0,4}?(?:on|hold|holding|have|in|need|require|requires|requiring)\s+(?:\w+\s+){0,4}?(?:visas?|sponsor\w*|immigra\w*|work\s+permits?)\b|applicable\b|any\b)/;
+
+/**
+ * 2026-12-14 (the owner's report, above): a visa's type asked only of a person on one (VISA_ASKED_IF) is "N/A", or a
+ * list's one "Not Applicable" (conditional.ts notApplicableOption), for a person the profile says holds none: a citizen
+ * or permanent resident of the country asked about (the entry's status, else the citizenships: personStatus), or, with
+ * no status, one who needs no sponsorship now or later (both an explicit no), flagged, since a visa that needs no
+ * sponsorship is still a visa. Rule legal.visa-not-applicable. A visa held, a status declined, or a profile that does
+ * not say stays as before: legal-not-in-profile, which the `all` scope asks TailorIT's AI (the owner's choice: visa
+ * types go to the AI); a declined status, decline-option-missing, which no scope opens. A list with no such option is
+ * no-match: no visa of it is the person's. Never a visa's type itself, which the profile does not hold.
+ */
+function visaTypeValue(spec: FieldSpec, profile: Profile, vocab: Vocab, legal: LegalContext): ValueResult {
+  if (!VISA_ASKED_IF.test(labelWords(spec.label))) return none('legal-not-in-profile');
+  const found = authorizationEntry(spec, profile, vocab, legal);
+  if ('reason' in found) return none(found.reason);
+  const entry = profile.workAuthorization[found.index]!;
+  const person = personStatus(profile, entry.country);
+  if (person?.status === 'decline') return none('decline-option-missing');
+  const permanent = person?.status === 'citizen' || person?.status === 'permanent-resident';
+  const sponsorship = combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture);
+  const noSponsorship = person === null && sponsorship?.kind === 'value' && !sponsorship.value;
+  if (!permanent && !noSponsorship) return none('legal-not-in-profile');
+  const flagged = !permanent || found.fromPosting || found.located === true;
+  const at = permanent ? person!.at : `workAuthorization[${found.index}]`;
+  const extra: Partial<Candidate> = flagged ? { flag: 'filled-low-confidence' } : {};
+  const confidence = VALUE_TRANSFORM * (found.fromPosting || found.located === true ? POSTING_COUNTRY_FACTOR : 1);
+  const origin = fromProfile(at, 'legal.visa-not-applicable');
+  if (spec.kind === 'text' || spec.kind === 'textarea') {
+    return value({ origin, confidence, text: VISA_NOT_APPLICABLE,
+      choice: { intended: { kind: 'text', text: VISA_NOT_APPLICABLE }, domain: 'generic' }, ...extra });
+  }
+  if (spec.options === 'lazy') return none('legal-not-in-profile');
+  const usable = prepareOptions(spec.options, 'generic', vocab).list
+    .filter((option) => !option.unusable && !option.disabled && !option.injected);
+  const index = notApplicableOption(usable.map((option) => option.clean));
+  if (index === null) return none('no-match');
+  return value({ origin, confidence, choice: { intended: intendedText(usable[index]!.clean), domain: 'generic' },
+    ...extra });
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // EEO
@@ -2792,12 +2891,27 @@ function militaryTrainingValue(profile: Profile): ValueResult {
  * relocation question (labelRules IN_COUNTRY_NOT).
  */
 export function inCountryValue(spec: FieldSpec, profile: Profile, vocab: Vocab): ValueResult {
+  const places = placesNamed(spec.label, vocab);
+  // 2026-12-14: a state where the country would be ("Do you reside in Massachusetts?") is the address's state's.
+  if (!places.ambiguous && places.countries.length === 0 && asksNamedRegion(normalize(spec.label, 'label').key)) {
+    return inListedRegionValue(spec, profile, vocab);
+  }
+  const home = inNamedCountry(spec, profile, vocab);
+  return home === null ? none('no-profile-value', false) : inCountryAnswer(home);
+}
+
+/** Whether the address is in a country the label names; null where it names none, or a place that may or may not be
+ *  one ("Georgia"), or the profile holds no country. */
+function inNamedCountry(spec: FieldSpec, profile: Profile, vocab: Vocab): boolean | null {
   const home = profile.address?.country;
   const places = placesNamed(spec.label, vocab);
-  if (home === undefined || places.ambiguous || places.countries.length === 0) return none('no-profile-value', false);
-  return yesNo(places.countries.includes(home), byRule('location.in-country', 'address.country'), VALUE_TRANSFORM,
-    { flag: 'filled-low-confidence' });
+  if (home === undefined || places.ambiguous || places.countries.length === 0) return null;
+  return places.countries.includes(home);
 }
+
+/** location.in-country's answer: yes or no, flagged as the inference it is. */
+const inCountryAnswer = (home: boolean): ValueResult => yesNo(home, byRule('location.in-country', 'address.country'),
+  VALUE_TRANSFORM, { flag: 'filled-low-confidence' });
 
 /**
  * jr7 RULES-7 R2 (RBP7-08): whether the person lives in one of the states (or provinces) a question lists: yes when the
@@ -2807,14 +2921,47 @@ export function inCountryValue(spec: FieldSpec, profile: Profile, vocab: Vocab):
  */
 export function inListedRegionValue(spec: FieldSpec, profile: Profile, vocab: Vocab): ValueResult {
   const own = profile.address?.region?.code;
-  const regions = regionsNamed(`${spec.label} ${spec.description}`, `${spec.label} ${spec.description}`, vocab);
-  if (own === undefined || regions.length < 2) return none('no-profile-value', false);
+  const key = normalize(spec.label, 'label').key;
+  // 2026-12-14 (labelRules asksNamedRegion): a question that names its states in its own words needs only one.
+  const named = asksNamedRegion(key);
+  const text = named ? spec.label : `${spec.label} ${spec.description}`;
+  const regions = regionsNamed(text, text, vocab);
+  // 2026-12-14 (the owner's "Our company can currently only hire candidates who physically reside in the US. Do you
+  // currently live in the United States?"): a country named where no state is, the address's country's.
+  if (named && regions.length === 0) {
+    const home = inNamedCountry(spec, profile, vocab);
+    return home === null || !namedRegionSettles(key, home, profile) ? none('no-profile-value', false)
+      : inCountryAnswer(home);
+  }
+  if (own === undefined || regions.length < (named ? 1 : 2)) return none('no-profile-value', false);
   const country = profile.address?.country;
   const listed = regions.some((region) => region.code === own && (country === undefined || region.country === country));
   if (!listed && country !== undefined && !regions.some((region) => region.country === country)) {
     return none('no-profile-value', false);
   }
+  if (named && !namedRegionSettles(key, listed, profile)) return none('no-profile-value', false);
   return yesNo(listed, fromProfile('address.region'), VALUE_TRANSFORM, { flag: 'filled-low-confidence' });
+}
+
+/** A place smaller than a state, or around one: "the greater Boston area", "Denver metro", "Cook County". */
+const NAMED_AREA = /\b(?:area|metro|metropolitan|greater|city|county|counties|town|vicinity|surrounding|near|nearby|miles?|km|kilomet(?:er|re)s?|radius|distance|outside)\b/;
+/** A distance from a place, which crosses state lines: "within 50 miles of Boston, MA". */
+const NAMED_DISTANCE = /\b(?:miles?|km|kilomet(?:er|re)s?|radius|distance|near|nearby|vicinity|surrounding|outside)\b/;
+
+/**
+ * 2026-12-14: whether the address settles a question that names a state (or a country) and maybe a place in it
+ * (asksNamedRegion).
+ * Its state alone, or the state offered as another choice ("the greater Boston area or in Massachusetts"): the state
+ * answers yes, another state no. A place within the state ("the Denver metro area, Colorado"): yes only when the
+ * profile's city is the place named, no from another state. A distance ("within 50 miles of Boston, MA") answers yes
+ * from the state, as an "or" does, and never no: a neighbouring state may be within it.
+ */
+function namedRegionSettles(key: string, listed: boolean, profile: Profile): boolean {
+  if (!NAMED_AREA.test(key)) return true;
+  if (!listed) return !NAMED_DISTANCE.test(key);
+  if (/\bor\b/.test(key)) return true;
+  const city = profile.address?.city === undefined ? '' : normalize(profile.address.city, 'label').key;
+  return city !== '' && ` ${key} `.includes(` ${city} `);
 }
 
 // jr6 RULES end

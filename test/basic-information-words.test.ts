@@ -155,13 +155,17 @@ describe('the docs, as the cross-check of 2026-12-14 corrected them', () => {
       + 'the person\'s only where no consent was read in it before');
   });
 
-  it('says the content script’s budget is 1 MiB and 96 KiB, and that the e2e spec expects basicInfo', () => {
+  // 2026-12-14: 1 MiB and 112 KiB since the owner's form reports, with the owner's yes; 96 KiB stays in its history.
+  it('says the content script’s budget was 1 MiB and 96 KiB, now 112 KiB, and that the e2e spec expects basicInfo', () => {
     const architecture = doc('ARCHITECTURE.md');
     expect(architecture).not.toContain('is exceeded (above) until the core\'s new rule tables');
     expect(architecture).not.toMatch(/still expects a classify body without `?basicInfo/);
     expect(architecture).toContain('since 2026-12-13, 1 MiB and 96 KiB for the basic information\'s label rules, which '
       + 'the content script holds through `plan/attestation.ts`\'s `classifyField`');
     expect(architecture).toContain('`e2e/specs/29-ai-steps.spec.ts` expects the classify body\'s `basicInfo: true`');
+    expect(architecture).toContain('since 2026-12-14, 1 MiB and 112 KiB for the owner\'s form reports and the screening '
+      + 'categories, with the owner\'s yes');
+    expect(architecture).toContain('`e2e/specs/29-ai-steps.spec.ts` expects the classify body\'s `screening: true`');
   });
 
   it('says a known question\'s category is any well-formed name, and asks the owner about the cross-check', () => {

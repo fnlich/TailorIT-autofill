@@ -1,0 +1,29 @@
+{
+  "items": [
+    {
+      "key": "greenhouse|main|do-you-require-immigration-support-either-now-or|c1edc353d244a74f|0",
+      "category": "sponsorship",
+      "reason": "classified"
+    },
+    {
+      "key": "greenhouse|main|are-you-legally-authorized-to-work-in-canada|c1edc353d244a74f|0",
+      "category": "work_authorized",
+      "reason": "classified"
+    },
+    {
+      "key": "greenhouse|main|do-you-currently-live-in-the-united-states|c1edc353d244a74f|0",
+      "category": "lives_in_place",
+      "reason": "classified"
+    },
+    {
+      "key": "greenhouse|main|are-you-ready-to-work-in-the-us-time-zone|c1edc353d244a74f|0",
+      "category": "works_in_time_zone",
+      "reason": "classified"
+    },
+    {
+      "key": "greenhouse|main|are-you-fluent-in-english|c1edc353d244a74f|0",
+      "category": "speaks_language",
+      "reason": "classified"
+    }
+  ]
+}

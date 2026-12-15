@@ -500,8 +500,8 @@ const NEAR_MISSES_R3: Array<[string, Case, FieldCategory]> = [
   ['48', { label: 'Do you have experience with sponsorship sales?', kind: 'radio', options: ['Yes', 'No'] },
     'skills.experienceWith'],
   ['48', { label: 'How many years of experience do you have?', kind: 'text' }, 'experience.yearsIn'],
-  ['48', { label: 'Are you willing to work Eastern Time Zone hours?', kind: 'radio', options: ['Yes', 'No'] },
-    'location.inTimeZone'],
+  // 2026-12-14: "Are you willing to work Eastern Time Zone hours?" is location.inTimeZone now (labelRules
+  // WORK_IN_TIME_ZONE: yes from a state in the zone, else nothing), no near miss (owner-2026-12-14.test.ts).
   ['48', { label: 'What time zone are our offices in?', kind: 'select' }, 'preferences.timeZone'],
 ];
 

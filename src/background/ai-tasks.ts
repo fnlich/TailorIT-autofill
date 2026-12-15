@@ -164,6 +164,7 @@ import type { AnsweredVerdict, PlanAi, PlanAsk } from '../core/plan/types';
 import type { RepeatableRequest } from '../core/steps/blocks';
 import {
   namesSensitiveAnswer, namesSensitivePickValue, namesSensitiveTopic, onlySelfIdentification, openTopicsOfTexts,
+  workAuthShownIn,
   type ClassifyItem,
   type ClassifyVerdict,
 } from '../core/resolver/classify';
@@ -290,10 +291,13 @@ export function pickBatches(items: readonly TiebreakItem[], revision = 0):
 
 /** The classify item TailorIT is sent, or null when its screen fails again (it is then needs-user, never sent).
  *  2026-12-11 (`normalize`): a self-identification question's words may go (core/resolver/classify.ts
- *  screenForClassify), so TailorIT names its question; any other sensitive topic never does. */
+ *  screenForClassify), so TailorIT names its question; any other sensitive topic never does. 2026-12-14
+ *  (`screening`): nor work authorization, but where the question's own words show work authorization or sponsorship
+ *  alone (workAuthShownIn: "Do you require immigration support either now OR in the future?"). */
 export function classifyItemOfCore(item: ClassifyItem): AutofillClassifyItem | null {
   const max = AUTOFILL_AI_LIMITS.classify.text;
-  if (!onlySelfIdentification([item.label, item.hint, item.section, ...item.options])) return null;
+  if (!onlySelfIdentification([item.label, item.hint, item.section, ...item.options],
+    workAuthShownIn([item.label, item.hint]))) return null;
   if (codePoints(item.key) > AUTOFILL_AI_LIMITS.key) return null;
   const cut = (text: string) => cutAtWord(text, max);
   return { key: item.key, kind: item.kind, label: cut(item.label), hint: cut(item.hint), section: cut(item.section),
@@ -334,9 +338,11 @@ export function classifyBatches(items: readonly ClassifyItem[]): { batches: Clas
       // 2026-12-11 (`normalize`): TailorIT's finer categories, which the core answers from the profile itself.
       // 2026-12-13 (`basicInfo`; the owner: "If this is different a little, AI will match this. so AI request will be
       // run only 1"): and its basic-information ones (county, text messages, a preferred name, …), named for a wording
-      // no rule knows, once for every account; a TailorIT before them drops the key.
+      // no rule knows, once for every account; a TailorIT before them drops the key. 2026-12-14 (`screening`; the
+      // owner's reports, "AI will match them as well"): and its screening ones (work authorization, sponsorship, living
+      // in a place, a time zone, a language), which the core answers from the profile by its own rules.
       batches.push({ kind: 'classify', body: { platform, items: chunk.map(({ sent }) => sent), normalize: true,
-        basicInfo: true }, items: chunk.map(({ item }) => item) });
+        basicInfo: true, screening: true }, items: chunk.map(({ item }) => item) });
       chunk = [];
       size = 0;
     };

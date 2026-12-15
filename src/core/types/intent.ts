@@ -141,6 +141,12 @@ export const RULE_IDS = ['name.split', 'phone.format', 'date.format', 'location.
   // person's skills and degrees (JV-5).
   'consent.signature-date', 'form.language', 'address.enter-manually', 'conditional.not-applicable',
   'location.policy-residence', 'referral.not-employee', 'location.not-there', 'skills.qualifications',
+  // 2026-12-14 (the owner's screenshot): the N/A a required follow-up's own words tell to type after the opposite
+  // answer above ("If you answered no, you can answer N/A."), a legal one's too: frame.ts planNotApplicableText.
+  'conditional.not-applicable-text',
+  // 2026-12-14 (the owner's report): N/A for a visa's type asked only of a person on one, where the profile says the
+  // person holds none (resolver/policy.ts visaTypeValue).
+  'legal.visa-not-applicable',
   // jr6 RULES R2 (FIXPLAN §6.3 items 27 to 34): a work status chosen by its meaning, or answered yes or no, from the
   // entry's status, the person's citizenships or a non-citizen's authorization and sponsorship answers (JV-7, JV-11,
   // JZ-7, JZ-8); the entry of the country the person is located in, among those a question qualifies so (SR-4); OPT or
