@@ -1004,8 +1004,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   /** The steps Submit mode Auto pressed in this document (RunEnv.autoPressed): once each, whichever run. */
   const autoPressed = new Set<string>();
   /** 2026-12-08: what the reference's site filler did in this document (RunEnv.engineSteps), whichever run: the steps it
-   *  filled, and the applications a Submit was pressed for (arm). */
-  const engineSteps: EngineSteps = { filled: new Map(), submitted: new Set() };
+   *  filled, and the applications a Submit was pressed for (arm); 2026-12-15: and the steps it was asked to fill. */
+  const engineSteps: EngineSteps = { filled: new Map(), submitted: new Set(), asked: new Set() };
 
   /** A Submit armed in this document (the review, M1 and M6): when, by whom, the application and platform it was
    *  pressed for (read at the press, so a confirmation shown at an address the parser does not read still counts), the

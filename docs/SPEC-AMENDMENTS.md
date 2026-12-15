@@ -1243,6 +1243,16 @@ Amends the owner's D9 (2026-12-10: what the engine leaves on a step, TailorIT's 
 - **What is built** (docs/ARCHITECTURE.md "The owner's reports of 2026-12-14: a résumé uploaded once, and Workable's Submit"): iCIMS's filler never uploads on the page its upload reloaded to (iCIMS's upload flag with a résumé on record, or this tab's own record of the upload); TailorIT's own fill after an engine step puts no file in but a cover letter, the one file the engine is never given (D9's fields, no other file input among them); Workable's adapter reads a drop zone showing a file as holding it; and Workable's filler closes the editors it opened and put no entry in when its fill ends early (the form not ready, the answers refused, an error), as it closes them at the end of a fill since 2026-12-11, so Submit is no longer refused with "You have unsaved changes".
 - **Unchanged:** a résumé on record from before on iCIMS is replaced on a fill, as the reference replaced it on each press; an entry Workable refuses to save stays open for the person; nothing is pressed after the person's Stop; every hard rule below; no new permission.
 
+## 47. A refused iCIMS step served again is not filled again (the owner, 2026-12-15)
+
+Amends iCIMS FX7 (2026-12-10: a step iCIMS refused, served again, is filled again and pressed once more past its stale banner) and the owner's D9 (what the engine leaves on a step, TailorIT's own fill writes).
+
+**The owner's words (verbatim):** "on icims, If error is occured when I submit, it is recognized as new page, so it is re-filled again. resume upload, autofilling, ... You should fix it"
+
+- **The rule:** when the page's own server serves a step it refused again as a new document (iCIMS's "Error: Invalid Data Error. Please check all information before trying again.", with what was posted), a step the run filled in an earlier document is not filled again. The engine's filler is not run over it, so the résumé is not uploaded again and no field it holds is written again. The step is judged as it stands, and TailorIT's own fill writes only the fields still empty (the errors that mark an empty field among them), as D9 does after any engine step.
+- **What is built** (docs/ARCHITECTURE.md "The owner's report of 2026-12-15: a refused iCIMS step not filled again"): the content run's engine step skips the filler on an adapter whose server serves a refused step again (`quirks.errorsUntilPosted`: iCIMS's), for a step whose attempts already count one before this one and that no filler was asked to fill in this document (`orchestrator.ts` `servedAgain`, `EngineSteps.asked`).
+- **Unchanged:** a document that replaced one mid-attempt (the résumé's parse reloading the profile) goes on with its attempt and is filled by the filler (§46 keeps it from uploading again); a fresh press of Autofill fills the step with the filler, as each press of the reference's did; FX7's one press past the stale banner once the step is answered, and the step's attempts bound it (MAX_STEP_ATTEMPTS); every other adapter's steps; every hard rule below; no new permission.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

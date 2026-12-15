@@ -348,6 +348,9 @@ export interface EngineSteps {
   /** The applications a Submit was pressed for in this document (by the run, the panel, or the person's own click on
    *  the step's Submit; never a form's submit after an Enter, which may be a Next). */
   submitted: Set<string>;
+  /** 2026-12-15 (FillRun.servedAgain): the steps (by engineStepKey) the filler was asked to fill in this document,
+   *  finished or not. */
+  asked: Set<string>;
 }
 
 /** What the filler left on a step it filled (EngineSteps.filled). */
@@ -3352,6 +3355,8 @@ export class FillRun {
       log('content.engine-step', { started: false, busy: !('failed' in started) && started.state === 'busy' });
       return null;
     }
+    // 2026-12-15 (servedAgain): the step's filler ran in this document, whether or not it finishes.
+    if (step !== null) env.engineSteps?.asked.add(engineStepKey(env.page.app.applicationKey, step));
     this.engineFilled = true;
     this.fillStartedAt = monotonicNow();
     this.rows = [];
@@ -3512,6 +3517,7 @@ export class FillRun {
    * still empty). A run that goes on (Continue, the pause gone, the agent's run again, each next step of a run) never
    * runs the filler over a step it filled, and none after a Submit of the application was pressed in this document:
    * the step is judged as it stands, its errors the person's, and the run carries on from it (validation, Next, Submit).
+   * 2026-12-15: nor over a step it filled in an earlier document that the page's server serves again (servedAgain).
    */
   private engineAgain(): EngineStepMemo | null {
     const steps = this.env.engineSteps;
@@ -3524,7 +3530,31 @@ export class FillRun {
     const signature = this.state.stepSignature;
     const memo = signature === null ? undefined : steps.filled.get(engineStepKey(application, signature));
     if (memo !== undefined) return memo;
-    return steps.submitted.has(application) ? { guesses: [], legalGuess: false } : null;
+    if (steps.submitted.has(application)) return { guesses: [], legalGuess: false };
+    return signature !== null && this.servedAgain(application, signature, steps) ? { guesses: [], legalGuess: false }
+      : null;
+  }
+
+  /**
+   * 2026-12-15 (the owner: "on icims, If error is occured when I submit, it is recognized as new page, so it is
+   * re-filled again. resume upload, autofilling, ..."): whether the step is one the page's server serves again as a new
+   * document (Adapter.quirks.errorsUntilPosted: iCIMS, after it refused the step's Submit or the application's, with
+   * its "Error: Invalid Data Error" banner), which this run filled in an earlier document: its attempts count one
+   * before this one (RunState.stepAttempts; a document that replaced one mid-attempt, the résumé's parse reloading the
+   * profile, goes on with its attempt: machine.ts MAX_STEP_RELOADS, and is filled), and no filler was asked to fill it
+   * in this document (EngineSteps.asked: a fill that did not finish here is still run again by a run that goes on).
+   * The page holds what was posted (the résumé on record, the answers), so the filler is not run over it again: it put
+   * the résumé in again ("Replace Resume", whose parse replaces the form's data) and wrote every field again. The step
+   * is judged as it stands, and TailorIT's own fill writes only what is empty (engineGapFill: never a résumé). A fresh
+   * press of Autofill still runs the filler (engineAgain).
+   */
+  private servedAgain(application: string, signature: string, steps: EngineSteps): boolean {
+    if (this.env.page.adapter.quirks?.errorsUntilPosted !== true) return false;
+    if ((this.state.stepAttempts[signature] ?? 0) < 2 || steps.asked.has(engineStepKey(application, signature))) {
+      return false;
+    }
+    log('content.engine-step', { started: false, servedAgain: true });
+    return true;
   }
 
   /** The engine's step as the page shows it once the filler is done (`ran`: it ran now; `memoize`: it finished, and the
