@@ -165,7 +165,8 @@
     "resumeId": null,
     "resumeTemplateId": null,
     "coverLetterTemplateId": null,
-    "coverLetters": "always"
+    "coverLetters": "always",
+    "tailorResumeId": null
   },
   "anythingElse": ""
 }

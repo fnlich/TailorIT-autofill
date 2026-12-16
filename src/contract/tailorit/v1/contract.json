@@ -13,7 +13,7 @@
     "forms.ts": "0f280c076ea1e8b411218fcdc26a860d12245b15931e3738ad1788e95d76989c",
     "index.ts": "86cab394a8793ebd0f760d842347b29e2d7eed9fea531b91d8286f7619ed0cad",
     "lookup.ts": "e2fc0d0d5e150e7831ae0b2a970e73343beeeea2d323ed9fb6a0c45e1ce73061",
-    "profile.ts": "d8d0f8734dbbf7d020d1eae325216b8bbd34b6256086032a0cf96f09f5f394fd",
+    "profile.ts": "83d6f0fb111bd6a6c173e8108f12e446a196da79af52730557f7f7dc8ad4abd1",
     "registry.ts": "db68ba400ff3c4f3a439385f8694ec5ce1dc0c19801da27f60e3372097168432",
     "resumes.ts": "1505b849fa46a4461e0f5d121c954f01041834cde900924b6367df0cadee7f39",
     "sites.ts": "8277ea2ad73f9b4253f89c460af91c4635d3aee2b6f29b94024e5482e3abf3ef",
@@ -2225,6 +2225,18 @@
                 }
               ]
             },
+            "tailorResumeId": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "coverLetters": {
               "default": "required",
               "type": "string",
@@ -2238,6 +2250,7 @@
             "resumeId",
             "resumeTemplateId",
             "coverLetterTemplateId",
+            "tailorResumeId",
             "coverLetters"
           ],
           "additionalProperties": false
@@ -4884,6 +4897,18 @@
                     }
                   ]
                 },
+                "tailorResumeId": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "coverLetters": {
                   "default": "required",
                   "type": "string",
@@ -4897,6 +4922,7 @@
                 "resumeId",
                 "resumeTemplateId",
                 "coverLetterTemplateId",
+                "tailorResumeId",
                 "coverLetters"
               ],
               "additionalProperties": false
@@ -7578,6 +7604,18 @@
                     }
                   ]
                 },
+                "tailorResumeId": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "coverLetters": {
                   "default": "required",
                   "type": "string",
@@ -7591,6 +7629,7 @@
                 "resumeId",
                 "resumeTemplateId",
                 "coverLetterTemplateId",
+                "tailorResumeId",
                 "coverLetters"
               ],
               "additionalProperties": false
@@ -10231,6 +10270,18 @@
                     }
                   ]
                 },
+                "tailorResumeId": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "coverLetters": {
                   "default": "required",
                   "type": "string",
@@ -10244,6 +10295,7 @@
                 "resumeId",
                 "resumeTemplateId",
                 "coverLetterTemplateId",
+                "tailorResumeId",
                 "coverLetters"
               ],
               "additionalProperties": false
@@ -12927,6 +12979,18 @@
                     }
                   ]
                 },
+                "tailorResumeId": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "coverLetters": {
                   "default": "required",
                   "type": "string",
@@ -12940,6 +13004,7 @@
                 "resumeId",
                 "resumeTemplateId",
                 "coverLetterTemplateId",
+                "tailorResumeId",
                 "coverLetters"
               ],
               "additionalProperties": false

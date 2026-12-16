@@ -416,6 +416,13 @@ export const AutofillProfileSchema = z.object({
     resumeTemplateId: z.string().max(64).nullable().default(null),
     coverLetterTemplateId: z.string().max(64).nullable().default(null),
     // end v1.4 D
+    /**
+     * 2026-12-15 (the owner: "Tailor Origin Resume: this will be used for tailoring resume (this will be sent to AI and
+     * will make the resume)"): the resume tailoring starts from, apart from the one forms get. null: as before it
+     * existed, `resumeId` while it names one, else the account's default resume (features/tailor/source.ts). Optional
+     * in what is sent: a save without it (an older page or extension) keeps the stored one.
+     */
+    tailorResumeId: z.string().max(64).nullable().default(null),
     // Version 8 (v2.0, replacing v1.5's boolean `prebuildCoverLetters`): when TailorIT's Prepare & Queue writes a
     // cover letter beside a saved job's tailored resume: `required`, only when the application requires one (the
     // default), or `always`. Optional in what is sent: a save without it (an older page or extension) keeps the stored
@@ -847,7 +854,7 @@ export const EMPTY_AUTOFILL_PROFILE: AutofillProfile = {
   },
   certifications: [],
   references: [],
-  documents: { resumeId: null, resumeTemplateId: null, coverLetterTemplateId: null, coverLetters: 'required' },
+  documents: { resumeId: null, resumeTemplateId: null, coverLetterTemplateId: null, coverLetters: 'required', tailorResumeId: null },
   anythingElse: '',
 };
 
