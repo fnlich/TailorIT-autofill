@@ -917,7 +917,7 @@ describe('jr6 P2 ADP-3, ADP-7, ADP-8, ADP-16, ADP-19, ADP-20: the employer-2 Que
   });
 
   it('ADP-7, ADP-16, ADP-8: the golden profile (no expected pay, a US address, no start date) takes its address '
-    + 'country’s currency and Annually, and asks the AI for the amount and the start', async () => {
+    + 'country’s currency and Annually, asks the AI for the amount, and leaves the start for the person', async () => {
     const ran = await planned('jr6-questions2-blank');
     // The currency list is the page's 158 rows: more than an AI answer takes (ANSWER_MAX_OPTIONS).
     expect((ran.field('add_info_select_box').options as unknown[]).length).toBe(158);
@@ -939,10 +939,11 @@ describe('jr6 P2 ADP-3, ADP-7, ADP-8, ADP-16, ADP-19, ADP-20: the employer-2 Que
     expect(ran.row('If an offer is presented, how soon can you start?'))
       .toMatchObject({ category: 'availability.startDate' });
     expect(ran.write('If an offer is presented, how soon can you start?')).toBeUndefined();
-    expect(ran.asked('If an offer is presented, how soon can you start?')).toBe('standard');
-    // ADP-8: the AI is asked for a date in the picker's layout (formatFor), never free text such as "two weeks".
-    const start = ran.field('If an offer is presented, how soon can you start?');
-    expect(ran.out.ask?.answers?.find((item) => item.key === start.key)).toMatchObject({ format: 'MM/DD/YYYY' });
+    // 2026-12-16 (the owner: "If these value is empty, you should leave them for the user(don't make it)"): with no
+    // start date in the profile, the start is left for the person, never asked of the AI. Until then it was asked, in
+    // the picker's layout (ADP-8); the next test's start from the profile is still typed in that layout.
+    expect(ran.asked('If an offer is presented, how soon can you start?')).toBeNull();
+    expect(ran.row('If an offer is presented, how soon can you start?')).toMatchObject({ reason: 'no-profile-value' });
   });
 
   it('ADP-7, ADP-16, ADP-8: a yearly pay in EUR and two weeks’ notice give the currency, Annually and the start date '

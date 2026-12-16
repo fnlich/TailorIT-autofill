@@ -395,12 +395,27 @@ describe('TailorIT’s AI answers', () => {
     expect(planOf(specs).ask?.answers ?? []).toEqual([]);
   });
 
-  it('a logistics question only where the profile holds no answer', () => {
+  // 2026-12-16 (the owner: "profile info ... inputs should be filled from profile info(not AI). If these value is
+  // empty, you should leave them for the user(don't make it)"): asked where the profile held no answer until then.
+  it('never a logistics question, even where the profile holds no answer: it is left for the person', () => {
     const shifts = one('Are you able to work nights?', 'radio', { optionLabels: YES_NO, required: true });
-    expect(planOf([shifts]).ask?.answers?.map((item) => item.key)).toEqual([shifts.key]);
+    const out = planOf([shifts]);
+    expect(out.ask?.answers ?? []).toEqual([]);
+    expect(fieldOf(out, shifts).row).toMatchObject({ category: 'availability.shifts', status: 'flagged',
+      reason: 'no-profile-value', wrote: false });
     expect(planOf([shifts], { profile: basic }).ask?.answers ?? []).toEqual([]);
     const weekend = one('Are you able to work weekends?', 'radio', { optionLabels: YES_NO, required: true });
     expect(planOf([weekend], { profile: choosing({ availableDays: ['sat'] }) }).ask?.answers ?? []).toEqual([]);
+    for (const [label, kind, options, category] of [
+      ['Preferred method of contact', 'select', ['Email', 'Phone', 'Text'], 'preferences.contactMethod'],
+      ['Do you have a valid driver’s license?', 'radio', YES_NO, 'preferences.driversLicense'],
+      ['Are you willing to work overtime?', 'radio', YES_NO, 'preferences.overtime'],
+      ['How many hours per week can you work?', 'text', [], 'availability.hoursPerWeek']] as const) {
+      const spec = one(label, kind, { ...(options.length > 0 ? { optionLabels: [...options] } : {}), required: true });
+      const asked = planOf([spec]);
+      expect(asked.ask?.answers ?? [], label).toEqual([]);
+      expect(fieldOf(asked, spec).row, label).toMatchObject({ category, status: 'flagged', reason: 'no-profile-value' });
+    }
   });
 });
 

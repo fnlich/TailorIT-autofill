@@ -57,6 +57,15 @@
  *   frame) is asked under the `all` scope whatever the profile holds, by that scope's every other screen, with its pay
  *   context (AnswerItem.pay: the profile's target range among it). Current or past pay never is (D13: no expected
  *   salary).
+ * - 2026-12-16 (the owner: "profile info like each role on work experience, employment details on each role, reason
+ *   for leaving, ... inputs should be filled from profile info(not AI). If these value is empty, you should leave them
+ *   for the user(don't make it)"; docs/SPEC-AMENDMENTS.md §54): the profile info's own answers
+ *   (categories.ts PROFILE_INFO_CATEGORIES: the job preferences, the start date and notice period, the source, an
+ *   employee's referral, the work availability, a role's employment details and reason for leaving) are never asked
+ *   where the profile holds none, in any scope; where it holds one, a job preference, the start date, the notice period
+ *   or the source may still be matched by the AI to options the matcher could not settle. Nor is any field in a job's
+ *   or a school's own block (labelRules entryOf): that entry's fields are the profile's, a role's description the run's
+ *   resume, else the person's.
  * Pure: no text is logged or kept here; the worker holds the answers for the run only.
  */
 import {
@@ -71,12 +80,13 @@ import { llmMaySeeLabel } from '../guard/honeypot';
 import { cutInjected } from '../guard/injected';
 import { chooseable, prepareOptions } from '../matcher/prepare';
 import {
-  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, PERSONAL_DETAIL_CATEGORIES, policyClassOf, USER_ONLY_CATEGORIES,
+  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, PERSONAL_DETAIL_CATEGORIES, policyClassOf,
+  PROFILE_INFO_CATEGORIES, USER_ONLY_CATEGORIES,
 } from '../resolver/categories';
 import { classifiable, openAnswerTopics, sectionWordsOfKey, type ScreenTopic } from '../resolver/classify';
 import { GUARDIAN_COMPANY, namesAnotherPerson } from '../resolver/classifyRules';
 import {
-  AI_OPENABLE_CAUSES, asksHowApplicationMade, attestsNoAiUse, namesBindingWaiver, namesConsentTopic,
+  AI_OPENABLE_CAUSES, asksHowApplicationMade, attestsNoAiUse, entryOf, namesBindingWaiver, namesConsentTopic,
   restrictiveAgreementFact,
 } from '../resolver/labelRules';
 import type { FieldClassification } from '../resolver/resolve';
@@ -87,7 +97,7 @@ import { sha256Hex } from '../text/sha256';
 import { asUntrusted } from '../text/untrusted';
 import type { FieldKey, FieldSpec } from '../types/field';
 import type { FillResult, ReasonCode } from '../types/fill';
-import type { AnswerBasis, FieldCategory } from '../types/intent';
+import type { AnswerBasis } from '../types/intent';
 import type { Resolution } from '../types/match';
 import type { UntrustedText, VisibleText } from '../types/text';
 import { inClosedContext, type DraftContext } from './drafts';
@@ -251,11 +261,6 @@ const UNANSWERABLE_ACRONYMS: readonly RegExp[] = [/\bSIN\b/, /\bNI\b/];
  *  it closed the whole question to the AI. "ID", "Login Id", "Id Number" and "your id" stay identifiers. */
 const PROPER_NAME_ID = /\bId(?=\s+(?!(?:Numbers?|Nos?|Cards?|Badges?|Documents?|Codes?|Verification)\b)[A-Z][a-z])/g;
 
-/** 2026-12-11 (Paylocity's employment row: "May We Contact for Reference?"): asking whether an employer may be
- *  contacted for a reference names no other person's details; the person's yes or no (experience.mayContact, which
- *  the `all` scope may guess) is all it asks. "Your references" and a referee's name or phone stay refused. */
-const CONTACT_FOR_REFERENCE = /\bcontact(?:\s+(?:them|this\s+employer|(?:your|the)\s+(?:(?:current|previous|prior|former|last)\s+)?(?:employers?|company|supervisors?|managers?)))?\s+(?:for|as)\s+(?:an?\s+)?references?\b/gi;
-
 /** What the `all` scope lets a question name besides what the standard scope does: a clearance, and a number. */
 export interface AnswerAllowance {
   clearance?: boolean;
@@ -281,8 +286,9 @@ export function namesUnanswerableTopic(text: string, allow: AnswerAllowance = {}
   if (namesConsentTopic(normalized) || attestsNoAiUse(normalized) || asksHowApplicationMade(normalized)
     || (namesBindingWaiver(normalized) && !restrictiveAgreementFact(normalized))) return true;
   // 2026-12-09 (D12): a company named Guardian ("Guardian Industries") is no guardian (classifyRules GUARDIAN_COMPANY).
-  return detectionViews(text.replace(PROPER_NAME_ID, ' ').replace(GUARDIAN_COMPANY, ' ')
-    .replace(CONTACT_FOR_REFERENCE, ' contact ')).some((view) => {
+  // 2026-12-16 (PROFILE_INFO_CATEGORIES): "May We Contact for Reference?" names a reference again, as before 2026-12-11:
+  // whether an employer may be contacted is the profile's alone, never the AI's guess.
+  return detectionViews(text.replace(PROPER_NAME_ID, ' ').replace(GUARDIAN_COMPANY, ' ')).some((view) => {
     const lower = view.toLowerCase();
     return UNANSWERABLE.some((pattern) => pattern.test(lower)) || (allow.number !== true && BARE_NUMBER.test(lower))
       || (allow.clearance !== true && CLEARANCE.some((pattern) => pattern.test(lower)));
@@ -299,16 +305,13 @@ export function allowanceOf(topics: ReadonlySet<ScreenTopic>, attention: boolean
 const PROFILE_GAPS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['no-profile-value', 'low-confidence', 'no-match',
   'ambiguous-options', 'unknown-field']);
 
+/** 2026-12-16 (PROFILE_INFO_CATEGORIES): the gaps a value the profile holds leaves when the matcher cannot settle it
+ *  among the question's options, which TailorIT's AI may still match; never no-profile-value, the profile holding none. */
+const MATCH_GAPS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['low-confidence', 'no-match', 'ambiguous-options',
+  'unknown-field']);
+
 /** The reasons an AI-only tie leaves (a list only the LLM classified, whose match the tiebreak may not settle). */
 const TIE_GAPS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['ambiguous-options', 'low-confidence']);
-
-/** 2026-12-13: the basic information's logistics questions TailorIT's AI may answer only where the profile holds no
- *  answer (no-profile-value): the contact method, the kinds of work, the days, shifts and hours, on-call work, overtime,
- *  office days, a driver's license and transportation. */
-const LOGISTICS_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['preferences.contactMethod',
-  'preferences.employmentType', 'availability.days', 'availability.shifts', 'availability.hoursPerWeek',
-  'preferences.onCall', 'preferences.overtime', 'preferences.officeDays', 'preferences.driversLicense',
-  'preferences.transportation']);
 
 /** Whether the field's gap is one an AI answer may fill (module header), by its class, its row and how it was
  *  classified. */
@@ -326,10 +329,17 @@ function answerableGap(spec: FieldSpec, resolution: Resolution, row: FillResult)
     case 'profile':
       // 2026-12-13 (the owner: "... should be in profile info. so they should be filled from profile(not AI, or the
       // other)"): a personal detail (a prefix, other names, a county, a second phone, a referrer's name, …) is never
-      // the AI's, not even to settle a tie; a logistics question (the kinds of work, the days, the hours, …) is only
-      // where the profile holds no answer to it, as when it was an unknown question.
+      // the AI's, not even to settle a tie.
       if (PERSONAL_DETAIL_CATEGORIES.has(category)) return false;
-      if (LOGISTICS_CATEGORIES.has(category)) return row.reason === 'no-profile-value';
+      // 2026-12-16 (the owner: "profile info like each role on work experience, employment details on each role,
+      // reason for leaving, ... inputs should be filled from profile info(not AI). If these value is empty, you should
+      // leave them for the user(don't make it)"): the profile info's own answers (PROFILE_INFO_CATEGORIES) are never
+      // the AI's where the profile holds none; a job preference, the start date, the notice period or the source the
+      // profile holds the AI may still match to the question's options. The work availability (2026-12-13: answered by
+      // the AI only where the profile held none) and a role's employment details never.
+      if (PROFILE_INFO_CATEGORIES.has(category)) {
+        return ANSWERABLE_PROFILE_CATEGORIES.has(category) && MATCH_GAPS.has(row.reason);
+      }
       if (ANSWERABLE_PROFILE_CATEGORIES.has(category)) return PROFILE_GAPS.has(row.reason);
       return resolution.classifiedBy === 'llm-classify' && CHOICE_KINDS.has(spec.kind) && TIE_GAPS.has(row.reason);
     default:
@@ -409,11 +419,6 @@ const BIRTH_DATE = /\b(?:date\s+of\s+birth|birth\s*(?:date|day|year|place|countr
  *  "Addr 2", "Street", "Zip", "Apt No", "Mailing Address"), at most four words: no question of its own. */
 const ADDRESS_DETAIL = /^(?:(?:home|mailing|current|permanent|residential|postal|street)\s+)?(?:address|addr|street|zip|zipcode|postal|post\s?code|postcode|county|apt|apartment|suite|unit)\b(?:\s+\S+){0,3}$/;
 
-/** 2026-12-11: the AI-opened categories (AI_OPENED_CATEGORIES) whose question may name another person while its
- *  answer is the person's own (answerScope). */
-const OWN_ANSWER_ABOUT_OTHERS: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['referral.employeeReferred',
-  'experience.mayContact']);
-
 /** Whether a field's question is one the `all` scope answers (module header): an attention check with no consent of
  *  its own, an opened category, a question the classify screen kept from the LLM, or a gap the standard scope only
  *  left for its context, whose own text names only open topics (at least one, but for an attention check, an opened
@@ -459,6 +464,12 @@ function answerScope(spec: FieldSpec, classification: FieldClassification, resol
   writable: boolean, context: DraftContext, answerAll: boolean, pay = false): AnswerScope | null {
   if (!writable || !classifiable(spec) || !llmMaySeeLabel(spec.labelSource)) return null;
   if (classification.by === 'tripwire') return null;
+  // 2026-12-16 (the owner: "profile info like each role on work experience, employment details on each role, reason
+  // for leaving, ... inputs should be filled from profile info(not AI). If these value is empty, you should leave them
+  // for the user(don't make it)"): a field in a job's or a school's own block (labelRules entryOf) is that entry's,
+  // from the profile or, for a role's description, the run's resume, else the person's: never TailorIT's AI's answer,
+  // whatever its question or scope (a role's "Employment Type", "Number of direct reports", "What did you enjoy most?").
+  if (entryOf(spec.section) !== null) return null;
   // 2026-12-11 (the owner: an Address Line 2 written "San Diego, CA"; "In regards to profile detail, you don't need to
   // ask to AI"): a box nothing classified that names a part of an address is the profile's detail, left where the
   // profile holds none, never TailorIT's AI's answer, whatever the scope (its words may still be classified).
@@ -466,9 +477,10 @@ function answerScope(spec: FieldSpec, classification: FieldClassification, resol
   // v1.3 B: nor one an earlier submitted answer settles (its option gone included); v1.5 X: nor a prepared one.
   if (resolution.classifiedBy === 'saved' || resolution.classifiedBy === 'submitted'
     || resolution.classifiedBy === 'prebuilt' || row.status === 'blocked' || row.wrote) return null;
-  // 2026-12-11: a yes or no of the person's own about someone else (whether an employee referred them, whether an
-  // employer or supervisor may be contacted) is theirs to answer, so TailorIT's AI may guess it where they let it.
-  if (namesAnotherPerson(spec) && !OWN_ANSWER_ABOUT_OTHERS.has(resolution.category)) return null;
+  // 2026-12-16 (PROFILE_INFO_CATEGORIES): a question about another person is never the AI's, a yes or no of the
+  // person's own about someone else included (whether an employee referred them, whether an employer or supervisor
+  // may be contacted: the AI guessed it from 2026-12-11).
+  if (namesAnotherPerson(spec)) return null;
   if (pay) {
     return answerAll && resolution.category === 'salary.expected' && resolution.action !== 'needs-user'
       && openAnswerable(spec, classification, resolution, row, context, true) !== null ? 'all' : null;

@@ -60,10 +60,14 @@ describe('WD7-02 + WD7V-01: Workday’s required notice period, a textarea endin
     expect(asksOnlyFollowUp('Details, if applicable')).toBe(true);
     expect(asksOnlyFollowUp('Do you have a license? If applicable, please explain.')).toBe(false);
   });
-  it('is the notice period, asked of the AI for the golden profile (none held)', () => {
+  // 2026-12-16 (the owner: "profile info ... inputs should be filled from profile info(not AI). If these value is
+  // empty, you should leave them for the user(don't make it)"): it was asked of the AI until then.
+  it('is the notice period, left for the person with the golden profile (none held), never asked of the AI', () => {
     const specs = inOrder([consent, notice]);
-    expect(planned(specs, notice).row.category).toBe('availability.noticePeriod');
-    expect(asked(specs).answers).toContain(notice.key);
+    expect(planned(specs, notice).row).toMatchObject({ category: 'availability.noticePeriod', status: 'flagged',
+      reason: 'no-profile-value', wrote: false });
+    expect(asked(specs).answers).not.toContain(notice.key);
+    expect(asked(specs).drafts).not.toContain(notice.key);
   });
   it('writes a profile notice period where one is held', () => {
     const weeks: Profile = { ...golden, preferences: { ...golden.preferences, startDate: { kind: 'notice', weeks: 2 } } };

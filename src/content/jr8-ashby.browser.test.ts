@@ -117,11 +117,13 @@ describe('jr8: a Yes/No the page shows answered', () => {
         detail: { filledByYou: true } });
       expect(rowProgressOf(row)).toBe('filled');
     }
-    // Both count among the required fields filled: the one left is the resume, which this run has none of.
+    // Both count among the required fields filled: the ones left are the resume, which this run has none of, and the
+    // start, which the golden profile does not give (2026-12-16, the owner: "If these value is empty, you should leave
+    // them for the user(don't make it)"; until then the AI answered it).
     const missing = lastReport(worker).fields.filter((row) => row.required && rowProgressOf(row) === 'missing');
-    expect(missing.map((row) => row.label)).toEqual(['Resume']);
+    expect(missing.map((row) => row.label)).toEqual(['Resume', 'When can you start a new role?']);
     const progress = progressOf([lastReport(worker)]);
-    expect(progress.filled).toBe(progress.of - 1);
+    expect(progress.filled).toBe(progress.of - 2);
     // Nothing pressed: the answers stand as the page drew them, never saved again.
     expect(opened.log.saves.filter((save) => save.path === PATHS.authorized || save.path === PATHS.sponsorship)).toEqual([]);
     const pressed = (path: string) => Array.from(opened.fixture.doc.querySelectorAll(`[data-field-path="${path}"] button`))

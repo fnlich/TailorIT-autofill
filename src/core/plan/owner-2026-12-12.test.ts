@@ -431,21 +431,36 @@ describe('relatives at a company the question does not tell (review C5)', () => 
 });
 
 describe('a paragraph box answered in one round (review E2)', () => {
+  const answered = (spec: FieldSpec, text: string): PlanAi => ({ verdicts: new Map(),
+    classifications: new Map([[spec.key as string, { key: spec.key as FieldKey,
+      category: 'free_text_question' as never, why: 'ok' } satisfies ClassifyVerdict]]),
+    answers: new Map([[spec.key as string, { key: spec.key as FieldKey, kind: 'text', text, basis: 'resume',
+      taskId: 'task-3', oneRound: 'standard' } satisfies AnswerVerdict]]) });
+  const ENJOYED = 'Shipping the offline mode with a small team.';
+
   it('is never drafted as well', () => {
-    const spec = specOf('What did you enjoy most about this role?', 'textarea', { section: { id: 'experience', block: 0 },
-      constraints: { maxLength: 60 } });
-    const classified: ClassifyVerdict = { key: spec.key as FieldKey, category: 'free_text_question' as never, why: 'ok' };
-    const answer: AnswerVerdict = { key: spec.key as FieldKey, kind: 'text',
-      text: 'Shipping the offline mode with a small team.', basis: 'resume', taskId: 'task-3', oneRound: 'standard' };
-    const withAnswer = (verdict: AnswerVerdict): PlanAi => ({ verdicts: new Map(),
-      classifications: new Map([[spec.key as string, classified]]), answers: new Map([[spec.key as string, verdict]]) });
-    const out = planOf([spec], { ai: withAnswer(answer) });
+    const spec = specOf('What did you enjoy most about your last role?', 'textarea', { constraints: { maxLength: 60 } });
+    const out = planOf([spec], { ai: answered(spec, ENJOYED) });
     expect(out.ask?.drafts ?? []).toEqual([]);
-    expect(fieldOf(out, spec).write?.value).toEqual({ kind: 'text', text: 'Shipping the offline mode with a small team.' });
+    expect(fieldOf(out, spec).write?.value).toEqual({ kind: 'text', text: ENJOYED });
     // One that does not fit the box, or says nothing, is drafted, as before.
     for (const text of ['Shipping the offline mode with a small team, and teaching two juniors to review code.', ' ']) {
-      const drafted = planOf([spec], { ai: withAnswer({ ...answer, text }) });
+      const drafted = planOf([spec], { ai: answered(spec, text) });
       expect((drafted.ask?.drafts ?? []).map((item) => item.key), text).toEqual([spec.key]);
+    }
+  });
+
+  // 2026-12-16 (the owner: "profile info like each role on work experience, employment details on each role, reason
+  // for leaving, ... inputs should be filled from profile info(not AI). If these value is empty, you should leave them
+  // for the user(don't make it)"): in a job's own block (the E2 review's case) it is the entry's, so the person's.
+  it("is neither written nor drafted in a job's own block", () => {
+    const spec = specOf('What did you enjoy most about this role?', 'textarea', { section: { id: 'experience', block: 0 },
+      constraints: { maxLength: 60 } });
+    for (const text of [ENJOYED, 'Shipping the offline mode with a small team, and teaching two juniors to review code.']) {
+      const out = planOf([spec], { ai: answered(spec, text) });
+      expect(fieldOf(out, spec).write, text).toBeUndefined();
+      expect(out.ask?.drafts ?? [], text).toEqual([]);
+      expect(out.ask?.answers ?? [], text).toEqual([]);
     }
   });
 });

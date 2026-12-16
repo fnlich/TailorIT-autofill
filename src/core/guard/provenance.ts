@@ -30,8 +30,8 @@
 import { TIEBREAK_LABEL_MAX } from '../confidence';
 import { PROVENANCES } from '../enums';
 import {
-  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, policyClassOf, RESUME_ONLY_CATEGORIES, USER_ONLY_CATEGORIES,
-  VISA_NOT_APPLICABLE,
+  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, policyClassOf, PROFILE_INFO_CATEGORIES, RESUME_ONLY_CATEGORIES,
+  USER_ONLY_CATEGORIES, VISA_NOT_APPLICABLE,
 } from '../resolver/categories';
 import { normalizeLabel } from '../text/normalize';
 import { sha256Hex } from '../text/sha256';
@@ -452,6 +452,11 @@ export function checkCategoryPolicy(origin: ValueOrigin, category: FieldCategory
     && !ANSWERABLE_PROFILE_CATEGORIES.has(category)) {
     return fail('policy-violation');
   }
+  // 2026-12-16 (the owner: "profile info ... inputs should be filled from profile info(not AI)"; categories.ts
+  // PROFILE_INFO_CATEGORIES): nor the profile info's own answers, which TailorIT's AI wrote no answer it prepared for,
+  // a second check behind resolver/submitted.ts findDraftAnswer. Its live answer matches a value the profile holds
+  // (plan/answers.ts), which this check, seeing the category alone, cannot tell from one it does not.
+  if (origin.provenance === 'prebuilt' && PROFILE_INFO_CATEGORIES.has(category)) return fail('policy-violation');
   if (origin.provenance === 'rule') {
     const rules = CLASS_RULES[policy];
     if (rules !== 'any' && !rules.includes(origin.ruleId)) return fail('policy-violation');

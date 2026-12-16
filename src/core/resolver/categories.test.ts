@@ -5,8 +5,9 @@ import {
   FIELD_CATEGORIES, POLICY_CLASSES, type FieldCategory, type PolicyClass, type ValueOrigin,
 } from '../types/intent';
 import {
-  AI_OPENED_CATEGORIES, CATEGORY_CLASS, CATEGORY_KINDS, CLASS_POLICIES, GUESS_ONLY_CATEGORIES, kindAllowed, OPEN_CLASSES,
-  policyClassOf, USER_ONLY_CATEGORIES, VALUE_SOURCES, type ClassPolicy,
+  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, CATEGORY_CLASS, CATEGORY_KINDS, CLASS_POLICIES,
+  GUESS_ONLY_CATEGORIES, kindAllowed, OPEN_CLASSES, policyClassOf, PROFILE_INFO_CATEGORIES, USER_ONLY_CATEGORIES,
+  VALUE_SOURCES, type ClassPolicy,
 } from './categories';
 
 /** §8.2's "Categories" column, read row by row; whatever no row names is profile. */
@@ -218,27 +219,48 @@ describe('USER_ONLY_CATEGORIES', () => {
 // jr6 fix (revD-04): the `all` scope's categories are pinned, so any widening is a deliberate change of this list.
 describe('AI_OPENED_CATEGORIES and GUESS_ONLY_CATEGORIES', () => {
   it('opens exactly the owner’s legal, pay and attention-check questions and jr6’s screening questions', () => {
-    // 2026-12-11 (the owner: "make all answer ... If user set it (guess all/leave all)"): whether an employer may be
-    // contacted, why the person left a job, and whether an employee referred them, where the profile holds none.
-    expect([...AI_OPENED_CATEGORIES].sort()).toEqual(['attentionCheck', 'experience.mayContact',
-      'experience.reasonForLeaving', 'referral.employeeReferred', 'salary.currency', 'salary.expected',
+    // 2026-12-11 (the owner: "make all answer ... If user set it (guess all/leave all)") opened whether an employer may
+    // be contacted, why the person left a job and whether an employee referred them; 2026-12-16 (the owner: "profile
+    // info ... inputs should be filled from profile info(not AI)") closed them again: PROFILE_INFO_CATEGORIES.
+    expect([...AI_OPENED_CATEGORIES].sort()).toEqual(['attentionCheck', 'salary.currency', 'salary.expected',
       'screening.criminalHistory', 'screening.governmentService', 'screening.militaryTraining', 'screening.over18',
       'screening.relatives', 'screening.restrictiveAgreement', 'workAuth.authorized', 'workAuth.clearance',
       'workAuth.opt', 'workAuth.sponsorship', 'workAuth.sponsorshipFuture', 'workAuth.sponsorshipNow',
       'workAuth.status', 'workAuth.visaType']);
+    for (const category of PROFILE_INFO_CATEGORIES) expect(AI_OPENED_CATEGORIES.has(category), category).toBe(false);
     // jr6 fix (revD-01): never a self-identification's topic (a disability, the accommodation it needs).
     expect(AI_OPENED_CATEGORIES.has('screening.essentialFunctions')).toBe(false);
     for (const category of AI_OPENED_CATEGORIES) expect(policyClassOf(category), category).not.toBe('eeo');
   });
 
   it('always marks as a guess the opened questions no résumé can settle', () => {
-    expect([...GUESS_ONLY_CATEGORIES].sort()).toEqual(['experience.mayContact', 'experience.reasonForLeaving',
-      'referral.employeeReferred', 'screening.militaryTraining', 'screening.relatives',
+    expect([...GUESS_ONLY_CATEGORIES].sort()).toEqual(['screening.militaryTraining', 'screening.relatives',
       'screening.restrictiveAgreement']);
     for (const category of GUESS_ONLY_CATEGORIES) {
       expect(AI_OPENED_CATEGORIES.has(category), category).toBe(true);
-      // The legal ones, and (2026-12-11) the person's own answers about a job or a referral.
-      expect(['legal', 'profile'], category).toContain(policyClassOf(category));
+      expect(policyClassOf(category), category).toBe('legal');
     }
+  });
+});
+
+// 2026-12-16 (the owner: "profile info like each role on work experience, employment details on each role, reason for
+// leaving, ... inputs should be filled from profile info(not AI). If these value is empty, you should leave them for
+// the user(don't make it)"; docs/SPEC-AMENDMENTS.md §54): the profile info's own answers are pinned too.
+describe('PROFILE_INFO_CATEGORIES', () => {
+  it('lists the job preferences, the start, the source, the work availability and a role’s employment details', () => {
+    expect([...PROFILE_INFO_CATEGORIES].sort()).toEqual(['availability.days', 'availability.hoursPerWeek',
+      'availability.noticePeriod', 'availability.shifts', 'availability.startDate', 'experience.address',
+      'experience.mayContact', 'experience.phone', 'experience.reasonForLeaving', 'experience.supervisorEmail',
+      'experience.supervisorName', 'experience.supervisorPhone', 'experience.supervisorTitle', 'experience.website',
+      'preferences.contactMethod', 'preferences.driversLicense', 'preferences.employmentType', 'preferences.officeDays',
+      'preferences.onCall', 'preferences.overtime', 'preferences.relocation', 'preferences.transportation',
+      'preferences.travel', 'preferences.workArrangement', 'referral.employeeReferred', 'referral.source']);
+    for (const category of PROFILE_INFO_CATEGORIES) expect(policyClassOf(category), category).toBe('profile');
+  });
+
+  it('leaves among the AI’s profile answers only the preferences, the start and the source it may match', () => {
+    expect([...PROFILE_INFO_CATEGORIES].filter((category) => ANSWERABLE_PROFILE_CATEGORIES.has(category)).sort())
+      .toEqual(['availability.noticePeriod', 'availability.startDate', 'preferences.relocation', 'preferences.travel',
+        'preferences.workArrangement', 'referral.source']);
   });
 });

@@ -92,13 +92,16 @@ describe('51 (ADP-7): the currency by its code in the list’s words', () => {
 
 describe('52 (ADP-8, WD-27): when the person could start', () => {
   const notice = { ...golden, preferences: { ...golden.preferences, startDate: { kind: 'notice' as const, weeks: 2 } } };
-  it('dates the start from the notice period, and asks the AI where the profile holds none', () => {
+  // 2026-12-16 (the owner: "profile info ... inputs should be filled from profile info(not AI). If these value is
+  // empty, you should leave them for the user(don't make it)"): the AI was asked where the profile held none.
+  it('dates the start from the notice period, and leaves it for the person where the profile holds none', () => {
     const when = specOf('When could you start?', 'date', { required: true });
     expect(planned([when], when, { profile: notice }).write).toMatchObject({ value: { iso: '2026-11-13' },
       origin: { provenance: 'rule', ruleId: 'availability.from-notice' } });
     const soon = specOf('If an offer is presented, how soon can you start?', 'text', { required: true });
-    expect(planned([soon], soon).write).toBeUndefined();
-    expect(scopes([soon])).toEqual(['standard']);
+    expect(planned([soon], soon)).toMatchObject({ write: undefined, row: { status: 'flagged',
+      reason: 'no-profile-value' } });
+    expect(scopes([soon])).toEqual([]);
   });
 });
 

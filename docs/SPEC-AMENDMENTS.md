@@ -1338,6 +1338,26 @@ Amends §11 (the basis of a right to work) and §50 (authorization to work as a 
   - `policy.ts`: `basisFor`, `basisPick`, `locatedBasisValue`, `basisPickContradicts` widened.
 - **Unchanged:** a question that asks both the right held and the need is the person's; the basis sets of §11 without places; no new profile field; every hard rule below; no new permission.
 
+## 54. Profile info answered from the profile alone; left for the person when empty (the owner, 2026-12-16)
+
+Amends §11 (the `all` scope's guesses: no longer the employee referral, may-contact or the reason for leaving), §51 (each job's employer details) and the basic information of 2026-12-13 (an empty choice answered by the AI as before).
+
+**The owner's words (verbatim):** "currently what is answered by AI? profile info like each role on work experience, employment details on each role, reason for leaving, ... inputs should be filled from profile info(not AI) If these value is empty, you should leave them for the user(don't make it) including the reason you leave..."
+
+- **The rule:**
+  - **A job's or a school's own block:** each field in a work-experience or education block is filled from that entry in the profile (a role's description and skills from the run's resume, §52), or left for the person. TailorIT's AI never answers or drafts one, an answer TailorIT prepared never fills one, and neither does an answer from another job's application (the same job's earlier answer still does). Working out what a question in it asks (TailorIT's classification) is matching, and still allowed.
+  - **Profile info:** each job's employer details (website, phone, address, the supervisor's name, title, phone and email, whether the employer may be contacted, the reason for leaving), "Were you referred by an employee?", how the person heard of the job, the job preferences (relocation, work arrangement, travel), the start date and notice period, and the work and availability choices (contact method, employment type, days, shifts, hours, on call, overtime, days on site, a driver's license, transportation). They are answered from the profile alone. One the profile leaves empty is left for the person under every AI setting: never an AI answer or guess, never a prepared answer.
+  - **Matching a value the profile holds:** where the profile holds a job preference, a start date, a notice period or a referral source the rules cannot place among the form's options, TailorIT's AI may still pick the option that says it, which is matching (the standard scope, as before). An empty one is never sent.
+  - **Another person named:** a question that names another person (a supervisor, a reference) never goes to the AI, even where the answer is the person's own ("May we contact your supervisor?").
+- **What is built** (docs/ARCHITECTURE.md "Profile info from the profile alone"):
+  - `categories.ts`: `PROFILE_INFO_CATEGORIES`; `AI_OPENED_CATEGORIES` without the employee referral, may-contact and the reason for leaving; `ANSWERABLE_PROFILE_CATEGORIES` without the logistics.
+  - `plan/answers.ts`: `answerableGap` (profile info only on a matching gap), `answerScope` (nothing in a block; no exception for another person named).
+  - `plan/drafts.ts` `draftItemOf`: no draft in a block.
+  - `resolver/submitted.ts`: no other job's answer in a block; no prepared answer in a block or for profile info.
+  - `guard/provenance.ts`: a prepared answer for profile info is a policy violation.
+  - The words: the extension's Profile help and TailorIT's Profile info hints and help page.
+- **Unchanged:** the legal, pay and attention-check questions of §11 (AI answers All); questions the profile's facts settle only by reasoning (years of experience, a time zone, a country or region, graduation, a high school diploma, skills) still go to the AI where the rules cannot decide; drafts and AI answers outside a block; the panel's rows (v4's "never flag": no reason sentence); every hard rule below; no new permission.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

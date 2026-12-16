@@ -44,7 +44,7 @@ import type { FieldKind } from '../enums';
 import { cutInjected } from '../guard/injected';
 import { qualifiedLabel, sectionKey } from '../text/keys';
 import { normalizeLabel } from '../text/normalize';
-import { ANSWERABLE_PROFILE_CATEGORIES, RESUME_ONLY_CATEGORIES } from './categories';
+import { ANSWERABLE_PROFILE_CATEGORIES, PROFILE_INFO_CATEGORIES, RESUME_ONLY_CATEGORIES } from './categories';
 import { entryOf } from './labelRules';
 import { asksAboutSkill } from './skill-question';
 import type { FieldSpec } from '../types/field';
@@ -187,7 +187,11 @@ export function findSubmittedAnswer(
   if (labelKey === '') return null;
   const sensitive = SENSITIVE_CLASSES.has(ctx.policy) || ctx.screened;
   const sameJobAllowed = SAME_JOB_CLASSES.has(ctx.policy) && (!sensitive || ctx.sensitiveReady);
-  const otherJobAllowed = OTHER_JOB_CLASSES.has(ctx.policy) && !sensitive && !fromResume(ctx);
+  // 2026-12-16 (the owner: "each role on work experience, employment details on each role, reason for leaving, ...
+  // inputs should be filled from profile info"): a field in a job's or a school's own block takes no other job's
+  // answer, which was given for whichever entry that form's block held (an answer is matched by its label alone).
+  const otherJobAllowed = OTHER_JOB_CLASSES.has(ctx.policy) && !sensitive && !fromResume(ctx)
+    && entryOf(spec.section) === null;
   if (!sameJobAllowed && !otherJobAllowed) return null;
   const lazy = spec.optionSetHash === 'lazy';
   const fits = answers.filter((answer) => answer.labelKey === labelKey && submittedFitsKind(answer.answer, spec.kind));
@@ -242,6 +246,10 @@ export function findDraftAnswer(
   drafts: readonly SubmittedAnswer[], ctx: DraftContext): SubmittedAnswer | null {
   if (!DRAFT_CLASSES.has(ctx.policy) || ctx.screened || spec.kind === 'file') return null;
   if (ctx.policy === 'profile' && !ANSWERABLE_PROFILE_CATEGORIES.has(ctx.category)) return null;
+  // 2026-12-16 (the owner: "profile info ... inputs should be filled from profile info(not AI)"): nor the profile
+  // info's own answers (PROFILE_INFO_CATEGORIES), nor a field in a job's or a school's own block: TailorIT's AI wrote
+  // the answers it prepared.
+  if (PROFILE_INFO_CATEGORIES.has(ctx.category) || entryOf(spec.section) !== null) return null;
   // 2026-12-15 (module header): the person's skills and a role's description are the run's resume's alone.
   if (fromResume(ctx)) return null;
   // Read as this job's own answers, through the same matching, with no sensitive class allowed.

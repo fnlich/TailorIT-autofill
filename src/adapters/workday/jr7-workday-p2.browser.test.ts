@@ -158,11 +158,12 @@ describe('jr7 WORKDAY-7 P2: RULES-7’s Workday items on the steps they were fou
     expect(step.row(Q.entitlement)).toMatchObject({ kind: 'combobox', category: 'workAuth.authorized' });
     expect(optionOf(step.write(Q.entitlement))).toBe('Yes');
     // WD7-02 + WD7V-01 (O-4): the required notice period is a textarea of its own question, no follow-up box of the
-    // consent before it, so it is asked of TailorIT's AI (the golden profile has no notice period).
+    // consent before it. The golden profile has no notice period: it was asked of TailorIT's AI until 2026-12-16 (the
+    // owner: "If these value is empty, you should leave them for the user(don't make it)"); now it is left for them.
     const notice = step.specOf(Q.noticePeriod);
     expect(notice).toMatchObject({ kind: 'textarea', required: true });
     expect(step.row(Q.noticePeriod)).toMatchObject({ category: 'availability.noticePeriod', reason: 'no-profile-value' });
-    expect(step.ask(Q.noticePeriod)).toBe('answer');
+    expect(step.ask(Q.noticePeriod)).toBeNull();
     expect(step.write(Q.noticePeriod)).toBeUndefined();
     // WD7V-02: the preferred language of written communications is the profile's native language (assumed list).
     expect(step.row(Q.preferredLanguage)).toMatchObject({ kind: 'combobox', category: 'languages.preferred' });
@@ -181,15 +182,17 @@ describe('jr7 WORKDAY-7 P2: RULES-7’s Workday items on the steps they were fou
     }
   });
 
-  it('republic’s Application Questions 1 of 2: WD7-11 the military question left empty, WD7-12 the start asked', async () => {
+  it('republic’s Application Questions 1 of 2: WD7-11 the military question left empty, WD7-12 the start left', async () => {
     const step = await stepPlan(byName('jr7-workday2-application-questions-1-filled'));
     // WD7-11: the profile's skills are never written into a military-experience question (optional): left empty.
     expect(step.specOf(Q.military)).toMatchObject({ kind: 'textarea', required: false });
     expect(step.row(Q.military).category).not.toBe('skills.list');
     expect(step.write(Q.military)).toBeUndefined();
-    // WD7-12: "when can you begin work" is the start date: asked of the AI (the golden profile gives none).
-    expect(step.row(Q.begin)).toMatchObject({ category: 'availability.startDate' });
-    expect(step.ask(Q.begin)).toBe('answer');
+    // WD7-12: "when can you begin work" is the start date. The golden profile gives none: it was asked of the AI
+    // until 2026-12-16 (the owner: "If these value is empty, you should leave them for the user(don't make it)"); now
+    // it is left for the person.
+    expect(step.row(Q.begin)).toMatchObject({ category: 'availability.startDate', reason: 'no-profile-value' });
+    expect(step.ask(Q.begin)).toBeNull();
     // And the sponsorship question of this tenant's own words stays "No" (WD7-01's family).
     const sponsorship = step.specs.find((spec) => /require employment-based immigration sponsorship/.test(spec.label))!;
     expect(optionOf(step.plan.writes.find((write) => write.key === sponsorship.key))).toBe('No');

@@ -1113,7 +1113,9 @@ const PROFILE = {
   // "follows the text message choice". An other-jobs Yes/No the old reading took for another consent ("May we contact
   // you about future job opportunities?") follows the Consent boxes setting as a box does (Yes under All): only one it
   // took for no consent is the person's. With no referral decision, only the name boxes are the person's: a Yes/No may
-  // get the AI's guess under AI answers: All.
+  // get the AI's guess under AI answers: All. 2026-12-16 (the owner: "profile info ... inputs should be filled from
+  // profile info(not AI). If these value is empty, you should leave them for the user(don't make it)"): no more; an
+  // empty contact method, referral decision or work availability is left for the person on every form.
   preferredHelp: '"I have a preferred or chosen name" is answered Yes when it differs from your first name (No otherwise).',
   preferredLastHelp: 'Leave empty if it is your last name.',
   otherNamesHelp: 'Full names you have used; a box for one part (Maiden Name) is left for you; a Yes/No on other names is Yes when you list any, else yours.',
@@ -1121,11 +1123,11 @@ const PROFILE = {
   contactPreferencesHelp: 'How employers may contact you; set, forms that ask are answered from these, never by AI.',
   textMessagesHelp: 'Not set: text message boxes follow the Consent boxes setting.',
   whatsappMessagesHelp: 'Not set: a box only about WhatsApp stays unticked, as before this choice existed; one also about texts stays unticked after a No to texts.',
-  contactMethodHelp: 'Not set: AI may answer it where your settings allow.',
+  contactMethodHelp: 'Not set: left for you on every form that asks; AI never answers it.',
   otherJobsHelp: 'Not set: "Consider me for other positions" stays unticked; one read before as another consent follows Consent boxes; else a Yes/No is yours.',
-  referredByEmployeeHelp: 'Not set: No when your usual source is a job board, site or event; else name boxes are yours, and AI may guess a Yes/No under AI answers All.',
+  referredByEmployeeHelp: 'Not set: No when your usual source is a job board, site or event; else it is left for you, never answered by AI.',
   previouslyAppliedHelp: 'Not set: left for you on every form, as with Leave it for me; AI never answers it.',
-  workAvailabilityHelp: 'Set, forms that ask are answered from these, never by AI; left empty, AI may answer where your settings allow.',
+  workAvailabilityHelp: 'Forms that ask are answered from these, never by AI; left empty, they are left for you.',
   employmentTypesHelp: 'A form that takes one gets the first of yours it offers, in this order.',
   availableDaysHelp: 'For "Can you work weekends?": Yes with both Saturday and Sunday, No with weekdays only.',
   hoursPerWeekHelp: 'The most you can work; a form asking about more hours is answered No.',

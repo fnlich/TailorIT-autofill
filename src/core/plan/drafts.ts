@@ -9,7 +9,8 @@
  *   classified as a free-text question (the owner's amendments: §8.2's "draft only"), with no saved answer, a label a
  *   person and the LLM may see, an empty text box or textarea that can be written, and a maxLength of
  *   DRAFT_MIN_LENGTH or more (or none; a shorter box takes an AI answer, plan/answers.ts). A dry run asks for none:
- *   TailorIT's drafts are few a day, and a dry run writes nothing.
+ *   TailorIT's drafts are few a day, and a dry run writes nothing. 2026-12-16 (docs/SPEC-AMENDMENTS.md §54): never a
+ *   box in a job's or a school's own block (labelRules entryOf): that entry's fields are the profile's or the person's.
  * - Never in an EEO, legal or sensitive context (the Phase 6 review, E2): the box itself passes the classify screen
  *   (screenForClassify: its label, description, section's words and options), and so does every question it belongs
  *   to, none of which may be of the eeo, legal, sensitive, consent or attention class: the question whose answer
@@ -56,6 +57,7 @@ import { hasTripwire } from '../guard/tripwire';
 import { policyClassOf } from '../resolver/categories';
 import { namesSensitiveAnswer, openAnswerTopics, screenForClassify } from '../resolver/classify';
 import { wordsNameAnotherPerson } from '../resolver/classifyRules';
+import { entryOf } from '../resolver/labelRules';
 import type { FieldClassification } from '../resolver/resolve';
 import { capCodePoints, foldLetters } from '../text/fold';
 import { asUntrusted } from '../text/untrusted';
@@ -301,6 +303,12 @@ export function draftItemOf(spec: FieldSpec, classification: FieldClassification
   // fixtures/jazzhr/panoptimization-form): a box about another person (a referee, an emergency contact) is never drafted:
   // an AI must not invent one; it stays flagged for the person (owner question 16).
   if (wordsNameAnotherPerson(spec)) return null;
+  // 2026-12-16 (the owner: "profile info like each role on work experience, employment details on each role, reason
+  // for leaving, ... inputs should be filled from profile info(not AI). If these value is empty, you should leave them
+  // for the user(don't make it)"): a box in a job's or a school's own block (labelRules entryOf: a role's "What did you
+  // enjoy most?", its achievements, a school's activities) is that entry's: never drafted; the person's own Edit with AI
+  // stays theirs to ask for (aiEditableField).
+  if (entryOf(spec.section) !== null) return null;
   // Never in an EEO, legal or sensitive context: the box's own screen, then the questions it belongs to (E2).
   if (inClosedContext(spec, context)) return null;
   const max = spec.constraints.maxLength;

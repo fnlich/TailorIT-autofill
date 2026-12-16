@@ -1185,7 +1185,8 @@ export const NOT_COMPLETED = /^(?:not\s+(?:yet\s+)?(?:completed|complete|finishe
 const ENTRY_DEPARTMENT = /^(?:division|department|dept|business\s+unit)(?:\s+(?:or\s+|and\s+)?(?:division|department|dept))*(?:\s+name)?$/;
 /** DF7-11 (Dayforce's "Reason For Leaving?"); 2026-12-11 (the owner's "basic information"): why the person left a job
  *  ("Reason for Leaving", "Reason for leaving this position", "Why did you leave?", "Leaving reason"), in any section:
- *  the entry's reasonForLeaving (values.ts), else TailorIT's AI's guess where the person lets it (AI_OPENED_CATEGORIES). */
+ *  the entry's reasonForLeaving (values.ts), else the person's (2026-12-16: never TailorIT's AI's guess any more,
+ *  categories.ts PROFILE_INFO_CATEGORIES). */
 const REASON_FOR_LEAVING = /^(?:(?:your|the)\s+)?(?:reasons?\s+(?:for|of)\s+(?:leaving|departure|separation)|why\s+did\s+you\s+leave|leaving\s+reason)(?:\s+(?:(?:this|that|the|your)\s+)?(?:(?:current|previous|prior|last|former)\s+)?(?:job|position|role|employer|company|employment|organi[sz]ation))?$/;
 /** 2026-12-11: in a job's entry, the employer's own phone or website by its one word ("Phone", "Phone Number",
  *  "Website"): an entry's contact is never the person's own (values.ts OWN_CONTACT_CATEGORIES). */

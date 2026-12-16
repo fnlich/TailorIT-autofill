@@ -915,13 +915,16 @@ describe('jr6 WD-25 and WD-26 (RULES items 62 and 13): a prefix and a county the
 });
 
 describe('jr6 WD-27, WD-28 (RULES items 52 and 63)', () => {
-  it('jr6-parsons-application-questions: "When could you start?" is the start date: asked of the AI (the golden '
+  // 2026-12-16 (the owner: "If these value is empty, you should leave them for the user(don't make it)"):
+  // with no start date in the profile, the start is left for the person; until then it was asked of the AI.
+  it('jr6-parsons-application-questions: "When could you start?" is the start date: left for the person (the golden '
     + 'profile holds none)', async () => {
     const step = await stepPlan(parsonsAq, 'Parsons');
-    expect(step.row('When could you start?')).toMatchObject({ kind: 'date', category: 'availability.startDate' });
+    expect(step.row('When could you start?')).toMatchObject({ kind: 'date', category: 'availability.startDate',
+      reason: 'no-profile-value' });
     expect(step.write('When could you start?')).toBeUndefined();
-    expect(step.ask('When could you start?')).toBe('answer');
-    expect(step.plan.awaiting).toContain(step.specOf('When could you start?').key);
+    expect(step.ask('When could you start?')).toBeNull();
+    expect(step.plan.awaiting).not.toContain(step.specOf('When could you start?').key);
   });
 
   it('jr6-danafarber-application-questions-1: the student training programme question is no skills pick', async () => {

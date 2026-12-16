@@ -36,7 +36,9 @@ const asked = (specs: FieldSpec[], extra: Partial<PlanInput> = {}) => {
 const nothingAsked = { classify: [], drafts: [], answers: [] };
 
 describe('WD7-09, WD7-10, WD7-12: Workday’s questions read by rule', () => {
-  it('answers right/entitlement Yes, a previous Unity employee No, and asks the start of the AI', () => {
+  // 2026-12-16 (the owner: "profile info ... inputs should be filled from profile info(not AI)"): the start the profile
+  // holds none of was asked of the AI until then; it is the person's now.
+  it('answers right/entitlement Yes, a previous Unity employee No, and leaves the start for the person', () => {
     const right = specOf('Do you currently have the right/entitlement to work in the country where the job is located?',
       'combobox', { optionLabels: YES_NO, required: true, platform: 'workday' });
     expect(written(planned([right], right, { posting: { location: 'Las Vegas, NV, USA' } }).write)).toBe('Yes');
@@ -44,8 +46,9 @@ describe('WD7-09, WD7-10, WD7-12: Workday’s questions read by rule', () => {
       required: true, platform: 'workday' });
     expect(written(planned([unity], unity, { posting: { company: 'Unity' } }).write)).toBe('No');
     const begin = specOf('If hired, when can you begin work?', 'date', { platform: 'workday' });
-    expect(planned([begin], begin).row.category).toBe('availability.startDate');
-    expect(asked([begin]).answers).toContain(begin.key);
+    expect(planned([begin], begin).row).toMatchObject({ category: 'availability.startDate', reason: 'no-profile-value',
+      wrote: false });
+    expect(asked([begin]).answers).not.toContain(begin.key);
   });
 });
 
@@ -220,7 +223,7 @@ describe('RBP7-15 + J7-GH-2: BambooHR’s Date Available, Greenhouse’s US stat
 });
 
 describe('DF7-11: Dayforce’s records', () => {
-  it('ticks Not Completed only for a school still in progress, and leaves the extras empty, asking the AI only why the person left', () => {
+  it('ticks Not Completed only for a school still in progress, and leaves the extras empty, asking the AI nothing', () => {
     const notDone = specOf('Not Completed', 'checkbox', { section: DAYFORCE_SCHOOL, platform: 'dayforce' });
     expect(planned([notDone], notDone).write).toBeUndefined();
     const studying: Profile = { ...golden, education: [{ ...golden.education[0]!, inProgress: true,
@@ -236,11 +239,15 @@ describe('DF7-11: Dayforce’s records', () => {
     const output = planOf(extras);
     expect(output.writes).toEqual([]);
     // 2026-12-11 (the owner: "make all answer ... If user set it (guess all/leave all)"): the department is left; the
-    // supervisor is the job's (the profile holds none: left, never an AI's); why the person left is the AI's guess where
-    // the person lets it guess, and left where they leave what the profile does not hold.
-    expect(asked(extras)).toEqual({ ...nothingAsked, answers: [extras[2]!.key] });
+    // supervisor is the job's (the profile holds none: left, never an AI's). 2026-12-16 (the owner: "profile info like
+    // each role on work experience, employment details on each role, reason for leaving, ... inputs should be filled
+    // from profile info(not AI). If these value is empty, you should leave them for the user(don't make it)"): so is
+    // why the person left, which was the AI's guess where the person let it guess.
+    expect(asked(extras)).toEqual(nothingAsked);
     expect(asked(extras, { settings: settingsWith({ modes: { ...DEFAULT_SETTINGS.modes, ai: 'profile' } }) }))
       .toEqual(nothingAsked);
+    expect(fieldOf(output, extras[2]!).row).toMatchObject({ category: 'experience.reasonForLeaving',
+      reason: 'no-profile-value', wrote: false });
   });
 });
 

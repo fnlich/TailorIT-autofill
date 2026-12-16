@@ -60,8 +60,8 @@ async function planned(html: string, size: { width: number; height: number }) {
 }
 
 describe('jr7 DFPC-7 P2: Dayforce\'s shared outcomes', () => {
-  it('DF7-11: Not Completed is the in-progress flag; duties the description; Supervisor and Division never AI, Reason '
-    + 'for Leaving guessed', async () => {
+  it('DF7-11: Not Completed is the in-progress flag; duties the description; Supervisor, Division and Reason for '
+    + 'Leaving never AI', async () => {
       const { at } = await planned(apply1, WIDE);
       const notCompleted = at('#jobPostingApplication_educationHistory_0_notCompleted');
       expect(notCompleted.field.section).toMatchObject({ id: 'education', block: 0 });
@@ -77,10 +77,12 @@ describe('jr7 DFPC-7 P2: Dayforce\'s shared outcomes', () => {
       }
       expect(at('#jobPostingApplication_workHistory_0_supervisor').row.category).toBe('experience.supervisorName');
       expect(at('#jobPostingApplication_workHistory_0_department').row.category).toBe('experience.detail');
-      // 2026-12-11: why the person left is the job's own; the golden profile holds none, so the AI guesses it.
+      // 2026-12-11: why the person left is the job's own. 2026-12-16 (the owner: "If these value is empty, you should
+      // leave them for the user(don't make it)"): the golden profile holds none, so it is left for the person, never
+      // the AI's guess (until then it was asked under AI answers All).
       const reason = at('#jobPostingApplication_workHistory_0_reasonForLeaving');
       expect(reason.row.category).toBe('experience.reasonForLeaving');
-      expect([reason.write, reason.asked]).toEqual([undefined, true]);
+      expect([reason.write, reason.asked, reason.row.reason]).toEqual([undefined, false, 'no-profile-value']);
     });
 
   it('DF7-04: the records\' required native Start Dates take the month\'s 1st, flagged as a guess', async () => {

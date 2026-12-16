@@ -36,6 +36,8 @@ const PROJECTS = specOf('How many open-source projects have you maintained?', 't
   { constraints: { format: 'number' } });
 /** A job preference the golden profile holds no value for. */
 const TRAVEL = specOf('Are you willing to travel?', 'radio', { optionLabels: ['Yes', 'No'] });
+/** An unknown question in a date box (2026-12-16: "When could you start …?" is the start date, the profile's alone). */
+const DATE_QUESTION = 'When did you last speak at a conference?';
 
 /** The classifier's word on the questions no rule classifies: it knows no category for them (they are asked of the
  *  answer route next). */
@@ -80,8 +82,22 @@ describe('the questions asked (answerItemOf)', () => {
     expect(planOf([wide]).ask?.answers?.[0]?.maxLength).toBe(ANSWER_TEXT_MAX);
   });
 
-  it('asks a job preference the profile holds no value for', () => {
-    expect(planOf([TRAVEL]).ask?.answers?.map((item) => [item.key, item.shape])).toEqual([[TRAVEL.key, 'choice']]);
+  // 2026-12-16 (the owner: "profile info ... inputs should be filled from profile info(not AI). If these value is
+  // empty, you should leave them for the user(don't make it)"): a job preference the profile holds no value for is the
+  // person's, in either scope; one it holds, the AI may still match to options the matcher could not settle.
+  it('never asks a job preference the profile holds no value for, and asks one whose value the options leave open', () => {
+    for (const settings of [DEFAULT_SETTINGS, STANDARD_ONLY]) {
+      const out = planOf([TRAVEL], { settings });
+      expect(out.ask?.answers ?? []).toEqual([]);
+      expect(fieldOf(out, TRAVEL)).toMatchObject({ write: undefined, row: { reason: 'no-profile-value', wrote: false } });
+    }
+    const golden = goldenProfile();
+    const travels: Profile = { ...golden, preferences: { ...golden.preferences, travelPercent: 25 } };
+    const shares = specOf('How much travel are you open to?', 'radio',
+      { optionLabels: ['A few trips a year', 'Monthly trips', 'Weekly trips'] });
+    const out = planOf([shares], { profile: travels });
+    expect(fieldOf(out, shares).row.category).toBe('preferences.travel');
+    expect(out.ask?.answers?.map((item) => item.key)).toEqual([shares.key]);
   });
 
   it('asks nothing with answers off, in a dry run, or in a run that fills from the profile only', () => {
@@ -181,20 +197,18 @@ describe('the questions asked (answerItemOf)', () => {
       [specOf('How many open-source projects have you maintained?', 'text', { constraints: { format: 'number' } }), 'number'],
       [specOf('How many conferences have you spoken at?', 'text', { constraints: { format: 'integer' } }), 'integer'],
       [specOf('What was your last project budget?', 'text', { constraints: { format: 'currency' } }), 'currency'],
-      [specOf('When could you start a trial project?', 'text', { constraints: { format: 'date', pattern: 'MM/DD/YYYY' } }),
-        'MM/DD/YYYY'],
-      [specOf('When could you start a trial project?', 'text', { constraints: { format: 'date', pattern: 'DD/MM/YYYY' } }),
-        'DD/MM/YYYY'],
+      [specOf(DATE_QUESTION, 'text', { constraints: { format: 'date', pattern: 'MM/DD/YYYY' } }), 'MM/DD/YYYY'],
+      [specOf(DATE_QUESTION, 'text', { constraints: { format: 'date', pattern: 'DD/MM/YYYY' } }), 'DD/MM/YYYY'],
       [specOf('When did you last ship a product?', 'text', { constraints: { format: 'month-year', pattern: 'MM/YYYY' } }),
         'MM/YYYY'],
-      [specOf('When could you start a trial project?', 'date'), 'date'],
+      [specOf(DATE_QUESTION, 'date'), 'date'],
       [specOf('How many years have you written Go professionally?', 'text'), null],
     ];
     for (const [spec, format] of cases) expect(asked(spec), spec.label).toMatchObject({ shape: 'text', format });
     // A date box whose layout no format names, a month input, and a birth date in any layout are never asked.
-    for (const spec of [specOf('When could you start a trial project?', 'text', { constraints: { format: 'date',
-      pattern: 'DD.MM.YYYY' } }), specOf('When could you start a trial project?', 'text', { constraints: { format: 'date' } }),
-    specOf('When could you start a trial project?', 'date', { constraints: { format: 'month-year' } }),
+    for (const spec of [specOf(DATE_QUESTION, 'text', { constraints: { format: 'date', pattern: 'DD.MM.YYYY' } }),
+      specOf(DATE_QUESTION, 'text', { constraints: { format: 'date' } }),
+      specOf(DATE_QUESTION, 'date', { constraints: { format: 'month-year' } }),
     specOf('Date of birth', 'text', { constraints: { format: 'date', pattern: 'MM/DD/YYYY' } }),
     specOf('Your birthday', 'date')]) {
       expect(asked(spec), spec.label).toBeUndefined();
@@ -202,7 +216,7 @@ describe('the questions asked (answerItemOf)', () => {
   });
 
   it('writes a date input\'s answer as a date, and refuses one that is no YYYY-MM-DD date', () => {
-    const start = specOf('When could you start a trial project?', 'date');
+    const start = specOf(DATE_QUESTION, 'date');
     const answer = (text: string): AnswerVerdict => ({ key: start.key, kind: 'text', text, basis: 'guess', taskId: TASK });
     expect(fieldOf(planOf([start], { ai: withAnswer(answer('2027-01-04')) }), start).write?.value)
       .toEqual({ kind: 'date', iso: '2027-01-04' });
@@ -268,7 +282,7 @@ describe('the questions asked (answerItemOf)', () => {
   });
 
   it('reads a lazy list first, then asks it with its options (M7)', () => {
-    const lazy = specOf('Are you comfortable working from our office three days a week?', 'combobox',
+    const lazy = specOf('Are you comfortable presenting to executive audiences?', 'combobox',
       { options: 'lazy', optionSetHash: 'lazy' as FieldSpec['optionSetHash'] });
     const none = new Map([[lazy.key as string, { key: lazy.key, category: null, why: 'unknown-field' as const }]]);
     const out = planOf([lazy], { ai: { verdicts: new Map(), classifications: none } });
@@ -280,12 +294,19 @@ describe('the questions asked (answerItemOf)', () => {
     const classifiedRead = new Map([[read.key as string, { key: read.key, category: null, why: 'unknown-field' as const }]]);
     expect(planOf([read], { ai: { verdicts: new Map(), classifications: classifiedRead } }).ask?.answers
       ?.map((item) => [item.key, item.shape])).toEqual([[read.key, 'choice']]);
-    // Answers off, a dry run, or a lazy list it would not answer: as before. 2026-12-13: office days are the
-    // profile's question now (labelRules BASIC_INFO_RULES), which holds no answer here.
+    // Answers off, a dry run, or a lazy list it would not answer: as before.
     expect(fieldOf(planOf([lazy], { settings: NO_ANSWERS, ai: { verdicts: new Map(), classifications: none } }), lazy)
-      .row.reason).toBe('no-profile-value');
+      .row.reason).toBe('unknown-field');
     expect(fieldOf(planOf([lazy], { dryRun: true, ai: { verdicts: new Map(), classifications: none } }), lazy)
-      .row.reason).toBe('no-profile-value');
+      .row.reason).toBe('unknown-field');
+    // 2026-12-16: the office days the profile holds none of (2026-12-13: the profile's question, labelRules
+    // BASIC_INFO_RULES) are the person's: never waited for, never asked.
+    const office = specOf('Are you comfortable working from our office three days a week?', 'combobox',
+      { options: 'lazy', optionSetHash: 'lazy' as FieldSpec['optionSetHash'] });
+    const officeOut = planOf([office]);
+    expect(fieldOf(officeOut, office).row).toMatchObject({ category: 'preferences.officeDays',
+      reason: 'no-profile-value' });
+    expect(officeOut.ask?.answers ?? []).toEqual([]);
     // A self-identification list is never asked, read or not.
     const gender = specOf('What is your gender?', 'combobox', { options: 'lazy',
       optionSetHash: 'lazy' as FieldSpec['optionSetHash'] });
@@ -328,10 +349,19 @@ describe('the answers written (planAnswer)', () => {
   });
 
   it('marks an answer with nothing to go on "AI guess", still needing nothing of the person', () => {
+    const verdict: AnswerVerdict = { key: KUBERNETES.key, kind: 'choice', optionSetHash: KUBERNETES.optionSetHash,
+      index: 0, labelHash: labelHash('Yes'), basis: 'guess', taskId: TASK };
+    expect(fieldOf(planOf([KUBERNETES], { ai: withAnswer(verdict) }), KUBERNETES).row).toMatchObject({
+      status: 'verified', reason: 'ai-guess', provenance: 'llm-pick', needsUserAction: false });
+  });
+
+  // 2026-12-16: an answer TailorIT gave for a job preference the profile holds none of (an older pass's) is never
+  // written: the field stays the person's.
+  it('writes no answer for a job preference the profile holds no value for', () => {
     const verdict: AnswerVerdict = { key: TRAVEL.key, kind: 'choice', optionSetHash: TRAVEL.optionSetHash, index: 0,
       labelHash: labelHash('Yes'), basis: 'guess', taskId: TASK };
-    expect(fieldOf(planOf([TRAVEL], { ai: withAnswer(verdict) }), TRAVEL).row).toMatchObject({ status: 'verified',
-      reason: 'ai-guess', provenance: 'llm-pick', needsUserAction: false });
+    expect(fieldOf(planOf([TRAVEL], { ai: withAnswer(verdict) }), TRAVEL)).toMatchObject({ write: undefined,
+      row: { reason: 'no-profile-value', wrote: false } });
   });
 
   it('refuses a choice whose option changed, moved or was disabled since it was sent', () => {

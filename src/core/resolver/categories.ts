@@ -407,12 +407,11 @@ export const AI_OPENED_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCat
   // jr6 RULES R2 (WD-30): OPT or CPT, where the entry does not settle it.
   'workAuth.opt',
   // jr6 RULES R3 (WD-29): military training, where the service and veteran answers do not settle it.
-  'screening.militaryTraining',
-  // 2026-12-11 (the owner: "You should make all answer even if there is nothing mentioned on resume (If user set it
-  // (guess all/leave all that can't sure for you))"): with the AI allowed to guess, whether an employee referred the
-  // person, whether an employer may be contacted and why the person left a role, where the profile holds no answer
-  // (never where the person chose to answer the referral question themselves: left-for-you is no gap).
-  'referral.employeeReferred', 'experience.mayContact', 'experience.reasonForLeaving']);
+  // 2026-12-16 (the owner: "profile info like each role on work experience, employment details on each role, reason
+  // for leaving, ... inputs should be filled from profile info(not AI). If these value is empty, you should leave them
+  // for the user(don't make it)"): whether an employee referred the person, whether an employer may be contacted and
+  // why the person left a role (opened here on 2026-12-11) are the profile's alone (PROFILE_INFO_CATEGORIES).
+  'screening.militaryTraining']);
 
 /**
  * jr6 fix (revD-04): the AI-opened categories no résumé or posting can settle (a contract the person may be bound by,
@@ -421,9 +420,7 @@ export const AI_OPENED_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCat
  * auto-apply agent's legal-guess rule (settings.agentSkip.legalGuess) sees it.
  */
 export const GUESS_ONLY_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>([
-  'screening.restrictiveAgreement', 'screening.relatives', 'screening.militaryTraining',
-  // 2026-12-11: a referral by an employee, an employer's consent to be contacted, a reason for leaving.
-  'referral.employeeReferred', 'experience.mayContact', 'experience.reasonForLeaving']);
+  'screening.restrictiveAgreement', 'screening.relatives', 'screening.militaryTraining']);
 
 /**
  * 2026-12-11 (the owner's "basic information"): the profile categories whose value is the person's own record about
@@ -441,6 +438,9 @@ export const ABOUT_OTHERS_CATEGORIES: ReadonlySet<FieldCategory> = new Set<Field
  * The profile categories an AI answer may fill when the profile holds no value for them (the owner's amendments): job
  * preferences, availability, how the person heard of the job, years of experience and a skill chosen from a list. Never
  * a name, contact detail, address, link, school, employer, date or file: those come from the profile or stay blank.
+ * 2026-12-16 (PROFILE_INFO_CATEGORIES): a job preference, the start date or notice period and how the person heard of
+ * jobs only where the profile holds a value the AI matches to the question; the work-availability questions (added
+ * 2026-12-13) never: they left this list.
  */
 export const ANSWERABLE_PROFILE_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>([
   'preferences.relocation', 'preferences.workArrangement', 'preferences.travel', 'availability.noticePeriod',
@@ -454,13 +454,7 @@ export const ANSWERABLE_PROFILE_CATEGORIES: ReadonlySet<FieldCategory> = new Set
   // jr7 RULES-7 R2 (RBP7-08): living in one of the listed states, where the list cannot be read.
   'location.inListedRegion',
   // jr6 RULES R4 (ICIMS-25, ADP-20): a graduation, a high-school diploma the education entries do not settle.
-  'education.graduated', 'education.highSchool',
-  // 2026-12-13 (the owner's basic information): the logistics the profile does not settle (no choice made), as the AI
-  // answered them while they were unknown questions: the contact method, the kinds of work, the days, shifts and hours,
-  // on-call work, overtime, office days, a driver's license and transportation.
-  'preferences.contactMethod', 'preferences.employmentType', 'availability.days', 'availability.shifts',
-  'availability.hoursPerWeek', 'preferences.onCall', 'preferences.overtime', 'preferences.officeDays',
-  'preferences.driversLicense', 'preferences.transportation']);
+  'education.graduated', 'education.highSchool']);
 
 /**
  * 2026-12-13 (the owner: "... should be in profile info. so they should be filled from profile(not AI, or the
@@ -471,6 +465,31 @@ export const ANSWERABLE_PROFILE_CATEGORIES: ReadonlySet<FieldCategory> = new Set
 export const PERSONAL_DETAIL_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['identity.prefix',
   'identity.preferredLastName', 'identity.formerName', 'identity.pronunciation', 'address.line3', 'address.county',
   'contact.altPhone', 'contact.altEmail', 'referral.referrerName']);
+
+/**
+ * 2026-12-16 (the owner: "profile info like each role on work experience, employment details on each role, reason for
+ * leaving, ... inputs should be filled from profile info(not AI). If these value is empty, you should leave them for
+ * the user(don't make it)"; docs/SPEC-AMENDMENTS.md §54): the answers the person keeps in their profile info, which
+ * only the profile gives: the job preferences (relocation, work arrangement, travel), the start date and notice period,
+ * how they heard of jobs and whether an employee referred them, the work availability (the contact method, the kinds
+ * of work, the days, shifts and hours, on-call work, overtime, office days, a driver's license, transportation), and a
+ * role's employment details (the employer's website, phone and address, the supervisor, whether the employer may be
+ * contacted, the reason for leaving). Where the profile holds none, the field is left for the person: no answer of
+ * TailorIT's AI (plan/answers.ts answerableGap), no "AI guess", and no answer TailorIT prepared for the job
+ * (resolver/submitted.ts findDraftAnswer; the Guard, guard/provenance.ts). Where it holds one, TailorIT's AI may still
+ * match it to a question's options the matcher could not settle, for those of ANSWERABLE_PROFILE_CATEGORIES alone (the
+ * job preferences, the start date, the notice period and the source: the facts TailorIT's AI reads hold them). A
+ * field in a job's or a school's own block is that entry's, whatever its category (plan/answers.ts, plan/drafts.ts).
+ */
+export const PROFILE_INFO_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>([
+  'preferences.relocation', 'preferences.workArrangement', 'preferences.travel', 'availability.startDate',
+  'availability.noticePeriod', 'referral.source', 'referral.employeeReferred',
+  'preferences.contactMethod', 'preferences.employmentType', 'availability.days', 'availability.shifts',
+  'availability.hoursPerWeek', 'preferences.onCall', 'preferences.overtime', 'preferences.officeDays',
+  'preferences.driversLicense', 'preferences.transportation',
+  'experience.website', 'experience.phone', 'experience.address', 'experience.supervisorName',
+  'experience.supervisorTitle', 'experience.supervisorPhone', 'experience.supervisorEmail', 'experience.mayContact',
+  'experience.reasonForLeaving']);
 
 /**
  * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on

@@ -966,12 +966,15 @@ describe('jr6 P2, U-07 (ENGINE E2 controlBox, E3 WD-23): the start date through 
     expect(fillabilityOf(labelled(rescan(page), LABEL)!)).toEqual({ fillable: false, reason: 'camouflaged' });
   });
 
-  it('without a profile date it is one question for the AI, never one per box', async () => {
+  // 2026-12-16 (the owner: "If these value is empty, you should leave them for the user(don't make it)"): with no
+  // profile date the start is one row left for the person, asked of the AI neither once nor per box (until then it was
+  // one question for the AI).
+  it('without a profile date it is left for the person, never a question for the AI, nor one per box', async () => {
     const page = await open('application');
     const plan = planned(page.result);
     const date = labelled(page.result, LABEL)!;
-    expect(asksOf(plan, page.result).answers.filter((label) => label.startsWith('When can you start?'))).toEqual([LABEL]);
-    expect(plan.awaiting.filter((key) => key === date.key)).toHaveLength(1);
+    expect(asksOf(plan, page.result).answers.filter((label) => label.startsWith('When can you start?'))).toEqual([]);
+    expect(plan.awaiting.filter((key) => key === date.key)).toHaveLength(0);
     expect(outcomeOf(plan, date).row).toMatchObject({ category: 'availability.startDate', reason: 'no-profile-value' });
   });
 });
@@ -1088,13 +1091,19 @@ describe('jr6 P2, U-15: the AI asks left', () => {
     expect(asksOf(planned(bare), bare).classify).toHaveLength(7);
   });
 
-  it('the application asks one draft and three answers (the audit counted 10): no Documents row, no date part, no name',
+  // 2026-12-16 (the owner: "If these value is empty, you should leave them for the user(don't make it)"): the start
+  // date and the fully remote question, which the golden profile does not answer, are left for the person; they were
+  // two of the three answers asked.
+  it('the application asks one draft and one answer (the audit counted 10): no Documents row, no date part, no name',
     async () => {
     const page = await open('application');
     const sql = page.result.fields.find((field) => field.label.startsWith('Do you have experience with SQL'))!;
-    expect(asksOf(planned(page.result), page.result)).toEqual({ tiebreaks: [], classify: [], drafts: [sql.label],
-      answers: ['When can you start? (MM/DD/YYYY)', 'Are you comfortable working in a fully remote setting?',
-        'What are your annual salary requirements?'] });
+    const plan = planned(page.result);
+    expect(asksOf(plan, page.result)).toEqual({ tiebreaks: [], classify: [], drafts: [sql.label],
+      answers: ['What are your annual salary requirements?'] });
+    const remote = labelled(page.result, 'Are you comfortable working in a fully remote setting?')!;
+    expect(outcomeOf(plan, remote).row).toMatchObject({ category: 'preferences.workArrangement',
+      reason: 'no-profile-value' });
   });
 });
 

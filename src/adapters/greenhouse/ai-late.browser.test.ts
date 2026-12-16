@@ -39,14 +39,17 @@ const CICD = 'How would you rate your experience with CI/CD?';
 const PAIRING = 'Are you comfortable pairing remotely with teammates across time zones?';
 const TYPESCRIPT = 'How many years of experience do you have with TypeScript?';
 const EXCITES = 'What interests and excites you about joining TailorIT Fixture?';
-const NOTICE = 'What is your notice period?';
+// 2026-12-16 (the owner: "If these value is empty, you should leave them for the user(don't make it)"): a notice
+// period the profile lacks is left for the person, no longer the AI's. Years with a skill, which the AI still answers
+// from the resume, take its place as the page's short text question (an unknown question's answer is flagged).
+const RUST = 'How many years of experience do you have with Rust?';
 const OPEN_SOURCE = 'Have you contributed to open-source projects?';
 const HPC = 'Describe your experience with HPC.';
 const SALARY = 'What are your salary expectations?';
 const WHY = 'Why do you want to work at TailorIT Fixture?';
 const PROUD = 'Tell us about a project you are proud of.';
 /** The questions only TailorIT's AI answers, by the page that shows them. */
-const SMALL = [CICD, PAIRING, TYPESCRIPT, EXCITES, NOTICE];
+const SMALL = [CICD, PAIRING, TYPESCRIPT, EXCITES, RUST];
 const LARGE = [...SMALL, OPEN_SOURCE, HPC, SALARY, WHY];
 /** One free-text question more: four drafts are two of the worker's draft batches (DRAFT_MAX_QUESTIONS). */
 const LARGER = [...LARGE, PROUD];
@@ -143,7 +146,7 @@ function Form({ values, more, most }: { values: Values; more: boolean; most: boo
     h(GhSelect, { id: 'question_2', label: PAIRING, options: YES_NO, values }),
     h(GhSelect, { id: 'question_3', label: TYPESCRIPT, options: BUCKETS, values }),
     h(GhText, { id: 'question_4', label: EXCITES, multiline: true, values }),
-    h(GhText, { id: 'question_5', label: NOTICE, values }),
+    h(GhText, { id: 'question_5', label: RUST, values }),
     ...(more ? [h(GhSelect, { key: 'q6', id: 'question_6', label: OPEN_SOURCE, options: YES_NO, values }),
       h(GhText, { key: 'q7', id: 'question_7', label: HPC, multiline: true, values }),
       h(GhText, { key: 'q8', id: 'question_8', label: SALARY, values }),

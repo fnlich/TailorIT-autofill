@@ -1551,7 +1551,8 @@ function employeeReferredValue(profile: Profile): ValueResult {
   }
   const source = profile.referralSource;
   // A source that names a person (an employee's referral, a friend) is the profile's default for every application,
-  // never proof that an employee of this company referred them: no answer (the AI's guess where the person lets it).
+  // never proof that an employee of this company referred them: no answer, the person's (2026-12-16: never the AI's
+  // guess any more, categories.ts PROFILE_INFO_CATEGORIES).
   if (source === undefined || PERSON_SOURCES.has(source.id)
     || (source.category !== undefined && PERSON_SOURCES.has(source.category))) return none('no-profile-value', false);
   return value({ origin: byRule('referral.not-employee', 'referralSource'), confidence: VALUE_TRANSFORM,

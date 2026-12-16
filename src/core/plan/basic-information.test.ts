@@ -132,15 +132,50 @@ describe("a job's employer details", () => {
     expect(writeOf(out, location)).toMatchObject({ kind: 'text', text: expect.stringContaining(city) });
   });
 
-  it("guesses may-we-contact and why the person left only where they let TailorIT's AI guess; a supervisor never", () => {
+  // 2026-12-16 (the owner: "profile info like each role on work experience, employment details on each role, reason
+  // for leaving, ... inputs should be filled from profile info(not AI). If these value is empty, you should leave them
+  // for the user(don't make it)"): TailorIT's AI guessed may-we-contact and why the person left from 2026-12-11.
+  it("never asks TailorIT's AI may-we-contact, why the person left or a supervisor's details the job lacks", () => {
     const at = JOB(0);
     const contact = specOf('May We Contact for Reference?', 'radio', { ...at, optionLabels: YES_NO, ordinal: 0 });
-    const reason = specOf('Reason for Leaving', 'text', { ...at, ordinal: 1 });
+    const reason = specOf('Reason for Leaving', 'text', { ...at, ordinal: 1, required: true });
     const supervisor = specOf('Supervisor Name', 'text', { ...at, ordinal: 2 });
     const supervisorPhone = specOf('Supervisor Phone', 'text', { ...at, ordinal: 3 });
     const specs = inOrder([contact, reason, supervisor, supervisorPhone]);
-    expect(answersAsked(planOf(specs))).toEqual([[contact.key, 'all'], [reason.key, 'all']]);
-    expect(answersAsked(planOf(specs, { settings: LEAVE_ALL }))).toEqual([]);
+    for (const settings of [DEFAULT_SETTINGS, LEAVE_ALL]) {
+      const out = planOf(specs, { settings });
+      expect(askedOf(out)).toEqual([]);
+      expect(fieldOf(out, contact).row).toMatchObject({ category: 'experience.mayContact', status: 'skipped',
+        reason: 'no-profile-value', wrote: false });
+      // Required, it is left for the person; optional, skipped.
+      expect(fieldOf(out, reason).row).toMatchObject({ category: 'experience.reasonForLeaving', status: 'flagged',
+        reason: 'no-profile-value', wrote: false });
+    }
+  });
+
+  it("leaves may-we-contact and why the person left for them outside a job's entry too, as TailorIT names them", () => {
+    const at = { section: { id: 'employment-history' } };
+    const contact = specOf('May We Contact for Reference?', 'radio', { ...at, optionLabels: YES_NO, ordinal: 0 });
+    const reason = specOf('Why did you leave your last job?', 'text', { ...at, ordinal: 1, required: true });
+    const specs = inOrder([contact, reason]);
+    // Classified (TailorIT's AI matches the question to the profile's category), never answered: "May We Contact for
+    // Reference?" names a reference again, so no answer rides with its classification either.
+    const first = planOf(specs);
+    expect(answersAsked(first)).toEqual([]);
+    expect(first.ask?.drafts ?? []).toEqual([]);
+    const named: PlanAi = { verdicts: new Map(), classifications: new Map([
+      [contact.key as string, { key: contact.key as FieldKey, category: 'may_contact_employer' as never, why: 'ok' }],
+      [reason.key as string, { key: reason.key as FieldKey, category: 'reason_for_leaving' as never, why: 'ok' }]]) };
+    for (const settings of [DEFAULT_SETTINGS, LEAVE_ALL]) {
+      const out = planOf(specs, { settings, ai: named });
+      expect(askedOf(out)).toEqual([]);
+      expect(writeOf(out, contact)).toBeUndefined();
+      expect(writeOf(out, reason)).toBeUndefined();
+      expect(fieldOf(out, reason).row).toMatchObject({ status: 'flagged', wrote: false });
+    }
+    // Where the job holds them, they are its.
+    const held = planOf(specs, { profile: detailed(), ai: named });
+    expect(askedOf(held)).toEqual([]);
   });
 });
 
@@ -329,16 +364,29 @@ describe('normalize: a self-identification question no rule reads', () => {
   });
 
   it("asks again, without its category, a question TailorIT left unanswered only because the profile's category answers it", () => {
-    const spec = specOf('Did one of our people suggest you apply?', 'radio', { optionLabels: YES_NO });
+    // 2026-12-16: the years in all (experience.totalYears), which TailorIT's AI still answers where the work history
+    // gives none; an employee's referral, which it answered here before, is the profile's alone now (below).
+    const spec = specOf('How long have you been working professionally?', 'text');
     expect(classifyField(spec, vocab).by).toBe('none');
-    const settled = { key: spec.key as FieldKey, kind: 'none', why: 'llm-no-answer', oneRound: 'all' } as AnswerVerdict;
-    expect(settledByCategory(verdict(spec, 'employee_referred'))).toBe(true);
+    const settled = { key: spec.key as FieldKey, kind: 'none', why: 'llm-no-answer', oneRound: 'standard' } as AnswerVerdict;
+    expect(settledByCategory(verdict(spec, 'years_experience'))).toBe(true);
     expect(settledByCategory(verdict(spec, null))).toBe(false);
-    // A profile with no referral answer of any kind (no source, no choice), the AI's guess allowed.
+    const out = planOf([spec], { profile: { ...goldenProfile(), experience: [] },
+      ai: aiOf(spec, 'years_experience', settled) });
+    expect(fieldOf(out, spec).row).toMatchObject({ category: 'experience.totalYears', reason: 'no-profile-value' });
+    expect((out.ask?.answers ?? []).map((item) => item.key)).toEqual([spec.key]);
+  });
+
+  // 2026-12-16 (the owner: "profile info ... inputs should be filled from profile info(not AI)"): an employee's
+  // referral the profile answers nothing to (no source, no choice) stays the person's, never asked of the AI again.
+  it("leaves an employee's referral TailorIT named for the person where the profile holds no answer", () => {
+    const spec = specOf('Did one of our people suggest you apply?', 'radio', { optionLabels: YES_NO });
+    const settled = { key: spec.key as FieldKey, kind: 'none', why: 'llm-no-answer', oneRound: 'all' } as AnswerVerdict;
     const { referralSource: _source, ...golden } = goldenProfile();
     const out = planOf([spec], { profile: golden, ai: aiOf(spec, 'employee_referred', settled) });
-    expect(fieldOf(out, spec).row.category).toBe('referral.employeeReferred');
-    expect((out.ask?.answers ?? []).map((item) => item.key)).toEqual([spec.key]);
+    expect(fieldOf(out, spec)).toMatchObject({ write: undefined, row: { category: 'referral.employeeReferred',
+      reason: 'no-profile-value', wrote: false } });
+    expect(out.ask?.answers ?? []).toEqual([]);
     // Where the profile answers it under that category, it is answered, never asked again.
     const answered = planOf([spec], { ai: aiOf(spec, 'employee_referred', settled) });
     expect(writeOf(answered, spec)).toMatchObject({ kind: 'option', cleanLabel: 'No' });

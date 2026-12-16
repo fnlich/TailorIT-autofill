@@ -119,17 +119,22 @@ describe('the Profile’s "?"s, each beside what the plan does (the cross-check 
     }
   });
 
-  it('"Were you referred by an employee?", Not set: No from a job board; else name boxes yours, a Yes/No the AI’s guess under All', () => {
+  // 2026-12-16 (the owner: "If these value is empty, you should leave them for the user(don't make it)"): a Yes/No the
+  // profile does not decide is left for the person under every AI setting; the AI no longer guesses it under All.
+  it('"Were you referred by an employee?", Not set: No from a job board; else left for you, never the AI’s guess', () => {
     expect(WORDS.referredByEmployeeHelp).toBe('Not set: No when your usual source is a job board, site or event; '
-      + 'else name boxes are yours, and AI may guess a Yes/No under AI answers All.');
+      + 'else it is left for you, never answered by AI.');
     const question = specOf('Were you referred by a current employee?', 'radio', { optionLabels: YES_NO });
     const name = specOf('Referrer Name', 'text', { required: true });
     // The golden profile heard of the job on LinkedIn, a job board.
     expect(outcome(question).written).toBe('No');
     const person: Profile = { ...golden, referralSource: { id: 'employee-referral' } };
     expect(outcome(name, { profile: person })).toEqual({ written: undefined, yours: true, asksAi: false });
-    expect(outcome(question, { profile: person, settings: ALL }).asksAi).toBe(true);
-    expect(outcome(question, { profile: person, settings: PROFILE_ONLY }).asksAi).toBe(false);
+    for (const settings of [ALL, REQUIRED_ONLY, PROFILE_ONLY]) {
+      const left = outcome(question, { profile: person, settings });
+      expect(left.asksAi).toBe(false);
+      expect(left.written).toBeUndefined();
+    }
   });
 
   it('text messages, Not set: a text-message box follows the Consent boxes setting (unchanged)', () => {
