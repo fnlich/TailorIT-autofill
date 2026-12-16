@@ -65,7 +65,8 @@
  * - The profile editor (Profile.tsx: panel/profile, panel/saveProfile), from the Settings view's "Autofill
  *   Information" (and the history modal's Edit; until v3.9.2 the set-up view's GO too): 2026-12-06, a dialog over the
  *   view (`info`), closed by its ✕, Escape or a click outside it, the view under it unchanged; a save checks the
- *   profile again.
+ *   profile again. 2026-12-15: the history modal's Edit opens it at Work Experience & Education, the Settings view's
+ *   row at Personal.
  * When the worker says the connection or the settings changed (panel/changed, perhaps from another window), they are
  * read again, and the job card read with the old connection is dropped at once.
  *
@@ -127,7 +128,7 @@ import { useOnPage } from './on-page';
 import { receivePreview, saveFile } from './preview';
 import { useTabLetter } from './letter';
 import { PanelModal, type PanelModalState, type StopReason } from './Modals';
-import { ProfileEditor } from './Profile';
+import { ProfileEditor, type InfoCategory } from './Profile';
 import { useTabTailor } from './tailor';
 import { useTabReports, type LinkState } from './reports';
 import { SettingsView } from './SettingsView';
@@ -296,8 +297,9 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
   const [launcherShown, setLauncherShown] = useState<number | null>(null);
   /** v4 ui: the view under the head. */
   const [view, setView] = useState<View>({ name: 'main' });
-  /** 2026-12-06: whether the Autofill Information dialog is open over the view. */
-  const [info, setInfo] = useState(false);
+  /** 2026-12-06: whether the Autofill Information dialog is open over the view. 2026-12-15: the category it opens at
+   *  (null: closed). */
+  const [info, setInfo] = useState<InfoCategory | null>(null);
   /** v1.5 QX: the main view's tab (Autofill or Queue), and the ids its tabs and panels take. */
   const [tab, setTab] = useState<PanelTab>('autofill');
   const tabsId = useId();
@@ -610,9 +612,10 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
 
   // 2026-12-06 (the owner: "Autofill information dialog will be shown(it will be also removed, if the other area except
   // dialog)"): the profile editor as a dialog over the Settings view or the main view, which keep their place under it.
-  const infoDialog = info && auth.status !== null && (
+  const infoDialog = info !== null && auth.status !== null && (
     <ProfileEditor platform={platform} tailoritUrl={TAILORIT_LINKS.autofillInfo} onSaved={recheck}
-      status={auth.status} settingsUrl={settingsUrl} onSignUpChanged={auth.refresh} onClose={() => setInfo(false)} />
+      status={auth.status} settingsUrl={settingsUrl} onSignUpChanged={auth.refresh} category={info}
+      onClose={() => setInfo(null)} />
   );
 
   if (gate !== 'main' || auth.status === null) {
@@ -636,7 +639,7 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
   if (view.name === 'settings') {
     return (
       <main className="tia-page tia-panel tia-panel--settings" ref={root} data-tab-id={tabId ?? undefined} data-view="settings"
-        data-info-open={info ? '' : undefined}>
+        data-info-open={info !== null ? '' : undefined}>
         {head(true)}
         {problems}
         <SettingsView platform={platform} settings={settings} status={auth.status} onStatus={auth.accept}
@@ -645,7 +648,7 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
             // v5 p1-shell (the review's F1): the sidebar that chose Chrome's side panel folds away at once.
             if (shell !== undefined && saved.panel === 'side') shell.minimise();
           }}
-          onAutofillInfo={() => setInfo(true)} />
+          onAutofillInfo={() => setInfo('personal')} />
         {infoDialog}
       </main>
     );
@@ -752,7 +755,7 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
 
   return (
     <main className="tia-page tia-panel" ref={mainRef} data-tab-id={tabId ?? undefined} data-view="main"
-      data-panel-tab="autofill" data-info-open={info ? '' : undefined}>
+      data-panel-tab="autofill" data-info-open={info !== null ? '' : undefined}>
       {head(true)}
       <TabBar tab={tab} onChange={setTab} idPrefix={tabsId} />
       <div className="tia-stage" ref={stage} data-sheet={sheetShown ? '' : undefined} role="tabpanel"
@@ -927,7 +930,8 @@ export function Panel({ platform, pinnedTabId, now = Date.now, copyText = clipbo
           }}
           onEdit={() => {
             setModal(null);
-            setInfo(true);
+            // 2026-12-15: at Work Experience & Education, what the history modal asks for.
+            setInfo('experience');
           }}
           onAnyway={() => {
             const held = modal?.message ?? null;

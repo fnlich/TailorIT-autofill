@@ -7,29 +7,33 @@
  * outside it, Tab kept inside it. Its categories are tabs (beside its content where the dialog is wide, above it where
  * it is narrow), each panel drawn always and hidden unless chosen, so edits in one survive a look at another:
  * - Personal: Personal, Links, and the sensitive part's Countries Where You Can Work, Equal Employment and Screening
- *   Questions. Work Experience & Education: the jobs, the schools, the skills. Language, Certification: the languages
- *   (each with its proficiency; the contract's `languages`, kept but never shown before) and the certifications.
- *   Preference: Preferences, the sensitive Expected Salary, and "Anything else". Sign-up Information: the job-site
- *   sign-up fields, saved on their own (outside the profile's form). Cover Letter & Resume: the resume to attach and
- *   the default resume and letter templates, each a picture (TemplateThumb.tsx) to choose; one job's own choice is made
- *   on its card and kept for that job alone.
+ *   Questions. Work Experience & Education: the jobs (2026-12-15: each one's company, title and dates) and the schools.
+ *   Language, Certification: the languages (each with its proficiency; the contract's `languages`, kept but never shown
+ *   before) and the certifications. Preference: Preferences, the sensitive Expected Salary, and "Anything else".
+ *   Sign-up Information: the job-site sign-up fields, saved on their own (outside the profile's form). Cover Letter &
+ *   Resume: the resume to attach and the default resume and letter templates, each a picture (TemplateThumb.tsx) to
+ *   choose; one job's own choice is made on its card and kept for that job alone.
  * - Update (the save) sits at the dialog's foot for every category but Sign-up Information; a save with problems opens
  *   the first problem's category, and each category with a problem carries a dot.
- * - The roles' summaries and the skills come from the resume chosen ("Summary of each Work Experience and skills will
- *   be fetched from selected resume"): panel/resumeFacts (2026-12-07: TailorIT's GET /resumes/:id/facts) as the dialog
- *   opens, into the empty descriptions and an empty skills line; Fill From Resume, and a resume chosen to attach, put
- *   them over what is there. A role is matched by its company and title (else its company and start); one the profile
- *   lacks is added. Nothing is saved until Update. A 403 is said as such. 2026-12-07 (the owner: "so user don't need to
- *   fill this work experience summary"): a role's summary is optional, as its note says: each application fills it
- *   from the resume it attaches for that job (core/profile/resume-summaries.ts).
+ * - 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ *   profiles. They will be fetched from resume."): the dialog neither shows nor writes the skills or a role's
+ *   description, and fills nothing from a resume: each application takes them from the resume chosen for that job,
+ *   attached or not, as Work Experience's "?" says. The profile keeps both (the contract's `skills` and each role's
+ *   `description`), saved exactly as read; a role added here has an empty description. Its Resume to attach lists the
+ *   account's resumes (panel/resumeFacts with `facts: false`: the list alone, never a resume's roles or skills), read
+ *   as the dialog opens, with its own Try Again; the resume the profile names stays a choice while the list is read,
+ *   could not be, or no longer has it. 2026-12-15 (review): Load the latest reads the list again when the latest
+ *   names a resume it lacks (one chosen in TailorIT since it was read); a resume a full list lacks (RESUMES_LISTED_MAX,
+ *   the newest so many) is the person's choice, never gone; and each category's controls are read-only in a fieldset
+ *   of its own, Cover Letter & Resume's around its choices alone, so the list's Try Again works on any connection.
  *
  * - Reading: panel/profile, answered by the worker from TailorIT (GET /profile, and the sensitive part only where the
  *   connection may read it). A refusal says why, with Try again.
  * - Sections, top to bottom: Personal (name, email, phone, address), Links, Education and Work experience (entries
- *   added and removed), Skills (one line, separated by commas), Preferences, "Anything else we should know?" (the note
- *   TailorIT's AI reads; the lines TailorIT keeps from it, `flaggedLines`, are named under it), and, only where the
- *   connection may read it, Work authorization and self-identification, each answer one of Not provided, Prefer not to
- *   say, or the answer itself (the contract's `sensitive()`).
+ *   added and removed), Preferences, "Anything else we should know?" (the note TailorIT's AI reads; the lines TailorIT
+ *   keeps from it, `flaggedLines`, are named under it), and, only where the connection may read it, Work authorization
+ *   and self-identification, each answer one of Not provided, Prefer not to say, or the answer itself (the contract's
+ *   `sensitive()`).
  * - Saving: checked first with the contract's own save schemas (AutofillProfileSaveSchema,
  *   AutofillSensitiveSaveSchema), each problem said next to its field and listed above Save (an expected pay of 0 in
  *   words a person reads, not the schema's); nothing is sent until they pass. panel/saveProfile carries the revision the
@@ -168,11 +172,11 @@ export interface ProfileEditorProps {
 /** A path into the profile or the sensitive part, as zod's issues name it. */
 type Path = ReadonlyArray<string | number>;
 
-/** What the editor holds once read: the worker's view, and the person's edits (the skills as typed). */
+/** What the editor holds once read: the profile and the sensitive part, with the person's edits (2026-12-15: never the
+ *  skills or a role's description, kept as read: header). */
 interface Draft {
   profile: AutofillProfile;
   sensitive: AutofillSensitive | null;
-  skills: string;
 }
 
 /** `original`: the draft as read (or as last saved), for Load the latest's merge; `accountEmail`: the account's sign-in
@@ -187,12 +191,6 @@ type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { k
 /** What Load the latest kept: the fields changed elsewhere too (the person's version kept), and whether the person's
  *  edits to the sensitive part could not be kept. */
 type Merged = { both: string[]; sensitiveDropped: boolean };
-
-/** The skills as one line. */
-const skillsText = (skills: readonly string[]) => skills.join(', ');
-
-/** The skills a line names: split at commas, trimmed, empty ones dropped. */
-const skillsOf = (text: string) => text.split(',').map((skill) => skill.trim()).filter((skill) => skill !== '');
 
 /**
  * s2 profile: a social profile as its link: a handle ("@elena_r" or "elena_r") becomes the site's address for it, and
@@ -214,12 +212,12 @@ const TELEGRAM_SITE = { host: 't.me', hosts: /^(?:t\.me|telegram\.me)\/\S+$/i, h
 const blankCertification = (entry: AutofillCertification) => entry.name.trim() === '' && entry.issuer.trim() === ''
   && entry.year === null;
 
-/** The profile to save: the skills from their line; s2 profile: X and Telegram as links, the empty places and
- *  certifications left out; 2026-12-06: a language never filled in (no name, no proficiency) left out; 2026-12-13: an
- *  empty other name left out. */
+/** The profile to save: s2 profile: X and Telegram as links, the empty places and certifications left out; 2026-12-06:
+ *  a language never filled in (no name, no proficiency) left out; 2026-12-13: an empty other name left out. 2026-12-15:
+ *  the skills and each role's description go exactly as read (header). */
 const profileOf = (draft: Draft): AutofillProfile => {
   const { name, links, preferences, certifications, languages } = draft.profile;
-  return { ...draft.profile, skills: skillsOf(draft.skills),
+  return { ...draft.profile,
     name: { ...name, otherNames: name.otherNames.map((other) => other.trim()).filter((other) => other !== '') },
     languages: languages.filter((entry) => entry.language.trim() !== '' || entry.proficiency !== null),
     links: { ...links, x: socialLink(links.x, X_SITE), telegram: socialLink(links.telegram, TELEGRAM_SITE) },
@@ -292,18 +290,13 @@ function mergeDraft(original: Draft, mine: Draft, latest: Draft): { draft: Draft
     return merged;
   };
   const profile = carry(original.profile, mine.profile, latest.profile, labelOf);
-  let skills = latest.skills;
-  if (mine.skills !== original.skills) {
-    if (latest.skills !== original.skills && latest.skills !== mine.skills) both.push(FIELDS.skills);
-    skills = mine.skills;
-  }
   let sensitive = latest.sensitive;
   let sensitiveDropped = false;
   if (original.sensitive !== null && mine.sensitive !== null && !same(original.sensitive, mine.sensitive)) {
     if (latest.sensitive === null) sensitiveDropped = true;
     else sensitive = carry(original.sensitive, mine.sensitive, latest.sensitive, labelOf);
   }
-  return { draft: { profile, skills, sensitive }, both: [...new Set(both)], sensitiveDropped };
+  return { draft: { profile, sensitive }, both: [...new Set(both)], sensitiveDropped };
 }
 
 /** An entry id TailorIT takes (letters, digits, hyphens and underscores, at most 40): 32 hex digits. */
@@ -316,6 +309,8 @@ const newEducation = (): AutofillEducation => ({
   minor: '', startDate: null, endDate: null, current: false, gpa: null, location: nowhere(),
 });
 
+/** A role added here: 2026-12-15, its description '' (the contract requires one; each application takes it from the
+ *  resume chosen for the job: header). */
 const newExperience = (): AutofillExperience => ({
   id: newId(), company: '', title: '', location: nowhere(), startDate: null, endDate: null, current: false,
   description: '', ...blankEmployerDetails(),
@@ -349,7 +344,6 @@ function labelOf(path: Path): string {
   if (root === 'experience' && typeof second === 'number') {
     return `${WORDS.entry.experience(second + 1)} · ${field(third)}`;
   }
-  if (root === 'skills') return FIELDS.skills;
   if (root === 'languages' && typeof second === 'number') {
     return `${WORDS.entryLanguage(second + 1)} · ${third === 'proficiency' ? WORDS.proficiencyField : WORDS.languageField}`;
   }
@@ -414,8 +408,7 @@ async function readProfile(platform: PagePlatform, onPage: boolean): Promise<Sta
   const follows = accountEmail !== null && accountEmail !== ''
     && email.trim().toLowerCase() === accountEmail.trim().toLowerCase();
   const profile = follows ? setIn(view.profile, ['contact', 'email'], '') : view.profile;
-  const draft: Draft = { profile, skills: skillsText(profile.skills),
-    sensitive: view.sensitive.state === 'shared' ? view.sensitive.value : null };
+  const draft: Draft = { profile, sensitive: view.sensitive.state === 'shared' ? view.sensitive.value : null };
   return { kind: 'ready', view, draft, base: fingerprint(draft), original: draft, accountEmail };
 }
 
@@ -437,7 +430,7 @@ const CATEGORY_ICONS = {
 function categoryOfKey(key: string): InfoCategory {
   const [root, second] = key.split('.');
   const top = root === 'sensitive' ? second : root;
-  if (top === 'education' || top === 'experience' || top === 'skills') return 'experience';
+  if (top === 'education' || top === 'experience') return 'experience';
   if (top === 'languages' || top === 'certifications') return 'languages';
   if (top === 'preferences' || top === 'anythingElse' || top === 'compensation') return 'preference';
   if (top === 'documents') return 'documents';
@@ -446,57 +439,25 @@ function categoryOfKey(key: string): InfoCategory {
 
 /** The resumes panel/resumeFacts lists. */
 type Resumes = Extract<ResumeFactsAnswer, { outcome: 'ready' }>['resumes'];
-/** What a resume's read gave: its roles and skills. */
-type ReadFacts = Extract<Extract<ResumeFactsAnswer, { outcome: 'ready' }>['facts'], { state: 'read' }>;
-/** How the roles' summaries and the skills are put on the draft: into empty ones (as the editor opens), or over them
- *  (Fill From Resume, a default resume chosen). */
-type FillMode = 'empty' | 'replace';
-/** What the facts' line says. */
-type FactsNote = { kind: 'reading' } | { kind: 'source'; label: string | null } | { kind: 'filled'; label: string | null }
-  | { kind: 'nothing' } | { kind: 'refused'; why: keyof typeof WORDS.facts.refusals };
+/** 2026-12-15: the list Resume to attach offers: being read, read, or why it could not be (header). */
+type ResumeList = { kind: 'loading' } | { kind: 'ready'; resumes: Resumes }
+  | { kind: 'failed'; why: keyof typeof WORDS.resumesRefusals };
 
-/** A company's or title's words, to match a resume's role to the profile's: lower case, letters and digits alone. */
-const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** 2026-12-15 (review): the most resumes panel/resumeFacts lists (page-schemas.ts ResumeFactsAnswerSchema; the worker
+ *  keeps the first so many of TailorIT's list, newest first, tailored ones too): a list this long may lack an older
+ *  resume TailorIT still has, so it never calls one gone (header). */
+const RESUMES_LISTED_MAX = 200;
 
-/** The resume's roles' summaries and its skills put on the draft. A role is the profile's with the same company and
- *  title (else the same company and start); its summary goes into an empty description (`empty`) or over it
- *  (`replace`). A role the profile does not have is added when replacing, or when the profile has none. The skills go
- *  into an empty line, or over it. `changed`: how many places changed. */
-function applyFacts(draft: Draft, facts: ReadFacts, mode: FillMode): { draft: Draft; changed: number } {
-  let changed = 0;
-  const experience = [...draft.profile.experience];
-  const matched = new Set<number>();
-  const find = (test: (entry: AutofillExperience) => boolean) =>
-    experience.findIndex((entry, at) => !matched.has(at) && test(entry));
-  for (const role of facts.experience) {
-    const company = plain(role.company);
-    let at = find((entry) => plain(entry.company) === company && plain(entry.title) === plain(role.title));
-    if (at === -1 && company !== '' && role.startDate !== null) {
-      at = find((entry) => plain(entry.company) === company && entry.startDate === role.startDate);
-    }
-    const summary = role.description.trim();
-    if (at !== -1) {
-      matched.add(at);
-      const entry = experience[at]!;
-      const takes = mode === 'replace' ? entry.description.trim() !== summary : entry.description.trim() === '';
-      if (summary !== '' && takes) {
-        experience[at] = { ...entry, description: role.description };
-        changed += 1;
-      }
-    } else if ((mode === 'replace' || draft.profile.experience.length === 0) && experience.length < 30
-      && role.company.trim() !== '' && role.title.trim() !== '') {
-      matched.add(experience.length);
-      experience.push({ ...role, id: newId() });
-      changed += 1;
-    }
+/** 2026-12-15: panel/resumeFacts as a list alone (`facts: false`): the account's resumes, never a resume's roles or
+ *  skills (header). */
+async function readResumes(platform: PagePlatform): Promise<ResumeList> {
+  const answer = await request(platform, { v: 1, type: 'panel/resumeFacts', facts: false });
+  if (!answer.ok) {
+    return { kind: 'failed', why: answer.error === 'not_connected' ? 'not-connected'
+      : answer.error === 'rate_limited' ? 'rate-limited' : 'unavailable' };
   }
-  let skills = draft.skills;
-  const read = skillsText(facts.skills);
-  if (facts.skills.length > 0 && (mode === 'replace' ? skillsOf(skills).join(', ') !== read : skills.trim() === '')) {
-    skills = read;
-    changed += 1;
-  }
-  return { draft: changed === 0 ? draft : { ...draft, profile: { ...draft.profile, experience }, skills }, changed };
+  return answer.data.outcome === 'ready' ? { kind: 'ready', resumes: answer.data.resumes }
+    : { kind: 'failed', why: answer.data.outcome };
 }
 
 /** The proficiencies' choices, "Not set" first. */
@@ -517,9 +478,14 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
   const [category, setCategory] = useState<InfoCategory>(firstCategory);
   /** Whether a Save was tried: from then on the problems are shown, and kept up to date as the person fixes them. */
   const [checking, setChecking] = useState(false);
-  /** The resumes, once panel/resumeFacts answered, and what the facts' line says. */
-  const [resumes, setResumes] = useState<Resumes | null>(null);
-  const [facts, setFacts] = useState<FactsNote | null>(null);
+  /** 2026-12-15: the resumes Resume to attach offers (a list alone: header), and a count its Try Again bumps. */
+  const [resumeList, setResumeList] = useState<ResumeList>({ kind: 'loading' });
+  const [listReads, setListReads] = useState(0);
+  /** 2026-12-15 (review): the list as last drawn, for Load the latest, whose read lands later. */
+  const listNow = useRef(resumeList);
+  useEffect(() => {
+    listNow.current = resumeList;
+  });
 
   /** What the last Load the latest kept (shown until the next save). */
   const [merged, setMerged] = useState<Merged | null>(null);
@@ -532,63 +498,31 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
       open.current = false;
     };
   }, []);
-  /** The state as last drawn, for an answer that lands later. */
-  const latest = useRef(state);
-  useEffect(() => {
-    latest.current = state;
-  });
 
   /** Bumped by Try again: each bump reads the profile again. */
   const [reads, setReads] = useState(0);
 
-  /** Reads the resume's roles' summaries and skills (panel/resumeFacts) and puts them on the draft (`mode`). */
-  const fillFacts = useCallback(async (resumeId: string | null, mode: FillMode) => {
-    setFacts({ kind: 'reading' });
-    const answer = await request(platform, { v: 1, type: 'panel/resumeFacts', ...(resumeId === null ? {} : { resumeId }) });
-    if (!open.current) return;
-    if (!answer.ok) {
-      setFacts({ kind: 'refused', why: answer.error === 'not_connected' ? 'not-connected'
-        : answer.error === 'rate_limited' ? 'rate-limited' : 'unavailable' });
-      return;
-    }
-    const data = answer.data;
-    if (data.outcome !== 'ready') {
-      setFacts({ kind: 'refused', why: data.outcome });
-      return;
-    }
-    setResumes(data.resumes);
-    if (data.facts.state !== 'read') {
-      setFacts({ kind: 'refused', why: data.facts.state });
-      return;
-    }
-    const read = data.facts;
-    const label = read.source?.label ?? null;
-    const now = latest.current;
-    const changed = now.kind === 'ready' && now.view.canWrite ? applyFacts(now.draft, read, mode).changed : 0;
-    if (changed > 0) {
-      setState((was) => (was.kind === 'ready' ? { ...was, draft: applyFacts(was.draft, read, mode).draft } : was));
-      setSave((was) => (was.kind === 'saved' ? { kind: 'idle' } : was));
-    }
-    setFacts(changed > 0 ? { kind: 'filled', label }
-      : read.source === null || (mode === 'replace' && read.experience.length === 0 && read.skills.length === 0)
-        ? (mode === 'empty' ? null : { kind: 'nothing' }) : { kind: 'source', label });
-  }, [platform]);
-
   useEffect(() => {
     let live = true;
     void readProfile(platform, inPage).then((read) => {
-      if (!live) return;
-      setState(read);
-      // The summaries and skills of the resume the profile names, into the empty ones (header).
-      if (read.kind === 'ready') {
-        latest.current = read;
-        void fillFacts(read.draft.profile.documents.resumeId, 'empty');
-      }
+      if (live) setState(read);
     });
     return () => {
       live = false;
     };
-  }, [platform, reads, inPage, fillFacts]);
+  }, [platform, reads, inPage]);
+
+  // 2026-12-15: the resumes as the dialog opens, again with the profile (Try again) or on their own Try Again; nothing
+  // of a resume is put on the draft (header).
+  useEffect(() => {
+    let live = true;
+    void readResumes(platform).then((list) => {
+      if (live) setResumeList(list);
+    });
+    return () => {
+      live = false;
+    };
+  }, [platform, reads, listReads]);
 
   /** Reads the profile again, dropping the edits and what the last save said (Try again, after a failed read). */
   const load = useCallback(() => {
@@ -596,9 +530,15 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
     setSave({ kind: 'idle' });
     setChecking(false);
     setMerged(null);
-    setFacts(null);
+    setResumeList({ kind: 'loading' });
     setReads((count) => count + 1);
   }, []);
+
+  /** 2026-12-15: Resume to attach's Try Again: the list alone, read again. */
+  const readListAgain = () => {
+    setResumeList({ kind: 'loading' });
+    setListReads((count) => count + 1);
+  };
 
   // The dialog (module header): the panel's styles where it is drawn, focus on Close as it opens and back where it
   // was as it closes, Escape closes it, Tab stays inside it.
@@ -666,6 +606,11 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
     setState({ ...read, draft: kept.draft });
     setMerged({ both: kept.both, sensitiveDropped: kept.sensitiveDropped });
     setSave({ kind: 'idle' });
+    // 2026-12-15 (review): the latest may name a resume chosen elsewhere since the list was read (one uploaded in
+    // TailorIT, say): a list read without it is read again, so that resume is offered by its name, never called gone.
+    const named = kept.draft.profile.documents.resumeId ?? null;
+    const list = listNow.current;
+    if (named !== null && list.kind === 'ready' && !list.resumes.some((each) => each.id === named)) readListAgain();
   };
 
   const ready = state.kind === 'ready' ? state : null;
@@ -730,10 +675,6 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
           : { ...now.draft, profile: setIn(now.draft.profile, path, value) };
         return { ...now, draft: next };
       });
-      if (save.kind === 'saved') setSave({ kind: 'idle' });
-    };
-    const editSkills = (text: string) => {
-      setState((now) => (now.kind === 'ready' ? { ...now, draft: { ...now.draft, skills: text } } : now));
       if (save.kind === 'saved') setSave({ kind: 'idle' });
     };
     const problem = (key: string) => problems.get(key)?.message;
@@ -804,16 +745,23 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
     );
 
     const resumeId = p.documents.resumeId ?? null;
-    const reading = facts?.kind === 'reading';
-    const factsLine = facts === null || facts.kind === 'reading' ? null
-      : facts.kind === 'refused' ? { text: WORDS.facts.refusals[facts.why], error: true }
-        : facts.kind === 'nothing' ? { text: WORDS.facts.nothing, error: false }
-          : facts.kind === 'filled' ? { text: WORDS.facts.filled(facts.label ?? WORDS.facts.fromDefault), error: false }
-            : { text: facts.label === null ? WORDS.facts.fromDefault : WORDS.facts.from(facts.label), error: false };
+    // 2026-12-15 (header): the resume the profile names is always a choice, so the select never shows another: named
+    // as gone once the list is read without it, as the person's choice while the list is read or could not be
+    // (2026-12-15, review: or is full, RESUMES_LISTED_MAX, where an older one may be cut).
+    const listed = resumeList.kind === 'ready' ? resumeList.resumes : [];
+    const whole = resumeList.kind === 'ready' && listed.length < RESUMES_LISTED_MAX;
     const resumeChoices: Array<readonly [string, string]> = [['', WORDS.bestMatch],
-      ...(resumes ?? []).map((each) => [each.id, each.label] as const),
-      ...(resumeId !== null && resumes !== null && !resumes.some((each) => each.id === resumeId)
-        ? [[resumeId, COPY.documents.missing] as const] : [])];
+      ...listed.map((each) => [each.id, each.label] as const),
+      ...(resumeId !== null && !listed.some((each) => each.id === resumeId)
+        ? [[resumeId, whole ? WORDS.resumeGone : WORDS.resumeChosen] as const] : [])];
+
+    /** 2026-12-15 (review): controls read-only for a connection without profile:write, in a fieldset of their own: each
+     *  category of the form is one (`locked`), but Cover Letter & Resume, whose choices alone are, so the list's
+     *  status and Try Again stay outside one (header). */
+    const readOnly = (children: ReactNode) => (
+      <fieldset className="tia-profile__all" disabled={!canWrite}>{children}</fieldset>
+    );
+    const locked = (each: InfoCategory, children: ReactNode) => panel(each, readOnly(children));
 
     body = (
       <>
@@ -830,8 +778,9 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
           event.preventDefault();
           if (canWrite && dirty && save.kind !== 'saving') void submit();
         }}>
-          <fieldset className="tia-profile__all" disabled={!canWrite}>
-            {panel('personal', (
+          {/* 2026-12-15 (review): the categories, each read-only on its own (`locked`, `readOnly`). */}
+          <div className="tia-profile__all">
+            {locked('personal', (
               <>
                 <Section name={WORDS.sections.personal} id="personal">
                   <div className="tia-profile__grid">
@@ -903,20 +852,11 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
               </>
             ))}
 
-            {panel('experience', (
+            {locked('experience', (
               <>
-                {/* The roles' summaries and the skills, from the resume chosen (header). */}
-                <div className="tia-info__facts" data-resume-facts={facts?.kind ?? 'idle'}>
-                  <Icon name="doc" size={16} className="tia-icon" />
-                  <span className="tia-info__facts-line" role="status">
-                    {reading ? WORDS.facts.filling : factsLine?.text ?? WORDS.facts.fromDefault}
-                  </span>
-                  <button type="button" className="tia-button tia-button--quiet" data-profile-action="fill-from-resume"
-                    disabled={reading} aria-busy={reading ? 'true' : undefined}
-                    onClick={() => void fillFacts(resumeId, 'replace')}>{WORDS.facts.fill}</button>
-                </div>
-
-                <Section name={WORDS.sections.experience} id="experience">
+                {/* 2026-12-15 (header): no role's description and no skills here; the "?" says where they come
+                    from. */}
+                <Section name={WORDS.sections.experience} id="experience" help={WORDS.experienceHelp}>
                   {p.experience.map((entry, at) => (
                     <Entry key={entry.id} name={WORDS.entry.experience(at + 1)}
                       onRemove={() => edit(['experience'], p.experience.filter((_, index) => index !== at))}>
@@ -927,8 +867,6 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
                       </div>
                       <Dates path={['experience', at]} entry={entry} edit={edit} problem={problem}
                         nowLabel={FIELDS.workingNow} />
-                      <Text label={FIELDS.description} multiline rows={4} value={entry.description}
-                        help={WORDS.summaryHelp} {...bind<string>(['experience', at, 'description'])} />
                     </Entry>
                   ))}
                   <button type="button" className="tia-button" data-profile-add="experience"
@@ -958,15 +896,10 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
                     disabled={p.education.length >= 10}
                     onClick={() => edit(['education'], [...p.education, newEducation()])}>{WORDS.add.education}</button>
                 </Section>
-
-                <Section name={WORDS.sections.skills} id="skills">
-                  <Text label={FIELDS.skills} value={draft.skills} onChange={editSkills} help={WORDS.skillsHelp}
-                    placeholder={WORDS.placeholders.skills} error={firstUnder(problems, 'skills')} multiline rows={3} />
-                </Section>
               </>
             ))}
 
-            {panel('languages', (
+            {locked('languages', (
               <>
                 <Section name={WORDS.infoSections.languages} id="languages">
                   {p.languages.map((entry, at) => (
@@ -1009,7 +942,7 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
               </>
             ))}
 
-            {panel('preference', (
+            {locked('preference', (
               <>
                 <Section name={WORDS.sections.preferences} id="preferences">
                   <div className="tia-profile__grid">
@@ -1107,21 +1040,30 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
                 {/* The defaults Tailor Resume and Generate Cover Letter use; one job's own choice is made on its
                     card and kept for that job alone (DocumentCards' TemplateDialog). */}
                 <Section name={WORDS.infoSections.defaultResume} id="default-resume" help={WORDS.documentsHelp}>
-                  <Select label={WORDS.defaultResumeField} value={resumeId ?? ''} choices={resumeChoices}
-                    onChange={(value) => {
-                      const chosen = noneIfEmpty(value);
-                      edit(['documents', 'resumeId'], chosen);
-                      // A resume chosen: its summaries and skills replace the profile's (header).
-                      void fillFacts(chosen, 'replace');
-                    }} />
-                  {resumes === null && reading && <p className="tia-note" role="status">{WORDS.resumesLoading}</p>}
+                  {/* 2026-12-15 (header): a resume chosen changes this choice alone; the list is read on its own,
+                      its status and Try Again outside the read-only fieldset (review). */}
+                  {readOnly(<Select label={WORDS.defaultResumeField} value={resumeId ?? ''} choices={resumeChoices}
+                    {...bind<string>(['documents', 'resumeId'], noneIfEmpty)} />)}
+                  {resumeList.kind === 'loading' && (
+                    <p className="tia-note" role="status" data-resumes="loading">{WORDS.resumesLoading}</p>
+                  )}
+                  {resumeList.kind === 'failed' && (
+                    <div className="tia-profile__failed" data-resumes="failed">
+                      <p className="tia-note" role="status">{WORDS.resumesRefusals[resumeList.why]}</p>
+                      {resumeList.why !== 'not-connected' && (
+                        <button type="button" className="tia-button" data-resumes-retry="" onClick={readListAgain}>
+                          {WORDS.retry}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </Section>
-                <EditorTemplates platform={platform} resume={p.documents.resumeTemplateId ?? null}
+                {readOnly(<EditorTemplates platform={platform} resume={p.documents.resumeTemplateId ?? null}
                   letter={p.documents.coverLetterTemplateId ?? null}
-                  onChange={(key, value) => edit(['documents', key], value)} />
+                  onChange={(key, value) => edit(['documents', key], value)} />)}
               </>
             ))}
-          </fieldset>
+          </div>
         </form>
         {signUp}
         {merged !== null && (
@@ -1211,7 +1153,7 @@ export function ProfileEditor({ platform, onClose, tailoritUrl, onSaved, status 
   );
 }
 
-/** The first problem at or under `prefix` (the skills' list names each skill's place). */
+/** The first problem at or under `prefix` (a list's problems name each item's place). */
 function firstUnder(problems: ReadonlyMap<string, { message: string }>, prefix: string): string | undefined {
   for (const [key, found] of problems) if (key === prefix || key.startsWith(`${prefix}.`)) return found.message;
   return undefined;

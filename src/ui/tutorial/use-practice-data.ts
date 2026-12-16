@@ -1,14 +1,17 @@
 /*
  * The practice page's reads (2026-12-07, docs/SPEC-AMENDMENTS.md §32): whether the extension is connected (auth/status,
  * as every page reads it), and, when it is, the person's profile without its sensitive part (panel/profile,
- * `sensitive: false`) and their resumes' titles (panel/resumeFacts), each asked once per load, so the practice fills
- * with their own details. Nothing else is ever asked: not the profile check (the gaps are worked out here from the
- * profile read, shared/profile-gaps.ts), and nothing again on focus or visibility.
+ * `sensitive: false`) and their resumes' titles (panel/resumeFacts; 2026-12-15, the list alone, `facts: false`), each
+ * asked once per load, so the practice fills with their own details. Nothing else is ever asked: not the profile check
+ * (the gaps are worked out here from the profile read, shared/profile-gaps.ts), and nothing again on focus or
+ * visibility.
  *
  * - The one exception: a page loaded not connected that turns connected (the person connected from the done view, or
  *   elsewhere) reads once more, and the banner then offers Practice With My Profile; it never restarts by itself.
- * - The resume answer's roles and skills (`facts`) are dropped as it lands: only each resume's title and whether it is
- *   the default reach state. The profile lives in React state alone: never logged, stored or sent on.
+ * - 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ *   profiles. They will be fetched from resume."): no resume's roles or skills are asked for (`facts: false`); only
+ *   each resume's title and whether it is the default reach state, its id dropped as it lands. The profile lives in
+ *   React state alone: never logged, stored or sent on.
  * - A refused read (not connected, the worker's limit, TailorIT unavailable) leaves the practice on the sample.
  * - StrictMode's second run of an effect asks nothing again: a ref guards each read.
  */
@@ -55,13 +58,13 @@ export function usePracticeData(platform: PagePlatform, anchor: RefObject<Elemen
     asked.current = true;
     void Promise.all([
       request(platform, { v: 1, type: 'panel/profile', sensitive: false }),
-      request(platform, { v: 1, type: 'panel/resumeFacts' }),
+      request(platform, { v: 1, type: 'panel/resumeFacts', facts: false }),
     ]).then(([profile, facts]) => {
       if (!profile.ok) {
         setRead({ state: 'refused' });
         return;
       }
-      // Each resume's title and default flag alone: the answer's facts (roles, skills) and ids stop here.
+      // Each resume's title and default flag alone: the ids stop here (2026-12-15: no roles or skills are asked).
       const resumes = facts.ok && facts.data.outcome === 'ready'
         ? facts.data.resumes.map((resume) => ({ label: resume.label, isDefault: resume.isDefault })) : [];
       setRead({ state: 'read', profile: profile.data.profile, resumes });

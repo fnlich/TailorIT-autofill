@@ -1,12 +1,16 @@
 /*
  * 2026-12-06: panel/resumeFacts, the Autofill Information dialog's read of a resume's roles' summaries and skills: the
  * account's resumes (GET /resumes) and, 2026-12-07, what TailorIT reads from the one asked about, else the default, else
- * the one changed last (GET /resumes/:id/facts). A 403 is said as `not-allowed`, the resumes still listed.
+ * the one changed last (GET /resumes/:id/facts). A 403 is said as `not-allowed`, the resumes still listed. 2026-12-15
+ * (the owner: "For autofill, It won't use Skills and description on each role on work experience on profiles. They
+ * will be fetched from resume."): `facts: false` asks for the list alone (the dialog's Resume to attach and the
+ * practice page), which reads no resume; the sidebar may ask nothing else.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { PAGE_ANSWER_SCHEMAS } from '../messaging/page-schemas';
+import { PAGE_ANSWER_SCHEMAS, PageMessageSchema } from '../messaging/page-schemas';
 import { createRateLimit } from './locks';
 import { createProfileEditor } from './profile-editor';
+import { sidebarMayAsk, type Channel } from './senders';
 
 const ITEM = { kind: 'uploaded', fileKind: 'pdf', fileName: 'Elena Ruiz Resume.pdf', updatedAt: '2026-11-02T00:00:00.000Z' };
 const LIST = { defaultResumeId: 'r-1', items: [{ ...ITEM, id: 'r-1', label: 'Elena Ruiz, Backend', isDefault: true },
@@ -88,5 +92,41 @@ describe('panel/resumeFacts (2026-12-06)', () => {
     await limited.facts({ v: 1, type: 'panel/resumeFacts' });
     expect(await limited.facts({ v: 1, type: 'panel/resumeFacts' }))
       .toEqual({ ok: true, data: { outcome: 'rate-limited' } });
+  });
+
+  // 2026-12-15 (header): Resume to attach's read.
+  it('lists the resumes alone for `facts: false`, reading none of them (2026-12-15)', async () => {
+    const server = {
+      resumes: vi.fn(async () => ({ ok: true as const, value: LIST })),
+      resumeFacts: vi.fn(async () => ({ ok: true as const, value: FACTS })),
+    };
+    const message = { v: 1, type: 'panel/resumeFacts', facts: false } as const;
+    expect(PageMessageSchema.safeParse(message).success).toBe(true);
+    expect(PageMessageSchema.safeParse({ ...message, facts: true }).success).toBe(false);
+    const answer = await editor(server).facts(message);
+    expect(answer).toEqual({ ok: true, data: { outcome: 'ready',
+      resumes: [{ id: 'r-1', label: 'Elena Ruiz, Backend', isDefault: true },
+        { id: 'r-2', label: 'Elena Ruiz, Platform', isDefault: false }] } });
+    expect(server.resumeFacts).not.toHaveBeenCalled();
+    expect(PAGE_ANSWER_SCHEMAS['panel/resumeFacts'].safeParse(answer.ok ? answer.data : null).success).toBe(true);
+    // Its refusals are the list's own.
+    const never = { resumes: vi.fn(), resumeFacts: vi.fn() };
+    expect(await editor(never, { connected: false }).facts(message))
+      .toEqual({ ok: true, data: { outcome: 'not-connected' } });
+    const down = { resumes: vi.fn(async () => ({ ok: false as const, failure: 'unavailable', status: 503 })),
+      resumeFacts: vi.fn() };
+    expect(await editor(down).facts(message)).toEqual({ ok: true, data: { outcome: 'unavailable' } });
+    expect(down.resumeFacts).not.toHaveBeenCalled();
+  });
+
+  it('takes panel/resumeFacts from the sidebar on the page only as a list alone (2026-12-15)', () => {
+    const top: Extract<Channel, { kind: 'content' }> = { kind: 'content', tabId: 7, frameId: 0, documentId: 'd-1',
+      url: 'https://jobs.lever.co/northwind/1' };
+    expect(sidebarMayAsk(top, { type: 'panel/resumeFacts', facts: false })).toBe(true);
+    expect(sidebarMayAsk(top, { type: 'panel/resumeFacts' })).toBe(false);
+    expect(sidebarMayAsk(top, { type: 'panel/resumeFacts', resumeId: 'r-2' } as { type: string })).toBe(false);
+    // Never from a frame under the top one; other messages as before.
+    expect(sidebarMayAsk({ ...top, frameId: 3 }, { type: 'panel/resumeFacts', facts: false })).toBe(false);
+    expect(sidebarMayAsk(top, { type: 'panel/profile' })).toBe(true);
   });
 });

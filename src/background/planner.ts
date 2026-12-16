@@ -98,11 +98,25 @@
  *   as few as the caps allow). A later step's fields take those answers at once (ai-tasks.ts signatureOf). Never in a
  *   dry run, a profile-only run, or with AI-written answers off: the same screens as any plan's. 2026-12-12 (review):
  *   never an expected salary's item (one with pay context) either: its own step asks it, in its field's pay context.
+ *
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."): every plan fills with the run's profile
+ * (core/profile/resume-summaries.ts runProfileOf): the person's skills and each role's description are the facts of the
+ * resume the run uses for its job (resume-roles.ts), never the profile's; with none read, none. So the resolver, the
+ * guard and the canaries all read that profile. The run-start batch chooses the resume and reads its facts before it
+ * plans, and readOpen names TailorIT no skill or role-description question, nor a question key holding a value of
+ * either profile. Each plan's questions are asked named by that resume (withResume: ai-tasks.ts runResumeOf).
+ * 2026-12-15 (review): readOpen names no question whose answer rests on the run's resume (core/resolver/submitted.ts
+ * restsOnResume: 2026-12-16, a skill question by its words, the years with a skill among them, and a box of text in a
+ * job's entry the rules do not read); the years at an address, in college or in total it still names.
+ * A plan's draft context names the resume the plan read too (withResume), so a Change a poll follows asks again with
+ * the new resume, never by the old one's batch name; and each plan's batches are named by the digest of the resume's
+ * facts it read (factsOf), so the resume edited under the same id asks again rather than read the old one's task.
  */
 import type { z } from 'zod';
 import type { AutofillLookupResponse } from '../contract/tailorit';
 import type { PlanAsk, PlanInput, PlanOutput, PlanSensitiveState } from '../core/plan/types';
-import { withResumeSummaries, type ResumeRole } from '../core/profile/resume-summaries';
+import { runProfileOf, type ResumeFacts } from '../core/profile/resume-summaries';
 import type { RepeatableAnswer } from '../core/steps/blocks';
 import type { BaseKey, FieldKey, FieldSpec } from '../core/types/field';
 import type { FillResult, PlannedWrite } from '../core/types/fill';
@@ -110,7 +124,7 @@ import { ok, refuse, type Answer } from '../messaging/envelope';
 import { PlanAnswerSchema, type ContentMessage } from '../messaging/schemas';
 import { log } from '../shared/log';
 import type { RunRecord } from '../shared/stored';
-import { createRunAi, type AiKind, type AiTasks, type AskContext, type RunAi } from './ai-tasks';
+import { createRunAi, factsDigestOf, type AiKind, type AiTasks, type AskContext, type RunAi } from './ai-tasks';
 import type { AiNotices } from './ai-notice'; // v2.0 fix wave (REQ-1)
 import { createRunLetter, type LetterDeps } from './cover-letters';
 import { ymdOf, type CoreFunctions } from './core';
@@ -118,7 +132,7 @@ import type { AcceptBook, MatchCache } from './match-cache';
 import type { ProfileCache } from './profile-cache';
 import { companyOfUrl } from './saved-answers';
 import type { ResumeChooser } from './resume-choice';
-import type { ResumeRoles } from './resume-roles';
+import type { ResumeFactsReader } from './resume-roles';
 import type { FrameRef, RunMemo, RunRegistry } from './runs';
 import type { RunStateStore } from './runstate-store';
 import type { SettingsStore } from './settings';
@@ -129,6 +143,7 @@ import { checkHoneypot } from '../core/guard/honeypot';
 import type { Profile } from '../core/types/profile';
 import type { Settings } from '../core/types/settings';
 import { parsePostedPay } from '../core/resolver/pay';
+import { restsOnResume } from '../core/resolver/submitted';
 import type { Platform } from '../core/enums';
 import type { SubmittedAnswer } from '../core/types/submitted';
 import {
@@ -195,9 +210,9 @@ export interface PlannerDeps {
   core: Pick<CoreFunctions, 'planFrame' | 'vocab' | 'attachResume'>;
   /** The resume a run attaches; the resume port sends the same one. */
   chooseResume: ResumeChooser;
-  /** 2026-12-07: the roles of the resume a run attaches, whose summaries the run fills (resume-roles.ts). Absent: the
-   *  profile's own summaries. */
-  resumeRoles?: ResumeRoles;
+  /** 2026-12-07: the roles of the resume a run attaches, whose summaries the run fills (resume-roles.ts). 2026-12-15:
+   *  and its skills, the run's only ones. Absent: none, every role's description and the skills left for the person. */
+  resumeFacts?: ResumeFactsReader;
   /** The AI task client (ai-tasks.ts), shared by every run. */
   ai: AiTasks;
   /** Each run's AI task ids: RunState.aiTasks (runstate-store.ts). */
@@ -234,7 +249,10 @@ const profileRefusal = (failure: 'not-connected' | 'unavailable' | 'internal') =
   refuse(failure === 'not-connected' ? 'not_connected' : failure === 'internal' ? 'internal' : 'unavailable');
 
 /** A plan and the profile's revision it read, or the refusal the frame gets instead. */
-type Planned = { output: PlanOutput; revision: number } | { refusal: Answer<never> };
+/** 2026-12-15: `resumeId`, the run's resume whose skills and descriptions the plan read (null: none; absent: not known,
+ *  with no facts to read). 2026-12-15 (review): `factsDigest`, the digest of the facts it read (null: none read). */
+type Planned = { output: PlanOutput; revision: number; resumeId?: string | null; factsDigest?: string | null }
+  | { refusal: Answer<never> };
 
 /** A plan's parts as the answer carries them, gathered over the plans of one message. */
 interface Gathered {
@@ -255,6 +273,26 @@ interface Gathered {
 function withEntries(context: AskContext, output: PlanOutput): AskContext {
   if (output.repeatables === undefined) return context;
   return { ...context, repeatables: output.repeatables.map((answer) => ({ kind: answer.kind, entries: answer.entries })) };
+}
+
+/** 2026-12-15 (the owner: "They will be fetched from resume."): the context a plan's questions are asked with, named
+ *  by the run's resume the plan read its skills and descriptions from (ai-tasks.ts runResumeOf: a pick batch's name and
+ *  a run-start answer's signature hold it). 2026-12-15 (review): and by the digest of the facts it read (factsDigest,
+ *  which its batches' names hold); and its draft context names that resume too, which a draft or an answer request
+ *  names TailorIT, so a Change the plan followed (a poll's too) is asked with the new resume, never read again by the
+ *  old one's batch name. Where the plan read none (no resume, or a choice that failed) the draft context goes and the
+ *  next ask makes it again (withDraftContext), as the chooser then says: never one that names the old resume. */
+export function withResume(context: AskContext, planned: { resumeId?: string | null; factsDigest?: string | null }):
+  AskContext {
+  if (planned.resumeId === undefined) return context;
+  const { resumeId } = planned;
+  const factsDigest = planned.factsDigest ?? null;
+  const stale = context.draft !== undefined && context.draft.resumeId !== resumeId;
+  if (!stale && context.resumeId === resumeId && (context.factsDigest ?? null) === factsDigest) return context;
+  const { draft, ...rest } = context;
+  const kept = draft === undefined || (stale && resumeId === null) ? undefined
+    : stale ? { ...draft, resumeId } : draft;
+  return { ...rest, resumeId, factsDigest, ...(kept === undefined ? {} : { draft: kept }) };
 }
 
 /** 2026-12-12 (review): the setting (settings.llm) each kind of AI task belongs to, which a run's gate reads (aiOf). */
@@ -325,10 +363,17 @@ export function createPlanner(deps: PlannerDeps) {
    * answers to the same questions on other jobs. So a question the profile fills is never named to TailorIT before the
    * Submit, nor a hidden one, nor one whose key holds any of the person's own profile values (a title, a skill, a
    * place: "years of software engineering experience" names the person's title): no profile value is ever sent but as
-   * an AI request's page text. True when that brought an answer.
+   * an AI request's page text. True when that brought an answer. 2026-12-15: nor a skill or role-description question
+   * (its answer is the run's resume's, never another job's), and the values screened are the run's profile's (its
+   * resume's skills and descriptions) as well as the profile's own. 2026-12-15 (review): nor any question whose answer
+   * rests on the run's resume (core/resolver/submitted.ts restsOnResume, as the resolver screens other jobs' answers):
+   * 2026-12-16 (review; the lead's D1b), a skill question by its words ("Do you have 3+ years of experience with
+   * Kafka?", "Rate your proficiency in SQL") or a box of text the rules do not read in a job's entry; never a
+   * question about the work history as a whole or anything else ("How many years have you lived at your current
+   * address?", "How many years of experience do you have in total?"), which it still names.
    */
   async function readOpen(run: RunRecord, specs: readonly FieldSpec[], planKeys: readonly FieldKey[],
-    output: PlanOutput, profile: Profile): Promise<boolean> {
+    output: PlanOutput, profile: Profile, runProfile: Profile): Promise<boolean> {
     const memo = deps.runs.memo(run.runId).known;
     if (memo === undefined || deps.knownForms === undefined || memo.target === null || memo.reads >= KNOWN_FIELDS_READS) {
       return false;
@@ -338,11 +383,12 @@ export function createPlanner(deps: PlannerDeps) {
     const planned = new Set<string>(planKeys);
     const written = new Set<string>(output.writes.map((write) => write.key));
     const rows = new Map(output.results.map((row) => [row.key, row] as const));
-    const own = profileIndex(profile).values;
+    const own = [...new Set([...profileIndex(profile).values, ...profileIndex(runProfile).values])];
     const fresh = specs.flatMap((spec) => {
       const row = rows.get(spec.key);
       if (!planned.has(spec.key) || written.has(spec.key) || row === undefined || row.status === 'blocked'
-        || row.provenance !== null || spec.disabled || !checkHoneypot(spec).ok || spec.kind === 'checkbox') return [];
+        || row.provenance !== null || spec.disabled || !checkHoneypot(spec).ok || spec.kind === 'checkbox'
+        || restsOnResume(spec, row.category)) return [];
       const named = fieldKeyOf(spec);
       if (named === null) return [];
       const words = canaryWords(named.questionKey);
@@ -371,9 +417,12 @@ export function createPlanner(deps: PlannerDeps) {
     if (!settings.llm.answers) return;
     const specs = knownSpecsOf(form.questions, run.applicationKey.split(':')[0] as Platform);
     if (specs.length === 0) return;
-    const context: AskContext = { specs, canaries: asked.canaries,
+    // 2026-12-15 (the owner: "They will be fetched from resume."): the run's resume chosen first (its drafts'
+    // context), so its plan reads that resume's skills and descriptions (factsOf): a question they settle is never
+    // asked of the AI.
+    const context = await withDraftContext(run, url, { specs, canaries: asked.canaries,
       ...(asked.postingText === undefined ? {} : { postingText: asked.postingText }),
-      ...(asked.posting === undefined ? {} : { posting: asked.posting }) };
+      ...(asked.posting === undefined ? {} : { posting: asked.posting }) });
     const planned = await planOnce(run, url, context, specs.map((spec) => spec.key), true);
     if ('refusal' in planned) return;
     // 2026-12-12 (review): never an item that carries pay context (an expected salary), the sensitive part loaded or
@@ -381,7 +430,9 @@ export function createPlanner(deps: PlannerDeps) {
     // field of another context never takes the answer (ai-tasks.ts claimable) but asks it again. Its step asks it, once.
     const items = (planned.output.ask?.answers ?? []).filter((item) => item.pay === undefined);
     if (items.length === 0) return;
-    aiOf(run).prefetch?.(items, await withDraftContext(run, url, context), settings.llm, planned.revision);
+    // 2026-12-15 (review): a draft context withResume dropped (the plan read no resume) is made again, as any ask's.
+    aiOf(run).prefetch?.(items, await withDraftContext(run, url, withResume(context, planned)), settings.llm,
+      planned.revision);
   }
   // v1.3 B end
 
@@ -407,12 +458,31 @@ export function createPlanner(deps: PlannerDeps) {
    * 2026-12-07 (the owner: "job summary for auto-fill should be matched with resume"): the roles of the resume the run
    * attaches for its job, whose summaries its plans fill over the profile's own (core/profile/resume-summaries.ts),
    * whether or not the person chose to apply without it. The run-start batch's plan reads only a resume already chosen.
+   * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+   * profiles. They will be fetched from resume."): its facts, its skills with its roles: the run's only skills and
+   * descriptions (runProfileOf); null with none read (no resume, a read that failed for now). The run-start batch chose
+   * the resume before it plans (prestart). 2026-12-15 (review): and their digest (ai-tasks.ts factsDigestOf), which
+   * names the plan's AI batches beside the resume's id (withResume), so the resume edited under the same id asks again.
    */
-  async function rolesOf(run: RunRecord, url: string, known?: true): Promise<readonly ResumeRole[]> {
-    if (deps.resumeRoles === undefined) return [];
+  async function factsOf(run: RunRecord, url: string, known?: true):
+    Promise<{ resumeId?: string | null; facts: ResumeFacts | null; factsDigest?: string | null }> {
+    if (deps.resumeFacts === undefined) return { facts: null };
     const resume = known === true ? deps.runs.memo(run.runId).resume ?? null
       : await deps.chooseResume(run.runId, url).catch(() => null);
-    return resume === null ? [] : deps.resumeRoles(run.runId, resume.id);
+    const facts = resume === null ? null : await deps.resumeFacts(run.runId, resume.id).catch(() => null);
+    return { resumeId: askedResumeOf(run, resume), facts, factsDigest: factsDigestOf(facts) };
+  }
+
+  /**
+   * 2026-12-16 (review): the resume a plan's asks name TailorIT: the run's choice; while none can settle (TailorIT's
+   * lookup and resume list out of reach), the one the tab names (RunMemo.chosen), so its AI answers from the resume the
+   * person chose, never from the profile's, which TailorIT reads for none (draft-facts.ts draftFactsOf); none where the
+   * tab names none, or once the choice settled on none. What was asked for it stays once the run settles on it, and goes
+   * should it settle on another (resume-choice.ts followAnswers).
+   */
+  function askedResumeOf(run: RunRecord, resume: { id: string } | null): string | null {
+    const memo = deps.runs.memo(run.runId);
+    return resume?.id ?? (memo.resume === undefined ? memo.chosen ?? null : null);
   }
 
   /**
@@ -426,8 +496,10 @@ export function createPlanner(deps: PlannerDeps) {
     const planned = new Set<string>(planKeys);
     const resume = known !== true && context.specs.some((spec) => spec.kind === 'file' && planned.has(spec.key))
       ? await deps.chooseResume(run.runId, url) : null;
-    // 2026-12-07: each role's summary from the resume the run attaches for its job.
-    const roles = await rolesOf(run, url, known);
+    // 2026-12-07: each role's summary from the resume chosen for the job (2026-12-16, review: the tab's Change, else
+    // TailorIT's suggestion, else the profile's resume to attach), attached or not. 2026-12-15: and the skills, never
+    // the profile's (runProfileOf).
+    const { resumeId: factsResume, facts, factsDigest } = await factsOf(run, url, known);
     // v1.3 B: the person's earlier submitted answers (the run-start batch's plan reads no more than the first read's).
     let submittedAnswers = await submittedOf(run);
     // v3 Phase 3b: "Apply without resume": the resume upload is left for the person, and nothing is attached.
@@ -453,13 +525,13 @@ export function createPlanner(deps: PlannerDeps) {
     const letter = deps.runs.memo(run.runId).letter?.input();
     // Whether the run, or an earlier one of its application, asked TailorIT's AI anything (a task submitted, a cover
     // letter written): its "I did not use AI" attestation is then untrue (the owner's decision of 2026-11-01).
-    const aiUsed = ai.used() || run.letterWritten === true
+    const aiUsed = ai.used() || deps.runs.memo(run.runId).aiUsed === true || run.letterWritten === true
       || (await deps.aiTaskIds.aiTasks(run.applicationKey, run.tabId).any?.()) === true;
     const plan = (state: PlanSensitiveState, profile: typeof loaded & { ok: true }) => deps.core.planFrame({
       specs: context.specs,
       planKeys,
       canaries: context.canaries,
-      profile: deps.core.attachResume(withResumeSummaries(profile.value.profile, roles), withoutResume ? null : resume),
+      profile: deps.core.attachResume(runProfileOf(profile.value.profile, facts), withoutResume ? null : resume),
       sensitiveState: state,
       savedAnswers: profile.value.savedAnswers,
       ...(submittedAnswers.length > 0 ? { submittedAnswers } : {}),
@@ -512,7 +584,8 @@ export function createPlanner(deps: PlannerDeps) {
       if (output.needsSensitive) throw new Error('the plan still needs the sensitive part');
       // v1.3 B: the questions it leaves open, read for the person's answers on other jobs, then planned again with them
       // (the run-start batch's plan reads only the job's).
-      if (known !== true && await readOpen(run, context.specs, planKeys, output, loaded.value.profile)) {
+      if (known !== true && await readOpen(run, context.specs, planKeys, output, loaded.value.profile,
+        runProfileOf(loaded.value.profile, facts))) {
         submittedAnswers = await submittedOf(run);
         output = plan(state, loaded);
         if (output.needsSensitive) throw new Error('the plan still needs the sensitive part');
@@ -521,7 +594,8 @@ export function createPlanner(deps: PlannerDeps) {
       if (output.cacheCandidates !== undefined && !run.dryRun && known !== true) {
         deps.accepts?.planned(run.applicationKey, output.cacheCandidates);
       }
-      return { output, revision: loaded.value.revision };
+      return { output, revision: loaded.value.revision,
+        ...(factsResume === undefined ? {} : { resumeId: factsResume, factsDigest: factsDigest ?? null }) };
     } catch {
       log('plan.failed', { fields: planKeys.length });
       return { refusal: refuse('internal') };
@@ -531,14 +605,14 @@ export function createPlanner(deps: PlannerDeps) {
   /**
    * The context a plan's drafts and answers are asked with (Phase 6; the owner's amendments): the posting text the
    * frame read ('' without it), the lookup's company and job title, and the resume the run attaches. Made once per
-   * context.
+   * context. 2026-12-16 (review): while the choice cannot settle, the resume the tab names (askedResumeOf).
    */
   async function withDraftContext(run: RunRecord, url: string, context: AskContext): Promise<AskContext> {
     if (context.draft !== undefined) return context;
     const resume = await deps.chooseResume(run.runId, url);
     const job = deps.runs.memo(run.runId).lookup?.job ?? null;
     return { ...context, draft: { jobText: context.postingText ?? '', company: job?.companyName ?? '',
-      jobTitle: job?.title ?? '', resumeId: resume?.id ?? null } };
+      jobTitle: job?.title ?? '', resumeId: askedResumeOf(run, resume) } };
   }
 
   /**
@@ -566,7 +640,7 @@ export function createPlanner(deps: PlannerDeps) {
         company: job?.companyName ?? context.posting?.company ?? '',
         jobTitle: job?.title ?? context.posting?.title ?? '',
         jobText: context.postingText ?? '',
-        resumeId: resume?.id ?? null,
+        resumeId: askedResumeOf(run, resume), // 2026-12-16 (review): the tab's while none can settle
         generate: wanted.generate && !run.dryRun && !aiOffFor(run, context),
         canaries: context.canaries,
         written: run.letterWritten === true,
@@ -609,6 +683,7 @@ export function createPlanner(deps: PlannerDeps) {
       ai.settle(ready);
       const again = await planOnce(run, url, context, ready);
       if ('refusal' in again) return again;
+      context = withResume(context, again);
       for (const key of ready) {
         writes.delete(key);
         savable.delete(key);
@@ -684,7 +759,7 @@ export function createPlanner(deps: PlannerDeps) {
       await prestart(run, from.url, asked);
       const planned = await planOnce(run, from.url, asked, planKeys);
       if ('refusal' in planned) return planned.refusal;
-      const context = withEntries(asked, planned.output);
+      const context = withEntries(withResume(asked, planned), planned.output);
       const answered = await withAnswers(run, from.url, context, planned.output, planned.revision);
       if ('refusal' in answered) return answered.refusal;
       const { repeatables } = planned.output;
@@ -724,7 +799,8 @@ export function createPlanner(deps: PlannerDeps) {
         letter?.settle(ready.filter(ofLetter));
         const planned = await planOnce(run, from.url, context, ready);
         if ('refusal' in planned) return planned.refusal;
-        const answered = await withAnswers(run, from.url, context, planned.output, planned.revision);
+        const answered = await withAnswers(run, from.url, withResume(context, planned), planned.output,
+          planned.revision);
         if ('refusal' in answered) return answered.refusal;
         gathered.writes.push(...answered.gathered.writes);
         gathered.results.push(...answered.gathered.results);
@@ -761,7 +837,7 @@ export function createPlanner(deps: PlannerDeps) {
       aiOf(run).forget([key]);
       const planned = await planOnce(run, from.url, asked, [key]);
       if ('refusal' in planned) return planned.refusal;
-      const answered = await withAnswers(run, from.url, asked, planned.output, planned.revision);
+      const answered = await withAnswers(run, from.url, withResume(asked, planned), planned.output, planned.revision);
       if ('refusal' in answered) return answered.refusal;
       return answerOf(run, answered.gathered, planned.output.persistableCanaries, 1);
     },

@@ -510,7 +510,11 @@ const WORK_AUTH_TYPE = /\bauthori[sz]ation\s+type\b|\btype\s+of\s+(?:work\s+|emp
 // jr7 RULES-7 (ICIMS7-08, arc-onesolutions' required "Duties" in every employment block, snapshot7 iCIMS1; DF7-11,
 // Dayforce's "Duties and Responsibilities", snapshot7 dayforce1; jr7-O4, Oracle's tile editor "Responsibilities",
 // snapshot7 oraclecloud1): the role's duties or responsibilities.
-const EXPERIENCE_DESCRIPTION = /^(?:(?:role|job|position)\s+)?(?:summary|description)$|^(?:(?:job|role|position|main|key|primary)\s+)?(?:duties|responsibilities)(?:\s+(?:and|or)\s+(?:duties|responsibilities))?$/;
+// 2026-12-15 (review; the owner: "They will be fetched from resume."): and a description or a summary of them
+// ("Description of duties", "Description of your job duties"), and the two joined by a slash, which normalizes to a
+// space ("Job Duties/Responsibilities"), so the run's resume gives them and no other job's answer does. Read only in a
+// job's entry (matchLabelRules, entryFieldHit), never elsewhere.
+const EXPERIENCE_DESCRIPTION = /^(?:(?:role|job|position)\s+)?(?:summary|description)$|^(?:(?:description|summary)\s+of\s+(?:(?:your|the)\s+)?)?(?:(?:job|role|position|main|key|primary)\s+)?(?:duties|responsibilities)(?:\s+(?:(?:and|or)\s+)?(?:duties|responsibilities))?$/;
 const EXPERIENCE_DESCRIPTION_RULE = { id: 'label.experience-description', strength: 'normal' } as const;
 const WORK_AUTH_STATUS_RULE = { id: 'label.work-auth-status', strength: 'strong' } as const;
 /** 2026-12-14 (the owner: "If you are currently on a VISA sponsorship, what type of VISA? (H-1B, J1, F1, OPT, etc.)", a

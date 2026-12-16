@@ -10,7 +10,7 @@
  *   (TailorIT has no credits; the extension's own submission recording stays its own).
  * An unknown name answers null, as a handler that found nothing did.
  */
-import { withResumeSummaries, type ResumeRole } from '../../core/profile/resume-summaries';
+import { runProfileOf, type ResumeFacts } from '../../core/profile/resume-summaries';
 import type { Profile } from '../../core/types/profile';
 import { log } from '../../shared/log';
 import { toBase64 } from '../bytes';
@@ -27,8 +27,9 @@ export interface EngineRunInfo {
   answer: AnswerRun;
   jobId: number | null;
   resumeId: string | null;
-  /** 2026-12-07: the roles of the run's resume, whose summaries the run fills (resume-roles.ts). */
-  roles?: readonly ResumeRole[];
+  /** 2026-12-15: the person chose "Apply without resume" for the run's application: no resume file is served (the
+   *  letter is still the chosen resume's, as a content run's is). */
+  withoutResume?: true;
   company: string;
   jobTitle: string;
   jobText: string;
@@ -48,6 +49,10 @@ export interface EngineHandlerDeps {
   clientSearch: { step(body: unknown): Record<string, unknown> };
   /** The frame's engine run (null: none, as for a message from a frame between runs). */
   runOf(from: EngineFrom): EngineRunInfo | null;
+  /** 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+   *  profiles. They will be fetched from resume."): the facts of the resume the asking frame's run chose now (a frame
+   *  with no run of its own: its tab's run's). Absent, or null: none (no skills, every description left empty). */
+  factsOf?(from: EngineFrom): Promise<ResumeFacts | null>;
   /** Answers a fill's rules (answerer.ts answerRules, bound to the worker's planner). */
   answerRules(run: AnswerRun, rules: readonly EngineRule[]):
     Promise<{ fill_data_list: Array<{ name: string; value: unknown }>; profile_data: Record<string, unknown> }>;
@@ -127,16 +132,26 @@ const ICIMS_TAB_CONTINUATION = 'icimsTabContinuation';
 const REMEMBERED_FRAMES = 200;
 
 export function createEngineHandlers(deps: EngineHandlerDeps) {
-  /** The profile now, with each role's summary from the resume the asking frame's run attaches (2026-12-07). */
+  /** The profile now, with each role's summary from the resume the asking frame's run attaches (2026-12-07);
+   *  2026-12-15: and its skills, never the profile's own (runProfileOf). */
   async function profileNow(from: EngineFrom): Promise<Profile | null> {
     const loaded = await deps.profiles.get();
-    return loaded.ok ? withResumeSummaries(loaded.value.profile, deps.runOf(from)?.roles) : null;
+    if (!loaded.ok) return null;
+    const facts = deps.factsOf === undefined ? null : await deps.factsOf(from).catch(() => null);
+    return runProfileOf(loaded.value.profile, facts);
   }
 
   /** The autofill information in the reference's shape, with the job site's email (registrationEmail). */
   async function autofillInfoNow(profile: Profile) {
     const signup = deps.registrationEmail === undefined ? null : await deps.registrationEmail().catch(() => '');
     return autofillInfoOf(profile, deps.countryName, signup === null ? '' : jobSiteEmail(signup, profile));
+  }
+
+  /** The resume a frame's fill uploads: the one it names, else its run's; 2026-12-15: none where the person chose
+   *  "Apply without resume" for the run's application. */
+  function uploadOf(from: EngineFrom, named: string): string {
+    const run = deps.runOf(from);
+    return run?.withoutResume === true ? '' : named || (run?.resumeId ?? '');
   }
 
   async function resumeBlob(id: string): Promise<{ base64URL: string; extension: string }> {
@@ -204,15 +219,15 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
       return body.includeStatus === true ? { token: ENGINE_SITE_TOKEN } : ENGINE_SITE_TOKEN;
     },
     async getResumeBlob(body, from) {
-      return resumeBlob(text(body.resumeId) || (deps.runOf(from)?.resumeId ?? ''));
+      return resumeBlob(uploadOf(from, text(body.resumeId)));
     },
     async getBaseResumeBlob(body, from) {
-      const blob = await resumeBlob(text(body.resumeId) || (deps.runOf(from)?.resumeId ?? ''));
+      const blob = await resumeBlob(uploadOf(from, text(body.resumeId)));
       return { base64URL: blob.base64URL };
     },
     async getTailorResumeBlob(_body, from) {
       // A tailored resume is TailorIT's resume file too: the run's.
-      const blob = await resumeBlob(deps.runOf(from)?.resumeId ?? '');
+      const blob = await resumeBlob(uploadOf(from, ''));
       return { base64URL: blob.base64URL };
     },
     async getCoverLetterBlob(body) {

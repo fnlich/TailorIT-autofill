@@ -30,12 +30,23 @@
  * offered leaves the gap to the AI, unflagged), only for a question that is not sensitive: the profile classes an AI may
  * answer (ANSWERABLE_PROFILE_CATEGORIES), unknown and free text; never an EEO, legal or sensitive question, one the
  * classify screen withholds, a consent, an attention or bot check, or an upload.
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."): the person's skills and a role's description (restsOnResume) come only
+ * from the resume chosen for the job (2026-12-16, review: the tab's Change, else TailorIT's suggestion, else the
+ * profile's resume to attach), attached or not: never from another job's earlier answer (another resume may have given
+ * it) nor from TailorIT's prepared answer. Where the run's resume settles none, the question stays for the person, or
+ * for TailorIT's AI where it may answer a skills question (plan/answers.ts). 2026-12-16 (review; the lead's D1b): so
+ * does every skill question, by its words (skill-question.ts asksAboutSkill: years with a skill, a level, rating,
+ * proficiency or familiarity in one), whatever the rules read it as; a question about the work history as a whole or
+ * about anything else ("How many years have you lived at your current address?") still takes both.
  */
 import type { FieldKind } from '../enums';
 import { cutInjected } from '../guard/injected';
 import { qualifiedLabel, sectionKey } from '../text/keys';
 import { normalizeLabel } from '../text/normalize';
-import { ANSWERABLE_PROFILE_CATEGORIES } from './categories';
+import { ANSWERABLE_PROFILE_CATEGORIES, RESUME_ONLY_CATEGORIES } from './categories';
+import { entryOf } from './labelRules';
+import { asksAboutSkill } from './skill-question';
 import type { FieldSpec } from '../types/field';
 import type { FieldCategory, PolicyClass } from '../types/intent';
 import type { SubmittedAnswer, SubmittedValue } from '../types/submitted';
@@ -51,6 +62,32 @@ const OTHER_JOB_CLASSES: ReadonlySet<PolicyClass> = new Set<PolicyClass>(['profi
 const ONE_OF: ReadonlySet<FieldKind> = new Set<FieldKind>(['select', 'radio', 'combobox', 'typeahead-remote']);
 const SEVERAL: ReadonlySet<FieldKind> = new Set<FieldKind>(['checkbox-group', 'multiselect']);
 const TYPED: ReadonlySet<FieldKind> = new Set<FieldKind>(['text', 'textarea']);
+
+/** 2026-12-16 (review; the lead's D1b): the categories whose question rests on the run's resume only where its words
+ *  ask about a skill (skill-question.ts asksAboutSkill): the years with something ("Do you have 3+ years of experience
+ *  with Kafka?", never "... as a Software Engineer?", which the work history's titles and dates give), a screening
+ *  question ("How many years of experience do you have with React?", never "How many years have you lived at your
+ *  current address?") and one the rules do not read ("Rate your proficiency in SQL"). */
+const SKILL_WORDED: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['experience.yearsIn', 'screening.other',
+  'unknown']);
+
+/**
+ * 2026-12-15 (module header; review): whether a field's answer rests on what the run's resume claims, so that no other
+ * job's earlier answer and no prepared one fills it: a question of RESUME_ONLY_CATEGORIES (the person's skills, the
+ * experience a question names, a role's description); or a box of text the rules do not read inside a job's entry
+ * ("Description of duties", labelRules.ts entryOf), most often the role's description, which TailorIT's
+ * classification may then name for the run's resume to fill. 2026-12-16 (review; the lead's D1b): or a skill question
+ * by its words (SKILL_WORDED), field by field, in place of the years with something by their category and the rule
+ * label.skill-years, which read every "how many years" question (an address, college, driving, the years in total)
+ * as one. Nor does it take a saved answer (resolve.ts) or a placeholder, and no Save my answer is offered on it
+ * (plan/frame.ts savableField).
+ */
+export function restsOnResume(spec: Pick<FieldSpec, 'kind' | 'section' | 'label' | 'description'>,
+  category: FieldCategory): boolean {
+  if (RESUME_ONLY_CATEGORIES.has(category)) return true;
+  if (category === 'unknown' && TYPED.has(spec.kind) && entryOf(spec.section) === 'experience') return true;
+  return SKILL_WORDED.has(category) && asksAboutSkill(spec);
+}
 
 /** v1.5 X: the classes an answer TailorIT prepared for the job may fill (module header). */
 const DRAFT_CLASSES: ReadonlySet<PolicyClass> = new Set<PolicyClass>(['profile', 'unknown', 'free-text']);
@@ -69,6 +106,12 @@ export function submittedFitsKind(answer: SubmittedValue, kind: FieldKind): bool
 
 /** What the resolver knows of the field besides its spec. */
 export interface SubmittedContext {
+  /** 2026-12-15: what the field asks: one the run's resume alone answers (RESUME_ONLY_CATEGORIES) takes no other
+   *  job's answer. */
+  category: FieldCategory;
+  /** 2026-12-15 (review): the field's answer rests on the run's resume (restsOnResume, which the caller reads with the
+   *  field's words, 2026-12-16): no other job's earlier answer fills it. Absent, its category alone decides. */
+  fromResume?: boolean;
   /** The class of what the field asks (categories.ts policyClassOf). */
   policy: PolicyClass;
   /** The classify screen withholds the field (resolver/classify.ts screenForClassify): a sensitive question. */
@@ -126,6 +169,12 @@ function ownQuestion(own: readonly SubmittedAnswer[], spec: Pick<FieldSpec, 'sec
   return chosen === undefined ? null : pool.filter((answer, at) => identity(answer, at) === chosen);
 }
 
+/** 2026-12-15 (review): the caller's restsOnResume, else the category's own (RESUME_ONLY_CATEGORIES; 2026-12-16: the
+ *  years with something are the caller's to read, by the field's words). */
+function fromResume(ctx: { category: FieldCategory; fromResume?: boolean }): boolean {
+  return ctx.fromResume === true || RESUME_ONLY_CATEGORIES.has(ctx.category);
+}
+
 /**
  * The earlier answer for a field (module header), or null. A field whose label is empty gets none; so does one in a
  * class no earlier answer may fill.
@@ -138,7 +187,7 @@ export function findSubmittedAnswer(
   if (labelKey === '') return null;
   const sensitive = SENSITIVE_CLASSES.has(ctx.policy) || ctx.screened;
   const sameJobAllowed = SAME_JOB_CLASSES.has(ctx.policy) && (!sensitive || ctx.sensitiveReady);
-  const otherJobAllowed = OTHER_JOB_CLASSES.has(ctx.policy) && !sensitive;
+  const otherJobAllowed = OTHER_JOB_CLASSES.has(ctx.policy) && !sensitive && !fromResume(ctx);
   if (!sameJobAllowed && !otherJobAllowed) return null;
   const lazy = spec.optionSetHash === 'lazy';
   const fits = answers.filter((answer) => answer.labelKey === labelKey && submittedFitsKind(answer.answer, spec.kind));
@@ -176,6 +225,9 @@ export function findSubmittedAnswer(
 export interface DraftContext {
   category: FieldCategory;
   policy: PolicyClass;
+  /** 2026-12-15 (review): the field's answer rests on the run's resume (restsOnResume): no prepared answer fills it.
+   *  Absent, its category alone decides. */
+  fromResume?: boolean;
   /** The classify screen withholds the field (resolver/classify.ts screenForClassify): a sensitive question. */
   screened: boolean;
 }
@@ -190,9 +242,12 @@ export function findDraftAnswer(
   drafts: readonly SubmittedAnswer[], ctx: DraftContext): SubmittedAnswer | null {
   if (!DRAFT_CLASSES.has(ctx.policy) || ctx.screened || spec.kind === 'file') return null;
   if (ctx.policy === 'profile' && !ANSWERABLE_PROFILE_CATEGORIES.has(ctx.category)) return null;
+  // 2026-12-15 (module header): the person's skills and a role's description are the run's resume's alone.
+  if (fromResume(ctx)) return null;
   // Read as this job's own answers, through the same matching, with no sensitive class allowed.
   const found = findSubmittedAnswer(spec, drafts.filter((answer) => answer.draft === true)
-    .map((answer) => ({ ...answer, sameJob: true })), { policy: ctx.policy, screened: false, sensitiveReady: false });
+    .map((answer) => ({ ...answer, sameJob: true })), { category: ctx.category, policy: ctx.policy, screened: false,
+    sensitiveReady: false });
   if (found === null || found.gone) return null;
   return drafts.find((answer) => answer.id === found.answer.id) ?? null;
 }

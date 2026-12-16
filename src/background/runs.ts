@@ -10,7 +10,7 @@
  * restarts.
  */
 import type { AutofillLookupResponse } from '../contract/tailorit';
-import type { ResumeRole } from '../core/profile/resume-summaries';
+import type { ResumeFacts } from '../core/profile/resume-summaries';
 import type { CompanyScope } from '../core/resolver/saved';
 import type { StorageArea, WorkerPlatform } from '../platform/types';
 import { RUN_PREFIX, RunRecordSchema, type RunRecord } from '../shared/stored';
@@ -30,7 +30,23 @@ export interface FrameRef {
   documentId: string | undefined;
 }
 
-/** What a run keeps in memory only. `lookup` is undefined until run/begin's lookup ran, null when it failed;
+/** 2026-12-15: a run's read of its resume's facts (resume-roles.ts). */
+export interface RunFacts {
+  resumeId: string;
+  /** The read under way, or the last one: its facts, or null when it read none. */
+  read: Promise<ResumeFacts | null>;
+  /** 'reading' while it goes on; 'kept' once TailorIT answered (its facts, or its word that there are none); 'failed'
+   *  when it could not answer for now (a later ask reads again). */
+  state: 'reading' | 'kept' | 'failed';
+  /** The facts kept (state 'kept'). */
+  kept?: ResumeFacts;
+  /** How many reads of this resume began, and when the last one did. */
+  tries: number;
+  at: number;
+}
+
+/** What a run keeps in memory only. `lookup` is undefined until run/begin's lookup ran, null when it failed
+ *  (2026-12-15: one that failed at run/begin stays undefined, so the run's first choice of a resume asks it again);
  *  `resume` is undefined until the run chose the resume it attaches (resume-choice.ts), null when it has none; `ai`
  *  is the run's LLM questions and answers (Phase 4, ai-tasks.ts), stopped when the run goes; `company` the company its
  *  frame's address names (Phase 6). */
@@ -47,18 +63,36 @@ export interface RunMemo {
   chosen?: string | null;
   /** The run's tab (v2, set at run/begin), whose resume choice the run follows. */
   tabId?: number;
+  /** 2026-12-15: the application the tab's chosen resume is read for (set at run/begin): the run's own where the
+   *  address it began with names that application itself (a choice made for another one is none, as the audit's m9
+   *  has it), else null (the tab's choice, whatever it was made for). */
+  choiceApp?: string | null;
   /** The run's cover letter (Phase G, cover-letters.ts): asked once, stopped when the run goes. */
   letter?: RunLetter;
   /** v1.3 B: the job's known questions and the person's earlier answers (known-forms.ts), memory only. */
   known?: RunKnown;
   /** 2026-12-07: the roles of the resume the run attaches, as TailorIT read them (resume-roles.ts), for its roles'
-   *  summaries; asked once per resume. */
-  roles?: { resumeId: string; roles: Promise<readonly ResumeRole[]> };
+   *  summaries; asked once per resume. 2026-12-15 (the owner: "For autofill, It won't use Skills and description on
+   *  each role on work experience on profiles. They will be fetched from resume."): and its skills, the run's only
+   *  ones; read again after a read that failed for now. */
+  facts?: RunFacts;
   /** 2026-12-10 (FIX-1, the privacy review's finding 6): the run is the autofill engine's own (the panel's Autofill on a
    *  frame no content form claims, engine/service.ts startFrame) and no read of its posting's AI policy says the AI may
    *  answer there (none known, or one that forbids AI under "Fill from my profile only"): its plans send no pay context
    *  to TailorIT's AI (planner.ts payToAi). */
   payWithheld?: true;
+  /** 2026-12-15: the run's `ai` was dropped when its resume changed (resume-choice.ts dropAnswers) after it had asked
+   *  TailorIT's AI, so its "I did not use AI" attestation stays untrue (planner.ts aiUsed). */
+  aiUsed?: true;
+  /** 2026-12-15 (review): the id of the resume the run last settled on (null: none), which a Change, a job chosen and a
+   *  token change leave as it is (unlike `resume`): a choice that settles on another drops what TailorIT's AI answered
+   *  from it (resume-choice.ts dropAnswers), though a failed choice or a token change came between. 2026-12-16
+   *  (review): or the resume the tab names once a choice that could not settle (TailorIT's lookup and resume list out
+   *  of reach) dropped them for it: the run's asks since name it (planner.ts askedResumeOf; resume-choice.ts
+   *  followAnswers). */
+  lastChoice?: string | null;
+  /** 2026-12-15 (review): the run's choice under way (resume-choice.ts): the next waits for it, one at a time. */
+  choosing?: Promise<void>;
 }
 
 /** The runs the worker knows, by id. */
@@ -70,6 +104,9 @@ export interface RunRegistry {
   setSensitive(runId: string, sensitive: RunRecord['sensitive']): Promise<void>;
   /** The run's memory-only extras. */
   memo(runId: string): RunMemo;
+  /** 2026-12-15: the memory-only extras of the tab's runs of an application that the worker holds now (none of a run
+   *  it has not heard of since it started). */
+  memosOf(tabId: number, applicationKey: string): RunMemo[];
   /** The document a run was begun in (null: one Chrome gave no id), or undefined when no such run is known. */
   documentOf(runId: string): Promise<string | null | undefined>;
   /** Forgets the runs a frame began in one document (null: a document Chrome gave no id). The runs of the frame's
@@ -175,6 +212,13 @@ export function createRunRegistry(platform: Pick<WorkerPlatform, 'now' | 'random
       }
       return memo;
     },
+    memosOf(tabId, applicationKey) {
+      return [...known.values()].filter((run) => run.tabId === tabId && run.applicationKey === applicationKey)
+        .flatMap((run) => {
+          const memo = memos.get(run.runId);
+          return memo === undefined ? [] : [memo];
+        });
+    },
     async documentOf(runId) {
       const record = await load(runId);
       return record === null ? undefined : record.documentId;
@@ -189,6 +233,8 @@ export function createRunRegistry(platform: Pick<WorkerPlatform, 'now' | 'random
     },
     async dropTokenData() {
       for (const memo of memos.values()) {
+        // 2026-12-15 (review): the resume last settled on stays (RunMemo.lastChoice): the run's next choice, with the
+        // new token, drops what TailorIT's AI answered from it should it settle on another.
         memo.lookup = undefined;
         memo.resume = undefined;
         memo.chosen = undefined;
@@ -197,7 +243,7 @@ export function createRunRegistry(platform: Pick<WorkerPlatform, 'now' | 'random
         memo.letter = undefined;
         // v1.3 B: what the old connection's TailorIT knew of the form.
         memo.known = undefined;
-        memo.roles = undefined;
+        memo.facts = undefined;
       }
       // The ids the old connection's lookup gave go from the records too (M6).
       for (const record of await all()) {

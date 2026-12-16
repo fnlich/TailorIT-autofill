@@ -58,6 +58,7 @@ import {
   canonicalCountry, canonicalField, canonicalInstitution, canonicalRegion, type CanonicalizeIssue,
   type CanonicalizeIssueCode,
 } from './entities';
+import { EDITOR_ENTRY_ID } from './resume-summaries';
 
 /** canonicalizeProfile's answer. */
 export interface CanonicalizeResult {
@@ -193,6 +194,10 @@ function experienceOf(entry: AutofillProfile['experience'][number], index: numbe
   if (endDate === 'invalid') issues.add(`${path}.endDate`, 'date-invalid');
   const description = entry.description.trim();
   return {
+    // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+    // profiles. They will be fetched from resume."): the role's random editor id, by which the run's resume's role is
+    // matched (core/profile/resume-summaries.ts); never another kind of id.
+    ...(EDITOR_ENTRY_ID.test(entry.id) ? { id: entry.id } : {}),
     company: tidy(entry.company), title: tidy(entry.title),
     ...(location ? { location } : {}),
     ...(startDate && startDate !== 'invalid' ? { startDate } : {}),

@@ -862,7 +862,6 @@ const PROFILE = {
     education: 'Education',
     // v5 p1-panel: Title Case section headings.
     experience: 'Work Experience',
-    skills: 'Skills',
     preferences: 'Preferences',
     anythingElse: 'Anything Else We Should Know?',
     sensitive: 'Work Authorization And Self-Identification',
@@ -919,8 +918,6 @@ const PROFILE = {
     company: 'Company',
     title: 'Title',
     workingNow: 'I work here now',
-    description: 'Description',
-    skills: 'Skills',
     earliestStartDate: 'Earliest start date',
     noticePeriodWeeks: 'Notice period (weeks)',
     willingToRelocate: 'Willing to relocate',
@@ -1007,16 +1004,19 @@ const PROFILE = {
     driversLicense: "Do you have a valid driver's license?",
     transportation: 'Do you have reliable transportation to work?',
   },
-  placeholders: { month: 'YYYY-MM', country: 'US', currency: 'USD', skills: 'TypeScript, PostgreSQL, Leadership' },
+  placeholders: { month: 'YYYY-MM', country: 'US', currency: 'USD' },
   /** An entry's date TailorIT holds as a year alone, which a month picker cannot show. */
   yearOnly: (year: string) => `Saved as ${year}, with no month.`,
   /** An empty email is the account's sign-in address (TailorIT's rule), named here. */
   emailHelp: (email: string) => `Empty uses your TailorIT sign-in email, ${email}.`,
   /** An expected pay of 0 or less. */
   salaryAboveZero: { min: 'Enter an amount above 0, or choose Not provided.', max: 'Enter an amount above 0, or leave it empty.' },
-  skillsHelp: 'Separate them with commas.',
-  /** 2026-12-07: a role's summary is optional: each application fills it from the resume it attaches for that job. */
-  summaryHelp: 'Optional: each application fills this from the resume it attaches for that job.',
+  /** 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+   *  profiles. They will be fetched from resume."): Work Experience's "?" in the place of the Skills section and each
+   *  role's Description, which the dialog no longer has. A draft for the owner's review. 2026-12-15 (review): the
+   *  resume chosen for the job, attached or not (Apply Without Resume attaches no file, yet fills from it). */
+  experienceHelp:
+    "Each application fills a role's description and your skills from the resume chosen for that job, attached or not.",
   anythingElseHelp: "Details for TailorIT's AI to consider when it answers for you.",
   /** The note's lines TailorIT keeps from the AI (its anythingElseFlaggedLines, from 0), named from 1. */
   flagged: (lines: readonly number[]) => {
@@ -1132,8 +1132,8 @@ const PROFILE = {
   officeDaysHelp: 'The most days on site, 0 for remote only; a form asking about more is answered No.',
   // ── end 2026-12-13 ──
   // ── 2026-12-06 (the owner: the Autofill Information dialog, Jobright's in our look): its categories, the dialog's
-  // own words, the languages, the documents' templates and default resume, and the roles' summaries and skills read from
-  // the resume chosen. Drafts for the owner's review. ──
+  // own words, the languages, the documents' templates and default resume (2026-12-15: the resumes listed alone; no
+  // resume's summaries or skills are read into the profile any more). Drafts for the owner's review. ──
   close: 'Close',
   categoriesLabel: 'Autofill information categories',
   categories: {
@@ -1170,27 +1170,21 @@ const PROFILE = {
   defaultResumeField: 'Resume to attach',
   bestMatch: "TailorIT's best match for each job",
   resumesLoading: 'Reading your resumes…',
+  // 2026-12-15: the resume a profile names, offered while the list is read or could not be, or once it no longer lists
+  // it; and why the list could not be read (its Try Again is `retry`).
+  resumeChosen: 'Your chosen resume',
+  resumeGone: 'A resume TailorIT no longer has',
+  resumesRefusals: {
+    'not-connected': 'Connect to TailorIT in the settings first.',
+    'rate-limited': 'Too many reads in a minute. Wait a little, then try again.',
+    unavailable: "Your resumes couldn't be read just now.",
+  },
   templatesLoading: 'Reading the templates…',
   templateOwn: "Resume's own template",
   templateNone: 'No template',
   templateSystem: 'TailorIT',
   templateYours: 'Yours',
   templateGone: 'No longer listed',
-  /** The roles' summaries and the skills, from the resume chosen. */
-  facts: {
-    from: (label: string) => `Summaries and skills from ${label}`,
-    fromDefault: 'Summaries and skills from your resume',
-    fill: 'Fill From Resume',
-    filling: 'Reading the resume…',
-    filled: (label: string) => `Filled from ${label}. Check them, then Update.`,
-    nothing: 'That resume names no role summaries or skills to fill.',
-    refusals: {
-      'not-allowed': "Your TailorIT doesn't let the extension read a resume's summaries and skills yet.",
-      'rate-limited': 'Too many reads in a minute. Wait a little, then try again.',
-      unavailable: "The resume couldn't be read just now.",
-      'not-connected': 'Connect to TailorIT in the settings first.',
-    },
-  },
   problemsIn: 'Needs a fix',
   // ── end 2026-12-06 ──
 } as const;

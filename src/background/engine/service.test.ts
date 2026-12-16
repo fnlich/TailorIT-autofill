@@ -6,6 +6,7 @@ import type { FrameReport } from '../../shared/report';
 import { createRateLimit } from '../locks';
 import { beginRun, RUN_BEGIN_LIMIT, type RunBeginDeps } from '../run-begin';
 import { manualTimers } from '../timers';
+import { ANSWER_POLL_MS } from './answerer';
 import {
   contentRunsFrame, createEngineService, ENGINE_LINGER_MS, engineApplicationKey, engineMayGoOn, engineNoAi,
   enginePayWithheld, topForwardsToChild, type EngineServiceDeps,
@@ -86,6 +87,12 @@ interface SetUpOptions {
   /** 2026-12-10 (the audit's B-9): run/begin itself (run-begin.ts beginRun) first, counting each begin on its budget
    *  per tab, `limit` (RUN_BEGIN_LIMIT's); its refusal is the begin's answer, and such a begin is not counted. */
   limit?: ReturnType<typeof createRateLimit>;
+  /** 2026-12-15: the run's resume facts (resume-roles.ts) and the person's "Apply without resume". `resume` is read at
+   *  each choice, so a test may change it mid-run (a Change). */
+  resumeFacts?: EngineServiceDeps['resumeFacts'];
+  withoutResume?: EngineServiceDeps['withoutResume'];
+  /** 2026-12-16 (review): the worker's planner in place of the one that writes First Name and awaits nothing. */
+  planner?: EngineServiceDeps['planner'];
 }
 
 /** 2026-12-10 (the audit's B-9): what run/begin needs here, for its budget alone: a connected token, the profile, no
@@ -213,7 +220,7 @@ function setUp(options: SetUpOptions = {}) {
       noteAttached: async (runId, ids) => void attached.push({ runId, ...ids }) },
     profiles: { get: async () => ({ ok: true, value: { profile: goldenProfile(), resumeId: 'resume-alex-rivera',
       sensitiveState: 'loaded', revision: 1, savedAnswers: [] } }) as never },
-    planner: {
+    planner: options.planner ?? {
       request: async (message) => (planned.push(message as unknown as Record<string, unknown>), { ok: true, data: { writes: (message.specs as unknown as Array<{ key: string;
         label: string }>).filter((spec) => spec.label === 'First Name').map((spec) => ({ key: spec.key,
         value: { kind: 'text' as const, text: 'Alex' } })), awaiting: [] } }),
@@ -238,6 +245,8 @@ function setUp(options: SetUpOptions = {}) {
       return options.mayGoOn!();
     } }),
     ...(options.generation === undefined ? {} : { generation: options.generation }),
+    ...(options.resumeFacts === undefined ? {} : { resumeFacts: options.resumeFacts }),
+    ...(options.withoutResume === undefined ? {} : { withoutResume: options.withoutResume }),
   };
   const service = createEngineService(deps);
   return { service, commands, told, injected, frames, replies, reports, begun, page: () => page!, timers, memo, planned,
@@ -955,5 +964,123 @@ describe("the engine service: a top frame that hands its fill to a subframe", ()
     expect(topForwardsToChild(top('greenhouse'), [{ frameId: 4, url: GOHIRE_WIDGET }])).toBe(false);
     expect(topForwardsToChild({ frameId: 4, probe: { site: 'gohire' } }, [{ frameId: 4, url: GOHIRE_WIDGET }]))
       .toBe(false);
+  });
+});
+
+// 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+// profiles. They will be fetched from resume."): a fill's skills and role descriptions are its run's resume's alone, as
+// the resume is at each ask; "Apply without resume" leaves its uploads off.
+describe("the engine's fill and the run's resume (2026-12-15)", () => {
+  type Info = { skills: string[]; workExperience: Array<{ summary: string }> };
+  const golden = goldenProfile();
+  const own = golden.experience[0]!;
+  const factsOf = (skill: string, description: string) => ({ skills: [skill], roles: [{ company: own.company,
+    title: own.title, startDate: null, description }] });
+  const FACTS: Record<string, ReturnType<typeof factsOf>> = {
+    'resume-alex-rivera': factsOf('Go', 'From the first resume.'), 'resume-other': factsOf('Rust', 'From the other.') };
+  const OTHER = { id: 'resume-other', fileKind: 'pdf' as const, fileName: 'Other.pdf' };
+  const startOf = (env: ReturnType<typeof setUp>) => env.commands.find((command) => command.cmd === 'start')!;
+
+  it("starts the filler with the skills and role descriptions of the run's resume, never the profile's", async () => {
+    const asked: string[][] = [];
+    const env = setUp({ resumeFacts: async (runId, resumeId) => (asked.push([runId, resumeId]), FACTS[resumeId] ?? null) });
+    await env.service.fill(TAB);
+    const info = startOf(env).autofillInfo as Info;
+    expect(asked[0]).toEqual(['run-engine-1', 'resume-alex-rivera']);
+    expect(info.skills).toEqual(['Go']);
+    expect(info.workExperience.map((role) => role.summary))
+      .toEqual(golden.experience.map((_, at) => (at === 0 ? 'From the first resume.' : '')));
+    // With no facts read: no skills and no descriptions, never the profile's own.
+    const none = setUp();
+    await none.service.fill(TAB);
+    const bare = startOf(none).autofillInfo as Info;
+    expect(golden.skills.length).toBeGreaterThan(0);
+    expect(bare.skills).toEqual([]);
+    expect(bare.workExperience.map((role) => role.summary)).toEqual(golden.experience.map(() => ''));
+  });
+
+  it('attaches no file where the person applies without resume, its skills and descriptions still the chosen resume\'s',
+    async () => {
+      const without: Array<[number, string | null]> = [];
+      const env = setUp({ resumeFacts: async (_runId, resumeId) => FACTS[resumeId] ?? null,
+        withoutResume: (tabId, applicationKey) => (without.push([tabId, applicationKey]), true) });
+      await env.service.fill(TAB);
+      await flush();
+      const start = startOf(env);
+      expect(without).toEqual([[TAB, engineApplicationKey(URL_GREENHOUSE)]]);
+      expect(start).toMatchObject({ disableUploadResume: true, resumeInfo: { id: '', resumeId: '', resumeName: '' } });
+      expect((start.autofillInfo as Info).skills).toEqual(['Go']);
+      env.page().post({ kind: 'req', id: 1, name: 'getResumeBlob', body: { resumeId: 'resume-alex-rivera' } });
+      await flush();
+      expect(env.replies.get(1)).toMatchObject({ data: { base64URL: '', extension: '' } });
+    });
+
+  it("answers each ask from the run's resume as it is then: a Change mid-run is followed", async () => {
+    const options: SetUpOptions = { resumeFacts: async (_runId, resumeId) => FACTS[resumeId] ?? null };
+    const env = setUp(options);
+    await env.service.fill(TAB);
+    await flush();
+    expect((startOf(env).autofillInfo as Info).skills).toEqual(['Go']);
+    options.resume = OTHER;
+    env.page().post({ kind: 'req', id: 1, name: 'getGptResults', body: { params: { elements: [
+      { type: 'text', label: 'First Name' }] } } });
+    env.page().post({ kind: 'req', id: 2, name: 'getAutofillInfo', body: {} });
+    await flush();
+    expect(env.replies.get(1)).toMatchObject({ data: { data: { profile_data: { skills: ['Rust'] } } } });
+    const info = (env.replies.get(2) as { data: Info }).data;
+    expect(info.skills).toEqual(['Rust']);
+    expect(info.workExperience[0]!.summary).toBe('From the other.');
+    // The file the run attaches stays the one it started with.
+    expect(startOf(env)).toMatchObject({ resumeInfo: { id: 'resume-alex-rivera' } });
+  });
+
+  // 2026-12-16 (review): a Change while an answer waits for TailorIT's AI (Workday's, ADP's getGptResults). The run's
+  // profile was built as the request began, so profile_data (the skills, each Employment Description) and the entry
+  // parts the planner left stayed the old resume's, beside answers asked with the new one. Undo proof: drop `current =
+  // await deps.profileNow()` in answerer.ts answerRules (or the profileNow service.ts gives it) and this fails: the
+  // skills ['Go'], and each row the old resume's description.
+  it('gives profile_data and the entry parts the planner left the resume chosen while the answer waited', async () => {
+    const role = (at: number, description: string) => ({ company: golden.experience[at]!.company,
+      title: golden.experience[at]!.title, startDate: null, description });
+    const facts: Record<string, { skills: string[]; roles: Array<ReturnType<typeof role>> }> = {
+      'resume-alex-rivera': { skills: ['Go'], roles: [role(0, 'First: Quillfeather.'), role(1, 'First: Marrowgate.')] },
+      // The new resume lacks the second role.
+      'resume-other': { skills: ['Rust'], roles: [role(0, 'Other: Quillfeather.')] } };
+    const read: string[] = [];
+    const specsOf = (message: { specs: unknown }) => message.specs as unknown as Array<{ key: string; label: string }>;
+    const options: SetUpOptions = {
+      resumeFacts: async (_runId, resumeId) => (read.push(resumeId), facts[resumeId] ?? null),
+      // "Why Acme?" waits for TailorIT's AI, which answers it at the first poll; the planner leaves the descriptions.
+      planner: {
+        request: async (message) => ({ ok: true, data: { writes: [], awaiting: specsOf(message)
+          .filter((spec) => spec.label === 'Why Acme?').map((spec) => spec.key) } }),
+        poll: async (message) => ({ ok: true, data: { awaiting: [], writes: (message.keys as unknown as string[])
+          .map((key) => ({ key, value: { kind: 'text' as const, text: 'The ledger work.' } })) } }),
+      } };
+    const env = setUp(options);
+    await env.service.fill(TAB);
+    await flush();
+    env.page().post({ kind: 'req', id: 1, name: 'getGptResults', body: { params: { elements: [
+      { type: 'textarea', label: 'Why Acme?' }, { type: 'employment', label: 'Work Experience',
+        options: [{ type: 'text', label: 'Role Description', inputType: 'textarea' }] }] } } });
+    await flush();
+    expect(env.replies.get(1)).toBeUndefined();
+    expect(read).not.toContain('resume-other');
+    // The person's Change while the answer waits.
+    options.resume = OTHER;
+    env.timers.advance(ANSWER_POLL_MS);
+    await flush();
+    const answer = (env.replies.get(1) as { data: { data: { fill_data_list: unknown[];
+      profile_data: Record<string, unknown> } } }).data.data;
+    expect(answer.fill_data_list).toEqual([{ name: 'Why Acme?', value: 'The ledger work.' }]);
+    expect(answer.profile_data.skills).toEqual(['Rust']);
+    const rows = answer.profile_data.Employment as Array<Record<string, unknown>>;
+    expect(rows[0]).toMatchObject({ Description: 'Other: Quillfeather.', 'Role Description': 'Other: Quillfeather.' });
+    // A role the new resume lacks gets no description: neither the old resume's nor the profile's.
+    expect([rows[1]!.Description, rows[1]!['Role Description']]).toEqual([undefined, undefined]);
+    for (const text of ['First: ', ...golden.experience.map((entry) => entry.description ?? '').filter(Boolean)]) {
+      expect(JSON.stringify(answer), text).not.toContain(text);
+    }
+    expect(read).toContain('resume-other');
   });
 });

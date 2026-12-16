@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { AutofillProfile, AutofillSensitive } from '../../src/contract/tailorit';
-import { goldenResumeBytes } from '../mock-server/mock.mjs';
+import { GOLDEN_RESUME, goldenResumeBytes, goldenResumeFacts } from '../mock-server/mock.mjs';
 
 export const GOLDEN_PROFILE = JSON.parse(readFileSync(resolve('fixtures/profiles/alex-rivera.profile.json'), 'utf8')) as AutofillProfile;
 export const GOLDEN_SENSITIVE = JSON.parse(readFileSync(resolve('fixtures/profiles/alex-rivera.sensitive.json'), 'utf8')) as
@@ -27,7 +27,8 @@ export const GOLDEN = {
   /** The phone's digits, which is how a phone reads back. */
   phoneDigits: GOLDEN_PROFILE.contact.phone.number.replace(/\D/g, ''),
   city: GOLDEN_PROFILE.contact.address.city,
-  skills: GOLDEN_PROFILE.skills,
+  /** 2026-12-15: the skills a fill writes, the golden resume's (GET /resumes/:id/facts), never the profile's. */
+  skills: goldenResumeFacts(GOLDEN_RESUME.id).skills,
   referral: GOLDEN_PROFILE.preferences.referralSource,
 } as const;
 
@@ -54,6 +55,9 @@ export function profileSentinels(): string[] {
     ...p.education.map((entry) => entry.institution.canonicalName),
     ...p.experience.flatMap((entry) => [entry.company, entry.title, entry.description]),
     ...p.skills,
+    // 2026-12-15: and what the golden resume says of the roles and skills, a run's only source of them.
+    ...goldenResumeFacts(GOLDEN_RESUME.id).experience.map((entry) => entry.description),
+    ...goldenResumeFacts(GOLDEN_RESUME.id).skills,
     ...followUpTexts(),
     // The sentinel token every email, link and description of the profile carries.
     'f7q2',

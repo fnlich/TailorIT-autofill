@@ -370,11 +370,14 @@ export function rewriteItemOf(spec: FieldSpec, classification: FieldClassificati
 /** Why a draft text may not be written into this field, or null: past the field's cap, or empty. 2026-12-12 (review,
  *  round 5): or the box takes no prose (takesProse), as an AI answer's words are no number (plan/answers.ts
  *  answerRefusal): a number box TailorIT's AI named a free-text question still takes its number answer, never a
- *  draft. */
+ *  draft. 2026-12-15: the box's maxLength counts UTF-16 code units, as the browser and the filler count it (an emoji
+ *  is two), so a draft the box would cut is refused here (as plan/answers.ts answerRefusal); TailorIT's own cap
+ *  (DRAFT_MAX_LENGTH) its code points, as before. */
 export function draftRefusal(spec: Pick<FieldSpec, 'constraints'>, text: string): DraftDiscard | null {
   if (text.trim() === '') return 'draft-empty';
   if (!takesProse(spec)) return 'llm-invalid-output';
-  return [...text].length > draftCap(spec) ? 'draft-too-long' : null;
+  const max = spec.constraints.maxLength;
+  return [...text].length > draftCap(spec) || (max !== undefined && text.length > max) ? 'draft-too-long' : null;
 }
 
 /**

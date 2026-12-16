@@ -125,14 +125,6 @@ export const PROFILE_CSS = `
   .tia-info__tab { border-radius: var(--tia-r-control); white-space: normal; text-align: left; }
   .tia-info__body { padding: 16px; }
 }
-/* The roles' summaries and the skills from the resume chosen: one line and Fill From Resume. */
-.tia-info__facts {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 12px; border-radius: var(--tia-r-row);
-  background: var(--tia-brand-wash); font-size: 13px;
-}
-.tia-info__facts > .tia-icon { color: var(--tia-ink); }
-.tia-info__facts-line { flex: 1 1 12em; min-width: 0; }
-.tia-info__facts[data-resume-facts="refused"] .tia-info__facts-line { color: var(--tia-tone-danger-fg); }
 /* The template galleries: each template a card of its picture (TemplateThumb.tsx, styled with the template list's in
    v5-styles), its name and whose it is, as TailorIT's own template cards; the radio hidden (still what Tab and the
    arrows move), the chosen one ringed in ink and ticked. */

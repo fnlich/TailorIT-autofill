@@ -271,6 +271,27 @@ const FOUR_JOBS_MORE = Object.freeze([
     description: 'Wrote the Tidewater intranet tools.' },
 ]);
 
+/**
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."): what the golden resume says of the person's roles and skills, as GET
+ * /resumes/:id/facts answers it, now the only source of a run's skills and role descriptions: the golden profile's
+ * roles (the same companies, titles, places and dates, so a run matches each to its role; under profile-four-jobs the
+ * two more jobs too), their descriptions, and its skills, as the resume's PDF prints them. A role read off a resume
+ * names no employer details (TailorIT's blankEmployerDetails): those stay the profile's.
+ * @param {string} resumeId @param {boolean} fourJobs
+ */
+export function goldenResumeFacts(resumeId, fourJobs = false) {
+  const profile = readJson(PROFILE_FILE);
+  const roles = [...profile.experience, ...(fourJobs ? FOUR_JOBS_MORE : [])];
+  return {
+    resumeId,
+    experience: roles.map((role) => ({ ...role, website: '', phone: '', supervisor: { name: '', title: '', phone: '',
+      email: '' }, mayContact: null, reasonForLeaving: '', address: '' })),
+    skills: [...profile.skills],
+    fromAi: false,
+  };
+}
+
 const CONNECT_PAGE = readFileSync(join(HERE, 'connect-page.html'), 'utf8');
 const RESUME_BYTES = readFileSync(join(HERE, 'golden-resume.pdf'));
 const LETTER_BYTES = readFileSync(join(HERE, 'golden-cover-letter.pdf'));
@@ -385,7 +406,7 @@ export const MOCK_SCENARIOS = Object.freeze({
     + 'revision (the Phase 7a review: a date the date box takes in the layout it shows).',
   'profile-four-jobs': 'GET /profile answers the golden profile with two more jobs after its two (Larkspur Analytics, '
     + '2017-03 to 2019-06, and Tidewater Works, 2015-06 to 2017-02: four, newest first), at the next revision (jr8: '
-    + 'Workable adds, fills and keeps one entry a round).',
+    + 'Workable adds, fills and keeps one entry a round); 2026-12-15: and GET /resumes/:id/facts the same four roles.',
   'profile-unavailable': 'GET /profile gets 500.',
   // v3.9.2 (TailorIT's plan X-3): the set-up view's second step, its GO TailorIT's Settings › Autofill.
   'profile-no-phone': 'GET /profile answers the golden profile with no phone number (the set-up view’s step 2 shows '
@@ -1974,12 +1995,14 @@ export function createMock() {
       : tailor(json)),
     'GET /api/autofill/tailor/:id': ({ params }) => tailorTask(params[0] ?? ''),
     'GET /api/autofill/templates': () => jsonAnswer(200, example('AutofillTemplateList')),
-    // 2026-12-07: a resume's roles and skills. The stand-in reads none from its golden resume, so a run fills the
-    // profile's own summaries, as it does against a TailorIT that cannot read an upload.
+    // 2026-12-07: a resume's roles and skills. 2026-12-15 (the owner: "For autofill, It won't use Skills and
+    // description on each role on work experience on profiles. They will be fetched from resume."): the golden
+    // resume's (goldenResumeFacts), the tailored one's the same (its bytes are the golden resume's), since a run takes
+    // its skills and role descriptions from the resume alone.
     'GET /api/autofill/resumes/:id/facts': ({ params }) => {
       const known = params[0] === GOLDEN_RESUME.id || (state.tailored && params[0] === TAILORED_RESUME.id);
       if (!known) return refusal(404, 'not_found', 'That resume was not found.');
-      return jsonAnswer(200, { resumeId: params[0], experience: [], skills: [], fromAi: false });
+      return jsonAnswer(200, goldenResumeFacts(params[0] ?? '', isOn('profile-four-jobs')));
     },
     'GET /api/autofill/resumes/:id/file': ({ params }) => {
       // v1.4 F: the tailored resume, once a tailoring made it: the golden bytes under its own name.

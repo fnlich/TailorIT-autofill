@@ -281,12 +281,25 @@ describe('the copy', () => {
       'profile.previouslyApplied': COPY.profile.previouslyAppliedHelp,
       'profile.employmentTypes': COPY.profile.employmentTypesHelp, 'profile.days': COPY.profile.availableDaysHelp,
       'profile.hours': COPY.profile.hoursPerWeekHelp, 'profile.officeDays': COPY.profile.officeDaysHelp,
+      // 2026-12-15: Work Experience's "?" (each role's description and the skills come from the job's chosen resume).
+      'profile.experience': COPY.profile.experienceHelp,
       'queue.start.auto': COPY.queue.startHelp('auto', 'auto'), 'queue.start.manual': COPY.queue.startHelp('manual', 'manual'),
     })) add(name, text);
     for (const [name, text] of Object.entries(tips)) {
       expect(text.length, `${name}: ${text}`).toBeLessThanOrEqual(140);
       expect(text.split(/(?<=[.!?])\s+(?=["A-Z])/), `${name}: one sentence`).toHaveLength(1);
     }
+  });
+
+  // 2026-12-15 (review; the owner: "For autofill, It won't use Skills and description on each role on work experience
+  // on profiles. They will be fetched from resume."; docs/SPEC-AMENDMENTS.md §52): a run fills each role's description
+  // and the skills from the resume chosen for the job (the tab's Change, else TailorIT's suggestion, else the profile's
+  // resume to attach), also under Apply Without Resume, which attaches no file: Work Experience's "?" says so, never
+  // that they come from the resume attached. Undo proof: put back "from the resume it attaches for that job" and this
+  // fails.
+  it('says a role’s description and the skills come from the resume chosen for the job, attached or not', () => {
+    expect(COPY.profile.experienceHelp).toBe("Each application fills a role's description and your skills from the "
+      + 'resume chosen for that job, attached or not.');
   });
 
   // The jr6 integration fixes (the completeness review's gap 2; the password review's sec-4/R4): the disclosure's words

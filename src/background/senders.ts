@@ -182,8 +182,10 @@ export const SIDEBAR_PAGE_MESSAGES: ReadonlySet<string> = new Set([
   'panel/reportClosed',
   // 2026-12-06: "Add this job" on a page Autofill does not work on (the worker reads the sender's own tab's page).
   'panel/addFromPage',
-  // 2026-12-06: the Autofill Information dialog's resumes and the roles and skills of the one chosen (the profile's
-  // own kind of data, which the sidebar's editor shows already; never the sensitive part).
+  // 2026-12-06: the Autofill Information dialog's resumes. 2026-12-15 (the owner: "For autofill, It won't use Skills
+  // and description on each role on work experience on profiles. They will be fetched from resume."): the list alone
+  // (`facts: false`, for its Resume to attach; sidebarMayAsk refuses any other): the dialog shows no resume's roles or
+  // skills any more, so none reach the page's process.
   'panel/resumeFacts',
   // 2026-12-06: a template's picture (one of the extension's own files, by a name from its list; nothing of the person).
   'panel/templatePicture',
@@ -201,8 +203,11 @@ export function sidebarChannel(channel: ContentChannelOf): boolean {
 }
 
 /** Whether a page message, already parsed, may come from the sidebar on `channel`: one of SIDEBAR_PAGE_MESSAGES, from
- *  the top frame, naming no tab but the sender's own. */
-export function sidebarMayAsk(channel: ContentChannelOf, message: { type: string; tabId?: unknown }): boolean {
+ *  the top frame, naming no tab but the sender's own; 2026-12-15: panel/resumeFacts only as a list alone
+ *  (`facts: false`). */
+export function sidebarMayAsk(channel: ContentChannelOf, message: { type: string; tabId?: unknown; facts?: unknown }):
+  boolean {
   if (!sidebarChannel(channel) || !SIDEBAR_PAGE_MESSAGES.has(message.type)) return false;
+  if (message.type === 'panel/resumeFacts' && message.facts !== false) return false;
   return message.tabId === undefined || message.tabId === channel.tabId;
 }

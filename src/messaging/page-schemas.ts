@@ -171,10 +171,14 @@ export const PageMessageSchema = z.discriminatedUnion('type', [
   /** v5 p1-panel (the Phase 1 review, S6): whether the profile is complete for the panel, worked out in the worker:
    *  the names of what is missing (shared/profile-gaps.ts), never the profile, which stays out of a page's process. */
   z.strictObject({ v, type: z.literal('panel/profileCheck') }),
-  /** 2026-12-06 (the owner's Autofill Information: "Summary of each Work Experience and skills will be fetched from
-   *  selected resume"): the account's resumes, and the roles and skills TailorIT reads from one (`resumeId`; absent:
-   *  TailorIT's default, else the last). */
-  z.strictObject({ v, type: z.literal('panel/resumeFacts'), resumeId: Id.optional() }),
+  /** 2026-12-06: the account's resumes, and the roles and skills TailorIT reads from one (`resumeId`; absent:
+   *  TailorIT's default, else the last). 2026-12-15 (the owner: "For autofill, It won't use Skills and description on
+   *  each role on work experience on profiles. They will be fetched from resume."): `facts: false` asks the list alone,
+   *  no resume read (the Autofill Information dialog's Resume to attach, the practice page): no page puts a resume's
+   *  roles or skills into the profile any more, and the sidebar on the page may ask nothing else
+   *  (background/senders.ts). */
+  z.strictObject({ v, type: z.literal('panel/resumeFacts'), resumeId: Id.optional(),
+    facts: z.literal(false).optional() }),
   /** 2026-12-06 (the owner: "store them as image ... so extension does not include any template UI code"): one of the
    *  template pictures the extension ships (shared/template-pictures.ts), by name, read from its own package. */
   z.strictObject({ v, type: z.literal('panel/templatePicture'), name: z.enum(TEMPLATE_PICTURES) }),
@@ -598,7 +602,8 @@ export type TemplatePictureAnswer = z.infer<typeof TemplatePictureAnswerSchema>;
 
 /** 2026-12-06: panel/resumeFacts' answer: the resumes (id, name, whether it is the account's default), and what
  *  TailorIT read from the one asked about (its roles, each with its summary, and its skills), or why it read none
- *  (`not-allowed`: a TailorIT that keeps that read for its own Settings page). */
+ *  (`not-allowed`: a TailorIT that keeps that read for its own Settings page). 2026-12-15: no `facts` for a list
+ *  alone (`facts: false`). */
 export const RESUME_FACTS_REFUSALS = ['not-allowed', 'rate-limited', 'unavailable'] as const;
 export const ResumeFactsAnswerSchema = z.discriminatedUnion('outcome', [
   z.strictObject({ outcome: z.literal('ready'),
@@ -609,7 +614,7 @@ export const ResumeFactsAnswerSchema = z.discriminatedUnion('outcome', [
         experience: AutofillProfileSchema.shape.experience,
         skills: AutofillProfileSchema.shape.skills }),
       z.strictObject({ state: z.enum(RESUME_FACTS_REFUSALS) }),
-    ]) }),
+    ]).optional() }),
   z.strictObject({ outcome: z.enum(['not-connected', 'rate-limited', 'unavailable']) }),
 ]);
 export type ResumeFactsAnswer = z.infer<typeof ResumeFactsAnswerSchema>;

@@ -405,6 +405,24 @@ describe('a role’s address and the answer to applying before (2026-12-15)', ()
   });
 });
 
+// 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+// profiles. They will be fetched from resume."): a role's editor id, by which the run's resume's role is matched.
+describe('a role’s editor id (2026-12-15)', () => {
+  it('carries the random id the editor made, and no other kind', () => {
+    const wire = structuredClone(goldenWire().profile);
+    wire.experience[0]!.id = 'e-1a2b3c4d';
+    wire.experience[1]!.id = 'experience-1';
+    const { profile, issues } = canonical(wire);
+    expect(issues).toEqual([]);
+    expect(profile.experience[0]!.id).toBe('e-1a2b3c4d');
+    expect(profile.experience[1]).not.toHaveProperty('id');
+    for (const id of ['e-1A2B3C4D', 'e-1a2b3c4', '0f8fad5bd9cb469fa16570867728950e', 'exp-quillfeather']) {
+      wire.experience[0]!.id = id;
+      expect(canonical(wire).profile.experience[0], id).not.toHaveProperty('id');
+    }
+  });
+});
+
 describe('the phone’s calling code and country', () => {
   /** The golden wire with this phone number, phone country and address country. */
   const withPhone = (number: string, country: string | null, addressCountry: string | null) => {

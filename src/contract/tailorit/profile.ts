@@ -243,7 +243,12 @@ export const AutofillExperienceSchema = z.object({
   endDate: YearMonthSchema.nullable(),
   /** "I currently work here": the extension ticks it and leaves the end date alone. */
   current: z.boolean(),
-  /** Plain text, for forms that ask for a description per role. */
+  /**
+   * Plain text, for forms that ask for a description per role. 2026-12-15 (the owner: "For autofill, It won't use
+   * Skills and description on each role on work experience on profiles. They will be fetched from resume."): kept for
+   * older copies of the extension, never filled by "Fill from my resume", and unused by autofill since: a form's role
+   * summary is the attached resume's (AutofillResumeFactsSchema).
+   */
   description: textOf(4000),
   /** 2026-12-11: the employer's website ("Company Website"); '' when not known. */
   website: WebUrlSchema.default(''),
@@ -343,6 +348,10 @@ export const AutofillProfileSchema = z.object({
       z.object({ language: textOf(60).min(1, 'Required'), proficiency: z.enum(LANGUAGE_PROFICIENCIES).nullable() }),
     )
     .max(20),
+  /** 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+   *  profiles. They will be fetched from resume."): kept for older copies of the extension, never filled by "Fill from
+   *  my resume", and unused by autofill since: a form's skills are the attached resume's
+   *  (AutofillResumeFactsSchema). */
   skills: z.array(textOf(80)).max(200),
   preferences: z.object({
     earliestStartDate: CalendarDateSchema.nullable(),
@@ -406,7 +415,9 @@ export const AutofillProfileSchema = z.object({
   references: z.array(AutofillReferenceSchema).max(AUTOFILL_REFERENCES_MAX).default([]),
   /**
    * The resume to attach unless the application tracked for the job names its own; null = TailorIT's best match for
-   * each job. The extension attaches the lookup's suggestedResume.
+   * each job. The extension attaches the lookup's suggestedResume. 2026-12-15: the resume chosen for each application,
+   * attached or not, is the one its skills and role summaries come from (AutofillResumeFactsSchema); `resumeId` is also
+   * the one whose facts an AI request that names none is answered from (AutofillAnswerRequestSchema's `resumeId`).
    */
   documents: z.object({
     resumeId: z.string().max(64).nullable(),
@@ -778,7 +789,8 @@ export type AutofillSeedQuery = z.infer<typeof AutofillSeedQuerySchema>;
 export const AutofillSeedSchema = z.object({
   /** The resume read; null when there is none to read. */
   source: z.object({ resumeId: z.string(), label: z.string(), kind: z.enum(AUTOFILL_RESUME_KINDS) }).nullable(),
-  /** A whole profile: what the resume, the account and the preferences say; everything else empty. */
+  /** A whole profile: what the resume, the account and the preferences say; everything else empty. 2026-12-15: its
+   *  skills and each role's description always empty (a form's are the resume's facts: AutofillResumeFactsSchema). */
   profile: AutofillProfileSchema,
   /** Paths the seed filled ("name.first", "education.0.degree.level"), so the page can mark them "From your resume". */
   filled: z.array(z.string()),
@@ -792,10 +804,19 @@ export type AutofillSeed = z.infer<typeof AutofillSeedSchema>;
  * person's roles and skills, read as "Fill from my resume" reads them (a built resume as it prints; an upload from the
  * AI's reading TailorIT already keeps, else nothing), never the account's or the preferences'. The extension fills a
  * form's role summaries from the resume it attaches for that job.
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."): the only source of a form's skills and role summaries (the profile's
+ * skills and descriptions are unused). Each role is named as the resume stores it (a company, title or period it hides
+ * is still named, so a form's role is matched to it), its place and description as it prints. An upload TailorIT keeps
+ * no reading of (none made, or one gone since) is read from its newest editable copy the person never edited, which
+ * is that reading (`fromAi`).
  */
 export const AutofillResumeFactsSchema = z.object({
   resumeId: z.string(),
+  /** Each role's `description` is its summary (its description, then its bullets one per line); no employer details. */
   experience: z.array(AutofillExperienceSchema).max(30),
+  /** 2026-12-15: every skill the resume names: the technical ones (grouped ones among them), then each role's own, then
+   *  the soft ones; each once (case aside), a longer one cut at a word's end within 80 characters. */
   skills: z.array(textOf(80)).max(200),
   /** The roles and skills are the AI's reading of an uploaded file: worth checking. */
   fromAi: z.boolean(),

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { applicationOf } from '../adapters';
 import { DEFAULT_SETTINGS } from '../core/types/settings';
-import { RUN_BEGIN_LIMIT } from './run-begin';
+import { choiceAppOf, RUN_BEGIN_LIMIT } from './run-begin';
 import {
   beginRun,
   contentSender,
@@ -246,5 +247,62 @@ describe('run/begin', () => {
       modes: { next: 'auto', afterPageTurn: 'manual', submit: 'manual', agentSkip: DEFAULT_SETTINGS.modes.agentSkip,
         signIn: 'manual' },
       llm: DEFAULT_SETTINGS.llm } } });
+  });
+});
+
+// 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+// profiles. They will be fetched from resume."): the resume run/begin asks for names the run's skills and descriptions.
+describe("run/begin and the run's resume (2026-12-15)", () => {
+  const LOOKUP = 'POST /api/autofill/lookup';
+  /** Another posting on the same board: another application. */
+  const OTHER_URL = 'https://jobs.lever.co/tailorit-fixture/7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f/apply';
+  const OTHER_KEY = applicationOf(new URL(OTHER_URL))!.applicationKey;
+  /** The frame's own application, as its content script names it (the kit's LEVER_KEY is no parser's). */
+  const KEY = applicationOf(new URL(LEVER_URL))!.applicationKey;
+  const lookups = (worker: TestWorker) => worker.tailorit.requests
+    .filter((request) => `${request.method} ${request.path}` === LOOKUP)
+    .map((request) => JSON.parse(request.body ?? '{}') as Record<string, unknown>);
+
+  it('reads the application a choice is for from the address that names it, else none', () => {
+    expect(choiceAppOf(LEVER_URL, KEY)).toBe(KEY);
+    expect(choiceAppOf(OTHER_URL, KEY)).toBeNull();
+    // A key the address does not name itself (a chain page's, the engine's own for a page no parser reads): none.
+    expect(choiceAppOf(LEVER_URL, LEVER_KEY)).toBeNull();
+    expect(choiceAppOf('http://localhost/apply', KEY)).toBeNull();
+    expect(choiceAppOf('not an address', KEY)).toBeNull();
+  });
+
+  it("asks with the tab's chosen resume only for the application it was chosen for (the audit, m9), and plans so", async () => {
+    const worker = await startTestWorker({ token: tokenRecord() });
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, contentSender());
+    const other = goldens.resumes.items[1]!.id;
+    expect(other).not.toBe(goldens.lookup.suggestedResume.id);
+    await worker.deliver({ v: 1, type: 'panel/setResume', tabId: 7, resumeId: other }, pageSender());
+    // A frame of the tab at another posting begins a run: the choice is not its.
+    const sender = contentSender({ url: OTHER_URL, frameId: 3, documentId: 'doc-3' });
+    const runId = await beginRun(worker, { applicationKey: OTHER_KEY }, sender);
+    expect(lookups(worker)).toHaveLength(1);
+    expect(lookups(worker)[0]).not.toHaveProperty('resumeId');
+    // Its plans read the choice for the same application: TailorIT's suggestion, and no lookup again.
+    const upload = fieldSpec(1, { kind: 'file' });
+    expect(await worker.deliver({ v: 1, type: 'plan/request', runId, pass: 0, specs: [upload], planKeys: [upload.key],
+      canaries: [], notices: [] }, sender)).toMatchObject({ ok: true });
+    expect(worker.core.calls.planFrame.at(-1)!.profile.resume?.id).toBe(goldens.lookup.suggestedResume.id);
+    expect(lookups(worker)).toHaveLength(1);
+    // The application it was chosen for asks with it.
+    await beginRun(worker, { applicationKey: KEY });
+    expect(lookups(worker).at(-1)).toMatchObject({ resumeId: other });
+  });
+
+  it('leaves a lookup that failed unasked: the first plan that needs the resume asks it again', async () => {
+    const worker = await startTestWorker({ token: tokenRecord() });
+    worker.tailorit.reply(LOOKUP, { status: 503 }, { once: true });
+    const runId = await beginRun(worker);
+    expect(lookups(worker)).toHaveLength(1);
+    const upload = fieldSpec(1, { kind: 'file' });
+    await worker.deliver({ v: 1, type: 'plan/request', runId, pass: 0, specs: [upload], planKeys: [upload.key],
+      canaries: [], notices: [] }, contentSender());
+    expect(lookups(worker)).toHaveLength(2);
+    expect(worker.core.calls.planFrame.at(-1)!.profile.resume?.id).toBe(goldens.lookup.suggestedResume.id);
   });
 });

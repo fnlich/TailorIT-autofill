@@ -472,6 +472,32 @@ export const PERSONAL_DETAIL_CATEGORIES: ReadonlySet<FieldCategory> = new Set<Fi
   'identity.preferredLastName', 'identity.formerName', 'identity.pronunciation', 'address.line3', 'address.county',
   'contact.altPhone', 'contact.altEmail', 'referral.referrerName']);
 
+/**
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."; docs/SPEC-AMENDMENTS.md §52): the questions only the run's resume
+ * answers: the person's skills, the experience a question names and a role's description. None takes a saved answer
+ * (it names no resume, and a description saved once would fill every role), another job's earlier answer (another
+ * resume may have given it), TailorIT's prepared answer (it names no resume) or a placeholder (the resume giving none
+ * is not the person having none): the run's resume answers them, else TailorIT's AI where it may answer a skills
+ * question (plan/answers.ts), else the person. 2026-12-16 (review; the lead's D1b): so does every skill question the
+ * words of a field show, whatever its category, field by field (resolver/submitted.ts restsOnResume, which the Guard,
+ * seeing the category alone, cannot read): the years with a skill ("Do you have 3+ years of experience with Kafka?"),
+ * never the years as a title; a level, rating, proficiency or familiarity in one.
+ */
+export const RESUME_ONLY_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['skills.list',
+  'skills.experienceWith', 'experience.description']);
+
+/** 2026-12-15 (review): whether a question of this category may ever take a saved answer, so whether Save my answer is
+ *  offered on it (plan/frame.ts savableField, background/row-actions.ts and ui/report/model.ts offersSave): its class
+ *  takes saved answers (CLASS_POLICIES), and it is none of RESUME_ONLY_CATEGORIES, which the run's resume alone answers
+ *  (resolve.ts never looks one up for them, and the Guard refuses one). 2026-12-16 (review; the lead's D1b): the
+ *  category's gate only: a field whose own words rest it on the run's resume (resolver/submitted.ts restsOnResume) is
+ *  refused field by field, where its spec is read (resolve.ts, plan/frame.ts savableField, which the content script
+ *  follows: it never marks such a field edited by the person, nor reads its answer for TailorIT). */
+export function takesSavedAnswers(category: FieldCategory): boolean {
+  return CLASS_POLICIES[policyClassOf(category)].savedAnswers !== 'never' && !RESUME_ONLY_CATEGORIES.has(category);
+}
+
 /** 2026-12-14: the text a visa's type takes from the profile (policy.ts visaTypeValue), and the only one guard/provenance.ts
  *  lets rule legal.visa-not-applicable type. */
 export const VISA_NOT_APPLICABLE = 'N/A';

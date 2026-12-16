@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { goldenProfile, NOW, specOf, vocab } from '../plan/plan.testkit';
 import type { FieldKind } from '../enums';
 import type { FieldSpec } from '../types/field';
-import type { FieldCategory } from '../types/intent';
+import type { FieldCategory, ProfilePath } from '../types/intent';
 import type { ExperienceEntry, Profile } from '../types/profile';
 import type { ValueResult } from './candidate';
 import { ANSWERABLE_PROFILE_CATEGORIES } from './categories';
-import { addWeeks, MANY_SEPARATOR, NO_VALUE_PLACEHOLDERS, placeholderAsked, profileValue, yearsOfExperience } from './values';
+import {
+  addWeeks, descriptionForms, isRoleDescription, MANY_SEPARATOR, NO_VALUE_PLACEHOLDERS, placeholderAsked, profileValue,
+  yearsOfExperience,
+} from './values';
 
 const profile = goldenProfile();
 const valueOf = (category: FieldCategory, spec: FieldSpec, of: Profile = profile, separatePhoneCountry = false) =>
@@ -298,3 +301,55 @@ describe('s2 core-gh review (C6): a box that names both Telegram and X', () => {
       none: { reason: 'no-profile-value' } });
   });
 });
+
+// ── 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+// profiles. They will be fetched from resume.") ──
+describe('a role’s description, the run’s resume’s, as the box takes it (2026-12-15)', () => {
+  // As TailorIT writes a resume's role: its paragraph, then its bullets, one "- " line each.
+  const DESCRIPTION = 'Led the payments platform team.\nOwned the ledger.\n- Cut costs 20%\n- Led a team of four\n\n- Shipped v2';
+
+  // Undo proof: let a one-line box take the lines as they are, or keep the markers, and the first line fails.
+  it('keeps a text area’s lines, and puts them on one line for any other box, each bullet’s marker dropped', () => {
+    expect(descriptionForms(DESCRIPTION, 'text')[0])
+      .toBe('Led the payments platform team. Owned the ledger. Cut costs 20%; Led a team of four; Shipped v2');
+    expect(descriptionForms(DESCRIPTION, 'textarea')[0]).toBe(DESCRIPTION);
+    expect(descriptionForms('• Cut costs\n* Led a team\n– Shipped v2', 'text')[0]).toBe('Cut costs; Led a team; Shipped v2');
+  });
+
+  // Undo proof: cut inside a line, or drop the paragraph, and these fail.
+  it('gives shorter forms by whole lines, longest first, down to the paragraph and never a line cut', () => {
+    expect(descriptionForms(DESCRIPTION, 'text')).toEqual([
+      'Led the payments platform team. Owned the ledger. Cut costs 20%; Led a team of four; Shipped v2',
+      'Led the payments platform team. Owned the ledger. Cut costs 20%; Led a team of four',
+      'Led the payments platform team. Owned the ledger. Cut costs 20%',
+      'Led the payments platform team. Owned the ledger.',
+    ]);
+    expect(descriptionForms(DESCRIPTION, 'textarea').slice(1)).toEqual([
+      'Led the payments platform team.\nOwned the ledger.\n- Cut costs 20%\n- Led a team of four',
+      'Led the payments platform team.\nOwned the ledger.\n- Cut costs 20%',
+      'Led the payments platform team.\nOwned the ledger.',
+    ]);
+    // No paragraph: down to the first bullet.
+    expect(descriptionForms('- Cut costs 20%\n- Led a team of four', 'text'))
+      .toEqual(['Cut costs 20%; Led a team of four', 'Cut costs 20%']);
+    // No bullet, or one line: the whole alone. Nothing: no form.
+    expect(descriptionForms('Built the shop.\nRan it for years.', 'text')).toEqual(['Built the shop. Ran it for years.']);
+    expect(descriptionForms('Leads the ledger platform team.', 'text')).toEqual(['Leads the ledger platform team.']);
+    expect(descriptionForms(' \n ', 'textarea')).toEqual([]);
+    expect(descriptionForms('Built the shop.\r\n- Cut costs 20%', 'textarea'))
+      .toEqual(['Built the shop.\n- Cut costs 20%', 'Built the shop.']);
+  });
+
+  it('knows a role’s description by its origin in the profile', () => {
+    const at = (path: string) => ({ provenance: 'profile' as const, path: path as ProfilePath });
+    expect(isRoleDescription(at('experience[1].description'))).toBe(true);
+    expect(isRoleDescription(at('experience[1].title'))).toBe(false);
+    expect(isRoleDescription(at('education[0].description'))).toBe(false);
+    expect(isRoleDescription({ provenance: 'saved', savedAnswerId: 'a1' })).toBe(false);
+    expect(isRoleDescription(null)).toBe(false);
+    // The profile's value names its entry's description, as written.
+    expect(candidate(valueOf('experience.description', field('Description', 'textarea',
+      { section: { id: 'experience', block: 0 } }))).origin).toEqual(at('experience[0].description'));
+  });
+});
+// ── end 2026-12-15 ──

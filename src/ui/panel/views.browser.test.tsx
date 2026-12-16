@@ -337,8 +337,9 @@ describe('the Settings view (v4 ui; 2026-12-06: switches and boxes)', () => {
     for (const close of ['button', 'escape', 'scrim'] as const) {
       await click(row);
       await settle();
-      // 2026-12-06: a native modal <dialog> (the top layer: over the page in the sidebar).
+      // 2026-12-06: a native modal <dialog> (the top layer: over the page in the sidebar). 2026-12-15: at Personal.
       expect(dialog()?.matches('dialog:modal')).toBe(true);
+      expect(dialog()?.querySelector<HTMLElement>('[data-profile]')?.dataset.infoCategory).toBe('personal');
       // The Settings view stays under it.
       expect(viewOf(root)).toBe('settings');
       expect(root.querySelector('main')?.hasAttribute('data-info-open')).toBe(true);

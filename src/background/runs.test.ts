@@ -67,3 +67,35 @@ describe('the run registry', () => {
     expect(await registry.find(runId, FRAME)).toMatchObject({ sensitive: 'loaded', letterWritten: true });
   });
 });
+
+// 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+// profiles. They will be fetched from resume."): the tab's runs' resume facts, for the canary check.
+describe("the runs' memos of a tab's application (2026-12-15)", () => {
+  it("answers the memos the worker holds for the tab's runs of the application, and none of another", async () => {
+    const random = { now: () => 1_000, randomBytes: (() => {
+      let next = 0;
+      return (length: number) => new Uint8Array(length).fill((next += 1));
+    })() };
+    const registry = createRunRegistry(random, gatedSession().area);
+    const mine = await registry.create({ frame: FRAME, applicationKey: LEVER_KEY, dryRun: false });
+    const other = await registry.create({ frame: { ...FRAME, frameId: 3 }, applicationKey: 'lever:fedcba9876543210',
+      dryRun: false });
+    const elsewhere = await registry.create({ frame: { ...FRAME, tabId: 8 }, applicationKey: LEVER_KEY, dryRun: false });
+    expect(registry.memosOf(7, LEVER_KEY)).toEqual([]);
+    const memo = registry.memo(mine.runId);
+    registry.memo(other.runId);
+    registry.memo(elsewhere.runId);
+    expect(registry.memosOf(7, LEVER_KEY)).toEqual([memo]);
+    expect(registry.memosOf(7, LEVER_KEY)[0]).toBe(memo);
+  });
+
+  it('drops the facts read with the old token', async () => {
+    const registry = createRunRegistry(platform, gatedSession().area);
+    const { runId } = await registry.create({ frame: FRAME, applicationKey: LEVER_KEY, dryRun: false });
+    const facts = { roles: [], skills: ['Go'] };
+    registry.memo(runId).facts = { resumeId: 'r-1', read: Promise.resolve(facts), state: 'kept', kept: facts, tries: 1,
+      at: 1_000 };
+    await registry.dropTokenData();
+    expect(registry.memo(runId).facts).toBeUndefined();
+  });
+});

@@ -485,7 +485,7 @@ export function createSubmissions(deps: SubmissionsDeps) {
     }
     if (answer.ok) {
       await dropArm(key);
-      deps.jobs.remember(from, answer.value, { generation, epoch, chosen: deps.jobs.chosen(tabId),
+      deps.jobs.remember(from, answer.value, { generation, epoch, chosen: deps.jobs.chosen(tabId, applicationKey),
         job: deps.jobs.chosenJob(tabId, applicationKey) });
       await set(tabId, { state: 'recorded', docKey, applicationKey });
       deps.applied?.(tabId); // v5 p1-panel

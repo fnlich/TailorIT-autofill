@@ -36,6 +36,14 @@ describe("the reference's labels", () => {
     expect(entryCategoryOf('experience', 'Office location')).toBe('experience.location');
     expect(entryCategoryOf('experience', 'From')).toBe('experience.startDate');
     expect(entryCategoryOf('experience', 'Summary')).toBe('experience.description');
+    // 2026-12-15: a description the label names beside "Role", "Job" or "Position" is the description, not the title.
+    for (const label of ['Role Description', 'Job Description', 'Position Summary', 'Job Duties', 'Details']) {
+      expect(entryCategoryOf('experience', label), label).toBe('experience.description');
+    }
+    for (const label of ['Job Title', 'Role', 'Position', 'Occupation']) {
+      expect(entryCategoryOf('experience', label), label).toBe('experience.title');
+    }
+    expect(entryCategoryOf('experience', 'Employer Details')).toBe('experience.company');
     expect(entryCategoryOf('experience', 'Something else')).toBe('experience.detail');
     // Paylocity's employment rows: what they ask beside the entry's parts is no part of it.
     expect(entryCategoryOf('experience', 'Starting Salary')).toBe('experience.detail');

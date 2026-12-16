@@ -110,6 +110,15 @@ describe('planFrame and drafts', () => {
     expect(draftCap(WHY)).toBe(DRAFT_DEFAULT_LENGTH);
   });
 
+  it("counts the box's maxLength in UTF-16 code units, as the browser does: an emoji is two", () => {
+    const capped = specOf('Why do you want to work here?', 'textarea', { constraints: { maxLength: 60 } });
+    // 59 letters and one emoji: 60 code points, but 61 code units, which the box would cut.
+    expect(draftRefusal(capped, `${'x'.repeat(59)}\u{1F600}`)).toBe('draft-too-long');
+    expect(draftRefusal(capped, `${'x'.repeat(58)}\u{1F600}`)).toBeNull();
+    // TailorIT's own cap (no maxLength) still counts code points.
+    expect(draftRefusal(WHY, `${'y'.repeat(DRAFT_DEFAULT_LENGTH - 1)}\u{1F600}`)).toBeNull();
+  });
+
   it('flags a draft TailorIT discarded with its reason, and writes nothing', () => {
     for (const why of ['draft-ai-reference', 'draft-contact', 'draft-wrapper', 'draft-empty', 'canary-in-value',
       'llm-unavailable'] as const) {

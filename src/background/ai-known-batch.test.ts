@@ -16,7 +16,7 @@ import { sha256Hex } from '../core/text/sha256';
 import type { FieldKey } from '../core/types/field';
 import { DEFAULT_SETTINGS } from '../core/types/settings';
 import type { UntrustedText } from '../core/types/text';
-import { claimable, createAiTasks, createRunAi, type AiTaskIds } from './ai-tasks';
+import { claimable, claimedVerdict, createAiTasks, createRunAi, type AiTaskIds } from './ai-tasks';
 import { KNOWN_LABEL_MAX } from './known-forms';
 import type { ServerClient, ServerResult } from './server-client';
 import { manualTimers } from './timers';
@@ -164,6 +164,38 @@ describe('the run-start AI batch (v1.3 B)', () => {
       expect(fake.asked).toHaveLength(2);
     });
 
+  // 2026-12-15 (review): undo proof: drop the count of UTF-16 code units from claimedVerdict and the box of 118 takes
+  // the answer of 118 code points whose emoji makes it 119 units, which its plan then refuses (plan/answers.ts
+  // answerRefusal: maxlength-exceeded) rather than ask it in its own cap.
+  it('never lets a box take a run-start answer longer in UTF-16 code units than its maxlength, an emoji counting two',
+    async () => {
+      const said = `${'a'.repeat(117)}😀`;
+      expect([[...said].length, said.length]).toEqual([118, 119]);
+      const fake = server(said);
+      const { run, ready } = runOf(fake.api);
+      const context = { specs: [], canaries: [], draft: CONTEXT };
+      const known = text('known|80', null);
+      run.prefetch!([known], context, LLM);
+      await settle();
+      const exact = text('greenhouse|main|trail|none|0', 118);
+      const roomy = text('greenhouse|main|trail|none|1', 119);
+      run.ask({ tiebreaks: [], classify: [], answers: [exact, roomy] }, [exact.key, roomy.key], context, LLM, 1);
+      await settle();
+      expect(fake.asked).toHaveLength(1);
+      fake.pending[0]!('ok');
+      await settle();
+      expect(run.answers.answers!.get(roomy.key)).toMatchObject({ kind: 'text', text: said });
+      // The box of 118 waits no more, with no answer, and the frame is told: its next plan asks it in its own cap.
+      expect(run.state(exact.key)).toBe('done');
+      expect(run.answers.answers!.get(exact.key)).toBeUndefined();
+      expect(ready.flat()).toContain(exact.key);
+      const verdict = { key: known.key, kind: 'text' as const, text: said, basis: 'resume' as const, taskId: 'task-1' };
+      expect(claimedVerdict(verdict, known, exact)).toBeNull();
+      expect(claimedVerdict(verdict, known, roomy)).toEqual({ ...verdict, key: roomy.key });
+      // A box with no maxlength of its own takes TailorIT's cap, in code points (ANSWER_TEXT_MAX).
+      expect(claimedVerdict(verdict, known, text('greenhouse|main|trail|none|2', null))).not.toBeNull();
+    });
+
   // 2026-12-12 (review): undo proof: ask from the batch's end again (askLive) and the box is asked though AI-written
   // answers went off (or the run turned profile-only) after it took the batch.
   it('asks a box the answer does not fit nothing when its next plan asks with AI-written answers off', async () => {
@@ -273,6 +305,39 @@ describe('the run-start AI batch (v1.3 B)', () => {
     other.run.ask({ tiebreaks: [], classify: [], answers: [field] }, [field.key], context, LLM, 1);
     await settle();
     expect(fake.asked.slice(1).map((body) => body.items.map((item) => item.key))).toEqual([['known|83'], [field.key]]);
+  });
+
+  // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+  // profiles. They will be fetched from resume."): undo proof: drop the resume from prefetchedFor (signatureOf,
+  // claimable) and the field planned with the person's other resume takes the answer asked with the first.
+  it('lets a field take the run-start answer only when its plan read the same resume', async () => {
+    const fake = server();
+    const { run } = runOf(fake.api);
+    const tailored = { ...CONTEXT, resumeId: 'resume-tailored' };
+    run.prefetch!([choice('known|72')], { specs: [], canaries: [], draft: tailored }, LLM);
+    await settle();
+    // The person changed the run's resume: the field is asked itself, by the draft context's resume...
+    const field = choice('greenhouse|main|camping|h|0', 1);
+    run.ask({ tiebreaks: [], classify: [], answers: [field] }, [field.key], { specs: [], canaries: [],
+      draft: { ...CONTEXT, resumeId: 'resume-default' } }, LLM, 1);
+    await settle();
+    expect(fake.asked.map((body) => body.items.map((item) => item.key))).toEqual([['known|72'], [field.key]]);
+    fake.pending[1]!('ok');
+    await settle();
+    // ...or by the context's own, which comes first (two tasks in flight per run: the field's is done).
+    const named = choice('greenhouse|main|camping|h|1', 1);
+    run.ask({ tiebreaks: [], classify: [], answers: [named] }, [named.key], { specs: [], canaries: [], draft: tailored,
+      resumeId: 'resume-default' }, LLM, 1);
+    await settle();
+    expect(fake.asked.map((body) => body.items.map((item) => item.key))).toEqual([['known|72'], [field.key],
+      [named.key]]);
+    // The same resume: it takes the run-start answer, no request.
+    const same = choice('greenhouse|main|camping|h|2', 1);
+    run.ask({ tiebreaks: [], classify: [], answers: [same] }, [same.key], { specs: [], canaries: [], draft: tailored },
+      LLM, 1);
+    await settle();
+    expect(fake.asked).toHaveLength(3);
+    expect(run.state(same.key)).toBe('waiting');
   });
 
   it('asks nothing with AI-written answers off, or without the job context', () => {

@@ -20,11 +20,18 @@
  * expected pay and its currency, an attention check); a required consent may be ticked by consent.required, an
  * unrecognised one too; and an AI attestation only by consent.no-ai-attestation. Nothing else fills a category only
  * the person answered before.
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."; review): the person's skills and a role's description
+ * (RESUME_ONLY_CATEGORIES) take no saved answer, no placeholder, no other job's earlier answer and no prepared one: a
+ * second check behind the resolver (resolver/resolve.ts, resolver/submitted.ts restsOnResume). 2026-12-16 (review; the
+ * lead's D1b): a skill question of another category (the years with a skill, one the rules do not read) is the
+ * resolver's to refuse by its words, field by field; the category alone cannot tell it from the years as a title.
  */
 import { TIEBREAK_LABEL_MAX } from '../confidence';
 import { PROVENANCES } from '../enums';
 import {
-  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, policyClassOf, USER_ONLY_CATEGORIES, VISA_NOT_APPLICABLE,
+  AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, policyClassOf, RESUME_ONLY_CATEGORIES, USER_ONLY_CATEGORIES,
+  VISA_NOT_APPLICABLE,
 } from '../resolver/categories';
 import { normalizeLabel } from '../text/normalize';
 import { sha256Hex } from '../text/sha256';
@@ -119,7 +126,10 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   // link's handle (decision 9); the portfolio for a website and a Yes or No typed for a legal question (decision 11);
   // the Hispanic or Latino option of a race list, and a self-identification answer the list does not offer, declined
   // (decision 12); a text composed from the profile's parts.
-  'placeholder.no-profile': (category) => policyClassOf(category) === 'profile',
+  // 2026-12-15 (review): the N/A never the person's skills nor a role's description (RESUME_ONLY_CATEGORIES): the
+  // run's resume giving none is not the person having none.
+  'placeholder.no-profile': (category) => policyClassOf(category) === 'profile'
+    && !RESUME_ONLY_CATEGORIES.has(category),
   'link.handle': (category) => category === 'links.twitter' || category === 'links.telegram',
   'links.website-from-portfolio': (category) => category === 'links.website',
   'legal.yes-no-text': (category) => YES_NO_LEGAL.includes(category),
@@ -424,6 +434,17 @@ export function checkCategoryPolicy(origin: ValueOrigin, category: FieldCategory
   if (!CLASS_PROVENANCES[policy].includes(origin.provenance)) return fail('policy-violation');
   // v1.3 B: another job's earlier answer fills only a question that is not sensitive, and no free text.
   if (origin.provenance === 'submitted-before' && !origin.sameJob && !OTHER_JOB_CLASSES.has(policy)) {
+    return fail('policy-violation');
+  }
+  // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+  // profiles. They will be fetched from resume."): the person's skills, the experience a question names and a role's
+  // description (RESUME_ONLY_CATEGORIES) take neither another job's earlier answer (another resume may have given it)
+  // nor TailorIT's prepared one (it names no resume), a second check behind resolver/submitted.ts restsOnResume; nor,
+  // 2026-12-15 (review), a saved answer, which names no resume (a description saved once, keyed by its label alone,
+  // would fill every role). 2026-12-16 (review; the lead's D1b): the years with something no longer by their category
+  // (a title's years take all three): the resolver refuses a skill's by the field's words.
+  if (RESUME_ONLY_CATEGORIES.has(category) && (origin.provenance === 'prebuilt' || origin.provenance === 'saved'
+    || (origin.provenance === 'submitted-before' && !origin.sameJob))) {
     return fail('policy-violation');
   }
   // v1.5 X: as an AI answer, a prepared one fills only the profile categories an AI may answer.

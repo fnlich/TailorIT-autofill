@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { WriteValue } from '../../core/types/intent';
 import { goldenProfile, inputOf } from '../../core/plan/plan.testkit';
+import { runProfileOf } from '../../core/profile/resume-summaries';
 import type { AnswerItem, AnswerVerdict } from '../../core/plan/answers';
 import type { DraftItem } from '../../core/plan/drafts';
 import { planFrame } from '../../core/plan/frame';
@@ -10,7 +11,8 @@ import type { FieldKey, FieldSpec } from '../../core/types/field';
 import type { Profile, Salary } from '../../core/types/profile';
 import { DEFAULT_SETTINGS, type Settings } from '../../core/types/settings';
 import {
-  answerRules, kindOf, valueOfWrite, yearFirst, type AnswererDeps, type AnswerRun, type EngineRule,
+  ANSWER_POLL_MS, ANSWER_WAIT_MS, answerRules, kindOf, valueOfWrite, yearFirst, type AnswererDeps, type AnswerRun,
+  type EngineRule,
 } from './answerer';
 import { engineReport } from './report';
 
@@ -351,6 +353,173 @@ describe('getGptResults, answered from TailorIT', () => {
       .toThrow('plan_stale-run');
   });
 
+  // 2026-12-15 (review): the run's resume changed while the AI's answers were awaited (resume-choice.ts dropAnswers
+  // drops what was asked with the old one), so the run forgot those keys: the wait gave up on them and the fields
+  // stayed empty. Now they are planned once more, as the content loop asks them again. Undo proof: put back `if
+  // (!polled.ok) break;` and `awaiting = polled.data.awaiting;` alone in answerRules' wait (no re-plan) and the first
+  // four fail (the last guards the bounds).
+  describe('keys the run forgot while they waited', () => {
+    const KUBERNETES = 'Do you have experience with Kubernetes?';
+    const forgetRules: EngineRule[] = [{ type: 'text', label: 'First Name' }, { type: 'textarea', label: 'Why Acme?' },
+      { type: 'text', label: KUBERNETES }];
+    const later: Record<string, WriteValue> = { 'Why Acme?': { kind: 'text', text: 'The ledger work.' },
+      [KUBERNETES]: { kind: 'text', text: 'Yes, three years.' } };
+
+    /** A planner whose run forgets what it awaits: a request writes First Name and awaits the AI for every key it plans
+     *  of `ai`; each poll is the next of `polls` (refused, or `leaveOut`'s keys left out with no write and no row, the
+     *  rest still awaited), and once those are used it writes `ai`'s answers. A request numbered `refuseAt` is
+     *  refused. */
+    function forgetful(polls: Array<{ refuse: 'expired' | 'not_connected' } | { leaveOut: string[] }>,
+      refuseAt?: number, ai: Record<string, WriteValue> = later) {
+      const requests: Array<{ scan: string[]; planned: string[] }> = [];
+      const labels = new Map<string, string>();
+      let polled = 0;
+      const planner: AnswererDeps['planner'] = {
+        async request(message) {
+          const specs = message.specs as unknown as Spec[];
+          for (const spec of specs) labels.set(spec.key, spec.label);
+          const keys = message.planKeys as unknown as string[];
+          requests.push({ scan: specs.map((spec) => spec.label), planned: keys.map((key) => labels.get(key)!) });
+          if (requests.length === refuseAt) return { ok: false, error: 'expired' };
+          const writes = keys.filter((key) => labels.get(key) === 'First Name')
+            .map((key) => ({ key, value: { kind: 'text', text: 'Alex' } as WriteValue }));
+          return { ok: true, data: { writes, awaiting: keys.filter((key) => ai[labels.get(key)!] !== undefined) } };
+        },
+        async poll(message) {
+          const keys = message.keys as unknown as string[];
+          const step = polls[polled];
+          polled += 1;
+          if (step !== undefined && 'refuse' in step) return { ok: false, error: step.refuse };
+          if (step !== undefined) {
+            const awaiting = keys.filter((key) => !step.leaveOut.includes(labels.get(key)!));
+            return { ok: true, data: { writes: [], awaiting } };
+          }
+          const writes = keys.map((key) => ({ key, value: ai[labels.get(key)!]! }));
+          return { ok: true, data: { writes, awaiting: [] } };
+        },
+      };
+      return { planner, requests, polls: () => polled };
+    }
+
+    it('plans them once more when the poll answers expired, in their own scan, and writes their answers', async () => {
+      const { planner, requests } = forgetful([{ refuse: 'expired' }]);
+      const run = runOf();
+      const answer = await answerRules(deps(planner), run, forgetRules);
+      expect(requests).toEqual([
+        { scan: ['First Name', 'Why Acme?', KUBERNETES], planned: ['First Name', 'Why Acme?', KUBERNETES] },
+        { scan: ['First Name', 'Why Acme?', KUBERNETES], planned: ['Why Acme?', KUBERNETES] }]);
+      expect(run.passes).toBe(2);
+      expect(answer.fill_data_list).toEqual([{ name: 'First Name', value: 'Alex' },
+        { name: 'Why Acme?', value: 'The ledger work.' }, { name: KUBERNETES, value: 'Yes, three years.' }]);
+    });
+
+    it('plans again the one key a poll leaves out with no write and no row, and waits on for the other', async () => {
+      const { planner, requests } = forgetful([{ leaveOut: ['Why Acme?'] }]);
+      const answer = await answerRules(deps(planner), runOf(), forgetRules);
+      expect(requests.map((request) => request.planned)).toEqual([['First Name', 'Why Acme?', KUBERNETES],
+        ['Why Acme?']]);
+      expect([answerOf(answer, 'Why Acme?'), answerOf(answer, KUBERNETES)])
+        .toEqual(['The ledger work.', 'Yes, three years.']);
+    });
+
+    it("plans a salary block's currency again in its own request's scan, with the pay basis", async () => {
+      const [basis, currency, amount] = ADP_SALARY.map((rule) => rule.label as string);
+      const { planner, requests } = forgetful([{ refuse: 'expired' }], undefined,
+        { [currency!]: { kind: 'option', index: 0, cleanLabel: 'United States Dollar ( USD )' } });
+      const answer = await answerRules(deps(planner), { ...runOf(), platform: 'adp' }, ADP_SALARY);
+      expect(requests).toEqual([{ scan: [basis, currency], planned: [basis, currency] },
+        { scan: [amount], planned: [amount] }, { scan: [basis, currency], planned: [currency] }]);
+      expect([answerOf(answer, basis!), answerOf(answer, currency!)])
+        .toEqual(['Annually', 'United States Dollar ( USD )']);
+    });
+
+    it('plans them again once only, and answers what is in where that plan is refused', async () => {
+      const always = forgetful(Array.from({ length: 10 }, () => ({ refuse: 'expired' as const })));
+      const answer = await answerRules(deps(always.planner), runOf(), forgetRules);
+      expect([always.requests.length, always.polls()]).toEqual([2, 2]);
+      expect(answer.fill_data_list).toEqual([{ name: 'First Name', value: 'Alex' }]);
+      const refused = forgetful([{ refuse: 'expired' }], 2);
+      const kept = await answerRules(deps(refused.planner), runOf(), forgetRules);
+      expect([refused.requests.length, refused.polls()]).toEqual([2, 1]);
+      expect(kept.fill_data_list).toEqual([{ name: 'First Name', value: 'Alex' }]);
+    });
+
+    it('never plans again after another refusal, or once the wait is over', async () => {
+      const offline = forgetful([{ refuse: 'not_connected' }]);
+      await answerRules(deps(offline.planner), runOf(), forgetRules);
+      expect([offline.requests.length, offline.polls()]).toEqual([1, 1]);
+      // The last poll the wait allows finds them forgotten: nothing is asked again.
+      const last = ANSWER_WAIT_MS / ANSWER_POLL_MS;
+      const late = forgetful([...Array.from({ length: last - 1 }, () => ({ leaveOut: [] })),
+        { refuse: 'expired' as const }]);
+      const answer = await answerRules(deps(late.planner), runOf(), forgetRules);
+      expect([late.requests.length, late.polls()]).toEqual([1, last]);
+      expect(answerOf(answer, 'Why Acme?')).toBeUndefined();
+    });
+
+    // 2026-12-16 (review): the re-plan is said in the log (engine.answers-replanned), counts and flags only. Undo
+    // proof: drop the log('engine.answers-replanned', ...) line in answerRules and this fails.
+    it('says each plan made again in the log: how many keys and whether the poll answered expired, never a key',
+      async () => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+        const said = () => info.mock.calls.filter(([line]) => line === '[tailorit-autofill] engine.answers-replanned')
+          .map(([, data]) => data as unknown);
+        try {
+          await answerRules(deps(forgetful([{ refuse: 'expired' }]).planner), runOf(), forgetRules);
+          expect(said()).toEqual([{ keys: 2, expired: true }]);
+          info.mockClear();
+          await answerRules(deps(forgetful([{ leaveOut: ['Why Acme?'] }]).planner), runOf(), forgetRules);
+          expect(said()).toEqual([{ keys: 1, expired: false }]);
+          info.mockClear();
+          // Nothing planned again, nothing said: the answers in time, another refusal, every later refusal.
+          await answerRules(deps(forgetful([]).planner), runOf(), forgetRules);
+          await answerRules(deps(forgetful([{ refuse: 'not_connected' }]).planner), runOf(), forgetRules);
+          expect(said()).toEqual([]);
+          const always = forgetful(Array.from({ length: 10 }, () => ({ refuse: 'expired' as const })));
+          await answerRules(deps(always.planner), runOf(), forgetRules);
+          expect(said()).toEqual([{ keys: 2, expired: true }]);
+        } finally {
+          info.mockRestore();
+        }
+      });
+  });
+
+  // 2026-12-16 (review): profile_data and the entry parts the planner left are read from the run's profile as it is
+  // once the planner answered (AnswererDeps.profileNow: engine/service.ts followResume, the resume chosen during the
+  // wait), never from the one the request began with. Undo proof: drop `current = await deps.profileNow()` in
+  // answerRules and this fails (the skills ['Go'], each row the first resume's description).
+  it("reads profile_data and the entry parts the planner left from the run's profile once the planner answered",
+    async () => {
+      const golden = goldenProfile();
+      const roleOf = (at: number, description: string) => ({ company: golden.experience[at]!.company,
+        title: golden.experience[at]!.title, startDate: null, description });
+      const began = runProfileOf(golden, { skills: ['Go'], roles: [roleOf(0, 'First 0.'), roleOf(1, 'First 1.')] });
+      // The resume chosen while the answer waited lacks the second role.
+      const now = runProfileOf(golden, { skills: ['Rust'], roles: [roleOf(0, 'Other 0.')] });
+      const events: string[] = [];
+      const fake = fakePlanner({}, { 'Why Acme?': { kind: 'text', text: 'The ledger work.' } });
+      const planner: AnswererDeps['planner'] = {
+        request: async (message, from) => (events.push('request'), fake.planner.request(message, from)),
+        poll: async (message, from) => (events.push('poll'), fake.planner.poll(message, from)),
+      };
+      const rules: EngineRule[] = [{ type: 'textarea', label: 'Why Acme?' }, { type: 'employment', label: 'Employment',
+        options: [{ type: 'text', label: 'Role Description', inputType: 'textarea' }] }];
+      const answer = await answerRules({ ...deps(planner), profileNow: async () => (events.push('profileNow'), now) },
+        { ...runOf(), platform: 'workday', profile: began }, rules);
+      expect(events).toEqual(['request', 'poll', 'profileNow']);
+      expect(answerOf(answer, 'Why Acme?')).toBe('The ledger work.');
+      expect(answer.profile_data.skills).toEqual(['Rust']);
+      const rows = answer.profile_data.Employment as Array<Record<string, unknown>>;
+      expect(rows.map((row) => [row.Description, row['Role Description']]))
+        .toEqual([['Other 0.', 'Other 0.'], [undefined, undefined]]);
+      // No hook (a run with no resume to follow): the run's profile as the request began.
+      const plain = await answerRules(deps(fakePlanner({}).planner),
+        { ...runOf(), platform: 'workday', profile: began }, rules);
+      expect(plain.profile_data.skills).toEqual(['Go']);
+      expect((plain.profile_data.Employment as Array<Record<string, unknown>>).map((row) => row['Role Description']))
+        .toEqual(['First 0.', 'First 1.']);
+    });
+
   // 2026-12-08 (the owner, on a Workday tenant's Self Identify step: "This is not working on extension (can't select)"):
   // the disability form's legend names no topic, so its boxes are planned under the form's title, and the answer goes
   // back under the legend, the rule's own label, where the reference's Workday filler reads it.
@@ -480,17 +649,48 @@ describe("a text area's question, read as the box it asks for", () => {
     expect(answerOf(answer, label)).toBe('Alex');
   });
 
-  it("keeps the lines of the profile's description in a work experience block's text area", async () => {
+  // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+  // profiles. They will be fetched from resume."): the run's profile (engine/service.ts) holds the resume's alone.
+  it("keeps the lines of the resume's description in a work experience block's text area", async () => {
     const golden = goldenProfile();
     const description = 'Leads the ledger platform team.\nShipped the audit trail.';
-    const profile: Profile = { ...golden, experience: golden.experience.map((entry, at) => (at === 0
-      ? { ...entry, description } : entry)) };
+    const own = golden.experience[0]!;
+    const profile = runProfileOf(golden, { skills: [], roles: [{ company: own.company, title: own.title,
+      startDate: null, description }] });
     const { planner, requests } = realPlanner(profile);
     const answer = await answerRules(deps(planner), { ...workdayRun(), profile }, [{ type: 'employment',
       label: 'Work Experience', options: [{ type: 'text', label: 'Role Description', inputType: 'textarea' }] }]);
-    expect(requests[0]!.find((spec) => spec.section.block === 0)?.kind).toBe('text');
+    // A role's description keeps the text area it is (describesRole), so its lines stay.
+    expect(requests[0]!.find((spec) => spec.section.block === 0)?.kind).toBe('textarea');
     expect((answer.profile_data.Employment as Array<Record<string, unknown>>)[0]!['Role Description'])
       .toBe(description);
+  });
+
+  it("plans no description for a role the run's resume lacks, never the profile's own", async () => {
+    const golden = goldenProfile();
+    const owns = golden.experience.map((entry) => entry.description ?? '').filter((text) => text !== '');
+    expect(owns.length).toBeGreaterThan(0);
+    const profile = runProfileOf(golden, { skills: [], roles: [{ company: 'Another Company', title: 'Chef',
+      startDate: null, description: 'Cooked for the team.' }] });
+    const { planner } = realPlanner(profile);
+    const answer = await answerRules(deps(planner), { ...workdayRun(), profile }, [{ type: 'employment',
+      label: 'Work Experience', options: [{ type: 'text', label: 'Description', inputType: 'textarea' }] }]);
+    const employment = answer.profile_data.Employment as Array<Record<string, unknown>>;
+    expect(employment[0]!.Description ?? '').toBe('');
+    for (const text of [...owns, 'Cooked for the team.']) expect(JSON.stringify(answer)).not.toContain(text);
+  });
+
+  // 2026-12-15: Workday's "Role Description" was read as the role's title ("Role" before "Description" in
+  // shared/engine-rows.ts entryCategoryOf, which entryPartOf reads), so a role the resume lacks got its title there.
+  it("leaves Workday's Role Description empty, not the role's title, where the run's resume lacks the role", async () => {
+    const golden = goldenProfile();
+    const profile = runProfileOf(golden, { skills: [], roles: [{ company: 'Another Company', title: 'Chef',
+      startDate: null, description: 'Cooked for the team.' }] });
+    const { planner } = realPlanner(profile);
+    const answer = await answerRules(deps(planner), { ...workdayRun(), profile }, [{ type: 'employment',
+      label: 'Work Experience', options: [{ type: 'text', label: 'Role Description', inputType: 'textarea' }] }]);
+    const employment = answer.profile_data.Employment as Array<Record<string, unknown>>;
+    expect(employment[0]!['Role Description'] ?? '').toBe('');
   });
 
   it("still asks an open question in a text area for an ordinary draft, and a one-line box's for a line", async () => {

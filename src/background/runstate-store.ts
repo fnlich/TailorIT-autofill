@@ -28,6 +28,7 @@ import { RunStateSchema } from '../messaging/schemas';
 import type { StorageArea } from '../platform/types';
 import { log } from '../shared/log';
 import { AI_TASKS_KEY, AiTaskRecordSchema, MAX_AI_TASK_ENTRIES, type AiTaskRecord } from '../shared/stored';
+import type { Profile } from '../core/types/profile';
 import type { AiTaskIds } from './ai-tasks';
 import type { CoreFunctions } from './core';
 import { createKeyedQueue } from './locks';
@@ -134,6 +135,11 @@ export interface RunStateStoreDeps {
   /** The profile, from memory or fetched (the canary check). */
   profile(): Promise<ProfileResult>;
   core: Pick<CoreFunctions, 'persistableCanaries'>;
+  /** 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+   *  profiles. They will be fetched from resume."): the profiles the tab's runs of an application fill with, their
+   *  resumes' skills and roles' descriptions in them (resume-roles.ts runProfilesOf), whose values the canary check
+   *  drops too. Absent: the profile's alone. */
+  runProfiles?(profile: Profile, tabId: number, applicationKey: string): readonly Profile[];
 }
 
 /** The store over storage.local and its per-tab index in storage.session. */
@@ -200,14 +206,19 @@ export function createRunStateStore(deps: RunStateStoreDeps): RunStateStore {
     return null;
   }
 
-  /** The canaries that may be stored: those the core lets through, never more than were given. */
-  async function checkedCanaries(canaries: readonly string[]): Promise<string[]> {
+  /** The canaries that may be stored: those the core lets through, never more than were given. 2026-12-15: checked
+   *  against the profile and the profiles the tab's runs of the application fill with (their resumes' values). */
+  async function checkedCanaries(canaries: readonly string[], tabId: number, applicationKey: string):
+    Promise<string[]> {
     if (canaries.length === 0) return [];
     const loaded = await deps.profile();
     if (!loaded.ok) return [];
     let kept: string[];
     try {
       kept = deps.core.persistableCanaries(canaries, loaded.value.profile);
+      for (const profile of deps.runProfiles?.(loaded.value.profile, tabId, applicationKey) ?? []) {
+        kept = deps.core.persistableCanaries(kept, profile);
+      }
     } catch {
       return [];
     }
@@ -264,7 +275,7 @@ export function createRunStateStore(deps: RunStateStoreDeps): RunStateStore {
           log('runstate.too-large', { kib: Math.ceil(bytes / 1024) });
           return refuse('too_large');
         }
-        const canarySet = await checkedCanaries(runState.canarySet);
+        const canarySet = await checkedCanaries(runState.canarySet, tabId, runState.applicationKey);
         const stored = RunStateSchema.parse({ ...stamped, canarySet });
         if (secret) {
           // S-6: a private tab's RunState stays in its own storage.session record, never storage.local.

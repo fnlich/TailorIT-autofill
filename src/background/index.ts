@@ -72,7 +72,7 @@ import { fillsFromProfileOnly, latestReport, saysNoAi } from '../shared/report';
 import { SIGNUP_SECTION } from '../shared/sidebar';
 import { TUTORIAL_PAGE } from '../shared/tutorial'; // 2026-12-07 (§32)
 import { createResumeChooser } from './resume-choice';
-import { createResumeRoles } from './resume-roles';
+import { createResumeFacts, runProfilesOf } from './resume-roles';
 import { createResumeTransfer } from './resume-transfer';
 import { createRouter, type ContentChannel } from './router';
 import { beginRun, keyFitsFrame, RUN_BEGIN_LIMIT } from './run-begin';
@@ -290,7 +290,10 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   const settings = createSettingsStore(local);
   const runs = createRunRegistry(platform, session);
   runRegistry = runs;
-  const runStates = createRunStateStore({ local, session, now, profile: () => profileCache.get(), core });
+  const runStates = createRunStateStore({ local, session, now, profile: () => profileCache.get(), core,
+    // 2026-12-15: a stored canary is checked against what the tab's runs fill too (their resumes' skills and
+    // descriptions).
+    runProfiles: (profile, tabId, applicationKey) => runProfilesOf(runs, profile, tabId, applicationKey) });
   const policy = createPolicyBook(session);
   // Keyed `${tabId}/` (run/begin) and `${tabId}/${frameId}` (report/put, policy/hit), so a closed tab's counts go with
   // one prefix.
@@ -417,9 +420,12 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   // One chooser for the planner and the resume port: it follows the token and the tab's resume choice (v2: a Change
   // mid-run applies to every file not uploaded yet).
   const chooseResume = createResumeChooser({ runs, server, profiles: profileCache, generation: () => keeper.generation,
-    chosen: (tabId) => jobs.chosen(tabId), chosenJob: (tabId, applicationKey) => jobs.chosenJob(tabId, applicationKey) });
+    // 2026-12-15: the resume chosen for the run's application (the audit's m9), as run/begin reads it.
+    chosen: (tabId, applicationKey) => jobs.chosen(tabId, applicationKey),
+    chosenJob: (tabId, applicationKey) => jobs.chosenJob(tabId, applicationKey) });
   // 2026-12-07: the roles of the resume a run attaches, whose summaries the run fills (the planner's and the engine's).
-  const resumeRoles = createResumeRoles({ runs, server, generation: () => keeper.generation });
+  // 2026-12-15: and its skills; the run's only source of both (resume-roles.ts).
+  const resumeFacts = createResumeFacts({ runs, server, now, generation: () => keeper.generation });
   // The LLM steps' tasks on TailorIT (Phase 4), shared by every run; each run keeps its own questions (ai-tasks.ts).
   const aiTasks = createAiTasks({ server, timers, now });
   // The accepted-match cache (Phase 6): storage.session, in memory, sealed under the session's secret; a match goes in
@@ -428,7 +434,7 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
   const accepts = createAcceptBook(matchCache);
   // Cover letters (Phase G): a run asks TailorIT for its letter once (cover-letters.ts), and the resume port sends it.
   const letters = { server, timers, now };
-  const planner = createPlanner({ runs, profiles: profileCache, settings, core, chooseResume, resumeRoles, ai: aiTasks,
+  const planner = createPlanner({ runs, profiles: profileCache, settings, core, chooseResume, resumeFacts, ai: aiTasks,
     aiTaskIds: runStates, cache: matchCache, accepts, letters, now, knownForms, timers,
     withoutResume: (tabId, applicationKey) => jobs.without(tabId, applicationKey),
     // v5 p2-stream: a run's frame is told when its AI answers come in (plan/ready).
@@ -925,7 +931,9 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
     letters,
     countryName: (alpha2) => countryNameOf(core, alpha2),
     chooseResume,
-    resumeRoles,
+    resumeFacts,
+    // 2026-12-15: "Apply without resume" for the tab's application: the engine's fill attaches no file either.
+    withoutResume: (tabId, applicationKey) => jobs.without(tabId, applicationKey),
     putReport: (message, from) => reports.put(message, from),
     ...(options.engineReference === undefined ? {} : { reference: options.engineReference }),
     search: { fetch: (input, init) => fetch(input, init), timers },

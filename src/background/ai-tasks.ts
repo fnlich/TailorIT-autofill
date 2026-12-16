@@ -42,6 +42,15 @@
  * in its words, a 429 with its Retry-After, a draft's or an answer's resume gone). Every call goes through the server
  * client: its paths, credentials 'omit', the version header and
  * AbortSignal.timeout(25 s).
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."): the person's skills and each role's description, which a pick's
+ * intended value may be, come from the resume the run attaches, and change with it while the profile's revision stays:
+ * so a pick batch's name holds the run's resume beside the revision (batchIdentity; AskContext.resumeId, else the draft
+ * context's), and a run-start answer stands only for a field planned with the same resume (signatureOf, claimable). A
+ * draft's or an answer's name holds it already, in its body. 2026-12-15 (review): and a pick's, a draft's and an
+ * answer's name holds the digest of that resume's facts the plan read (AskContext.factsDigest, factsDigestOf: its
+ * skills and roles), never sent: a resume edited under the same id asks again rather than read the old one's task. A
+ * run-start answer stands only for a box whose cap it fits in UTF-16 code units too (claimedVerdict).
  *
  * Drafts (Phase 6, settings.llm.drafts on; core/plan/drafts.ts): a pass's free-text questions go as TailorIT's draft
  * requests (2026-12-09, the owner's D3: each with the length the core named, `length`), at most DRAFT_MAX_QUESTIONS a
@@ -161,6 +170,7 @@ import {
 import { antecedentOf, conditionOf } from '../core/plan/conditional';
 import type { DraftDiscard, DraftItem, DraftVerdict } from '../core/plan/drafts';
 import type { AnsweredVerdict, PlanAi, PlanAsk } from '../core/plan/types';
+import type { ResumeFacts } from '../core/profile/resume-summaries';
 import type { RepeatableRequest } from '../core/steps/blocks';
 import {
   namesSensitiveAnswer, namesSensitivePickValue, namesSensitiveTopic, onlySelfIdentification, openTopicsOfTexts,
@@ -244,6 +254,12 @@ export interface PickBatch {
   items: TiebreakItem[];
   /** The profile's revision the values were taken from: the batch's name holds it instead of the values. */
   revision: number;
+  /** 2026-12-15 (module header): the run's resume the values were taken from (its skills, a role's description; null:
+   *  none): the batch's name holds it beside the revision. */
+  resumeId?: string | null;
+  /** 2026-12-15 (review): the digest of that resume's facts the plan read (factsDigestOf; absent: none read): the
+   *  batch's name holds it too, never TailorIT. */
+  factsDigest?: string;
 }
 export interface ClassifyBatch {
   kind: 'classify';
@@ -256,6 +272,9 @@ export interface DraftBatch {
   items: DraftItem[];
   /** 2026-12-12: the profile's revision the plan read: the batch's name holds it (batchIdentity). */
   revision?: number;
+  /** 2026-12-15 (review): the digest of the run's resume facts the plan read (factsDigestOf; absent: none read): the
+   *  batch's name holds it, never its body. */
+  factsDigest?: string;
 }
 export interface AnswerBatch {
   kind: 'answer';
@@ -264,13 +283,18 @@ export interface AnswerBatch {
   /** 2026-12-09 (D1): the profile's revision an item's pay context was taken from: the batch's name holds it instead
    *  of the person's pay (batchIdentity). 2026-12-12: every answer batch's, so a profile edited since asks again. */
   revision?: number;
+  /** 2026-12-15 (review): the digest of the run's resume facts the plan read (factsDigestOf; absent: none read): the
+   *  batch's name holds it, never its body. */
+  factsDigest?: string;
 }
 export type AiBatch = PickBatch | ClassifyBatch | DraftBatch | AnswerBatch;
 
 /** A pass's tiebreak items as pick batches (the core's tiebreakRequests: at most 20 items, under the text cap), and
- *  the verdicts of those never sent. `revision` is the profile's the values came from. */
-export function pickBatches(items: readonly TiebreakItem[], revision = 0):
-  { batches: PickBatch[]; withheld: TiebreakVerdict[] } {
+ *  the verdicts of those never sent. `revision` is the profile's the values came from; 2026-12-15: `resumeId` the
+ *  run's resume they came from too (null: none); 2026-12-15 (review): `factsDigest` the digest of its facts the plan
+ *  read (null: none read). */
+export function pickBatches(items: readonly TiebreakItem[], revision = 0, resumeId: string | null = null,
+  factsDigest: string | null = null): { batches: PickBatch[]; withheld: TiebreakVerdict[] } {
   const withheld: TiebreakVerdict[] = [];
   const sendable: TiebreakItem[] = [];
   for (const item of items) {
@@ -281,7 +305,7 @@ export function pickBatches(items: readonly TiebreakItem[], revision = 0):
   for (const request of tiebreakRequests(sendable)) {
     const sent = request.items.map((item) => ({ item, pick: pickItemOf(item)! }));
     batches.push({ kind: 'pick', body: { items: sent.map(({ pick }) => pick) }, items: sent.map(({ item }) => item),
-      revision });
+      revision, resumeId, ...(factsDigest === null ? {} : { factsDigest }) });
   }
   // tiebreakRequests drops what it may not send (a clash of ids): those keep the cascade's answer too.
   const batched = new Set(batches.flatMap((batch) => batch.items.map((item) => item.id)));
@@ -385,9 +409,10 @@ const DRAFT_DISCARDS: Readonly<Record<Exclude<AutofillDraftReason, 'drafted' | '
  *  cut after a whole word), and the verdicts of those never sent: a question naming a sensitive topic, a rewrite whose
  *  current text names a sensitive answer, a sum, a contact detail or a postal address (namesSensitiveAnswer, over the
  *  vocabulary) or holds text addressed to AI tools (the tripwire: the audit of 2026-11-06, S-10), or a key past
- *  TailorIT's cap. 2026-12-12: `revision`, the profile's revision the plan read, names each batch (batchIdentity). */
+ *  TailorIT's cap. 2026-12-12: `revision`, the profile's revision the plan read, names each batch (batchIdentity).
+ *  2026-12-15 (review): so does `factsDigest`, the digest of the run's resume facts it read (null: none read). */
 export function draftBatches(items: readonly DraftItem[], context: DraftContext, canaries: readonly string[],
-  vocab: Vocab, rewrite?: { key: string; instruction: string }, revision = 0):
+  vocab: Vocab, rewrite?: { key: string; instruction: string }, revision = 0, factsDigest: string | null = null):
   { batches: DraftBatch[]; withheld: DraftVerdict[] } {
   const limits = AUTOFILL_AI_LIMITS.draft;
   const withheld: DraftVerdict[] = [];
@@ -417,7 +442,7 @@ export function draftBatches(items: readonly DraftItem[], context: DraftContext,
   const batches: DraftBatch[] = [];
   for (let at = 0; at < sendable.length; at += DRAFT_MAX_QUESTIONS) {
     const chunk = sendable.slice(at, at + DRAFT_MAX_QUESTIONS);
-    batches.push({ kind: 'draft', items: chunk, revision, body: {
+    batches.push({ kind: 'draft', items: chunk, revision, ...(factsDigest === null ? {} : { factsDigest }), body: {
       questions: chunk.map((item) => ({ key: item.key, question: cutAtWord(item.question, limits.question),
         maxLength: item.maxLength,
         ...(item.current === undefined ? {} : { currentAnswer: cutAtWord(item.current, limits.currentAnswer) }),
@@ -517,10 +542,11 @@ const answerTextOf = (item: AutofillAnswerItem) => [item.key, item.shape, item.k
 /** A pass's answer items as answer batches (at most ANSWER_MAX_ITEMS each, under the text cap, each with the job
  *  context and the canaries, the items of each scope in batches of their own: the `all` scope only for the questions
  *  the standard one would not ask), and the verdicts of those never sent. 2026-12-09 (D1): `revision`, the profile's
- *  revision the plan read, names a batch that holds a pay context (batchIdentity). */
+ *  revision the plan read, names a batch that holds a pay context (batchIdentity). 2026-12-15 (review): every batch is
+ *  named by `factsDigest` too, the digest of the run's resume facts the plan read (null: none read). */
 export function answerBatches(items: readonly AnswerItem[], context: DraftContext, canaries: readonly string[],
-  vocab?: Vocab, revision = 0): { batches: AnswerBatch[]; withheld: AnswerVerdict[]; classified: ClassifyVerdict[];
-    classifyFirst: FieldKey[] } {
+  vocab?: Vocab, revision = 0, factsDigest: string | null = null): { batches: AnswerBatch[];
+    withheld: AnswerVerdict[]; classified: ClassifyVerdict[]; classifyFirst: FieldKey[] } {
   const limits = AUTOFILL_AI_LIMITS.answer;
   const withheld: AnswerVerdict[] = [];
   /** v5 p2-stream (one round): the classifications of items asked as plain answers (a platform TailorIT does not
@@ -580,8 +606,8 @@ export function answerBatches(items: readonly AnswerItem[], context: DraftContex
           ...(platform === null ? {} : { platform, normalize: true as const, basicInfo: true as const }) },
         items: chunk.map(({ item }) => item),
         // 2026-12-09 (D1): a batch holding the person's pay is named by the profile's revision instead. 2026-12-12:
-        // every batch is named with it (batchIdentity).
-        revision });
+        // every batch is named with it (batchIdentity). 2026-12-15 (review): and with the run's resume facts' digest.
+        revision, ...(factsDigest === null ? {} : { factsDigest }) });
         chunk = [];
         size = sharedText;
       };
@@ -690,22 +716,30 @@ export function answerVerdicts(items: readonly AnswerItem[], result: AutofillAns
  * each context as payIdentityOf gives it, with the profile's revision. 2026-12-12: a draft or an answer body whole,
  * with the profile's revision: its task id is kept a day (RunState.aiTasks) and a finished task is read again by it,
  * so after the person edited their profile a rerun asks again rather than read answers built on the old facts.
+ * 2026-12-15 (module header): a pick body's name holds the run's resume too (null: none), whose skills and role
+ * descriptions its values may be, so picks made for one resume are never read again for another. 2026-12-15 (review):
+ * a pick's, a draft's and an answer's name holds the digest of the resume's facts the plan read (factsDigestOf), as it
+ * holds the profile's revision: the resume edited under the same id (a skill added, a description rewritten) asks
+ * again rather than read a task built on the old one. A batch whose plan read none is named as before.
  */
 export function batchIdentity(batch: AiBatch): string {
+  const facts = batch.kind === 'classify' || batch.factsDigest === undefined ? {}
+    : { factsDigest: batch.factsDigest };
   // 2026-12-09 (D1): an answer body that holds an expected salary's pay context holds the person's pay too: its name
   // holds the profile's revision instead, with the job's posted pay and required years and the person's setting.
   if (batch.kind === 'answer' && batch.body.items.some((item) => item.pay !== undefined)) {
-    return JSON.stringify({ ...batch.body, revision: batch.revision ?? 0, items: batch.body.items.map((item) =>
-      (item.pay === undefined ? item : { ...item, pay: payIdentityOf(item.pay) })) });
+    return JSON.stringify({ ...batch.body, revision: batch.revision ?? 0, ...facts, items: batch.body.items.map(
+      (item) => (item.pay === undefined ? item : { ...item, pay: payIdentityOf(item.pay) })) });
   }
   // A draft or an answer body holds page text, TailorIT's own company and title, a resume id and the page's canaries:
   // no profile; 2026-12-12: and the profile's revision beside it.
   if (batch.kind === 'draft' || batch.kind === 'answer') {
-    return JSON.stringify({ ...batch.body, revision: batch.revision ?? 0 });
+    return JSON.stringify({ ...batch.body, revision: batch.revision ?? 0, ...facts });
   }
   if (batch.kind === 'classify') return JSON.stringify(batch.body);
-  return JSON.stringify({ revision: batch.revision, items: batch.body.items.map((item) => ({ key: item.key,
-    category: item.category, optionSetHash: item.optionSetHash, options: item.options })) });
+  return JSON.stringify({ revision: batch.revision, resumeId: batch.resumeId ?? null, ...facts, items: batch.body.items
+    .map((item) => ({ key: item.key, category: item.category, optionSetHash: item.optionSetHash,
+      options: item.options })) });
 }
 
 /** 2026-12-09 (D1): what a pay context gives a batch's name: the job's posted pay and required years and the person's
@@ -1150,6 +1184,13 @@ export interface AskContext {
   /** What a draft or an answer request carries besides its questions (Phase 6; the owner's amendments), made from
    *  postingText and the run's lookup when a plan first asks for either; absent: none is sent. */
   draft?: DraftContext;
+  /** 2026-12-15 (module header): the run's resume whose skills and role descriptions the plan read (the chooser's;
+   *  null: none), which a pick batch's name and a run-start answer's signature hold. Absent: the draft context's
+   *  resumeId, else none (runResumeOf). */
+  resumeId?: string | null;
+  /** 2026-12-15 (review): the digest of that resume's facts the plan read (factsDigestOf; null or absent: none read),
+   *  which the names of its pick, draft and answer batches hold (batchIdentity). Memory only, never sent. */
+  factsDigest?: string | null;
   /** The request said its run fills from the profile only (plan/request's noAi): planned again the same way. */
   noAi?: boolean;
   /** Edit with AI: the one key this context rewrites (draft/rewrite), planned again as a rewrite. */
@@ -1197,13 +1238,31 @@ export interface RunAi {
   prefetch?(items: readonly AnswerItem[], context: AskContext, llm: Settings['llm'], revision?: number): number;
 }
 
+/** 2026-12-15 (module header): the run's resume a context's plan read: its own (AskContext.resumeId), else its draft
+ *  context's, else none. */
+export function runResumeOf(context: AskContext): string | null {
+  return context.resumeId !== undefined ? context.resumeId : context.draft?.resumeId ?? null;
+}
+
+/** 2026-12-15 (review): the digest of a run's resume facts (null: none read): its skills and its roles, each role's
+ *  description among them, as TailorIT read them. It names the run's batches beside the resume's id (batchIdentity), so
+ *  the resume edited under the same id asks again. Every role counts, matched to the profile's or not: TailorIT's AI
+ *  reads the whole resume. A hash, kept in memory and in a batch's hashed name only, never sent. */
+export function factsDigestOf(facts: ResumeFacts | null): string | null {
+  if (facts === null) return null;
+  return sha256Hex(JSON.stringify([facts.skills, facts.roles.map((role) => [role.id ?? null, role.company, role.title,
+    role.startDate, role.endDate ?? null, role.current === true, role.description])])).slice(0, 32);
+}
+
 /** v1.3 B: what makes two run-start items one (the run-start batch's own, none asked twice): never the key, the hint or
- *  the section's words, nor a text's cap. */
-export function signatureOf(item: AnswerItem): string {
+ *  the section's words, nor a text's cap. 2026-12-15: `resumeId`, the run's resume the item was asked with (null:
+ *  none), so an answer asked with one resume never stands for another's. */
+export function signatureOf(item: AnswerItem, resumeId: string | null = null): string {
   // 2026-12-09 (D1): and an expected salary's pay context, so a figure placed by one context never stands for another
   // (the signature stays in the run's memory).
   return JSON.stringify([normalizeLabel(item.question), item.kind, item.shape, item.scope, item.optionSetHash,
-    item.options.map((option) => option.labelHash).sort(), item.format, item.classify === true, item.pay ?? null]);
+    item.options.map((option) => option.labelHash).sort(), item.format, item.classify === true, item.pay ?? null,
+    resumeId]);
 }
 
 /** 2026-12-12: how far under KNOWN_LABEL_MAX a cut known label may end once its spaces are folded and trimmed. */
@@ -1229,8 +1288,12 @@ const AMBIGUOUS_DATES: ReadonlySet<string> = new Set(['MM/DD/YYYY', 'DD/MM/YYYY'
  *  kind, shape, scope, options (by their labels' hashes), one round and pay context. 2026-12-12: never by its layout or
  *  its cap (a known question is planned with none): claimedVerdict checks the answer itself against the field's.
  *  2026-12-12 (review): but a box in MM/DD/YYYY or DD/MM/YYYY takes only an answer asked in its own layout, as that
- *  check cannot tell a day from a month: it is asked itself, in its layout. */
-export function claimable(pre: AnswerItem, item: AnswerItem): boolean {
+ *  check cannot tell a day from a month: it is asked itself, in its layout. 2026-12-15 (module header): and never
+ *  across resumes: `preResume`, the run's resume the run-start item was asked with, must be `resume`, the one the
+ *  field's plan read (null: none). */
+export function claimable(pre: AnswerItem, item: AnswerItem, preResume: string | null = null,
+  resume: string | null = null): boolean {
+  if (preResume !== resume) return false;
   if (item.format !== null && AMBIGUOUS_DATES.has(item.format) && pre.format !== item.format) return false;
   const rest = (entry: AnswerItem) => JSON.stringify([entry.kind, entry.shape, entry.scope, entry.optionSetHash,
     entry.options.map((option) => option.labelHash).sort(), entry.classify === true, entry.pay ?? null]);
@@ -1239,11 +1302,14 @@ export function claimable(pre: AnswerItem, item: AnswerItem): boolean {
 
 /** v1.3 B: a prefetched answer as the field's: its key, and a choice's index the field's own option with the label hash
  *  the answer named; null when the field offers none, or a text is longer than the field takes or (2026-12-12) not one
- *  value of its layout (answerInFormat: a number box, a date box), which it is then written in. */
+ *  value of its layout (answerInFormat: a number box, a date box), which it is then written in. 2026-12-15 (review):
+ *  longer in UTF-16 code units too, as the plan counts a box's maxlength (plan/answers.ts answerRefusal: an emoji is
+ *  two), so the field is asked again in its own cap rather than take an answer its plan then refuses. */
 export function claimedVerdict(verdict: AnswerVerdict, from: AnswerItem, to: AnswerItem): AnswerVerdict | null {
   if (verdict.kind === 'text') {
     const text = to.format === null ? verdict.text : answerInFormat(verdict.text, to.format);
-    if (text === null || [...text].length > (to.maxLength ?? ANSWER_TEXT_MAX)) return null;
+    if (text === null || [...text].length > (to.maxLength ?? ANSWER_TEXT_MAX)
+      || (to.maxLength !== null && text.length > to.maxLength)) return null;
     return { ...verdict, key: to.key, text };
   }
   if (verdict.kind !== 'choice') return { ...verdict, key: to.key };
@@ -1312,12 +1378,14 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
   const reviews = new Set<FieldKey>();
   const halt = new AbortController();
   // v1.3 B: the run-start batch's items by signature, and the fields that took one while its batch flies.
-  const prefetched = new Map<string, { item: AnswerItem; hash: string }>();
+  // 2026-12-15: each with the run's resume it was asked with.
+  const prefetched = new Map<string, { item: AnswerItem; hash: string; resumeId: string | null }>();
   type Claim = { item: AnswerItem; pre: AnswerItem };
   const claims = new Map<string, Claim[]>();
-  /** v1.3 B: the run-start item a field's item may take the answer of (claimable), its own signature's first. */
-  const prefetchedFor = (item: AnswerItem) => prefetched.get(signatureOf(item))
-    ?? [...prefetched.values()].find((entry) => claimable(entry.item, item));
+  /** v1.3 B: the run-start item a field's item may take the answer of (claimable), its own signature's first.
+   *  2026-12-15: one asked with the run's resume the field's plan read (`resumeId`), never another's. */
+  const prefetchedFor = (item: AnswerItem, resumeId: string | null) => prefetched.get(signatureOf(item, resumeId))
+    ?? [...prefetched.values()].find((entry) => claimable(entry.item, item, entry.resumeId, resumeId));
   /** 2026-12-12 (review): the fields that took each run-start answer (by the run-start item's key), so a reply TailorIT
    *  then voids is told for them too (record's voidedOf); and the keys whose streamed reply TailorIT voided, whose
    *  answer no later field takes (usablePrefetched). 2026-12-12 (review, round 3): each with the answer it took, which
@@ -1682,7 +1750,11 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
       const llm = { ...given, tiebreak: given.tiebreak && mayAsk('pick'), classify: given.classify && mayAsk('classify'),
         drafts: given.drafts && mayAsk('draft'), answers: given.answers && mayAsk('answer') };
       const owner = new Map<string, string | null>();
-      const picks = llm.tiebreak ? pickBatches(ask.tiebreaks, revision)
+      // 2026-12-15 (module header): the run's resume the plan read names its picks and the run-start answers it takes.
+      // 2026-12-15 (review): the digest of its facts the plan read names its picks, drafts and answers too.
+      const resumeId = runResumeOf(context);
+      const factsDigest = context.factsDigest ?? null;
+      const picks = llm.tiebreak ? pickBatches(ask.tiebreaks, revision, resumeId, factsDigest)
         : { batches: [], withheld: ask.tiebreaks.map((item) => verdictOf(item, 'llm-disabled-for-category')) };
       const classes = llm.classify ? classifyBatches(ask.classify)
         : { batches: [], withheld: ask.classify.map((item): ClassifyVerdict => ({ key: item.key, category: null,
@@ -1700,7 +1772,7 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
       const written = llm.drafts && context.draft !== undefined
         ? draftBatches(asked, context.draft, context.canaries, vocab, context.rewrite !== undefined
           && context.instruction !== undefined ? { key: context.rewrite, instruction: context.instruction } : undefined,
-        revision)
+        revision, factsDigest)
         : { batches: [], withheld: asked.map((item): DraftVerdict => ({ key: item.key, text: null, why: 'drafts-disabled' })) };
       for (const verdict of written.withheld) {
         drafts.set(verdict.key, verdict);
@@ -1713,7 +1785,7 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
       // 2026-12-12: whatever its layout and cap, while the batch flies too: one that does not fit is asked once in, by
       // its next plan (release), here.
       const questions = (ask.answers ?? []).filter((item) => {
-        const pre = llm.answers ? prefetchedFor(item) : undefined;
+        const pre = llm.answers ? prefetchedFor(item, resumeId) : undefined;
         if (pre === undefined || pre.item.key === item.key) return true;
         const entry = batches.get(pre.hash);
         if (entry?.done === true || streamed.get(pre.item.key) === pre.hash) {
@@ -1735,7 +1807,7 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
         return false;
       });
       const answered = llm.answers && context.draft !== undefined
-        ? answerBatches(questions, context.draft, context.canaries, vocab, revision)
+        ? answerBatches(questions, context.draft, context.canaries, vocab, revision, factsDigest)
         : { batches: [], withheld: questions.map((item): AnswerVerdict => ({ key: item.key, kind: 'none',
           why: 'llm-disabled-for-category' })), classified: [] as ClassifyVerdict[], classifyFirst: [] as FieldKey[] };
       for (const verdict of answered.withheld) {
@@ -1824,13 +1896,17 @@ export function createRunAi(tasks: AiTasks, ids: AiTaskIds, vocab: Vocab,
     // v1.3 B: the run-start batch (module header).
     prefetch(items, context, llm, revision = 0) {
       if (stopped || !llm.answers || !mayAsk('answer') || context.draft === undefined || items.length === 0) return 0;
-      const fresh = items.filter((item) => !prefetched.has(signatureOf(item)));
-      const answered = answerBatches(fresh, context.draft, context.canaries, vocab, revision);
+      // 2026-12-15 (module header): each kept with the run's resume it is asked with.
+      const resumeId = runResumeOf(context);
+      const fresh = items.filter((item) => !prefetched.has(signatureOf(item, resumeId)));
+      // 2026-12-15 (review): named by the digest of the resume facts its plan read, as any answer batch.
+      const answered = answerBatches(fresh, context.draft, context.canaries, vocab, revision,
+        context.factsDigest ?? null);
       let sent = 0;
       for (const batch of answered.batches) {
         const hash = enqueue(batch);
         for (const item of batch.items) {
-          prefetched.set(signatureOf(item), { item, hash });
+          prefetched.set(signatureOf(item, resumeId), { item, hash, resumeId });
           sent += 1;
         }
       }

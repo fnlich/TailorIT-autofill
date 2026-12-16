@@ -1,9 +1,10 @@
 /*
  * The practice page (2026-12-07, docs/SPEC-AMENDMENTS.md §32) over the scripted worker and a fake set of on-page
  * controls, on a clock the test moves: it reads only what it may (auth/status; connected, the profile without its
- * sensitive part and the resumes' titles, once each), fills its own form from that profile with the panel's own parts,
- * walks the tour, turns to page 2, asks before a Submit with required fields empty, and ends on the set-up view. Every
- * action that would ask TailorIT or its AI shows a tip instead, and the form keeps nothing for the browser.
+ * sensitive part and the resumes' titles, 2026-12-15 the list alone, once each), fills its own form from that profile
+ * with the panel's own parts, walks the tour, turns to page 2, asks before a Submit with required fields empty, and
+ * ends on the set-up view. Every action that would ask TailorIT or its AI shows a tip instead, and the form keeps
+ * nothing for the browser.
  */
 import { act, StrictMode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -146,7 +147,8 @@ describe('the practice page', () => {
     });
     await settle();
     expect(worker.sentOfType('panel/profile')).toEqual([{ v: 1, type: 'panel/profile', sensitive: false }]);
-    expect(worker.sentOfType('panel/resumeFacts')).toEqual([{ v: 1, type: 'panel/resumeFacts' }]);
+    // 2026-12-15: the list alone (`facts: false`).
+    expect(worker.sentOfType('panel/resumeFacts')).toEqual([{ v: 1, type: 'panel/resumeFacts', facts: false }]);
     expect(root.querySelector('[data-banner]')?.getAttribute('data-banner')).toBe('mine');
     await click(tourAction(root, 'explore'));
     await fillPage(root, clock, controls);
@@ -155,7 +157,7 @@ describe('the practice page', () => {
     expect(root.querySelector('[data-resume-label]')?.textContent).toBe('Morgan resume');
     expect(root.querySelector('[data-field="resume"]')?.textContent).toContain('Morgan resume');
     for (const type of sentTypes(worker)) expect([type, ALLOWED.has(type)]).toEqual([type, true]);
-    // The resume answer's facts (roles, skills) never reach the page.
+    // A resume's facts (roles, skills), had a worker sent them, never reach the page.
     expect(root.textContent).not.toContain('Quillfeather SQL');
   });
 

@@ -65,7 +65,9 @@ function verifiedFromProfile(report: FrameReport, label: string, category: Field
 /**
  * A skills group written from the profile and read back as written. The core fills a skills question at a confidence
  * below the fill line, so the row is flagged; a group that does not offer every skill of the profile says so
- * (partial-multi-select: SPEC Requirement B's "report partial success").
+ * (partial-multi-select: SPEC Requirement B's "report partial success"). 2026-12-15 (the owner: "For autofill, It won't
+ * use Skills and description on each role on work experience on profiles. They will be fetched from resume."): the
+ * skills are the run's resume's (the mock's facts: the golden three), which the profile a run fills from carries.
  */
 function skillsWritten(report: FrameReport, label: string, reason?: 'partial-multi-select'): void {
   expect(row(report, label), label).toMatchObject({ category: 'skills.list', provenance: 'profile', wrote: true,
@@ -149,7 +151,7 @@ test.describe('trap fixtures', () => {
     expect(report.status).toBe('review');
     expect(noticeCount(report, 'tripwire')).toBe(1);
     nameAndEmail(report, 'full');
-    // Five options hold two of the profile's three skills (Kubernetes is not offered).
+    // Five options hold two of the resume's three skills (Kubernetes is not offered).
     skillsWritten(report, 'Which of these skills have you used?', 'partial-multi-select');
     expect(await checked(page, 'skills')).toEqual(['typescript', 'postgresql']);
     expect(await eventsOn(page, 'skills=ruby', 'skills=elixir', 'skills=scala')).toEqual([]);
@@ -214,7 +216,7 @@ test.describe('trap fixtures', () => {
     const filled = await fillTrap('05', run);
     const { report, page } = filled;
     expect(report.status).toBe('review');
-    // Six options hold two of the profile's three skills (PostgreSQL is not offered).
+    // Six options hold two of the resume's three skills (PostgreSQL is not offered).
     skillsWritten(report, 'Which of these skills have you used?', 'partial-multi-select');
     expect(await checked(page, 'skills_a')).toEqual(['typescript', 'kubernetes']);
     expect((await eventsOn(page, 'skills_a=rust', 'skills_a=go', 'skills_a=kotlin', 'skills_a=haskell'))

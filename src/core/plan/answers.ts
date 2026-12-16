@@ -543,7 +543,10 @@ export function answerCap(spec: Pick<FieldSpec, 'constraints'>): number {
  *  input anything but one YYYY-MM-DD date (its layout, answerFormatOf, which the worker checked it in). */
 export function answerRefusal(spec: Pick<FieldSpec, 'constraints' | 'kind'>, text: string): AnswerDiscard | null {
   if (text.trim() === '') return 'llm-no-answer';
-  if ([...text].length > answerCap(spec)) return 'maxlength-exceeded';
+  // 2026-12-15: the box's maxLength counts UTF-16 code units, as the browser and the filler count it (an emoji is two),
+  // so an answer the box would refuse is refused here; TailorIT's own cap (ANSWER_TEXT_MAX) its code points, as before.
+  const max = spec.constraints.maxLength;
+  if ([...text].length > answerCap(spec) || (max !== undefined && text.length > max)) return 'maxlength-exceeded';
   if (spec.kind === 'text' && /[\r\n]/.test(text)) return 'llm-invalid-output';
   if (spec.kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(text.trim())) return 'llm-invalid-output';
   return answerText(spec, text) === null ? 'llm-invalid-output' : null;

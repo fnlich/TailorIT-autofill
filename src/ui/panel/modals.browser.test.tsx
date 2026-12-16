@@ -140,12 +140,14 @@ describe('the main view’s modals (v5)', () => {
     await click(action(root, 'anyway'));
     expect(fills(worker)).toEqual([{ v: 1, type: 'panel/fill', tabId: 5, dryRun: false }]);
     expect(modalOf(root)).toBeNull();
-    // Again, then Edit Autofill Information: 2026-12-06, the Autofill Information dialog over the main view.
+    // Again, then Edit Autofill Information: 2026-12-06, the Autofill Information dialog over the main view;
+    // 2026-12-15, at Work Experience & Education.
     await click(root.querySelector('button.tia-cta'));
     expect(action(root, 'edit')?.textContent).toBe(COPY.modals.history.edit);
     await click(action(root, 'edit'));
     expect(root.querySelector('main')?.dataset.view).toBe('main');
-    expect(root.querySelector('[data-modal="autofill-info"] [data-profile]')).not.toBeNull();
+    expect(root.querySelector<HTMLElement>('[data-modal="autofill-info"] [data-profile]')?.dataset.infoCategory)
+      .toBe('experience');
     expect(fills(worker)).toHaveLength(1);
   });
 

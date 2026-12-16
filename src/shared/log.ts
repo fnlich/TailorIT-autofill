@@ -354,6 +354,8 @@ export const LOG_CODES = [
   // 2026-12-06: the Autofill Information dialog's resumes and roles read (a status and whether it read, never a value).
   'profile.resume-facts',
   // 2026-12-07: the roles of a run's resume read for its roles' summaries (a status and how many, never a value).
+  // 2026-12-15: its facts, the run's only skills and role descriptions (a status, whether kept, how many roles and
+  // skills, never a value).
   'resume.roles',
   // ── end v1.4 F ──
   // v1.3 B (counts only): the form capture failed in a frame; a submitted form held, refused or dropped by the worker;
@@ -412,6 +414,9 @@ export const LOG_CODES = [
   'engine.unanswered',
   'engine.plan-refused',
   'engine.answers-timed-out',
+  // 2026-12-16 (review): the wait for TailorIT's AI planned again the keys its run forgot, its resume changed
+  // (answerer.ts answerRules): how many keys, and whether the poll answered expired (never a key or a value).
+  'engine.answers-replanned',
   // 2026-12-11 (the owner's Ashby report): an answer for a number box that is no number, left unwritten.
   'engine.answer-not-a-number',
   'engine.answered',

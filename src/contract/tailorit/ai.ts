@@ -492,7 +492,10 @@ export function categoryFor(
  * categories): its value, or the extension's own ask where the profile holds none, never an answer asked with the
  * question's category. Under `normalize` such an item of an answer request is answered `no_answer` with its
  * classification, without asking Claude (AutofillAnswerRequestSchema). 2026-12-13: every basic-information category is
- * one (a text-message, WhatsApp or other-jobs opt-in included: the person's own choice in the profile).
+ * one (a text-message, WhatsApp or other-jobs opt-in included: the person's own choice in the profile). 2026-12-15 (the
+ * owner: "For autofill, It won't use Skills and description on each role on work experience on profiles. They will be
+ * fetched from resume."): `skills`, `role_description` and `years_experience` too, which the extension answers from
+ * the attached resume's facts (AutofillResumeFactsSchema), never the profile's skills or a role's description there.
  */
 export const isProfileCategory = (category: AutofillFieldCategory): boolean => !NEEDS_USER.has(category);
 
@@ -732,10 +735,12 @@ export type AutofillDraftQuestion = z.infer<typeof AutofillDraftQuestionSchema>;
 /**
  * POST /api/autofill/ai/draft (scope ai:run): at most three questions of one form, or one custom question
  * (AUTOFILL_CUSTOM_QUESTION_LENGTHS). TailorIT writes each draft from the person's resume and autofill profile (its
- * work history, education, languages, skills and job preferences), which it reads itself (never the sensitive part,
- * and no name, contact details or address), and from the job text; a question that looks sensitive or like an
- * attention check is answered `sensitive` without asking. 404 `not_found` when `resumeId` is not one of the account's
- * resumes.
+ * work history, education, languages and job preferences), which it reads itself (never the sensitive part, and no
+ * name, contact details or address), and from the job text; a question that looks sensitive or like an attention
+ * check is answered `sensitive` without asking. 404 `not_found` when `resumeId` is not one of the account's resumes.
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."): the person's skills and what they did in each role are the resume's
+ * alone, never the profile's skills or a role's description there.
  */
 export const AutofillDraftRequestSchema = z
   .object({
@@ -746,7 +751,8 @@ export const AutofillDraftRequestSchema = z
     /** The lookup's company and job title, '' when it found no job. */
     company: z.string().max(AUTOFILL_AI_LIMITS.draft.company).default(''),
     jobTitle: z.string().max(AUTOFILL_AI_LIMITS.draft.jobTitle).default(''),
-    /** The resume whose facts the drafts may use; null: the profile's resume, else the default. */
+    /** The resume whose facts the drafts may use; null: the profile's resume (`documents.resumeId`), else the default,
+     *  else the newest. One named here and deleted since gives no resume facts. */
     resumeId: z.string().max(64).nullable(),
     /** The page's tripwire tokens ("I am LLM"): a draft holding one is refused (`canary`). */
     canaries: z
@@ -1061,10 +1067,14 @@ export type AutofillAnswerScope = (typeof AUTOFILL_ANSWER_SCOPES)[number];
 
 /**
  * POST /api/autofill/ai/answer (scope ai:run; version 2): at most ten questions of one form. TailorIT answers each as
- * the person would, from their resume and autofill profile (its work history, education, languages, skills and job
+ * the person would, from their resume and autofill profile (its work history, education, languages and job
  * preferences), which it reads itself (never the sensitive part, and no name, contact details, address or saved
  * answers), and from the job text; when those do not settle a question, with the most likely answer for this person,
- * marked `guess`. Under the `standard` scope a question that looks sensitive (its text, hint, section or an option: a
+ * marked `guess`. 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work
+ * experience on profiles. They will be fetched from resume."): the person's skills and what they did in each role are
+ * the resume's alone, so with no resume's facts (none named or found, one deleted since, an upload with no text) a
+ * question about a skill, experience with something or years in something is answered `no_answer`, without asking.
+ * Under the `standard` scope a question that looks sensitive (its text, hint, section or an option: a
  * self-identification, legal, pay or consent question, an EEO answer or a decline to self-identify) or like an
  * attention check is answered `sensitive` without asking; the `all` scope asks the legal, criminal-history, pay and
  * attention-check ones too (AUTOFILL_ANSWER_SCOPES). 404 `not_found` when `resumeId` is not one of the account's
@@ -1082,8 +1092,9 @@ export const AutofillAnswerRequestSchema = z
     /** The lookup's company and job title, '' when it found no job. */
     company: z.string().max(AUTOFILL_AI_LIMITS.answer.company).default(''),
     jobTitle: z.string().max(AUTOFILL_AI_LIMITS.answer.jobTitle).default(''),
-    /** The resume whose facts the answers may use (the one the fill attaches); null: the profile's, else the
-     *  default. */
+    /** The resume whose facts the answers may use (the one the fill attaches); null: the profile's resume
+     *  (`documents.resumeId`), else the default, else the newest. One named here and deleted since gives no resume
+     *  facts. */
     resumeId: z.string().max(64).nullable(),
     /** The page's tripwire tokens: an answer holding one is refused (`canary`). */
     canaries: z
@@ -1113,9 +1124,10 @@ export type AutofillAnswerRequest = z.infer<typeof AutofillAnswerRequestSchema>;
 
 /**
  * Where an answer comes from. `resume`: the resume's facts settle it. `profile`: the autofill profile's (its work
- * history, education, languages, skills or job preferences). `job`: the job's own words do (the office the posting
- * names). `guess`: nothing settles it, so Claude gave the most likely answer for this person; the extension marks it
- * "AI guess". An answer Claude gave no basis for, or one not in this list, is a `guess`.
+ * history, education, languages or job preferences; 2026-12-15: never its skills or a role's description, which the
+ * resume alone gives). `job`: the job's own words do (the office the posting names). `guess`: nothing settles it, so
+ * Claude gave the most likely answer for this person; the extension marks it "AI guess". An answer Claude gave no
+ * basis for, or one not in this list, is a `guess`.
  */
 export const AUTOFILL_ANSWER_BASES = ['resume', 'profile', 'job', 'guess'] as const;
 export type AutofillAnswerBasis = (typeof AUTOFILL_ANSWER_BASES)[number];

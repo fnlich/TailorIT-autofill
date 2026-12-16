@@ -17,7 +17,14 @@
  * posting it has no job of: `formKnown`), its known questions and the person's earlier answers are read (known-forms.ts,
  * prefetched as the page loaded when it could be), not waited for here: the run's plans wait for them, a short while
  * at most (planner.ts).
+ *
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."): the run's resume names its skills and descriptions too, so a lookup
+ * that failed is left unasked in the run's memo (undefined), and the run's first choice of a resume asks it again
+ * (resume-choice.ts); the tab's chosen resume is read for the run's application where the address names it (the
+ * audit's m9: one chosen for another application is none), and the chooser reads it for the same one (choiceApp).
  */
+import { applicationOf } from '../adapters';
 import { AUTOFILL_LOOKUP_URL_MAX, type AutofillLookupResponse } from '../contract/tailorit';
 import { ok, refuse, type Answer } from '../messaging/envelope';
 import type { ContentMessage, RunBeginAnswerSchema } from '../messaging/schemas';
@@ -72,14 +79,26 @@ export function keyFitsFrame(applicationKey: string, frameUrl: string): boolean 
   return platform === null || applicationKey.startsWith(`${platform}:`);
 }
 
+/** 2026-12-15: the application the tab's chosen resume is read for (RunMemo.choiceApp): the run's own where the address
+ *  names it itself, else null (an address no parser reads, a page named by another's address, a chain page's). */
+export function choiceAppOf(url: string, applicationKey: string): string | null {
+  try {
+    return applicationOf(new URL(url))?.applicationKey === applicationKey ? applicationKey : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The page's lookup: null for an address too long to send (none is asked); 2026-12-15: undefined when it failed, so
+ *  the run asks it again (resume-choice.ts). */
 async function lookUp(server: ServerClient, url: string, chosen: string | null, job: number | null):
-  Promise<AutofillLookupResponse | null> {
+  Promise<AutofillLookupResponse | null | undefined> {
   if (url.length > AUTOFILL_LOOKUP_URL_MAX) return null;
   const answer = await server.lookup({ url, includePostingText: true, ...(chosen === null ? {} : { resumeId: chosen }),
     ...(job === null ? {} : { jobId: job }) });
   if (answer.ok) return answer.value;
   log('run.lookup-failed', { status: answer.status ?? 0 });
-  return null;
+  return undefined;
 }
 
 /** 2026-12-10 (the audit's B-9): the key a run/begin is counted under in RUN_BEGIN_LIMIT: the tab's, or, for a run the
@@ -109,7 +128,9 @@ export async function beginRun(deps: RunBeginDeps, message: RunBegin,
   }
 
   const generation = deps.generation?.() ?? 0;
-  const chosen = deps.jobs?.chosen(from.tabId) ?? null;
+  // 2026-12-15: the resume chosen for the run's application (m9), where the address names it.
+  const choiceApp = choiceAppOf(from.url, message.applicationKey);
+  const chosen = deps.jobs?.chosen(from.tabId, choiceApp) ?? null;
   const job = deps.jobs?.chosenJob?.(from.tabId, message.applicationKey) ?? null;
   const epoch = deps.jobs?.epoch(from) ?? '';
   // A subframe a single-page application moved: Chrome's address for it is the posting it left, so none is asked for
@@ -125,16 +146,18 @@ export async function beginRun(deps: RunBeginDeps, message: RunBegin,
   const run = await deps.runs.create({ frame: from, applicationKey: message.applicationKey, dryRun: message.dryRun });
   const memo = deps.runs.memo(run.runId);
   memo.chosen = chosen;
+  memo.choiceApp = choiceApp;
   // The tab the run belongs to, so its resume follows a Change the person makes while it runs (resume-choice.ts).
   memo.tabId = from.tabId;
   // Read with a token that has since changed: not kept (the run reads it again with the new one when it needs it).
   if ((deps.generation?.() ?? 0) === generation) {
+    // 2026-12-15: a lookup that failed stays unasked (undefined): the run's first choice of a resume asks it again.
     memo.lookup = lookup;
-    deps.jobs?.remember(from, lookup, { generation, epoch, chosen, job });
+    deps.jobs?.remember(from, lookup ?? null, { generation, epoch, chosen, job });
     // The audit of 2026-11-06 (M6): the job's id in the run's record too, for a Submit after the worker was stopped.
     await deps.runs.noteAttached(run.runId, { jobId: lookup?.job?.id ?? null });
     // v1.3 B: the job's known questions and the person's earlier answers, read now and waited for by the plans.
-    if (deps.knownForms !== undefined && lookup !== null && !message.dryRun) {
+    if (deps.knownForms !== undefined && lookup !== null && lookup !== undefined && !message.dryRun) {
       const jobId = lookup.job?.id ?? null;
       const target = jobId !== null ? { jobId } : { url: lookupAddressOf(from.url) };
       const reads = jobId !== null ? lookup.formKnown !== false : lookup.formKnown === true;
@@ -145,6 +168,7 @@ export async function beginRun(deps: RunBeginDeps, message: RunBegin,
   }
   const [postingPage, settings] = await Promise.all([deps.policy.postingPage(message.applicationKey), deps.settings.content()]);
   const storedCopy = storedCopyState(lookup?.job?.postingText, deps.core);
-  log('run.begun', { dryRun: message.dryRun, lookup: lookup !== null, job: lookup?.job != null });
+  log('run.begun', { dryRun: message.dryRun, lookup: lookup !== null && lookup !== undefined,
+    job: lookup?.job != null });
   return ok({ runId: run.runId, settings, policy: { postingPage, storedCopy } });
 }

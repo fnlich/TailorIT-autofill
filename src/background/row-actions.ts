@@ -4,7 +4,8 @@
  *
  * Save my answer: the side panel's panel/saveAnswer {tabId, frameId, fieldKey}, or the in-page panel's answer/save
  * {fieldKey} for its own frame. Only a row the frame's report offers it on (flagged, the person's own edit:
- * detail.userEdited, never a file, nor a class whose saved answers are 'never') with the setting on, and only:
+ * detail.userEdited, never a file, nor a class whose saved answers are 'never', nor, 2026-12-15, the person's skills
+ * or a role's description, which the run's resume alone answers) with the setting on, and only:
  * 1. the question screened first: one naming a sensitive topic or reading like an attention check, in its label or its
  *    section's words, is never read or sent ('sensitive'); a free-text answer needs the company the frame's address
  *    named at its last plan ('company-unknown'), or, when the worker no longer knows it (it was stopped since: the
@@ -27,7 +28,7 @@
  */
 import { AutofillQuestionKeySchema, PutAutofillSavedAnswerBodySchema, type AutofillFieldCategory } from
   '../contract/tailorit';
-import { CLASS_POLICIES, policyClassOf } from '../core/resolver/categories';
+import { CLASS_POLICIES, policyClassOf, takesSavedAnswers } from '../core/resolver/categories';
 import { namesUnsavableAnswer, SERVER_CATEGORY_MAP } from '../core/resolver/classify';
 import { answerFitsKind } from '../core/resolver/saved';
 import { normalizeLabel } from '../core/text/normalize';
@@ -55,10 +56,16 @@ const SAVABLE_KINDS: ReadonlySet<FieldKind> = new Set<FieldKind>(['text', 'texta
   'checkbox-group', 'multiselect', 'checkbox']);
 
 /** Whether a report offers Save my answer on a row: the run left it flagged, the person then changed it with their own
- *  input, and its kind of question may ever take a saved answer (the report's own rule, src/ui/report/model.ts). */
+ *  input, and its kind of question may ever take a saved answer (the report's own rule, src/ui/report/model.ts).
+ *  2026-12-15 (review): never the person's skills nor a role's description (categories.ts takesSavedAnswers), which
+ *  the run's resume alone answers: no plan names them savable, and a report that says otherwise is not believed.
+ *  2026-12-16 (review; the lead's D1b): a skill question of another category ("Rate your proficiency in SQL") and a box
+ *  of text in a job's entry are the frame's to refuse, by the field's words and place (core/plan/frame.ts savableField,
+ *  core/resolver/submitted.ts restsOnResume): the content script marks no field userEdited, and reads no answer for
+ *  TailorIT (answer/read: 'sensitive'), that its plan did not name savable, so the row carries that decision. */
 export function offersSave(row: Row): boolean {
   return row.status === 'flagged' && row.detail?.userEdited === true && row.kind !== 'file'
-    && CLASS_POLICIES[policyClassOf(row.category)].savedAnswers !== 'never';
+    && takesSavedAnswers(row.category);
 }
 
 /** Whether a row is an AI draft that still waits for the person. */

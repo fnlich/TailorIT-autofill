@@ -185,6 +185,8 @@ describe('what the sidebar leaves to the extension\'s own pages (the review of 2
     const reads = worker.sentOfType('panel/profile');
     expect(reads.length).toBeGreaterThanOrEqual(1);
     for (const read of reads) expect(read).toEqual({ v: 1, type: 'panel/profile', sensitive: false });
+    // 2026-12-15: the resumes as a list alone, the one resume read the worker takes from the sidebar (sidebarMayAsk).
+    expect(worker.sentOfType('panel/resumeFacts')).toEqual([{ v: 1, type: 'panel/resumeFacts', facts: false }]);
     const section = container.querySelector('#sensitive, [data-profile-section="sensitive"]') ?? container;
     expect(section.querySelector('[data-on-page-elsewhere] a[data-open-side-panel]')).not.toBeNull();
     expect(container.querySelector('[data-profile-sensitive="not-shared"]')).toBeNull();

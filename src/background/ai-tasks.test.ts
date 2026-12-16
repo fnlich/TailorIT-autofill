@@ -3,14 +3,18 @@ import {
   AUTOFILL_AI_POLL_MS, AutofillClassifyRequestSchema, AutofillPickRequestSchema, type AutofillTaskView,
 } from '../contract/tailorit';
 import type { TiebreakItem } from '../core/matcher/types';
+import type { AnswerItem } from '../core/plan/answers';
+import type { DraftItem } from '../core/plan/drafts';
 import { planOf, specOf, vocab } from '../core/plan/plan.testkit';
+import type { ResumeFacts } from '../core/profile/resume-summaries';
 import type { ClassifyItem } from '../core/resolver/classify';
 import { sha256Hex } from '../core/text/sha256';
 import type { FieldKey, OptionSetHash } from '../core/types/field';
 import type { UntrustedText } from '../core/types/text';
 import {
-  AI_BUSY_WAITS_MS, AI_RUN_TASKS, AI_TASK_CAP_MS, batchHash, batchIdentity, classifyBatches, classifyItemOfCore,
-  classifyVerdicts, createAiTasks, createRunAi, pickBatches, pickItemOf, pickVerdicts, type AiBatch, type AiTaskIds,
+  AI_BUSY_WAITS_MS, AI_RUN_TASKS, AI_TASK_CAP_MS, answerBatches, batchHash, batchIdentity, classifyBatches,
+  classifyItemOfCore, classifyVerdicts, createAiTasks, createRunAi, draftBatches, factsDigestOf, pickBatches,
+  pickItemOf, pickVerdicts, type AiBatch, type AiTaskIds,
 } from './ai-tasks';
 import type { ServerClient, ServerResult } from './server-client';
 import { manualTimers } from './timers';
@@ -98,6 +102,64 @@ describe('translation out: pick', () => {
     }
     expect(hashed).toContain(SCHOOL.id);
     expect(hashed).toContain('University of Texas - Austin');
+  });
+
+  // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+  // profiles. They will be fetched from resume."): undo proof: drop resumeId from batchIdentity and a pick made with
+  // one resume's skills is read again for another's.
+  it('names a batch by the run’s resume too, whose skills and role descriptions its values may be', () => {
+    const named = (resumeId: string | null) => batchHash(pickBatches([SCHOOL], 7, resumeId).batches[0]!);
+    expect(named('resume-tailored')).not.toBe(named('resume-default'));
+    expect(named('resume-tailored')).not.toBe(named(null));
+    expect(named('resume-tailored')).toBe(named('resume-tailored'));
+    expect(batchHash(pickBatches([SCHOOL], 7).batches[0]!)).toBe(named(null));
+  });
+
+  // 2026-12-15 (review): undo proof: drop the facts' digest from batchIdentity and the resume edited under the same id
+  // (a skill added, a description rewritten, a date corrected) names its batches as before: a rerun reads again the
+  // task answered from the old facts.
+  it('names a pick, a draft and an answer by the digest of the resume’s facts too, which no request carries', () => {
+    const facts: ResumeFacts = { skills: ['Go', 'Kafka'], roles: [{ id: 'e-1a2b3c4d', company: 'Acme',
+      title: 'Engineer', startDate: '2021-03', endDate: null, current: true,
+      description: 'Built the billing service.' }] };
+    const digest = factsDigestOf(facts)!;
+    expect(digest).toMatch(/^[0-9a-f]{32}$/);
+    expect(factsDigestOf({ skills: [...facts.skills], roles: facts.roles.map((role) => ({ ...role })) })).toBe(digest);
+    expect(factsDigestOf(null)).toBeNull();
+    const [role] = facts.roles;
+    for (const edited of [{ ...facts, skills: [...facts.skills, 'Rust'] },
+      { ...facts, roles: [{ ...role!, description: 'Built the billing and invoicing services.' }] },
+      { ...facts, roles: [{ ...role!, startDate: '2021-04' }] }, { ...facts, roles: [] }]) {
+      expect(factsDigestOf(edited)).not.toBe(digest);
+    }
+    const other = factsDigestOf({ ...facts, skills: ['Go'] })!;
+    const context = { jobText: 'We build tools.', company: 'Acme', jobTitle: 'Engineer', resumeId: 'r-1' };
+    const draft: DraftItem = { key: 'lever|main|why-us|0|-' as FieldKey, question: u('Why do you want to work here?'),
+      maxLength: null, length: 'ordinary' };
+    const answer: AnswerItem = { key: 'lever|main|kafka-years|0|-' as FieldKey, scope: 'standard', shape: 'text',
+      kind: 'text', question: u('How many years of experience do you have with Kafka?'), hint: u(''), section: u(''),
+      optionSetHash: null, options: [], maxLength: null, format: null };
+    const pay = { ...answer, scope: 'all' as const, question: u('What is your desired salary?'), pay: {
+      target: { min: 120_000, max: 150_000, period: 'year' as const, currency: 'USD' }, experienceYears: 7.5,
+      posted: null, requiredYears: null, keepWithinPosted: true, fieldPeriod: 'year' as const, fieldCurrency: 'USD' } };
+    const builds = [(named: string | null) => pickBatches([SCHOOL], 7, 'r-1', named).batches[0]!,
+      (named: string | null) => draftBatches([draft], context, [], vocab, undefined, 7, named).batches[0]!,
+      (named: string | null) => answerBatches([answer], context, [], vocab, 7, named).batches[0]!,
+      (named: string | null) => answerBatches([pay], context, [], vocab, 7, named).batches[0]!] as const;
+    // The fourth is an answer batch that holds the person's pay, named by payIdentityOf.
+    expect(JSON.stringify(builds[3](null).body)).toContain('keepWithinPosted');
+    for (const build of builds) {
+      const kind = build(null).kind;
+      expect(batchHash(build(digest)), kind).not.toBe(batchHash(build(other)));
+      expect(batchHash(build(digest)), kind).not.toBe(batchHash(build(null)));
+      expect(batchHash(build(digest)), kind).toBe(batchHash(build(digest)));
+      expect(batchIdentity(build(digest)), kind).toContain(digest);
+      // A batch whose plan read no facts is named as before the digest.
+      expect(batchIdentity(build(null)), kind).not.toContain('factsDigest');
+      // The digest names the batch alone: the request is the same, and never holds it.
+      expect(build(digest).body, kind).toEqual(build(null).body);
+      expect(JSON.stringify(build(digest).body), kind).not.toContain(digest);
+    }
   });
 
   it('screens a school, a degree or a field of study only for a sum, every other value by its topic too (T-F4)', () => {

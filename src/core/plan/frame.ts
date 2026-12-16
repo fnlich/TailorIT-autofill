@@ -20,7 +20,10 @@
  * - Rows never carry a value or an option label. A field with a write gets the row its fill produces when the value
  *   reads back as planned (wrote false, verification 'not-checked'); the content script settles it after the fill
  *   (settle.ts). A dry run returns the rows and no write.
- * - A text longer than the field's maxLength is never cut: the field is flagged maxlength-exceeded.
+ * - A text longer than the field's maxLength is never cut: a place takes its shorter form ("City, ST"), and
+ *   (2026-12-15) a role's description may drop whole trailing lines, keeping its paragraph and leading bullets
+ *   (resolver/values.ts descriptionForms), never a line cut; with no form that fits, the field is flagged
+ *   maxlength-exceeded. 2026-12-15: a maxLength counts UTF-16 code units, as the browser and the filler count it.
  * - What the field already holds is read first. A value equal to the plan is left alone (already-correct); a page's
  *   own value in a structured field is overwritten and flagged (prefill-conflict), and in a box of prose kept and
  *   flagged (prefill-kept); a box the plan would not tick is never unticked (unexpected-selection). A phone the page
@@ -87,6 +90,11 @@
  * - Save my answer (T6-1): `savable` names the planned fields whose answer the person may save, so the frame offers
  *   Save my answer on those only: a class whose saved answers are not 'never', a kind a saved answer can fill, and a
  *   question the classify screen lets through. Every other planned field, and any field no plan named, offers none.
+ *   2026-12-15 (review): nor the person's skills or a role's description, which the run's resume alone answers
+ *   (categories.ts RESUME_ONLY_CATEGORIES): the resolver never reads a saved answer for them. 2026-12-16 (review; the
+ *   lead's D1b): nor any field whose answer rests on the run's resume (resolver/submitted.ts restsOnResume: a skill
+ *   question by its words, a box of text the rules do not read in a job's entry), so the content script never marks
+ *   it edited by the person nor reads its answer for TailorIT.
  * - Cover letters (Phase G; planCoverLetter): a cover-letter upload waits for the run's letter (`coverLetter`, never
  *   `awaiting`) until the worker has asked TailorIT, TailorIT's AI allowed to write it only where it may write any
  *   answer and never in a dry run; once ready (PlanInput.coverLetter) it is the profile's own document, planned and
@@ -137,13 +145,14 @@ import type { FieldCategory, PolicyClass, ValueOrigin, VocabDomain, WriteValue }
 import { intendedDecline } from '../matcher/intended';
 import type { Match, MatchFlag, Resolution } from '../types/match';
 import type { UntrustedText, VisibleText } from '../types/text';
-import { ABOUT_OTHERS_CATEGORIES, CLASS_POLICIES, GUESS_ONLY_CATEGORIES, PERSONAL_DETAIL_CATEGORIES, policyClassOf }
+import { ABOUT_OTHERS_CATEGORIES, GUESS_ONLY_CATEGORIES, PERSONAL_DETAIL_CATEGORIES, policyClassOf, takesSavedAnswers }
   from '../resolver/categories';
 import {
   convertPay, isPayPeriod, PAY_YEARS_MAX, payAnswerText, payAskOf, payBasisOf, payBoundsOf, payBoxAsk, payFrameOf,
   postedPeriodOf, type AnyPayPeriod, type PayContext, type PayFit, type PayFrame, type PlacedPay, type PostedPay,
 } from '../resolver/pay';
-import { yearsOfExperience } from '../resolver/values';
+import { restsOnResume } from '../resolver/submitted';
+import { isRoleDescription, yearsOfExperience } from '../resolver/values';
 import { parseRange } from '../matcher/range';
 import type { AutofillPayContext, AutofillPayRange } from '../../contract/tailorit';
 import type { Salary } from '../types/profile';
@@ -174,7 +183,10 @@ const NOT_APPLICABLE: Match = { stage: 'not-applicable', optionIndex: null, rule
 
 /** Confidences are rounded to this many decimals, so float noise never moves a value across a threshold. */
 const round = (value: number) => Math.round(value * 1e6) / 1e6;
-const codePoints = (text: string) => [...text].length;
+/** 2026-12-15: a text's length as a box's maxLength counts it: UTF-16 code units, as the browser and the filler
+ *  (dom/fillers/text.ts) count it, so an emoji counts two; never its code points, by which a text the box refuses
+ *  passed the plan. */
+const boxLength = (text: string) => text.length;
 
 /** The weakest stage first: a set's row shows the least certain stage of its added options. */
 const STAGE_TRUST: readonly MatcherStage[] = ['llm', 'other', 'fuzzy', 'cache', 'alias', 'exact', 'not-applicable', 'none'];
@@ -247,8 +259,10 @@ function behindReplaceControl(spec: FieldSpec): boolean {
   return spec.visibility === 'hidden-file-with-visible-control' && REPLACED_ONLY_BY_CONTROL.has(spec.platform);
 }
 
-/** jr6 RULES R4 (U-17): the origin of a place written in its shorter form: the profile's place, composed. */
+/** jr6 RULES R4 (U-17): the origin of a place written in its shorter form: the profile's place, composed. 2026-12-15:
+ *  a role's description keeps its own (undefined): its shorter form is its leading whole lines, as written. */
 function shortPlaceOrigin(origin: ValueOrigin | null): ValueOrigin | undefined {
+  if (isRoleDescription(origin)) return undefined;
   return origin?.provenance === 'profile' ? { ...origin, transform: 'location.compose' } : undefined;
 }
 
@@ -643,8 +657,9 @@ function plan(spec: FieldSpec, resolution: Resolution, shaped: Shaped, ctx: Fiel
     case 'text': {
       const maxLength = spec.constraints.maxLength;
       // jr6 RULES R4 (U-17): a place too long for the box is written in its shorter form ("City, ST"), never cut.
-      const over = maxLength !== undefined && codePoints(shaped.text) > maxLength;
-      const fitting = over ? shaped.shorter?.find((form) => codePoints(form) <= maxLength!) : undefined;
+      // 2026-12-15: a role's description in the longest of its forms that fits, whole lines dropped from its end.
+      const over = maxLength !== undefined && boxLength(shaped.text) > maxLength;
+      const fitting = over ? shaped.shorter?.find((form) => boxLength(form) <= maxLength!) : undefined;
       if (over && fitting === undefined) return blank('flagged', 'maxlength-exceeded');
       const text = fitting ?? shaped.text;
       const origin = fitting === undefined ? undefined : shortPlaceOrigin(resolution.origin);
@@ -1000,9 +1015,13 @@ const SAVABLE_KINDS: ReadonlySet<FieldSpec['kind']> = new Set<FieldSpec['kind']>
   'combobox', 'checkbox-group', 'multiselect', 'checkbox']);
 
 /** Whether the person may save their answer to a planned field (module header, T6-1): its row's class takes saved
- *  answers, its kind can hold one, and the classify screen lets its question through. */
+ *  answers, its kind can hold one, and the classify screen lets its question through. 2026-12-15 (review): never the
+ *  person's skills nor a role's description (categories.ts takesSavedAnswers), which the run's resume alone answers.
+ *  2026-12-16 (review; the lead's D1b): nor any field whose answer rests on the run's resume by its words or its place
+ *  (resolver/submitted.ts restsOnResume: "Rate your proficiency in SQL", an "Accomplishments" box in a job's entry),
+ *  for which the resolver never reads a saved answer either. */
 function savableField(spec: FieldSpec, row: FillResult, vocab: PlanInput['vocab']): boolean {
-  return CLASS_POLICIES[policyClassOf(row.category)].savedAnswers !== 'never' && SAVABLE_KINDS.has(spec.kind)
+  return takesSavedAnswers(row.category) && !restsOnResume(spec, row.category) && SAVABLE_KINDS.has(spec.kind)
     && row.status !== 'blocked' && screenForClassify(spec, vocab) === null;
 }
 
@@ -1527,7 +1546,7 @@ function planCoverLetterText(spec: FieldSpec, field: ResolvedField, ctx: FieldPl
     const limit = spec.constraints.maxLength;
     return { row: { ...standing.row, reason: 'cover-letter-too-long', needsUserAction: true,
       ...(limit === undefined || limit < 1 ? {} : { detail: { ...standing.row.detail,
-        letterLength: { length: codePoints(letter.text), limit } } }) } };
+        letterLength: { length: boxLength(letter.text), limit } } }) } };
   }
   if (!how.canWrite || (resolution.reason !== 'free-text-requires-user' && resolution.reason !== 'no-profile-value')) {
     return standing;

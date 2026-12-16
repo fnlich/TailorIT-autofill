@@ -89,11 +89,16 @@ const EXPERIENCE_CATEGORIES: ReadonlyArray<readonly [RegExp, FieldCategory]> = [
   [/\bcity\b|\btown\b/, 'experience.city'],
   [/\bcountry\b/, 'experience.country'],
   [/\bstate\b|\bprovince\b|\bregion\b|\bterritory\b|\bprefecture\b/, 'experience.region'],
+  // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+  // profiles. They will be fetched from resume."): read before the title, so Workday's "Role Description" or a "Job
+  // Description" is the role's description, never its title (a role the run's resume lacks leaves it empty). "Detail"
+  // alone stays last: "Employer Details" is still the company.
+  [/description|summary|responsibilit|duties|achievement|accomplish/, 'experience.description'],
   [/title|position|role|occupation|designation|job/, 'experience.title'],
   [/company|employer|organi[sz]ation|business/, 'experience.company'],
   [/start|from|begin/, 'experience.startDate'],
   [/\bend\b|\bto\b|until|finish/, 'experience.endDate'],
-  [/description|summary|responsibilit|detail|duties|achievement|accomplish/, 'experience.description'],
+  [/detail/, 'experience.description'],
 ];
 
 /** The category of a field of an education or employment row, by its label (the panel groups entries by category

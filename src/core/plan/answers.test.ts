@@ -7,7 +7,7 @@ import { sha256Hex } from '../text/sha256';
 import type { FieldKey, FieldSpec } from '../types/field';
 import type { Profile } from '../types/profile';
 import { DEFAULT_SETTINGS } from '../types/settings';
-import type { AnswerVerdict } from './answers';
+import { answerRefusal, type AnswerVerdict } from './answers';
 import type { DraftVerdict } from './drafts';
 import { CAUTIOUS_SETTINGS, fieldOf, goldenProfile, inOrder, planOf, settingsWith, specOf } from './plan.testkit';
 import type { PlanAi } from './types';
@@ -799,5 +799,19 @@ describe('what the classifier hands to the person', () => {
       expect(out.ask?.answers ?? [], category).toEqual([]);
       expect(out.aiEditable, category).toBeUndefined();
     }
+  });
+});
+
+// 2026-12-15: a box's maxLength counts UTF-16 code units, as the browser and the filler count it.
+describe('an answer as long as its box takes', () => {
+  // Undo proof: count the box's maxLength in code points again and the box of nine takes ten units it refuses.
+  it('counts the box’s maxLength in UTF-16 code units (an emoji is two), TailorIT’s own cap in code points', () => {
+    const box = (maxLength: number) => specOf('Your motto?', 'text', { constraints: { maxLength } });
+    expect(answerRefusal(box(9), 'Ship it \u{1F680}')).toBe('maxlength-exceeded');
+    expect(answerRefusal(box(10), 'Ship it \u{1F680}')).toBeNull();
+    // No maxLength: ANSWER_TEXT_MAX, in code points as TailorIT counts them.
+    const open = specOf('Your motto?', 'textarea');
+    expect(answerRefusal(open, '\u{1F680}'.repeat(ANSWER_TEXT_MAX))).toBeNull();
+    expect(answerRefusal(open, 'x'.repeat(ANSWER_TEXT_MAX + 1))).toBe('maxlength-exceeded');
   });
 });

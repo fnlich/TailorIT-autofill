@@ -84,7 +84,7 @@ export const SAMPLE_PROFILE: AutofillProfile = {
 export const SAMPLE_RESUMES: readonly PracticeResume[] = [{ label: 'Jordan Lee Resume', isDefault: true }];
 
 /** A resume as the practice keeps it: its title and whether it is the account's default (panel/resumeFacts' list, its
- *  id and every fact left behind). */
+ *  id left behind; 2026-12-15, the list alone: no facts are asked). */
 export interface PracticeResume {
   label: string;
   isDefault: boolean;

@@ -69,6 +69,9 @@ export interface PlaceRef {
 }
 
 export interface ExperienceEntry {
+  /** 2026-12-15: the role's random editor id ("e-1a2b3c4d": a profile seeded from a resume keeps that resume's), by
+   *  which a resume made from the same one matches it (core/profile/resume-summaries.ts); absent for any other id. */
+  id?: string;
   company: string;
   title: string;
   location?: PlaceRef;

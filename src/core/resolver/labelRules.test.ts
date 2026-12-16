@@ -1246,3 +1246,32 @@ describe('D5: e-signature wording, on any platform', () => {
     expect(labelHit('Full Name', 'text')).toMatchObject({ category: 'identity.fullName' });
   });
 });
+
+// 2026-12-15 (review; the owner: "They will be fetched from resume."): a role's description worded as a description
+// or a summary of its duties, or its duties and responsibilities joined by a slash, is the role's description in a
+// job's entry, where the run's resume gives it; never outside one, where the rule is not read.
+describe('a role’s duties described, or joined by a slash (2026-12-15)', () => {
+  // Undo proof: put EXPERIENCE_DESCRIPTION back as it was and the first loop reads none of them.
+  it('reads them in a job’s entry as the role’s description', () => {
+    for (const label of ['Description of duties', 'Description of Your Job Duties', 'Summary of duties',
+      'Description of duties and responsibilities', 'Job Duties/Responsibilities', 'Duties / Responsibilities',
+      'Key Responsibilities/Duties']) {
+      expect(labelHit(label, 'textarea', 'experience', 0), label).toMatchObject({ category: 'experience.description',
+        rule: 'label.experience-description' });
+    }
+    // The wordings read before still are.
+    for (const label of ['Description', 'Role Description', 'Duties and Responsibilities', 'Responsibilities']) {
+      expect(labelHit(label, 'textarea', 'experience', 0)?.category, label).toBe('experience.description');
+    }
+  });
+
+  it('reads none of them outside a job’s entry, nor a longer wording inside one', () => {
+    for (const label of ['Description of duties', 'Job Duties/Responsibilities', 'Summary of duties']) {
+      expect(labelHit(label, 'textarea')?.category, label).not.toBe('experience.description');
+      expect(labelHit(label, 'textarea', 'education', 0)?.category, label).not.toBe('experience.description');
+    }
+    for (const label of ['Description of duties performed', 'Brief description of duties', 'Description of position']) {
+      expect(labelHit(label, 'textarea', 'experience', 0)?.category, label).not.toBe('experience.description');
+    }
+  });
+});

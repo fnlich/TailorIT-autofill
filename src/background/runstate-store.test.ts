@@ -3,8 +3,8 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FieldKey } from '../core/types/field';
 import { MAX_STEPS, RESUME_AUTO_MS, RUN_STATE_TTL_MS, type RunState } from '../core/types/run';
 import { MAX_RUN_STATE_BYTES, MAX_RUN_STATES } from './runstate-store';
-import { contentSender, LEVER_KEY, pageSender, runState, sentToFrames, startTestWorker, tokenRecord, typeOfSent,
-  type TestWorker } from './worker.testkit';
+import { beginRun, contentSender, fieldSpec, goldens, LEVER_KEY, pageSender, runState, sentToFrames, startTestWorker,
+  tokenRecord, typeOfSent, type TestWorker } from './worker.testkit';
 
 const put = (worker: TestWorker, state: unknown, sender = contentSender()) =>
   worker.deliver({ v: 1, type: 'runstate/put', runState: state }, sender);
@@ -161,6 +161,22 @@ describe('the RunState store', () => {
       const worker = await startTestWorker({ token: tokenRecord() });
       await put(worker, runState());
       expect(worker.tailorit.requests).toHaveLength(0);
+    });
+
+    // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+    // profiles. They will be fetched from resume."): what the tab's runs fill from is checked too.
+    it("drops a canary that equals a skill of the resume a run of the tab's application fills from", async () => {
+      const worker = await startTestWorker({ token: tokenRecord() });
+      worker.tailorit.reply(`GET /api/autofill/resumes/${goldens.lookup.suggestedResume.id}/facts`, { json: {
+        resumeId: goldens.lookup.suggestedResume.id, fromAi: false, skills: ['pineapple'], experience: [] } });
+      const runId = await beginRun(worker);
+      await worker.deliver({ v: 1, type: 'plan/request', runId, pass: 0, specs: [fieldSpec(1)],
+        planKeys: [fieldSpec(1).key], canaries: [], notices: [] }, contentSender());
+      await put(worker, runState({ canarySet: ['Austin', 'I am LLM', 'pineapple'] }));
+      expect((await stored())[`run:${LEVER_KEY}`]).toMatchObject({ canarySet: ['I am LLM'] });
+      // Another tab's runs are not this tab's.
+      await put(worker, runState({ canarySet: ['I am LLM', 'pineapple'] }), contentSender({ tab: { id: 8 } }));
+      expect((await stored())[`run:${LEVER_KEY}`]).toMatchObject({ canarySet: ['I am LLM', 'pineapple'] });
     });
   });
 

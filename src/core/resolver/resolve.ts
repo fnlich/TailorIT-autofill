@@ -30,6 +30,14 @@
  *   note prebuilt-answer: the order is a saved answer, the profile or the policy, this job's earlier answer, the draft,
  *   another job's earlier answer, then the run-start AI batch and the AI. A field nothing classified that a draft fills
  *   is classified 'prebuilt'. Never a sensitive, consent or attention-check question, nor a file.
+ *   2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ *   profiles. They will be fetched from resume."; review): the person's skills and a role's description
+ *   (RESUME_ONLY_CATEGORIES) take no saved answer and no placeholder, and a field whose answer rests on the run's
+ *   resume no other job's earlier answer and no prepared one. 2026-12-16 (review; the lead's D1b): a field whose answer
+ *   rests on the run's resume (submitted.ts restsOnResume: those; a question of the years with something, a screening
+ *   question or one the rules do not read whose words ask about a skill, skill-question.ts asksAboutSkill; a box of
+ *   text the rules do not read in a job's entry) takes none of the four: the run's resume answers it, else TailorIT's
+ *   AI where it may (plan/answers.ts), else the person. The years at an address or in total take all four still.
  * Confidence is classification × value here; the match multiplies in later (planFrame). An unanswered EEO, legal or
  * sensitive question, and a required field with no value, are flagged rather than skipped, so the person sees them.
  */
@@ -75,8 +83,11 @@ import {
   type LegalContext,
 } from './policy';
 import { findSavedAnswer, type CompanyScope } from './saved';
-import { findDraftAnswer, findSubmittedAnswer } from './submitted';
-import { placeholderAsked, placeholderForNo, previouslyEmployedValue, profileValue, type BlockEntries } from './values';
+import { findDraftAnswer, findSubmittedAnswer, restsOnResume } from './submitted';
+import {
+  descriptionForms, isRoleDescription, placeholderAsked, placeholderForNo, previouslyEmployedValue, profileValue,
+  type BlockEntries,
+} from './values';
 import { askedAs } from './yesNoPair';
 
 /** jr7 RULES-7 R2 (UKGR-V2, UKG Ready's "Please type your full name to confirm: …", snapshot7 secure7.saashr): a
@@ -182,7 +193,8 @@ export function classifyField(field: FieldSpec, vocab?: Vocab): FieldClassificat
 
 /** The value in the shape the field's kind takes. */
 export type Shaped =
-  /** `shorter` (jr6 RULES R4, U-17): a place's shorter forms, for a box whose maxlength the whole text passes. */
+  /** `shorter` (jr6 RULES R4, U-17): a place's shorter forms, for a box whose maxlength the whole text passes.
+   *  2026-12-15: and a role description's, its leading whole lines (values.ts descriptionForms). */
   | { shape: 'text'; text: string; shorter?: string[] }
   /** `search` (v4, drop): the candidate answers a long list's search types when none of its options read is the value
    *  (listSearchFor). */
@@ -444,6 +456,15 @@ export function shapeFor(spec: FieldSpec, candidate: Candidate, vocab: Vocab): {
   const plain = (shaped: Shaped) => ({ shaped, guessed: false });
   switch (SHAPE_OF_KIND[spec.kind]) {
     case 'text': {
+      // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+      // profiles. They will be fetched from resume."): a role's description, the run's resume's, on one line in a
+      // one-line box (which drops line breaks, so it would read back otherwise), with shorter forms by whole lines.
+      const forms = candidate.text !== undefined && isRoleDescription(candidate.origin)
+        ? descriptionForms(candidate.text, spec.kind) : [];
+      const whole = forms[0];
+      if (whole !== undefined) {
+        return plain({ shape: 'text', text: whole, ...(forms.length > 1 ? { shorter: forms.slice(1) } : {}) });
+      }
       if (candidate.text !== undefined) {
         const shorter = shorterPlaces(candidate.text, candidate.choice?.place);
         return plain({ shape: 'text', text: candidate.text, ...(shorter.length > 0 ? { shorter } : {}) });
@@ -821,7 +842,15 @@ export function resolveField(spec: FieldSpec, ctx: ResolveContext, classificatio
   const category: FieldCategory = rules === null ? 'unknown' : rules.category ?? rules.asks ?? 'unknown';
   const policy = policyClassOf(category);
   // A screened question never takes a saved answer (T6-1): screened only when one would apply, which is rare.
-  const found = settled !== null ? null : findSavedAnswer(spec, ctx.savedAnswers, policy, ctx.company);
+  // 2026-12-15 (review): nor the person's skills or a role's description (RESUME_ONLY_CATEGORIES), the run's resume's
+  // alone: a saved answer names no resume, and a description saved once, keyed by its label alone, would fill every
+  // role. 2026-12-16 (review; the lead's D1b): nor any field whose answer rests on the run's resume (submitted.ts
+  // restsOnResume): a skill question by its words ("Rate your proficiency in SQL", "Do you have 3+ years of experience
+  // with Kafka?"), or a box of text the rules do not read in a job's entry ("Accomplishments": one role's text would
+  // fill every role); nor, below, another job's earlier answer, a prepared one or a placeholder.
+  const fromResume = restsOnResume(spec, category);
+  const found = settled !== null || fromResume ? null
+    : findSavedAnswer(spec, ctx.savedAnswers, policy, ctx.company);
   const saved = found !== null && screenForClassify(spec, ctx.vocab) === null ? found : null;
   let classifiedBy: Classifier = rules?.classifiedBy ?? (saved ? 'saved' : 'none');
   let classifyConfidence = saved ? Math.max(rules?.confidence ?? 0, CLASSIFY_SAVED_EXACT) : rules?.confidence ?? 0;
@@ -861,13 +890,19 @@ export function resolveField(spec: FieldSpec, ctx: ResolveContext, classificatio
   if (!saved && !needsSensitive && ctx.submitted !== undefined && ctx.submitted.length > 0
     && (defaulted || (!result.ok && SUBMITTED_GAPS.has(result.none.reason)))) {
     const screened = screenForClassify(spec, ctx.vocab) !== null;
-    const asked = { policy, screened, sensitiveReady: ctx.sensitiveState === 'loaded' };
+    // 2026-12-15: the category too, so the person's skills and a role's description never take another job's answer
+    // or a prepared one: only the run's resume gives them. 2026-12-15 (review): and whether the answer rests on the
+    // run's resume as the field's words and place tell (submitted.ts restsOnResume, read above: 2026-12-16, a skill
+    // question by its words, and a box of text the rules do not read in a job's entry, most often the role's
+    // description), so neither another job's answer nor a prepared one fills those either.
+    const asked = { category, fromResume, policy, screened, sensitiveReady: ctx.sensitiveState === 'loaded' };
     // v1.5 X (PLAN decision 4): this job's own earlier answer first, then the answer TailorIT prepared for this job
     // ahead of time (submitted.ts findDraftAnswer: never a sensitive, consent or attention-check question, nor a
     // file, nor in place of the EEO decline default), then another job's earlier answer; any AI after them all.
     const earlier = ctx.submitted.filter((each) => each.draft !== true);
     const own = findSubmittedAnswer(spec, earlier.filter((each) => each.sameJob), asked);
-    const draft = own !== null || defaulted ? null : findDraftAnswer(spec, ctx.submitted, { category, policy, screened });
+    const draft = own !== null || defaulted ? null
+      : findDraftAnswer(spec, ctx.submitted, { category, fromResume, policy, screened });
     const prior = own ?? (draft !== null ? null : findSubmittedAnswer(spec, earlier.filter((each) => !each.sameJob),
       asked));
     if (draft !== null) {
@@ -887,8 +922,12 @@ export function resolveField(spec: FieldSpec, ctx: ResolveContext, classificatio
   // s2 core-gh (decision 8): a box of a profile category the profile holds nothing for, whose own visible words tell an
   // applicant without the answer to type a placeholder, gets it from our own list (values.ts placeholderAsked).
   // 2026-12-13: never a referrer's box, whose No or N/A follows the referral's decision (values.ts referrerNameValue).
+  // 2026-12-15 (review): nor the person's skills or a role's description (RESUME_ONLY_CATEGORIES): the run's resume
+  // giving none, or none read for now, is not the person having none; the skills stay for TailorIT's AI
+  // (plan/answers.ts), else, as a role's description does, for the person. 2026-12-16 (review; the lead's D1b): nor
+  // any field whose answer rests on the run's resume (restsOnResume, above).
   if (!result.ok && result.none.reason === 'no-profile-value' && policy === 'profile' && !needsSensitive
-    && PLACEHOLDER_KINDS.has(spec.kind) && category !== 'referral.referrerName') {
+    && PLACEHOLDER_KINDS.has(spec.kind) && category !== 'referral.referrerName' && !fromResume) {
     const placeholder = placeholderAsked(spec);
     if (placeholder !== null) {
       result = value({ origin: { provenance: 'rule', ruleId: 'placeholder.no-profile' }, confidence: VALUE_EXPLICIT,

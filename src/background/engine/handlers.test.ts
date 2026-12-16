@@ -294,3 +294,75 @@ describe("the engine's cover-letter ask (generateAutofillCoverLetter) under the 
     }
   });
 });
+
+// 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+// profiles. They will be fetched from resume."): the autofill information's skills and role descriptions are the run's
+// resume's alone; and "Apply without resume" serves no resume file.
+describe("the engine's autofill information from the run's resume (2026-12-15)", () => {
+  type Info = { skills: string[]; workExperience: Array<{ summary: string; job_descriptions: string[] }> };
+  const golden = goldenProfile();
+  const own = golden.experience[0]!;
+  const FACTS = { skills: ['Go', 'Rust'], roles: [{ company: own.company, title: own.title, startDate: null,
+    description: 'From the resume.\nAnd its second line.' }] };
+
+  function withFacts(factsOf?: EngineHandlerDeps['factsOf'], run: Partial<EngineRunInfo> | null = null) {
+    const files: string[] = [];
+    const deps = {
+      profiles: { get: async () => ({ ok: true, value: { profile: golden } }) },
+      server: { resumeFile: async (id: string) => {
+        files.push(id);
+        return { ok: true, value: { bytes: new Uint8Array([37, 80, 68, 70]), kind: 'pdf' } };
+      } },
+      letters: {}, search: {}, clientSearch: { step: () => ({}) },
+      countryName: () => '',
+      runOf: () => (run === null ? null : { answer: { runId: 'run-1' }, ...run } as unknown as EngineRunInfo),
+      answerRules: async () => ({ fill_data_list: [], profile_data: {} }),
+      ...(factsOf === undefined ? {} : { factsOf }),
+    } as unknown as EngineHandlerDeps;
+    return { answer: createEngineHandlers(deps), files };
+  }
+
+  it("takes the skills and each role's description from the resume the frame's run chose", async () => {
+    const asked: EngineFrom[] = [];
+    const { answer } = withFacts(async (from) => {
+      asked.push(from);
+      return FACTS;
+    });
+    const info = await answer('getAutofillInfo', {}, FROM) as Info;
+    expect(asked).toEqual([FROM]);
+    expect(info.skills).toEqual(['Go', 'Rust']);
+    expect(info.workExperience[0]!.summary).toBe('From the resume.\nAnd its second line.');
+    expect(info.workExperience[0]!.job_descriptions).toEqual(['From the resume.', 'And its second line.']);
+    // A role the resume lacks has none.
+    expect(info.workExperience.slice(1).map((role) => role.summary)).toEqual(golden.experience.slice(1).map(() => ''));
+    const profile = await answer('getUserProfile', {}, FROM) as { data: { userProfile: { profile: Info } } };
+    expect(profile.data.userProfile.profile.skills).toEqual(['Go', 'Rust']);
+  });
+
+  it("gives no skills and no descriptions where none were read, never the profile's own", async () => {
+    expect(golden.skills.length).toBeGreaterThan(0);
+    for (const factsOf of [undefined, async () => null, async () => {
+      throw new Error('offline');
+    }]) {
+      const info = await withFacts(factsOf).answer('getAutofillInfo', {}, FROM) as Info;
+      expect(info.skills).toEqual([]);
+      expect(info.workExperience.map((role) => role.summary)).toEqual(golden.experience.map(() => ''));
+      for (const entry of golden.experience) {
+        if (entry.description !== undefined) expect(JSON.stringify(info)).not.toContain(entry.description);
+      }
+    }
+  });
+
+  it('serves no resume file where the person applies without one, and the run\'s file otherwise', async () => {
+    const without = withFacts(undefined, { resumeId: 'r-1', withoutResume: true });
+    expect(await without.answer('getResumeBlob', { resumeId: 'r-1' }, FROM)).toEqual({ base64URL: '', extension: '' });
+    expect(await without.answer('getResumeBlob', {}, FROM)).toEqual({ base64URL: '', extension: '' });
+    expect(await without.answer('getBaseResumeBlob', {}, FROM)).toEqual({ base64URL: '' });
+    expect(await without.answer('getTailorResumeBlob', {}, FROM)).toEqual({ base64URL: '' });
+    expect(without.files).toEqual([]);
+    const attached = withFacts(undefined, { resumeId: 'r-1' });
+    expect(await attached.answer('getResumeBlob', {}, FROM)).toMatchObject({ extension: 'pdf' });
+    expect(await attached.answer('getTailorResumeBlob', {}, FROM)).toMatchObject({ base64URL: expect.stringMatching(/^data:/) });
+    expect(attached.files).toEqual(['r-1', 'r-1']);
+  });
+});

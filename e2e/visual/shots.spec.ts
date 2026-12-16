@@ -443,7 +443,7 @@ test('v3 Phase 3b: the resume’s preview, without resume, the profile editor, a
   await expect(editor).toBeVisible();
   await shoot(profile.panel, '47-side-panel-profile.png', 'Side panel: the Autofill Information dialog, Personal');
   await editor.locator('[data-info-tab="experience"]').click();
-  await shoot(profile.panel, '47a-side-panel-profile-experience.png', 'Autofill Information: Work Experience & Education, from the resume');
+  await shoot(profile.panel, '47a-side-panel-profile-experience.png', 'Autofill Information: Work Experience & Education, roles and schools');
   await editor.locator('[data-info-tab="documents"]').click();
   await shoot(profile.panel, '47c-side-panel-profile-templates.png', 'Autofill Information: Cover Letter & Resume, the templates');
   await editor.locator('[data-info-tab="preference"]').click();

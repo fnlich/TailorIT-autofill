@@ -7,7 +7,7 @@
  * run leaves out (shared/report.ts leftOut) are neither listed nor counted (shownReports).
  */
 import { FILL_STATUSES, type FillStatus } from '../../core/enums';
-import { CLASS_POLICIES, policyClassOf } from '../../core/resolver/categories';
+import { takesSavedAnswers } from '../../core/resolver/categories';
 import type { RunStatus } from '../../core/types/run';
 import { PAGE_COPY } from '../../shared/copy';
 import type { IconName } from '../../shared/icons';
@@ -90,10 +90,14 @@ export function awaitsDraftConfirmation(row: ReportRow): boolean {
  * Whether "Save my answer" may be offered on a row (Requirement F): the run left it flagged, the person then changed it
  * with their own input (detail.userEdited, which the content runtime sets), and its kind of question may ever take a
  * saved answer: never a file, nor a self-identification, legal, sensitive, consent or attention-check question.
+ * 2026-12-15 (review): nor the person's skills or a role's description (categories.ts takesSavedAnswers), which the
+ * run's resume alone answers. 2026-12-16 (review; the lead's D1b): nor a skill question of another category, nor a box
+ * of text in a job's entry, which the frame refuses by the field's words and place (core/plan/frame.ts savableField):
+ * the content runtime never sets detail.userEdited on a field its plan did not name savable.
  */
 export function offersSave(row: ReportRow): boolean {
   return row.status === 'flagged' && row.detail?.userEdited === true && row.kind !== 'file'
-    && CLASS_POLICIES[policyClassOf(row.category)].savedAnswers !== 'never';
+    && takesSavedAnswers(row.category);
 }
 
 /** Whether a frame's policy notice came only from TailorIT's saved copy of the posting. */

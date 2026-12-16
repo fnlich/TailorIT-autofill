@@ -57,6 +57,7 @@ import {
 import { assertTrapInvariants, declaredActivation } from '../helpers/invariants.ts';
 import { pageValue, syntheticLabels } from '../helpers/reactive.ts';
 import { spyRecords } from '../helpers/spies.ts';
+import { GOLDEN_RESUME, goldenResumeFacts } from '../mock-server/mock.mjs';
 import type { RouteMap } from '../routes.ts';
 
 const AUTHORIZED = 'Are you legally authorized to work in the United States?';
@@ -74,6 +75,9 @@ const CONSENT_BOX = 'gdpr_demographic_data_consent_given_1';
 /** The skills the page offers, by the value React holds for each. */
 const SKILL_VALUES: Record<string, string> = { TypeScript: '900400', Ruby: '900401', PostgreSQL: '900402',
   Kubernetes: '900403', Scala: '900404', Go: '900405' };
+/** 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ *  profiles. They will be fetched from resume."): the skills a run fills, the golden resume's (the mock's facts). */
+const RESUME_SKILLS: readonly string[] = goldenResumeFacts(GOLDEN_RESUME.id).skills;
 /** The sponsorship row: a question that names no country takes the profile's answer for the posting's country
  *  (interpretation 1, legal.posting-country), which is filled and read back but always flagged for the person to check
  *  (docs/SPEC-AMENDMENTS.md §6; §11 leaves a profile answer as it was). */
@@ -190,8 +194,9 @@ test.describe("Greenhouse's react-selects", () => {
     expect(log.values.question_9005).toBe('US');
     expect(log.typed.question_9005).toBeUndefined();
 
-    // The multi-select: each profile skill it offers, each pick a command of its own, its list opened once, to read it.
-    const skills = GOLDEN.skills.filter((skill) => skill in SKILL_VALUES);
+    // The multi-select: each of the resume's skills it offers, each pick a command of its own, its list opened once, to
+    // read it.
+    const skills = RESUME_SKILLS.filter((skill) => skill in SKILL_VALUES);
     expect(row(report, SKILLS)).toMatchObject({ category: 'skills.list', wrote: true, verification: 'verified' });
     expect([...(log.values['question_9004[]'] as string[])].sort()).toEqual(skills.map((skill) => SKILL_VALUES[skill]).sort());
     expect(log.mouseups['question_9004[]']).toBe(1);
@@ -265,7 +270,7 @@ test.describe("Greenhouse's react-selects", () => {
     expect(log.values.country).toBe('us');
     expect(row(report, 'Location (City)')).toMatchObject(verified);
     expect(log.values['candidate-location']).toBe('Austin, Texas, United States');
-    const skills = GOLDEN.skills.filter((skill) => skill in SKILL_VALUES);
+    const skills = RESUME_SKILLS.filter((skill) => skill in SKILL_VALUES);
     expect(row(report, SKILLS)).toMatchObject({ wrote: true, verification: 'verified' });
     expect([...(log.values['question_9004[]'] as string[])].sort()).toEqual(skills.map((skill) => SKILL_VALUES[skill]).sort());
     // The bridge never answered: the run sent its first command only, and chose everything by its events.

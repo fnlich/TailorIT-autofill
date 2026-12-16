@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { applicationOf } from '../adapters';
 import type { PlanInput } from '../core/plan/types';
 import type { FieldSpec } from '../core/types/field';
 import type { PlannedWrite } from '../core/types/fill';
@@ -18,6 +19,7 @@ import type { ProfileCache, ProfileResult } from './profile-cache';
 import type { RunMemo, RunRegistry } from './runs';
 import type { SettingsStore } from './settings';
 import { PROFILE_IDLE_MS } from './profile-cache';
+import { FACTS_RETRY_MS } from './resume-roles';
 import {
   askingCore,
   beginRun,
@@ -374,7 +376,7 @@ describe('the resume a plan attaches', () => {
     const worker = await startTestWorker({ token: tokenRecord() });
     worker.tailorit.reply(PROFILE,
       { json: { ...goldens.profile, profile: { ...goldens.profile.profile, documents: { resumeId: own.id } } } });
-    worker.tailorit.reply(LOOKUP, { status: 503 }, { once: true });
+    worker.tailorit.reply(LOOKUP, { status: 503 });
     const runId = await beginRun(worker);
     expect(await planRequest(worker, runId, { specs: [fileSpec()] })).toMatchObject({ ok: true });
     expect(worker.core.calls.planFrame[0]!.profile.resume).toEqual({ id: own.id, fileName: own.fileName,
@@ -384,11 +386,30 @@ describe('the resume a plan attaches', () => {
 
   it('is none when the lookup failed and the profile names no resume', async () => {
     const worker = await startTestWorker({ token: tokenRecord() });
-    worker.tailorit.reply(LOOKUP, { status: 503 }, { once: true });
+    worker.tailorit.reply(LOOKUP, { status: 503 });
     const runId = await beginRun(worker);
     expect(await planRequest(worker, runId, { specs: [fileSpec()] })).toMatchObject({ ok: true });
     expect(worker.core.calls.planFrame[0]!.profile.resume).toBeUndefined();
     expect(worker.tailorit.count(RESUMES)).toBe(0);
+  });
+
+  // 2026-12-15 (the owner: "They will be fetched from resume."): the resume names the run's skills and descriptions too.
+  it("asks the lookup again at the run's first choice when it failed at run/begin, and once only", async () => {
+    const worker = await startTestWorker({ token: tokenRecord() });
+    worker.tailorit.reply(LOOKUP, { status: 503 }, { once: true });
+    const runId = await beginRun(worker);
+    const lookups = worker.tailorit.count(LOOKUP);
+    expect(await planRequest(worker, runId, { specs: [fileSpec()] })).toMatchObject({ ok: true });
+    expect(worker.core.calls.planFrame[0]!.profile.resume?.id).toBe(suggested.id);
+    expect(worker.tailorit.count(LOOKUP)).toBe(lookups + 1);
+
+    const failing = await startTestWorker({ token: tokenRecord() });
+    failing.tailorit.reply(LOOKUP, { status: 503 });
+    const failed = await beginRun(failing);
+    const asked = failing.tailorit.count(LOOKUP);
+    await planRequest(failing, failed, { specs: [fileSpec()] });
+    await planRequest(failing, failed, { specs: [fileSpec()] });
+    expect(failing.tailorit.count(LOOKUP)).toBe(asked + 1);
   });
 
   // 2026-12-07 (the owner: "job summary for auto-fill should be matched with resume").
@@ -398,27 +419,84 @@ describe('the resume a plan attaches', () => {
       title: entry.title, current: entry.current, ...(entry.description === '' ? {} : { description: entry.description }) })) },
     issues: [], sensitiveState: sensitive ? 'loaded' : 'not-loaded' });
 
-  it("gives each role the summary of the resume the run attaches, read once per run, the profile's roles kept", async () => {
-    const FACTS = `GET /api/autofill/resumes/${suggested.id}/facts`;
+  // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+  // profiles. They will be fetched from resume."): the run's skills and descriptions are the resume's alone.
+  const FACTS = `GET /api/autofill/resumes/${suggested.id}/facts`;
+
+  it("gives each role the summary of the resume the run attaches and its skills, read once per run, the profile's roles kept", async () => {
     const own = goldens.profile.profile.experience;
     const worker = await startTestWorker({ token: tokenRecord(), core: { canonicalizeProfile: withRoles } });
-    worker.tailorit.reply(FACTS, { json: { resumeId: suggested.id, fromAi: false, skills: [],
+    worker.tailorit.reply(FACTS, { json: { resumeId: suggested.id, fromAi: false, skills: ['Go', ' Kubernetes ', 'go'],
       experience: [{ ...own[0]!, title: own[0]!.title.toUpperCase(), description: 'Tailored for this job.' }] } });
     const runId = await beginRun(worker);
     expect(await planRequest(worker, runId)).toMatchObject({ ok: true });
     await planRequest(worker, runId);
-    const experience = worker.core.calls.planFrame.at(-1)!.profile.experience;
-    expect(experience.map((entry) => [entry.title, entry.description]))
-      .toEqual([[own[0]!.title, 'Tailored for this job.'], [own[1]!.title, own[1]!.description]]);
+    const profile = worker.core.calls.planFrame.at(-1)!.profile;
+    // The second role is not on the resume: no description, never the profile's own.
+    expect(profile.experience.map((entry) => [entry.title, entry.description]))
+      .toEqual([[own[0]!.title, 'Tailored for this job.'], [own[1]!.title, undefined]]);
+    expect(profile.skills).toEqual(['Go', 'Kubernetes']);
     expect(worker.tailorit.count(FACTS)).toBe(1);
   });
 
-  it("keeps the profile's own summaries when TailorIT cannot read the resume's roles", async () => {
+  it("leaves every description empty and the skills none when TailorIT has none to give, never the profile's own", async () => {
     const worker = await startTestWorker({ token: tokenRecord(), core: { canonicalizeProfile: withRoles } });
+    // The kit's TailorIT answers 404 for the facts: its word that the resume has none.
     const runId = await beginRun(worker);
     expect(await planRequest(worker, runId)).toMatchObject({ ok: true });
-    expect(worker.core.calls.planFrame[0]!.profile.experience.map((entry) => entry.description))
-      .toEqual(goldens.profile.profile.experience.map((entry) => entry.description));
+    await planRequest(worker, runId);
+    const profile = worker.core.calls.planFrame.at(-1)!.profile;
+    expect(goldens.profile.profile.skills.length).toBeGreaterThan(0);
+    expect(profile.experience.map((entry) => entry.description)).toEqual([undefined, undefined]);
+    expect(profile.skills).toEqual([]);
+    expect(worker.tailorit.count(FACTS)).toBe(1);
+  });
+
+  it('plans with none after a read that failed for now, and reads the facts again a while later', async () => {
+    const worker = await startTestWorker({ token: tokenRecord(), core: { canonicalizeProfile: withRoles } });
+    worker.tailorit.reply(FACTS, { status: 503 }, { once: true });
+    const runId = await beginRun(worker);
+    await planRequest(worker, runId);
+    expect(worker.core.calls.planFrame.at(-1)!.profile.skills).toEqual([]);
+    expect(worker.core.calls.planFrame.at(-1)!.profile.experience.map((entry) => entry.description))
+      .toEqual([undefined, undefined]);
+    worker.tailorit.reply(FACTS, { json: { resumeId: suggested.id, fromAi: false, skills: ['Go'], experience: [] } });
+    await planRequest(worker, runId);
+    expect(worker.tailorit.count(FACTS)).toBe(1);
+    worker.clock.now += FACTS_RETRY_MS;
+    await planRequest(worker, runId);
+    expect(worker.tailorit.count(FACTS)).toBe(2);
+    expect(worker.core.calls.planFrame.at(-1)!.profile.skills).toEqual(['Go']);
+  });
+
+  it("follows a Change of the tab's resume mid-run, and fills the chosen resume's facts where the person applies without it", async () => {
+    const other = goldens.resumes.items[1]!;
+    const OTHER_FACTS = `GET /api/autofill/resumes/${other.id}/facts`;
+    const worker = await startTestWorker({ token: tokenRecord(), core: { canonicalizeProfile: withRoles } });
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, contentSender());
+    // The frame's own application, as its content script names it (the side panel's choices are kept for it).
+    const applicationKey = applicationOf(new URL(LEVER_URL))!.applicationKey;
+    // TailorIT suggests the resume the lookup is asked for.
+    worker.tailorit.reply(LOOKUP, (request) => ((JSON.parse(request.body ?? '{}') as { resumeId?: string }).resumeId
+      === other.id ? { json: { ...goldens.lookup, suggestedResume: { ...suggested, id: other.id, fileKind: other.fileKind,
+        fileName: other.fileName, reason: 'chosen' } } } : { json: goldens.lookup }));
+    worker.tailorit.reply(FACTS, { json: { resumeId: suggested.id, fromAi: false, skills: ['Go'], experience: [] } });
+    worker.tailorit.reply(OTHER_FACTS, { json: { resumeId: other.id, fromAi: false, skills: ['Rust'], experience: [] } });
+    const runId = await beginRun(worker, { applicationKey });
+    await planRequest(worker, runId);
+    expect(worker.core.calls.planFrame.at(-1)!.profile.skills).toEqual(['Go']);
+    // The person's Change in the side panel while the run goes on: its next plan follows it.
+    await worker.deliver({ v: 1, type: 'panel/setResume', tabId: 7, resumeId: other.id }, pageSender());
+    await planRequest(worker, runId);
+    expect(worker.core.calls.planFrame.at(-1)!.profile.skills).toEqual(['Rust']);
+    expect(worker.tailorit.count(OTHER_FACTS)).toBe(1);
+    // "Apply without resume": no file attached, the skills still the chosen resume's.
+    await worker.deliver({ v: 1, type: 'panel/withoutResume', tabId: 7, without: true }, pageSender());
+    await planRequest(worker, runId, { specs: [fileSpec()] });
+    const input = worker.core.calls.planFrame.at(-1)!;
+    expect(input.withoutResume).toBe(true);
+    expect(input.profile.resume).toBeUndefined();
+    expect(input.profile.skills).toEqual(['Rust']);
   });
 });
 

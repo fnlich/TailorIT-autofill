@@ -748,3 +748,56 @@ describe('s2 core-gh review (C7): "Current address" beside a city box', () => {
     expect(fieldOf(planOf([address]), address).row.category).toBe('address.full');
   });
 });
+
+// ── 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+// profiles. They will be fetched from resume.") ──
+describe('a role’s description, the run’s resume’s, in the box it goes into (2026-12-15)', () => {
+  const JOB = { id: 'experience', block: 0 };
+  const DESCRIPTION = 'Led the payments platform team.\n- Cut costs 20%\n- Led a team of four';
+  const golden = goldenProfile();
+  // The profile the planner hands the core: the run's resume's description on the role.
+  const profile = { ...golden, experience: [{ ...golden.experience[0]!, description: DESCRIPTION },
+    ...golden.experience.slice(1)] };
+  const origin = { provenance: 'profile', path: 'experience[0].description' };
+  const boxOf = (kind: 'text' | 'textarea', maxLength?: number) => specOf('Description', kind,
+    { section: JOB, ...(maxLength === undefined ? {} : { constraints: { maxLength } }) });
+
+  // Undo proof: drop descriptionForms from resolve.ts shapeFor and the one-line box gets the lines as they are.
+  it('is one line in a one-line box and its lines in a text area, as the role’s description', () => {
+    const box = boxOf('text');
+    const one = fieldOf(planOf([box], { profile }), box);
+    expect(one.row).toMatchObject({ category: 'experience.description', status: 'verified', provenance: 'profile' });
+    expect(one.write?.value).toEqual({ kind: 'text', text: 'Led the payments platform team. Cut costs 20%; Led a team of four' });
+    expect(one.write?.origin).toEqual(origin);
+    const area = boxOf('textarea');
+    const lines = fieldOf(planOf([area], { profile }), area).write;
+    expect(lines?.value).toEqual({ kind: 'text', text: DESCRIPTION });
+    expect(lines?.origin).toEqual(origin);
+  });
+
+  // Undo proof: drop its shorter forms, or give them the place's location.compose, and these fail.
+  it('drops whole lines from its end for a box too short for it, never a line cut; with none that fits, flagged', () => {
+    const shorter = 'Led the payments platform team. Cut costs 20%';
+    const fits = boxOf('text', shorter.length + 5);
+    const short = fieldOf(planOf([fits], { profile }), fits).write;
+    expect(short?.value).toEqual({ kind: 'text', text: shorter });
+    expect(short?.origin).toEqual(origin);
+    const area = boxOf('textarea', 'Led the payments platform team.'.length);
+    expect(fieldOf(planOf([area], { profile }), area).write?.value)
+      .toEqual({ kind: 'text', text: 'Led the payments platform team.' });
+    const tiny = boxOf('text', 20);
+    expect(fieldOf(planOf([tiny], { profile }), tiny)).toMatchObject({ write: undefined,
+      row: { status: 'flagged', reason: 'maxlength-exceeded' } });
+  });
+
+  // Undo proof: count code points again and the box of three takes a name of four units, which the browser refuses.
+  it('counts a maxLength in UTF-16 code units, as the browser does: an emoji is two', () => {
+    const named = { ...golden, identity: { ...golden.identity, firstName: 'Al\u{1F33B}' } };
+    const three = specOf('First name', 'text', { constraints: { maxLength: 3 } });
+    expect(fieldOf(planOf([three], { profile: named }), three)).toMatchObject({ write: undefined,
+      row: { status: 'flagged', reason: 'maxlength-exceeded' } });
+    const four = specOf('First name', 'text', { constraints: { maxLength: 4 } });
+    expect(fieldOf(planOf([four], { profile: named }), four).write?.value).toEqual({ kind: 'text', text: 'Al\u{1F33B}' });
+  });
+});
+// ── end 2026-12-15 ──

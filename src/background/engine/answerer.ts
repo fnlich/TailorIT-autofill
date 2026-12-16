@@ -12,7 +12,8 @@
  *    place), and the formats the rules' descriptions ask for (format.ts: "+1 United States", the national number,
  *    YYYY-MM, digits only).
  * 3. `profile_data` is the profile's records in the reference's shape (structured.ts), each education and employment
- *    record keyed by the form's own child labels too, so the fillers' findValueInRecord reads them.
+ *    record keyed by the form's own child labels too, so the fillers' findValueInRecord reads them. 2026-12-16
+ *    (review): the run's profile as its resume is once the planner answered (AnswererDeps.profileNow).
  * Fields neither the profile nor the AI settle are left out of fill_data_list: the filler leaves them for the person,
  * as it did when the reference's backend answered nothing.
  */
@@ -65,6 +66,12 @@ export interface AnswererDeps {
   countryName: CountryName;
   timers: Timers;
   now(): number;
+  /** 2026-12-16 (review): the run's profile as its resume is now (service.ts followResume: the skills and role
+   *  descriptions of the resume the run chose, a Change mid-run followed), asked once the planner answered, after the
+   *  wait for TailorIT's AI: profile_data and the entry parts the planner left are read from it, so a Change during
+   *  the wait gives them the new resume's, as the re-plan's answers are. Absent: the run's profile as the request
+   *  began. */
+  profileNow?(): Promise<Profile>;
 }
 
 /** The run a frame's fill belongs to (service.ts), and its count of passes so far. */
@@ -191,6 +198,18 @@ function asksOpenly(spec: FieldSpec): boolean {
   const rules = classification.by === 'rules' || classification.by === 'tripwire' ? classification.rules : null;
   const category = rules?.category ?? rules?.asks;
   return category === undefined || category === 'unknown' || category.startsWith('freeText.');
+}
+
+/**
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."): whether a field read as a one-line box asks for a role's description
+ * (Workday's "Role Description"). Such a text area stays one, so the core writes the run's resume's lines into it
+ * (core/resolver/values.ts descriptionForms gives any other box the description on one line).
+ */
+function describesRole(spec: FieldSpec): boolean {
+  const classification = classifyField(spec);
+  const rules = classification.by === 'rules' || classification.by === 'tripwire' ? classification.rules : null;
+  return (rules?.category ?? rules?.asks) === 'experience.description';
 }
 
 /** The reference's instructions to its backend: format.ts reads those, the planner never does. */
@@ -380,7 +399,8 @@ function specsOf(rules: readonly EngineRule[], profile: Profile, platform: Platf
     // planned as a text area only where that reading leaves its question open. Its maxlength is kept either way.
     const byBox = spec.kind === 'textarea' && !TEXTAREA_TYPES.has(text(draft.rule.type).toLowerCase());
     const asText: FieldSpec | null = byBox ? { ...spec, kind: 'text' } : null;
-    planned.push({ spec: asText !== null && !asksOpenly(asText) ? asText : spec, rule: draft.rule, block: draft.block });
+    planned.push({ spec: asText !== null && !asksOpenly(asText) && !describesRole(asText) ? asText : spec,
+      rule: draft.rule, block: draft.block });
   });
   return planned;
 }
@@ -572,12 +592,13 @@ function oneLine(value: unknown, kind: FieldKind, rule: EngineRule): unknown {
     ? value.replace(/\s*[\r\n]+\s*/g, ' ').trim() : value;
 }
 
-/** One plan/request over `entries` (the frame's whole scan of them, each planned): their writes and rows noted in
- *  `values` and `categories`; answers the keys it awaits. */
+/** One plan/request over `entries` (the frame's whole scan of them, each planned; 2026-12-15 (review): or, the scan
+ *  the same, only the keys in `only`): their writes and rows noted in `values` and `categories`; answers the keys it
+ *  awaits. */
 async function planEntries(deps: AnswererDeps, run: AnswerRun, entries: readonly Planned[],
-  values: Map<FieldKey, unknown>, categories: Map<string, string>): Promise<string[]> {
+  values: Map<FieldKey, unknown>, categories: Map<string, string>, only?: ReadonlySet<string>): Promise<string[]> {
   const specs = entries.map((entry) => entry.spec);
-  const keys = specs.map((spec) => spec.key);
+  const keys = specs.map((spec) => spec.key).filter((key) => only === undefined || only.has(key));
   const repeatables = (['education', 'experience'] as const).flatMap((kind) => {
     const blocks = [...new Set(entries.filter((entry) => entry.block?.kind === kind).map((entry) => entry.block!.index))];
     return blocks.length === 0 ? [] : [{ kind, entries: blocks.sort((a, b) => a - b) }];
@@ -611,6 +632,8 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
     if (preset !== undefined) presets.set(rule, preset);
   }
   const planned = specsOf(rules.filter((rule) => !presets.has(rule)), profile, run.platform);
+  // 2026-12-16 (review): what profile_data and the entry parts the planner left are read from (profileNow).
+  let current = profile;
   if (planned.length > 0) {
     let awaiting: string[] = [];
     // 2026-12-09 (the owner's decision D6: "Pay basis (Annually/Hourly): the profile's period, else the posting's, else
@@ -633,22 +656,55 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
     const rest = planned.filter((entry) => !first.has(entry));
     if (rest.length > 0) awaiting = [...awaiting, ...await planEntries(deps, run, rest, values, categories)];
     const started = deps.now();
+    // 2026-12-15 (review): keys the run forgot while they waited (its resume changed: resume-choice.ts dropAnswers
+    // dropped what the AI was asked with the old one, so the poll answers expired, or leaves a key out with no write
+    // and no row) are planned once more, as the content loop asks such fields again (content/loop.ts requeue): in their
+    // own request's scan, those keys alone, once per getGptResults and within ANSWER_WAIT_MS. Before, the wait gave up
+    // on them and the fields stayed empty.
+    let replanned = false;
     while (awaiting.length > 0 && deps.now() - started < ANSWER_WAIT_MS) {
       await sleep(deps.timers, ANSWER_POLL_MS);
+      const asked = awaiting;
       const polled = await deps.planner.poll({ v: 1, type: 'plan/poll', runId: run.runId,
-        keys: awaiting as unknown as PlanPoll['keys'] }, run.from);
-      if (!polled.ok) break;
-      for (const write of polled.data.writes) values.set(write.key as FieldKey, write.value);
-      for (const row of polled.data.results ?? []) if (row.key !== undefined) categories.set(row.key, row.category);
-      noteGuesses(run, polled.data.results);
-      awaiting = polled.data.awaiting;
+        keys: asked as unknown as PlanPoll['keys'] }, run.from);
+      const mayReplan = !replanned && deps.now() - started < ANSWER_WAIT_MS;
+      if (!polled.ok && (polled.error !== 'expired' || !mayReplan)) break;
+      const heard = new Set<string>();
+      awaiting = [];
+      if (polled.ok) {
+        for (const write of polled.data.writes) values.set(write.key as FieldKey, write.value);
+        for (const row of polled.data.results ?? []) if (row.key !== undefined) categories.set(row.key, row.category);
+        noteGuesses(run, polled.data.results);
+        awaiting = polled.data.awaiting;
+        for (const key of [...awaiting, ...polled.data.writes.map((write) => write.key),
+          ...(polled.data.results ?? []).map((row) => row.key)]) if (key !== undefined) heard.add(key);
+      }
+      const forgotten = new Set(asked.filter((key) => !heard.has(key)));
+      if (forgotten.size === 0 || !mayReplan) continue;
+      replanned = true;
+      // 2026-12-16 (review): how many keys, and whether the poll answered expired (never a key or a value).
+      log('engine.answers-replanned', { keys: forgotten.size, expired: !polled.ok });
+      try {
+        for (const scan of [[...first], rest]) {
+          if (!scan.some((entry) => forgotten.has(entry.spec.key))) continue;
+          awaiting = [...awaiting, ...await planEntries(deps, run, scan, values, categories, forgotten)];
+        }
+      } catch {
+        // Refused (planEntries logged it): what is in so far is answered.
+        break;
+      }
     }
     if (awaiting.length > 0) log('engine.answers-timed-out', { left: awaiting.length });
+    // 2026-12-16 (review): the run's resume read again now the planner answered. Its profile was built as the request
+    // began (service.ts), so after a Change during the wait profile_data (the skills, each Employment Description) and
+    // the entry parts the planner left were still the old resume's, beside the re-plan's answers from the new one;
+    // now they are the new resume's, and a role it lacks gets no description.
+    if (deps.profileNow !== undefined) current = await deps.profileNow();
   }
 
   const fillDataList: Array<{ name: string; value: unknown }> = [];
   for (const [rule, value] of presets) fillDataList.push({ name: text(rule.label), value });
-  const profileData = baseProfileData(profile, deps.countryName);
+  const profileData = baseProfileData(current, deps.countryName);
   const education = profileData.Education as Array<Record<string, unknown>>;
   const employment = profileData.Employment as Array<Record<string, unknown>>;
   for (const entry of planned) {
@@ -660,14 +716,14 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
         const records = entry.block.kind === 'education' ? education : employment;
         const record = records[entry.block.index];
         const part = record === undefined ? undefined
-          : entryPartOf(entry.block.kind, entry.rule, profile, entry.block.index, deps.countryName);
+          : entryPartOf(entry.block.kind, entry.rule, current, entry.block.index, deps.countryName);
         if (record !== undefined && part !== undefined) putKey(record, text(entry.rule.label), part);
       }
       continue;
     }
     const raw = yearFirst(valueOfWrite(write as WriteValue, entry.rule), isDateCategory(categories.get(entry.spec.key)));
     // 2026-12-09 (the owner's decision on AI answers, D3): a one-line box's answer on one line.
-    const value = oneLine(formatAnswer(entry.rule, raw, profile, deps.countryName), entry.spec.kind, entry.rule);
+    const value = oneLine(formatAnswer(entry.rule, raw, current, deps.countryName), entry.spec.kind, entry.rule);
     if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) continue;
     // 2026-12-11 (the owner's Ashby report): a number box takes a number or nothing, never words it cannot parse.
     const format = entry.spec.constraints.format;

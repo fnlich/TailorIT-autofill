@@ -206,6 +206,48 @@ describe('the category policy (§7.6, §8.2)', () => {
     }
   });
 
+  // 2026-12-15 (the owner: "They will be fetched from resume."): the person's skills and a role's description take
+  // neither another job's earlier answer nor a prepared one, a second check behind resolver/submitted.ts restsOnResume
+  // (undo proof: drop the RESUME_ONLY_CATEGORIES check and the first loop fails for the skills). 2026-12-16 (review;
+  // the lead's D1b): the years with something no longer by their category: a title's years ("as a Project Manager")
+  // take both, and the resolver refuses a skill's by the field's words (resolver/submitted.ts restsOnResume).
+  it("lets neither another job's answer nor a prepared one fill the skills or a role's text; the years by their words",
+    () => {
+      const same: ValueOrigin = { provenance: 'submitted-before', submittedId: 'k0', sameJob: true };
+      const other: ValueOrigin = { provenance: 'submitted-before', submittedId: 'k1', sameJob: false };
+      const claims = ['skills.list', 'skills.experienceWith', 'experience.description'] as const;
+      for (const category of claims) {
+        expect(checkCategoryPolicy(other, category), category).toEqual({ ok: false, reason: 'policy-violation' });
+        expect(checkCategoryPolicy(origin('prebuilt'), category), category)
+          .toEqual({ ok: false, reason: 'policy-violation' });
+      }
+      // This job's own earlier answer and an AI's answer to a skills question still may (plan/answers.ts).
+      expect(checkCategoryPolicy(same, 'skills.list').ok).toBe(true);
+      expect(checkCategoryPolicy(same, 'experience.yearsIn').ok).toBe(true);
+      expect(checkCategoryPolicy(origin('llm-answer'), 'skills.experienceWith').ok).toBe(true);
+      // Another job's answer and a prepared one still fill what is not the resume's: the certifications, the total
+      // years.
+      expect(checkCategoryPolicy(other, 'skills.certifications').ok).toBe(true);
+      expect(checkCategoryPolicy(origin('prebuilt'), 'experience.totalYears').ok).toBe(true);
+      expect(checkCategoryPolicy(other, 'experience.yearsIn').ok).toBe(true);
+      expect(checkCategoryPolicy(origin('prebuilt'), 'experience.yearsIn').ok).toBe(true);
+    });
+
+  // 2026-12-15 (review): a saved answer names no resume, and one to a role's description, keyed by its label alone,
+  // would fill every role: the skills and a role's description take none (resolver/resolve.ts never looks one up for
+  // them); the years with something still do here, by their category (2026-12-16: the resolver refuses a skill's
+  // years by the field's words). Undo proof: drop the RESUME_ONLY_CATEGORIES line of checkCategoryPolicy and the first
+  // loop passes the saved answers.
+  it("lets no saved answer fill the person's skills or a role's description, the run's resume's alone", () => {
+    for (const category of ['skills.list', 'skills.experienceWith', 'experience.description'] as const) {
+      expect(checkCategoryPolicy(origin('saved'), category), category)
+        .toEqual({ ok: false, reason: 'policy-violation' });
+      expect(checkCategoryPolicy(origin('profile'), category).ok, category).toBe(true);
+    }
+    const kept = ['experience.yearsIn', 'skills.certifications', 'experience.totalYears', 'unknown'] as const;
+    for (const category of kept) expect(checkCategoryPolicy(origin('saved'), category).ok, category).toBe(true);
+  });
+
   it('lets drafts and saved answers fill free text, and only the resume an upload', () => {
     expect(allows('freeText.whyCompany')).toEqual(['saved', 'rule', 'llm-draft']);
     expect(checkCategoryPolicy({ provenance: 'profile', path: path('resume') }, 'file.resume').ok).toBe(true);
@@ -272,6 +314,26 @@ describe('s2 core-gh review (C9)', () => {
     expect(checkProvenanceShape(writeOf(origin, { kind: 'text', text: 'banana42' })))
       .toEqual({ ok: false, reason: 'policy-violation' });
     expect(checkProvenanceShape(writeOf(origin, { kind: 'check' }))).toEqual({ ok: false, reason: 'policy-violation' });
+  });
+
+  // 2026-12-15 (review): the run's resume giving no skills, or no description of a role, is not the person having
+  // none: the N/A an instruction asks for never fills them (resolver/resolve.ts leaves them to TailorIT's AI or the
+  // person). Undo proof: drop RESUME_ONLY_CATEGORIES from RULE_SCOPES' placeholder.no-profile and the first loop
+  // passes.
+  it("never passes placeholder.no-profile for the person's skills or a role's description", () => {
+    const origin: ValueOrigin = { provenance: 'rule', ruleId: 'placeholder.no-profile' };
+    const na = writeOf(origin, { kind: 'text', text: 'N/A' });
+    for (const category of ['skills.list', 'skills.experienceWith', 'experience.description'] as const) {
+      expect(RULE_SCOPES['placeholder.no-profile'](category), category).toBe(false);
+      expect(checkProvenance(na, specOf('Skills (if none, type N/A)', 'textarea'), category, ctx), category)
+        .toEqual({ ok: false, reason: 'policy-violation' });
+    }
+    // Any other profile box an instruction asks it for still takes it.
+    for (const category of ['links.telegram', 'experience.yearsIn', 'skills.certifications'] as const) {
+      expect(RULE_SCOPES['placeholder.no-profile'](category), category).toBe(true);
+    }
+    expect(checkProvenance(na, specOf('Telegram (type N/A if none)', 'text'), 'links.telegram', ctx))
+      .toEqual({ ok: true });
   });
 });
 

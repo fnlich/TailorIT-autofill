@@ -5,7 +5,12 @@
  * above Save; a connection without profile:write sees it read-only; a conflict offers Load the latest, which keeps the
  * person's edits on the latest; the note's flagged lines are named; Back closes it. The review of v3 Phase 3b: an email
  * that is the account's sign-in address stays '' ("follow the account"); countries are chosen from the ISO list; dates
- * are month pickers; an expected pay of 0 is said in a person's words.
+ * are month pickers; an expected pay of 0 is said in a person's words. 2026-12-15 (the owner: "For autofill, It won't
+ * use Skills and description on each role on work experience on profiles. They will be fetched from resume."): no
+ * skills or role description is shown, edited or filled from a resume; both are saved exactly as read; Resume to attach
+ * lists the resumes alone (panel/resumeFacts `facts: false`), with its own Try Again (2026-12-15, review: usable on a
+ * read-only connection too), read again when Load the latest names a resume it lacks, and a full list never calls the
+ * profile's resume gone.
  */
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -98,17 +103,22 @@ describe('Your autofill information (v3 Phase 3b)', () => {
       .toBe(WORDS.emailHelp('morgan@example.test'));
     expect(control<HTMLSelectElement>(root, WORDS.fields.country).value).toBe('US');
     expect(control(root, WORDS.fields.company).value).toBe('Northwind');
-    expect(control(root, WORDS.fields.skills).value).toBe('TypeScript, PostgreSQL');
     expect(control<HTMLTextAreaElement>(root, WORDS.fields.anythingElse).value).toBe(PROFILE.anythingElse);
     // 2026-12-06: the sections by category, each category's panel in the dialog's order. 2026-12-13: Contact
-    // Preferences and Work And Availability after Preferences.
+    // Preferences and Work And Availability after Preferences. 2026-12-15: no Skills.
     expect([...root.querySelectorAll('[data-profile-section] h3')].map((heading) => heading.textContent)).toEqual([
       WORDS.sections.personal, WORDS.sections.links, WORDS.infoSections.workAuthorization, WORDS.infoSections.eeo,
-      WORDS.infoSections.legal, WORDS.sections.experience, WORDS.sections.education, WORDS.sections.skills,
+      WORDS.infoSections.legal, WORDS.sections.experience, WORDS.sections.education,
       WORDS.infoSections.languages, WORDS.sections.certifications, WORDS.sections.preferences,
       WORDS.sections.contactPreferences, WORDS.sections.workAvailability,
       WORDS.infoSections.compensation, WORDS.sections.anythingElse, WORDS.infoSections.defaultResume,
       WORDS.infoSections.resumeTemplates, WORDS.infoSections.letterTemplates, WORDS.categories.signup]);
+    // 2026-12-15 (header): a role is its company, title and dates; Work Experience's "?" says where the rest comes
+    // from, and no visible line does.
+    const experience = root.querySelector('[data-profile-section="experience"]')!;
+    expect(experience.querySelector(':scope > .tia-profile__headrow [role="tooltip"]')?.textContent)
+      .toBe(WORDS.experienceHelp);
+    expect(experience.querySelector('textarea')).toBeNull();
     // The shared sensitive part: a yes, a no and a decline, as each answer's three states.
     expect(control<HTMLSelectElement>(root, WORDS.fields.authorized).value).toBe('yes');
     expect(control<HTMLSelectElement>(root, WORDS.fields.sponsorshipNow).value).toBe('no');
@@ -129,9 +139,6 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     const save = () => button(root, WORDS.save)!;
     expect(save().disabled).toBe(true);
     await typeInto(control(root, WORDS.fields.first), 'Morgana');
-    // A comma typed stays as typed; the skills go as a list.
-    await typeInto(control(root, WORDS.fields.skills), 'TypeScript, Go, ');
-    expect(control(root, WORDS.fields.skills).value).toBe('TypeScript, Go, ');
     await choose(control<HTMLSelectElement>(root, WORDS.fields.sponsorshipFuture), 'yes');
     expect(save().disabled).toBe(false);
     await click(save());
@@ -140,7 +147,8 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     expect(body.revision).toBe(7);
     const profile = body.profile as AutofillProfile;
     expect(profile.name.first).toBe('Morgana');
-    expect(profile.skills).toEqual(['TypeScript', 'Go']);
+    // 2026-12-15: the skills as read (none edited here).
+    expect(profile.skills).toEqual(['TypeScript', 'PostgreSQL']);
     expect(profile.experience[0]!.company).toBe('Northwind');
     expect((body.sensitive as AutofillSensitive).workAuthorization[0]!.sponsorshipFuture).toEqual({ state: 'value',
       value: true });
@@ -349,6 +357,31 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     expect(profile.experience.map((entry) => entry.id)).toEqual(['job1']);
   });
 
+  // 2026-12-15 (header): the skills and each role's description are neither shown nor written; a save carries them as
+  // read (a skill with a comma whole), and a role added here has none.
+  it('saves the skills and each role’s description exactly as read, and a new role with none (2026-12-15)', async () => {
+    const stored: AutofillProfile = { ...PROFILE, skills: ['Microsoft Office (Word, Excel)', 'TypeScript'],
+      experience: [{ ...PROFILE.experience[0]!, description: 'Built the billing service.\nLed a team of four.' }] };
+    const fake = worker(view({ profile: stored }));
+    const root = await open(fake);
+    const labels = [...root.querySelectorAll('label, legend')].map((each) => each.textContent?.trim());
+    expect(labels).not.toContain('Skills');
+    expect(labels).not.toContain('Description');
+    expect(root.textContent).not.toContain('Built the billing service.');
+    expect(root.textContent).not.toContain('Microsoft Office');
+    await click(root.querySelector('[data-profile-add="experience"]'));
+    const added = root.querySelectorAll('[data-profile-section="experience"] fieldset')[1]!;
+    await typeInto(control(added, WORDS.fields.company), 'Contoso');
+    await typeInto(control(added, WORDS.fields.title), 'Analyst');
+    await click(button(root, WORDS.save));
+    expect(saves(fake)).toHaveLength(1);
+    const profile = saves(fake)[0]!.profile as AutofillProfile;
+    expect(profile.skills).toEqual(['Microsoft Office (Word, Excel)', 'TypeScript']);
+    expect(profile.experience.map((entry) => [entry.company, entry.title, entry.description])).toEqual([
+      ['Northwind', 'Engineer', 'Built the billing service.\nLed a team of four.'], ['Contoso', 'Analyst', '']]);
+    expect(profile.experience[1]!.id).toMatch(/^[0-9a-f]{32}$/);
+  });
+
   it('is read-only for a connection that may not change it, and says how to edit it', async () => {
     const fake = worker(view({ canWrite: false }));
     const root = await open(fake);
@@ -538,7 +571,9 @@ describe('Your autofill information (v3 Phase 3b)', () => {
 
 // ── 2026-12-06 (the owner: "Autofill information dialog ... Category: Personal, Work Experience&Education,
 // `Language,Certification`, Preference, Sign-up Information, Coverletter&Resume", "Summary of each Work Experience and
-// skills will be fetched from selected resume") ──
+// skills will be fetched from selected resume"); 2026-12-15 (the owner: "For autofill, It won't use Skills and
+// description on each role on work experience on profiles. They will be fetched from resume."): nothing of a resume is
+// read into the dialog; Resume to attach lists the resumes alone ──
 describe('the Autofill Information dialog (2026-12-06)', () => {
   const tabs = (root: ParentNode) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   const chosen = (root: ParentNode) => root.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.dataset.infoTab;
@@ -551,20 +586,18 @@ describe('the Autofill Information dialog (2026-12-06)', () => {
   };
   const RESUMES = [{ id: 'r1', label: 'Morgan Lee, Backend', isDefault: true },
     { id: 'r2', label: 'Morgan Lee, Platform', isDefault: false }];
-  const role = (company: string, title: string, description: string) => ({ id: `${company}1`, company, title,
-    location: { city: '', region: '', country: null }, startDate: '2021-09', endDate: null, current: true, description });
-  /** panel/resumeFacts answered with the resume `resumeId` names (r1 when none), its roles and skills. */
-  const withFacts = (fake: FakeWorker, facts: Record<string, unknown> | null) => {
-    fake.on('panel/resumeFacts', (message) => {
-      const id = (message.resumeId as string | undefined) ?? 'r1';
-      const label = RESUMES.find((each) => each.id === id)?.label ?? id;
-      return { ok: true, data: { outcome: 'ready', resumes: RESUMES,
-        facts: facts ?? { state: 'read', source: { resumeId: id, label },
-          experience: [role('Northwind', 'Engineer', 'Built the billing service.'), role('Contoso', 'Intern', 'Wrote tests.')],
-          skills: ['Go', 'Rust'] } } };
-    });
+  /** 2026-12-15: the one read Resume to attach makes: the list alone. */
+  const LIST_ALONE = { v: 1, type: 'panel/resumeFacts', facts: false };
+  /** panel/resumeFacts answered with RESUMES, as the worker answers a list alone. */
+  const withResumes = (fake: FakeWorker) => {
+    fake.on('panel/resumeFacts', () => ({ ok: true, data: { outcome: 'ready', resumes: RESUMES } }));
     return fake;
   };
+  /** The profile with `resumeId` as its resume to attach. */
+  const naming = (resumeId: string) => view({ profile: { ...PROFILE, documents: { ...PROFILE.documents, resumeId } } });
+  /** A select's choices, each its value and words. */
+  const choices = (select: HTMLSelectElement) => [...select.options]
+    .map((option) => [option.value, option.textContent]);
 
   it('shows its six categories as tabs, one panel at a time, the arrows, Home and End moving between them', async () => {
     const root = await open(worker());
@@ -626,48 +659,157 @@ describe('the Autofill Information dialog (2026-12-06)', () => {
       .toBe(WORDS.problemsIn);
   });
 
-  it('fills the empty role summaries from the resume as it opens; Fill From Resume puts its roles and skills over', async () => {
-    const fake = withFacts(worker(), null);
+  // 2026-12-15 (header): no fill as it opens and no Fill From Resume; the list is the one read, and it changes nothing.
+  it('reads the resumes alone as it opens, putting nothing of a resume on the profile (2026-12-15)', async () => {
+    const fake = withResumes(worker());
     const root = await open(fake);
-    // Asked for the profile's resume (none named: TailorIT's default).
-    expect(fake.sentOfType('panel/resumeFacts')).toEqual([{ v: 1, type: 'panel/resumeFacts' }]);
-    // Into the empty description; a role the profile lacks is not added, and the skills line was not empty.
-    expect(control<HTMLTextAreaElement>(root, WORDS.fields.description).value).toBe('Built the billing service.');
+    expect(fake.sentOfType('panel/resumeFacts')).toEqual([LIST_ALONE]);
+    expect(root.querySelector('[data-resume-facts]')).toBeNull();
+    expect(root.querySelector('[data-profile-action="fill-from-resume"]')).toBeNull();
     expect(root.querySelectorAll('[data-profile-section="experience"] fieldset')).toHaveLength(1);
-    expect(control(root, WORDS.fields.skills).value).toBe('TypeScript, PostgreSQL');
-    expect(root.querySelector('[data-resume-facts]')?.textContent).toContain(WORDS.facts.filled('Morgan Lee, Backend'));
-    // Nothing is saved until Update.
+    // Nothing to Update.
+    expect(button(root, WORDS.save)?.disabled).toBe(true);
     expect(saves(fake)).toEqual([]);
-    expect(button(root, WORDS.save)?.disabled).toBe(false);
-    await click(root.querySelector('button[data-profile-action="fill-from-resume"]'));
-    expect(root.querySelectorAll('[data-profile-section="experience"] fieldset')).toHaveLength(2);
-    expect(control(root, WORDS.fields.skills).value).toBe('Go, Rust');
-    await click(button(root, WORDS.save));
-    const sent = saves(fake)[0]!.profile as AutofillProfile;
-    expect(sent.experience.map((entry) => [entry.company, entry.description])).toEqual([
-      ['Northwind', 'Built the billing service.'], ['Contoso', 'Wrote tests.']]);
-    expect(sent.experience[1]!.id).toMatch(/^[0-9a-f]{32}$/);
-    expect(sent.skills).toEqual(['Go', 'Rust']);
   });
 
-  it('says why the resume could not be read, changing nothing (TailorIT keeps the read to its own page)', async () => {
-    const fake = withFacts(worker(), { state: 'not-allowed' });
+  it('says the resumes are being read, the profile’s own one a choice meanwhile, then offers them (2026-12-15)', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const fake = worker(naming('r2'));
+    fake.on('panel/resumeFacts', () => new Promise((resolve) => {
+      answer = resolve;
+    }));
     const root = await open(fake);
-    expect(root.querySelector('[data-resume-facts="refused"]')?.textContent).toContain(WORDS.facts.refusals['not-allowed']);
-    expect(control<HTMLTextAreaElement>(root, WORDS.fields.description).value).toBe('');
+    await click(root.querySelector('[data-info-tab="documents"]'));
+    const resume = control<HTMLSelectElement>(root, WORDS.defaultResumeField);
+    expect(root.querySelector('[data-resumes="loading"]')?.textContent).toBe(WORDS.resumesLoading);
+    expect(choices(resume)).toEqual([['', WORDS.bestMatch], ['r2', WORDS.resumeChosen]]);
+    expect(resume.value).toBe('r2');
+    await act(async () => answer({ ok: true, data: { outcome: 'ready', resumes: RESUMES } }));
+    await settle();
+    expect(root.querySelector('[data-resumes]')).toBeNull();
+    expect(choices(resume))
+      .toEqual([['', WORDS.bestMatch], ['r1', 'Morgan Lee, Backend'], ['r2', 'Morgan Lee, Platform']]);
+    expect(resume.value).toBe('r2');
+  });
+
+  it('says why the resumes could not be read, keeping the profile’s own one; Try Again reads them again (2026-12-15)', async () => {
+    let refused = true;
+    const fake = worker(naming('r2'));
+    fake.on('panel/resumeFacts', () => ({ ok: true, data: refused ? { outcome: 'unavailable' }
+      : { outcome: 'ready', resumes: RESUMES.slice(0, 1) } }));
+    const root = await open(fake);
+    await click(root.querySelector('[data-info-tab="documents"]'));
+    const resume = control<HTMLSelectElement>(root, WORDS.defaultResumeField);
+    expect(root.querySelector('[data-resumes="failed"]')?.textContent).toContain(WORDS.resumesRefusals.unavailable);
+    expect(choices(resume)).toEqual([['', WORDS.bestMatch], ['r2', WORDS.resumeChosen]]);
+    expect(resume.value).toBe('r2');
+    refused = false;
+    await click(root.querySelector('[data-resumes-retry]'));
+    expect(fake.sentOfType('panel/resumeFacts')).toEqual([LIST_ALONE, LIST_ALONE]);
+    // The profile read once; the list read again lacks the profile's resume: still chosen, said to be gone.
+    expect(fake.sentOfType('panel/profile')).toHaveLength(1);
+    expect(root.querySelector('[data-resumes]')).toBeNull();
+    expect(choices(resume)).toEqual([['', WORDS.bestMatch], ['r1', 'Morgan Lee, Backend'], ['r2', WORDS.resumeGone]]);
+    expect(resume.value).toBe('r2');
     expect(button(root, WORDS.save)?.disabled).toBe(true);
   });
 
+  it('asks to connect first, with no Try Again, when the resumes could not be read for that (2026-12-15)', async () => {
+    const fake = worker();
+    fake.on('panel/resumeFacts', () => ({ ok: true, data: { outcome: 'not-connected' } }));
+    const root = await open(fake);
+    expect(root.querySelector('[data-resumes="failed"]')?.textContent)
+      .toContain(WORDS.resumesRefusals['not-connected']);
+    expect(root.querySelector('[data-resumes-retry]')).toBeNull();
+  });
+
+  // 2026-12-15 (review): Load the latest may bring a resume chosen in TailorIT since the list was read (one uploaded
+  // there, say): the list is read again, so that resume is offered by its name, never called gone; a latest naming a
+  // listed resume reads nothing more. Undo proof: drop loadLatest's readListAgain and the list is read once, r3 called
+  // gone.
+  it('reads the resumes again when Load the latest names one the list lacks (2026-12-15)', async () => {
+    let listed = RESUMES;
+    const fake = worker(naming('r1'), { outcome: 'conflict' });
+    fake.on('panel/resumeFacts', () => ({ ok: true, data: { outcome: 'ready', resumes: listed } }));
+    const root = await open(fake);
+    await typeInto(control(root, WORDS.fields.phone), '+1 512 555 0199');
+    await click(button(root, WORDS.save));
+    // Elsewhere, r3 was uploaded and made the resume to attach (revision 9).
+    listed = [{ id: 'r3', label: 'Morgan Lee, Data', isDefault: false }, ...RESUMES];
+    const latest = (revision: number, resumeId: string) => fake.on('panel/profile', () => ({ ok: true,
+      data: view({ revision, profile: { ...PROFILE, documents: { ...PROFILE.documents, resumeId } } }) }));
+    latest(9, 'r3');
+    await click(button(root, WORDS.loadLatest));
+    await click(root.querySelector('[data-info-tab="documents"]'));
+    expect(fake.sentOfType('panel/resumeFacts')).toEqual([LIST_ALONE, LIST_ALONE]);
+    const resume = control<HTMLSelectElement>(root, WORDS.defaultResumeField);
+    expect(resume.value).toBe('r3');
+    expect(choices(resume)).toEqual([['', WORDS.bestMatch], ['r3', 'Morgan Lee, Data'], ['r1', 'Morgan Lee, Backend'],
+      ['r2', 'Morgan Lee, Platform']]);
+    expect(control(root, WORDS.fields.phone).value).toBe('+1 512 555 0199');
+    // Another conflict, the latest naming a listed resume: the list is not read again.
+    latest(10, 'r2');
+    await click(button(root, WORDS.save));
+    await click(button(root, WORDS.loadLatest));
+    expect(fake.sentOfType('panel/resumeFacts')).toHaveLength(2);
+    expect(resume.value).toBe('r2');
+  });
+
+  // 2026-12-15 (review): the worker lists at most 200 resumes (Profile.tsx RESUMES_LISTED_MAX), the newest, tailored
+  // ones too: a resume a full list lacks may be an older one TailorIT still has, so it stays the person's choice; one a
+  // shorter list lacks is gone. Undo proof: call it gone whenever a read list lacks it (drop Profile.tsx's `whole`) and
+  // the full list calls it gone.
+  it('calls the profile’s resume gone only where the list read is whole, never a full list (2026-12-15)', async () => {
+    const tailored = (count: number) => Array.from({ length: count }, (_, at) => ({ id: `t${at}`,
+      label: `Morgan Lee, Tailored ${at}`, isDefault: false }));
+    for (const [count, words] of [[200, WORDS.resumeChosen], [199, WORDS.resumeGone]] as const) {
+      const fake = worker(naming('r-old'));
+      fake.on('panel/resumeFacts', () => ({ ok: true, data: { outcome: 'ready', resumes: tailored(count) } }));
+      const root = await open(fake);
+      await click(root.querySelector('[data-info-tab="documents"]'));
+      const resume = control<HTMLSelectElement>(root, WORDS.defaultResumeField);
+      expect([resume.options.length, resume.value], `${count} listed`).toEqual([count + 2, 'r-old']);
+      expect(choices(resume).at(-1), `${count} listed`).toEqual(['r-old', words]);
+      unmountAll();
+    }
+  });
+
+  // 2026-12-15 (review): on a connection without profile:write every choice stays read-only, but the list's status and
+  // Try Again sit outside the read-only fieldset, so a list that could not be read can be read again. Undo proof: put
+  // Cover Letter & Resume back inside one read-only fieldset with the rest and Try Again cannot be pressed.
+  it('lets a read-only connection read the resumes again, its choices still read-only (2026-12-15)', async () => {
+    let refused = true;
+    const fake = worker({ ...naming('r2'), canWrite: false });
+    fake.on('panel/resumeFacts', () => ({ ok: true, data: refused ? { outcome: 'unavailable' }
+      : { outcome: 'ready', resumes: RESUMES } }));
+    const root = await open(fake);
+    await click(root.querySelector('[data-info-tab="documents"]'));
+    const resume = control<HTMLSelectElement>(root, WORDS.defaultResumeField);
+    const retry = root.querySelector<HTMLButtonElement>('[data-resumes-retry]')!;
+    expect([resume.matches(':disabled'), retry.matches(':disabled')]).toEqual([true, false]);
+    refused = false;
+    await click(retry);
+    expect(fake.sentOfType('panel/resumeFacts')).toEqual([LIST_ALONE, LIST_ALONE]);
+    expect(choices(resume))
+      .toEqual([['', WORDS.bestMatch], ['r1', 'Morgan Lee, Backend'], ['r2', 'Morgan Lee, Platform']]);
+    expect(resume.matches(':disabled')).toBe(true);
+    // The templates, too, stay read-only.
+    const templates = [...root.querySelectorAll('[data-template-gallery] input')];
+    expect(templates.length).toBeGreaterThan(0);
+    expect(templates.filter((input) => !input.matches(':disabled'))).toEqual([]);
+    expect(button(root, WORDS.save)).toBeNull();
+  });
+
   it('chooses the resume to attach and the default templates, each a picture, saved with Update', async () => {
-    const fake = withFacts(worker(), null);
+    const fake = withResumes(worker());
     const root = await open(fake);
     await click(root.querySelector('[data-info-tab="documents"]'));
     const resume = control<HTMLSelectElement>(root, WORDS.defaultResumeField);
     expect([...resume.options].map((option) => option.textContent))
       .toEqual([WORDS.bestMatch, 'Morgan Lee, Backend', 'Morgan Lee, Platform']);
     await choose(resume, 'r2');
-    // The resume chosen: its summaries are read and put over.
-    expect(fake.sentOfType('panel/resumeFacts').at(-1)).toEqual({ v: 1, type: 'panel/resumeFacts', resumeId: 'r2' });
+    // 2026-12-15 (header): the choice alone; nothing of that resume is read.
+    expect(fake.sentOfType('panel/resumeFacts')).toEqual([LIST_ALONE]);
     const resumes = root.querySelector('[data-template-gallery="resume"]')!;
     // 2026-12-06: each picture the image TailorIT's own code drew (panel/templatePicture), drawn on its canvas.
     expect([...resumes.querySelectorAll<HTMLElement>('[data-template-choice]')].map((item) => [item.dataset.templateChoice,
@@ -685,8 +827,10 @@ describe('the Autofill Information dialog (2026-12-06)', () => {
       .toEqual([WORDS.templateSystem, WORDS.templateYours]);
     await click(letters.querySelector('[data-template-choice="9b2e4f61-7c3a-4d8e-b1f0-5a6c2d9e8f47"] input'));
     await click(button(root, WORDS.save));
-    expect((saves(fake)[0]!.profile as AutofillProfile).documents).toMatchObject({ resumeId: 'r2',
+    const sent = saves(fake)[0]!.profile as AutofillProfile;
+    expect(sent.documents).toMatchObject({ resumeId: 'r2',
       resumeTemplateId: 'double-column', coverLetterTemplateId: '9b2e4f61-7c3a-4d8e-b1f0-5a6c2d9e8f47' });
+    expect([sent.skills, sent.experience]).toEqual([PROFILE.skills, PROFILE.experience]);
   });
 
   it('shows Sign-up Information’s fields where the page gives them, outside the profile’s form, with no Update', async () => {

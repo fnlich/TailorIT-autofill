@@ -72,6 +72,18 @@ describe('the report model (Phase 6)', () => {
     expect(offersSave(flagged({ kind: 'file' }))).toBe(false);
   });
 
+  // 2026-12-15 (review; the owner: "They will be fetched from resume."): the person's skills and a role's description
+  // are the run's resume's alone, so no saved answer is ever read for them and none is offered. Undo proof: check the
+  // class alone in offersSave (CLASS_POLICIES, as before) and the first loop offers it.
+  it('offers no Save my answer on the person’s skills or a role’s description, the run’s resume’s alone', () => {
+    for (const category of ['skills.list', 'skills.experienceWith', 'experience.description'] as const) {
+      expect(offersSave(flagged({ category, kind: 'textarea' })), category).toBe(false);
+    }
+    // The years with something and the certifications, a profile's own answers, still offer it.
+    expect(offersSave(flagged({ category: 'experience.yearsIn' }))).toBe(true);
+    expect(offersSave(flagged({ category: 'skills.certifications' }))).toBe(true);
+  });
+
   it('knows an AI draft that waits for the person, and a policy notice from the saved copy alone', () => {
     expect(awaitsDraftConfirmation({ ...row('d', ''), provenance: 'llm-draft', needsUserAction: true })).toBe(true);
     expect(awaitsDraftConfirmation({ ...row('d', ''), provenance: 'llm-draft', needsUserAction: false })).toBe(false);

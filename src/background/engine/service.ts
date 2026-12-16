@@ -42,11 +42,19 @@
  * - (B-9) an adopted fill's run is begun on a run/begin budget of its own (begin's `adopted`), never the person's;
  * - (B-12) a tab Chrome replaced with another (index.ts tabs.onReplaced) is forgotten as a closed one is (forgetTab):
  *   nothing of it moves to the tab shown in its place.
+ *
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."): a fill's skills and role descriptions are those of the resume its run
+ * chose, read again at each answer and each read of the autofill information (a Change mid-run followed), never the
+ * profile's; and "Apply without resume" leaves the fill's uploads off, as a content run's plans leave them.
+ * 2026-12-16 (review): an answer reads it again once its planner answered too (followResume), so a Change during the
+ * wait for TailorIT's AI reaches its profile_data and the entry parts the planner left.
  */
 import { applicationOf } from '../../adapters';
 import type { Platform } from '../../core/enums';
 import type { AiForbiddenMode } from '../../core/types/settings';
-import { withResumeSummaries } from '../../core/profile/resume-summaries';
+import { runProfileOf, type ResumeFacts } from '../../core/profile/resume-summaries';
+import type { Profile } from '../../core/types/profile';
 import { sha256Hex } from '../../core/text/sha256';
 import type { Answer } from '../../messaging/envelope';
 import type { PortLike, SitesScripting, StorageArea } from '../../platform/types';
@@ -55,8 +63,8 @@ import { log } from '../../shared/log';
 import type { FrameReport } from '../../shared/report';
 import type { LetterDeps } from '../cover-letters';
 import type { ProfileCache } from '../profile-cache';
-import type { ResumeChooser } from '../resume-choice';
-import type { ResumeRoles } from '../resume-roles';
+import type { ResumeChoice, ResumeChooser } from '../resume-choice';
+import type { ResumeFactsReader } from '../resume-roles';
 import type { FrameRef, RunMemo, RunRegistry } from '../runs';
 import type { ServerClient } from '../server-client';
 import type { Timers } from '../timers';
@@ -122,9 +130,15 @@ export interface EngineServiceDeps {
   /** The resume a run attaches (resume-choice.ts, the one the content script's runs use: the tab's choice, else
    *  TailorIT's suggestion for the posting, else the profile's); null: none. */
   chooseResume: ResumeChooser;
-  /** 2026-12-07: the roles of the resume a run attaches, whose summaries the run fills (resume-roles.ts). Absent: the
-   *  profile's own summaries. */
-  resumeRoles?: ResumeRoles;
+  /** 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+   *  profiles. They will be fetched from resume."): the facts of the resume a run chose (resume-roles.ts), whose skills
+   *  and role descriptions alone the run fills, read again at each answer so a Change mid-run is followed. Absent: none
+   *  (no skills, every description left empty), never the profile's own. */
+  resumeFacts?: ResumeFactsReader;
+  /** 2026-12-15: whether the person chose "Apply without resume" for the tab's application (job-cards.ts without), as a
+   *  content run's plans read it (planner.ts): the fill attaches no file, its skills and descriptions still the chosen
+   *  resume's. Absent: never. */
+  withoutResume?(tabId: number, applicationKey: string | null): boolean;
   /** Stores a frame's report as a content script's report/put or report/live (reports.ts put). */
   putReport(message: { v: 1; type: 'report/put' | 'report/live'; runId: string; report: FrameReport },
     from: FrameRef): Promise<unknown>;
@@ -390,6 +404,50 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     return entry !== undefined && entry.from.documentId === from.documentId ? entry : null;
   }
 
+  /** 2026-12-15: by a fill's answers, the profile its run read as it began, whose skills and role descriptions are
+   *  never filled: those are its resume's as it is at each answer (resumeNow). 2026-12-16 (review): with the resume
+   *  and the facts the run's profile was last built from (followResume). */
+  const ownProfiles = new WeakMap<AnswerRun, { own: Profile; resumeId: string | null; facts: ResumeFacts | null }>();
+
+  /** 2026-12-15: the resume the run chose now (resume-choice.ts: a Change of the tab's followed) and its facts (none
+   *  where it chose none, or they cannot be read). */
+  async function resumeNow(runId: string, url: string):
+    Promise<{ resume: ResumeChoice | null; facts: ResumeFacts | null }> {
+    const resume = await deps.chooseResume(runId, url).catch(() => null);
+    const facts = resume === null || deps.resumeFacts === undefined ? null
+      : await deps.resumeFacts(runId, resume.id).catch(() => null);
+    return { resume, facts };
+  }
+
+  /** 2026-12-16 (review): the run's profile with the skills and role descriptions of its resume as it is now
+   *  (resumeNow), built again where that resume, or what was read of it, is not the one it was last built from (a
+   *  Change mid-run; facts read since a read that failed). Asked as each getGptResults begins, and again once its
+   *  planner answered (answerer.ts AnswererDeps.profileNow), so a Change during the wait for TailorIT's AI reaches
+   *  profile_data and the entry parts the planner left too: before, they kept the resume the request began with. */
+  async function followResume(run: AnswerRun): Promise<Profile> {
+    const built = ownProfiles.get(run);
+    if (built === undefined) return run.profile;
+    const { resume, facts } = await resumeNow(run.runId, run.from.url);
+    const resumeId = resume?.id ?? null;
+    if (resumeId !== built.resumeId || facts !== built.facts) {
+      run.profile = runProfileOf(built.own, facts);
+      built.resumeId = resumeId;
+      built.facts = facts;
+    }
+    return run.profile;
+  }
+
+  /** 2026-12-15: the frame's own run, else its tab's (its top frame's first, else the lowest frame's); null: none. */
+  function runOfTab(from: EngineFrom): RunEntry | null {
+    const own = entryOf(from);
+    if (own !== null) return own;
+    let found: RunEntry | null = null;
+    for (const entry of entries.values()) {
+      if (entry.from.tabId === from.tabId && (found === null || entry.from.frameId < found.from.frameId)) found = entry;
+    }
+    return found;
+  }
+
   function put(entry: RunEntry, status: 'fill-step' | 'review' | 'stopped'): void {
     let report: FrameReport;
     try {
@@ -617,8 +675,18 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     clientSearch,
     ...(deps.registrationEmail === undefined ? {} : { registrationEmail: deps.registrationEmail }),
     runOf: (from) => entryOf(from)?.info ?? null,
-    answerRules: (run: AnswerRun, rules) => answerRules({ planner: deps.planner, countryName: deps.countryName,
-      timers: deps.timers, now: deps.now }, run, rules),
+    // 2026-12-15: a frame with no run of its own fills its tab's run's resume facts; with none on the tab, none.
+    factsOf: async (from) => {
+      const entry = runOfTab(from);
+      return entry === null ? null : (await resumeNow(entry.info.answer.runId, entry.from.url)).facts;
+    },
+    answerRules: async (run: AnswerRun, rules) => {
+      // 2026-12-15: the skills and role descriptions of the run's resume as it is now (a Change mid-run followed).
+      // 2026-12-16 (review): and as it is once the planner answered (profileNow): a Change during the wait.
+      await followResume(run);
+      return answerRules({ planner: deps.planner, countryName: deps.countryName, timers: deps.timers, now: deps.now,
+        profileNow: () => followResume(run) }, run, rules);
+    },
   });
 
   async function startFrame(frame: EngineFrom & { site: string | null; continues?: boolean }): Promise<boolean> {
@@ -681,19 +749,23 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     }
     const memo = deps.runs.memo(runId);
     const job = memo.lookup?.job ?? null;
-    const resume = await deps.chooseResume(runId, frame.url).catch(() => null);
+    // 2026-12-07: each role's summary from the resume the run chose for its job. 2026-12-15: and its skills, never the
+    // profile's (runProfileOf).
+    const { resume, facts } = await resumeNow(runId, frame.url);
     const resumeId = resume?.id ?? null;
-    // 2026-12-07: each role's summary from the resume the run attaches for its job.
-    const roles = resumeId === null || deps.resumeRoles === undefined ? []
-      : await deps.resumeRoles(runId, resumeId).catch(() => []);
+    // 2026-12-15: "Apply without resume" for the tab's application, as a content run's plans read it (planner.ts): no
+    // file attached and the uploads off; the skills and descriptions are still the chosen resume's, and so is the
+    // letter.
+    const without = deps.withoutResume?.(frame.tabId, mode.applicationKey) === true;
+    const attached = without ? null : resume;
     const platform: Platform = platformOfUrl(frame.url) ?? 'site';
     const entry: RunEntry = {
       info: {
-        answer: { runId, from, platform, profile: withResumeSummaries(loaded.value.profile, roles), passes: 0,
+        answer: { runId, from, platform, profile: runProfileOf(loaded.value.profile, facts), passes: 0,
           ...(mode.noAi ? { noAi: true } : {}), ...(mode.step ? { guessed: new Map<string, boolean>() } : {}) },
         jobId: job?.id ?? null,
         resumeId,
-        roles,
+        ...(without ? { withoutResume: true as const } : {}),
         company: job?.companyName ?? '',
         jobTitle: job?.title ?? '',
         jobText: job?.postingText ?? '',
@@ -717,15 +789,16 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     const signup = deps.registrationEmail === undefined ? null : await deps.registrationEmail().catch(() => '');
     if (mode.commit !== undefined && !mode.commit()) return null;
     entries.set(keyOf(frame.tabId, frame.frameId), entry);
+    ownProfiles.set(entry.info.answer, { own: loaded.value.profile, resumeId, facts });
     const autofillInfo = autofillInfoOf(entry.info.answer.profile, deps.countryName,
       signup === null ? '' : jobSiteEmail(signup, entry.info.answer.profile));
     return { entry, start: {
       runId,
       // The reference's fillers read the resume's fields unguarded (its runs always had one): with none to attach, an
       // empty one, and its uploads off.
-      resumeInfo: { id: resumeId ?? '', resumeId: resumeId ?? '', useOriginalResume: true,
-        resumeName: resume?.fileName ?? '' },
-      disableUploadResume: resumeId === null,
+      resumeInfo: { id: attached?.id ?? '', resumeId: attached?.id ?? '', useOriginalResume: true,
+        resumeName: attached?.fileName ?? '' },
+      disableUploadResume: attached === null,
       coverLetter: null,
       ...(job === null ? {} : { jobId: String(job.id) }),
       autofillInfo,

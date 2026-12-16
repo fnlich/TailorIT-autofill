@@ -10,13 +10,13 @@ import { planFrame } from '../plan/frame';
 import { normalizeLabel } from '../text/normalize';
 import type { FieldSpec } from '../types/field';
 import type { SubmittedAnswer } from '../types/submitted';
-import { findDraftAnswer, findSubmittedAnswer, submittedFitsKind } from './submitted';
+import { type DraftContext, findDraftAnswer, findSubmittedAnswer, restsOnResume, submittedFitsKind } from './submitted';
 
 const hiking = specOf('Do you enjoy hiking on weekends?', 'radio', { optionLabels: ['Yes', 'No'] });
 const answerOf = (spec: FieldSpec, extra: Partial<SubmittedAnswer> = {}): SubmittedAnswer => ({ id: 'r1.s0',
   labelKey: normalizeLabel(spec.label), optionSetHash: spec.optionSetHash, kind: spec.kind,
   answer: { kind: 'options', labels: ['No'] }, sameJob: false, submittedAt: 10, ...extra });
-const open = { policy: 'unknown', screened: false, sensitiveReady: true } as const;
+const open = { category: 'unknown', policy: 'unknown', screened: false, sensitiveReady: true } as const;
 
 describe('findSubmittedAnswer', () => {
   it('takes another job’s answer only by the same normalized label and option set', () => {
@@ -252,3 +252,208 @@ describe('the answers TailorIT prepared for the job (v1.5 X)', () => {
   });
 });
 // ── end v1.5 X ──
+
+// ── 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+// profiles. They will be fetched from resume.") ──
+describe('the person’s skills and a role’s description: the run’s resume’s alone (2026-12-15)', () => {
+  const RESUME_ONLY = ['skills.list', 'skills.experienceWith', 'experience.description'] as const;
+
+  // Undo proof: drop `!fromResume(ctx)` from otherJobAllowed and another job's answer is taken.
+  it('takes no other job’s answer to a skills question or a role’s description; this job’s own still', () => {
+    for (const category of RESUME_ONLY) {
+      const ctx = { ...open, category, policy: 'profile' } as const;
+      expect(findSubmittedAnswer(hiking, [answerOf(hiking)], ctx), category).toBeNull();
+      expect(findSubmittedAnswer(hiking, [answerOf(hiking, { sameJob: true })], ctx)?.answer.id, category)
+        .toBe('r1.s0');
+    }
+    // The person's certifications are their profile's, no resume's: another job's answer still fills them.
+    expect(findSubmittedAnswer(hiking, [answerOf(hiking)], { ...open, category: 'skills.certifications',
+      policy: 'profile' })?.answer.id).toBe('r1.s0');
+  });
+
+  // Undo proof: drop the fromResume line of findDraftAnswer and the prepared answer is taken. 2026-12-16 (review; the
+  // lead's D1b): read the years with something by their category again (fromResume's fallback: the first round's
+  // RESUME_CLAIM_CATEGORIES) and a title's years, which rest on no resume, lose theirs.
+  it('takes no answer TailorIT prepared for them; the years with something by the caller’s reading of their words',
+    () => {
+      const draft = answerOf(hiking, { id: 'r1.d0', sameJob: true, draft: true });
+      const draftOf = (category: DraftContext['category'], policy: DraftContext['policy'], fromResume?: true) =>
+        findDraftAnswer(hiking, [draft], { category, policy, screened: false, ...(fromResume ? { fromResume } : {}) });
+      for (const category of RESUME_ONLY) expect(draftOf(category, 'profile'), category).toBeNull();
+      // The years with something, and the total years, take it unless the caller reads the question as resting on
+      // the run's resume (restsOnResume: "... 3+ years of experience with Kafka?", never "... as a Pastry Chef?").
+      expect(draftOf('experience.yearsIn', 'profile')?.id).toBe('r1.d0');
+      expect(draftOf('experience.yearsIn', 'profile', true)).toBeNull();
+      expect(draftOf('experience.totalYears', 'profile')?.id).toBe('r1.d0');
+      // A question the caller reads as resting on the resume takes none either, whatever its category.
+      expect(draftOf('screening.other', 'unknown', true)).toBeNull();
+      expect(draftOf('screening.other', 'unknown')?.id).toBe('r1.d0');
+    });
+
+  // Undo proof: drop a line of restsOnResume and its case reads false. 2026-12-16 (review; the lead's D1b): read the
+  // years with something by their category again and the title's years read true; drop 'unknown' from SKILL_WORDED
+  // and "Rate your proficiency in SQL" reads false.
+  it('restsOnResume: the skills, a role’s description, a skill question by its words, an unread box in a job’s entry',
+    () => {
+      const box = (label: string, kind: FieldSpec['kind'] = 'text', description = '') =>
+        ({ label, description, kind, section: { id: 'questions' } });
+      for (const category of RESUME_ONLY) expect(restsOnResume(box('Anything'), category), category).toBe(true);
+      // The years with something, a screening question, one the rules do not read: by the question's own words.
+      const kafka = box('Do you have 3+ years of experience with Kafka?', 'radio');
+      expect(restsOnResume(kafka, 'experience.yearsIn')).toBe(true);
+      expect(restsOnResume(box('Do you have 2+ years of experience as a Pastry Chef?', 'radio'), 'experience.yearsIn'))
+        .toBe(false);
+      expect(restsOnResume(box('How many years of experience do you have with React?'), 'screening.other')).toBe(true);
+      expect(restsOnResume(box('How many years have you lived at your current address?'), 'screening.other'))
+        .toBe(false);
+      expect(restsOnResume(box('Rate your proficiency in SQL'), 'unknown')).toBe(true);
+      expect(restsOnResume(box('Python', 'text', 'Your years of experience with it.'), 'unknown')).toBe(true);
+      expect(restsOnResume(box('Which of our offices would you visit first?'), 'unknown')).toBe(false);
+      // Any other category is its own: the certifications, the total years, free text.
+      expect(restsOnResume(box('Skills and certifications'), 'skills.certifications')).toBe(false);
+      expect(restsOnResume(box('How many years of experience do you have with React?'), 'experience.totalYears'))
+        .toBe(false);
+      expect(restsOnResume(box('Describe your experience with Kafka', 'textarea'), 'freeText.other')).toBe(false);
+      // A box of text the rules do not read in a job's entry, and nothing else there.
+      const job = { ...box('Accomplishments', 'textarea'), section: { id: 'experience', block: 1 } };
+      expect(restsOnResume(job, 'unknown')).toBe(true);
+      expect(restsOnResume({ ...job, kind: 'select' }, 'unknown')).toBe(false);
+      expect(restsOnResume({ ...job, section: { id: 'education', block: 1 } }, 'unknown')).toBe(false);
+      expect(restsOnResume({ ...job, section: { id: 'questions' } }, 'unknown')).toBe(false);
+      // Another job's answer to such a box is refused through the flag; this job's own stays.
+      const ctx = { ...open, fromResume: true } as const;
+      expect(findSubmittedAnswer(hiking, [answerOf(hiking)], ctx)).toBeNull();
+      expect(findSubmittedAnswer(hiking, [answerOf(hiking, { sameJob: true })], ctx)?.answer.id).toBe('r1.s0');
+    });
+
+  // Undo proof: drop skills.list from categories.ts RESUME_ONLY_CATEGORIES and COBOL or Fortran is written.
+  it('in a plan: a Skills box the run’s resume leaves empty waits for the AI, never another job’s or a prepared answer',
+    () => {
+      const skills = specOf('Skills', 'text');
+      const other = answerOf(skills, { answer: { kind: 'text', text: 'COBOL' } });
+      const draft = answerOf(skills, { id: 'r1.d0', sameJob: true, draft: true,
+        answer: { kind: 'text', text: 'Fortran' } });
+      const output = planOf([skills], { profile: { ...goldenProfile(), skills: [] }, submittedAnswers: [other, draft] });
+      expect(fieldOf(output, skills).write).toBeUndefined();
+      expect(output.awaiting).toEqual([skills.key]);
+    });
+
+  it('in a plan: a role’s description the run’s resume leaves empty stays for the person', () => {
+    const description = specOf('Description', 'textarea', { section: { id: 'experience', block: 0 } });
+    const other = answerOf(description, { answer: { kind: 'text', text: 'Ran the night shift.' } });
+    const golden = goldenProfile();
+    const profile = { ...golden, experience: golden.experience.map((entry) => ({ ...entry, description: '' })) };
+    const output = planOf([description], { profile, submittedAnswers: [other] });
+    const { write, row } = fieldOf(output, description);
+    expect(row.category).toBe('experience.description');
+    expect(write).toBeUndefined();
+    expect(output.awaiting).toEqual([]);
+    // This job's own earlier answer, to this very box, is still the person's.
+    const own = fieldOf(planOf([description], { profile, submittedAnswers: [{ ...other, sameJob: true }] }),
+      description);
+    expect(own.write?.origin).toEqual({ provenance: 'submitted-before', submittedId: 'r1.s0', sameJob: true });
+  });
+
+  // 2026-12-15 (review): the years with something rest on a resume's claims, whatever the rules read them as: neither
+  // another job's answer (given with another resume) nor a prepared one (it names none) fills them. 2026-12-16 (review;
+  // the lead's D1b): those that ask about a skill by their words (restsOnResume); a title's years, an address's or all
+  // of one's work keep theirs (the next test). Undo proof: drop `fromResume` from resolve.ts's submitted step and
+  // another job's "5" and the prepared "6" are written for React.
+  it('in a plan: a years-with-a-skill question takes no other job’s or prepared answer; this job’s own still', () => {
+    const react = specOf('How many years of experience do you have with React?', 'text');
+    const kafka = specOf('Do you have 3+ years of experience with Kafka?', 'radio', { optionLabels: ['Yes', 'No'] });
+    const profile = { ...goldenProfile(), skills: ['Go', 'Rust'] };
+    const given = (spec: FieldSpec, answer: SubmittedAnswer['answer'], extra: Partial<SubmittedAnswer> = {}) =>
+      answerOf(spec, { id: `${spec.key}.s0`, answer, ...extra });
+    const others = [given(react, { kind: 'text', text: '5' }), given(kafka, { kind: 'options', labels: ['Yes'] })];
+    const drafts = [given(react, { kind: 'text', text: '6' }, { id: 'react.d0', sameJob: true, draft: true }),
+      given(kafka, { kind: 'options', labels: ['Yes'] }, { id: 'kafka.d0', sameJob: true, draft: true })];
+    for (const submittedAnswers of [others, drafts]) {
+      const output = planOf([react, kafka], { profile, submittedAnswers });
+      expect(fieldOf(output, react).row.category).toBe('screening.other');
+      expect(fieldOf(output, kafka).row.category).toBe('experience.yearsIn');
+      expect(fieldOf(output, react).write, submittedAnswers[0]!.id).toBeUndefined();
+      expect(fieldOf(output, kafka).write, submittedAnswers[0]!.id).toBeUndefined();
+    }
+    // This job's own earlier answer is still the person's.
+    const own = planOf([react], { profile, submittedAnswers: [{ ...others[0]!, sameJob: true }] });
+    expect(fieldOf(own, react).write?.value).toEqual({ kind: 'text', text: '5' });
+    // A screening question about no skill still takes another job's answer.
+    const office = specOf('Which of our offices would you visit first?', 'text');
+    const lisbon = planOf([office], { profile, submittedAnswers: [given(office, { kind: 'text', text: 'Lisbon' })] });
+    expect(fieldOf(lisbon, office).write?.origin).toEqual({ provenance: 'submitted-before',
+      submittedId: `${office.key}.s0`, sameJob: false });
+  });
+
+  // 2026-12-16 (review; the lead's D1b): a "how many years" question about no skill (an address, the country, college,
+  // driving, an employer, all of one's work) rests on no resume: another job's answer and a prepared one still fill
+  // it. Undo proof: read restsOnResume as the first round did (every screening question that asks "how many years":
+  // the label.skill-years rule's) and none of them is written.
+  it('in a plan: a how-many-years question about no skill keeps another job’s and a prepared answer (2026-12-16)',
+    () => {
+      const four = { kind: 'text', text: '4' } as const;
+      for (const label of ['How many years have you lived at your current address?',
+        'How many years have you lived in the United States?', 'How many years of college have you completed?',
+        'How many years have you been driving?', 'How many years have you been with your current employer?',
+        'How many years of experience do you have in total?', 'How many years of work experience do you have overall?',
+        'How many years of full-time work experience do you have?']) {
+        const spec = specOf(label, 'text');
+        const other = fieldOf(planOf([spec], { submittedAnswers: [answerOf(spec, { answer: four })] }), spec);
+        expect(other.row.category, label).toBe('screening.other');
+        expect(other.write?.origin, label).toEqual({ provenance: 'submitted-before', submittedId: 'r1.s0',
+          sameJob: false });
+        const draft = answerOf(spec, { id: 'r1.d0', sameJob: true, draft: true, answer: four });
+        expect(fieldOf(planOf([spec], { submittedAnswers: [draft] }), spec).write?.origin, label)
+          .toEqual({ provenance: 'prebuilt', draftId: 'r1.d0' });
+      }
+    });
+
+  // 2026-12-16 (review; the lead's D1b): a question the rules do not read that asks about a skill in its own words (a
+  // level or a rating in one, an account of one's experience with it) rests on the run's resume as a skills question
+  // does: neither another job's answer nor a prepared one fills it; this job's own still does. Undo proof: drop
+  // 'unknown' from restsOnResume's SKILL_WORDED and another job's "4" and the prepared one are written.
+  it('in a plan: a skill question the rules do not read takes no other job’s or prepared answer; this job’s own still',
+    () => {
+      const four = { kind: 'text', text: '4' } as const;
+      for (const label of ['Rate your proficiency in SQL', 'What is your level of experience with Kafka?',
+        'Describe your experience with Kafka']) {
+        const spec = specOf(label, 'text');
+        const draft = answerOf(spec, { id: 'r1.d0', sameJob: true, draft: true, answer: four });
+        for (const given of [answerOf(spec, { answer: four }), draft]) {
+          const { write, row } = fieldOf(planOf([spec], { submittedAnswers: [given] }), spec);
+          expect(row.category, `${label} ${given.id}`).toBe('unknown');
+          expect(write, `${label} ${given.id}`).toBeUndefined();
+        }
+        const own = answerOf(spec, { sameJob: true, answer: four });
+        expect(fieldOf(planOf([spec], { submittedAnswers: [own] }), spec).write?.origin, label)
+          .toEqual({ provenance: 'submitted-before', submittedId: 'r1.s0', sameJob: true });
+      }
+    });
+
+  // 2026-12-15 (review): a box of text the rules do not read in a job's entry ("Accomplishments") is most often the
+  // role's own, which TailorIT's classification may name for the run's resume to fill: neither another job's answer,
+  // the same text in every role, nor a prepared one fills it. Undo proof: drop `fromResume` from resolve.ts's
+  // submitted step and another job's text is written into all three roles.
+  it('in a plan: a box of text the rules do not read in a job’s entry takes no other job’s or prepared answer', () => {
+    const boxes = [0, 1, 2].map((block) => specOf('Accomplishments', 'textarea',
+      { section: { id: 'experience', block } }));
+    const other = answerOf(boxes[0]!, { answer: { kind: 'text', text: 'Shipped the other job’s launch.' } });
+    const draft = answerOf(boxes[0]!, { id: 'r1.d0', sameJob: true, draft: true,
+      answer: { kind: 'text', text: 'A prepared answer.' } });
+    for (const submittedAnswers of [[other], [draft]]) {
+      const output = planOf(boxes, { submittedAnswers });
+      for (const box of boxes) {
+        const { write, row } = fieldOf(output, box);
+        expect(row.category, `${submittedAnswers[0]!.id} ${box.section.block}`).toBe('unknown');
+        expect(write, `${submittedAnswers[0]!.id} ${box.section.block}`).toBeUndefined();
+      }
+    }
+    // Such a box outside a job's entry is no role's: another job's answer still fills it (a one-line box: outside an
+    // entry a paragraph box the rules do not read is free text, which no other job's answer fills).
+    const loose = specOf('Accomplishments', 'text');
+    const kept = planOf([loose], { submittedAnswers: [answerOf(loose, { answer: { kind: 'text', text: 'Mine.' } })] });
+    expect(fieldOf(kept, loose).write?.origin).toEqual({ provenance: 'submitted-before', submittedId: 'r1.s0',
+      sameJob: false });
+  });
+});
+// ── end 2026-12-15 ──

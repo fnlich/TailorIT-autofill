@@ -252,6 +252,30 @@ describe('the routes', () => {
     expect([other.status, other.headers.get(API), await errorCode(other)]).toEqual([404, V, 'not_found']);
   });
 
+  // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+  // profiles. They will be fetched from resume."): a run's only source of them.
+  it("reads the golden resume's roles and skills as the golden profile's, with no employer details; four under profile-four-jobs",
+    async () => {
+      const facts = async () => AUTOFILL_CONTRACT_SCHEMAS.AutofillResumeFacts.parse(await (await call(
+        `/api/autofill/resumes/${GOLDEN_RESUME.id}/facts`, { headers: asToken() })).json());
+      const golden = repoJson('fixtures/profiles/alex-rivera.profile.json') as { skills: string[];
+        experience: Array<Record<string, unknown>> };
+      const read = await facts();
+      expect(read).toMatchObject({ resumeId: GOLDEN_RESUME.id, skills: golden.skills, fromAi: false });
+      const roleOf = (role: Record<string, unknown>) => [role.id, role.company, role.title, role.location, role.startDate,
+        role.endDate, role.current, role.description];
+      expect(read.experience.map(roleOf)).toEqual(golden.experience.map(roleOf));
+      for (const role of read.experience) {
+        expect([role.website, role.phone, role.supervisor, role.mayContact, role.reasonForLeaving, role.address])
+          .toEqual(['', '', { name: '', title: '', phone: '', email: '' }, null, '', '']);
+      }
+      await scenario('profile-four-jobs');
+      expect((await facts()).experience.map((role) => role.company)).toEqual(['Quillfeather Labs', 'Marrowgate Systems',
+        'Larkspur Analytics', 'Tidewater Works']);
+      const other = await call('/api/autofill/resumes/7d9f2b14-3e6a-4f80-b2c5-91e3a7d4f650/facts', { headers: asToken() });
+      expect([other.status, await errorCode(other)]).toEqual([404, 'not_found']);
+    });
+
   it('answers 404 to an autofill route the contract does not have', async () => {
     const response = await call('/api/autofill/nothing-here', { headers: asToken() });
     expect([response.status, await errorCode(response)]).toEqual([404, 'not_found']);

@@ -26,12 +26,15 @@
  *   /ai/usage stops that read until the worker restarts. v392 FIX-EXT2 (TailorIT's SP v392 FIXES DX3; the ext review's
  *   LOW-2): a usage read that says it is not used up answers `aiUsedUp: false`, so the panel tells a read from a read
  *   that failed (left out) and keeps its strip through a failure.
- * - 2026-12-06 (the owner's Autofill Information: "Summary of each Work Experience and skills will be fetched from
- *   selected resume"): panel/resumeFacts answers the account's resumes (GET /resumes: each one's id, name and whether it
- *   is the default) and what TailorIT reads from the one asked about, else the default, else the one changed last
+ * - 2026-12-06: panel/resumeFacts answers the account's resumes (GET /resumes: each one's id, name and whether it is
+ *   the default) and what TailorIT reads from the one asked about, else the default, else the one changed last
  *   (2026-12-07: GET /resumes/:id/facts, its roles, each with its summary, and its skills; GET /profile/seed, which
- *   TailorIT keeps for its own Settings page, is no longer asked), for the editor to fill in. A 403 is `not-allowed`,
- *   and the resumes still come. Nothing is kept or logged.
+ *   TailorIT keeps for its own Settings page, is no longer asked). A 403 is `not-allowed`, and the resumes still come.
+ *   2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ *   profiles. They will be fetched from resume."): no page fills the profile from a resume any more (each application
+ *   takes the skills and each role's description from the resume chosen for that job, attached or not), so the
+ *   Autofill Information dialog and the practice page ask the list alone (`facts: false`): GET /resumes only, and no
+ *   role or skill leaves the worker. Nothing is kept or logged.
  * - At most PROFILE_EDIT_LIMIT reads and saves a minute (one key: the side panel is one person's); the check has its
  *   own key under the same limit.
  * No value is ever logged: statuses and counts only.
@@ -122,7 +125,8 @@ export function createProfileEditor(deps: ProfileEditorDeps) {
         sensitive });
     },
 
-    /** 2026-12-06: panel/resumeFacts: the resumes, and the roles and skills of the one asked about (module header). */
+    /** 2026-12-06: panel/resumeFacts: the resumes, and the roles and skills of the one asked about; 2026-12-15: the
+     *  resumes alone for `facts: false` (module header). */
     async facts(message: Of<'panel/resumeFacts'>): Promise<Answer<ResumeFactsAnswer>> {
       const retry = deps.limit.take('facts');
       if (retry !== null) return ok({ outcome: 'rate-limited' });
@@ -136,13 +140,18 @@ export function createProfileEditor(deps: ProfileEditorDeps) {
       }
       const items = list.value.items.filter((item) => item.id.length > 0 && item.id.length <= 64).slice(0, 200);
       const resumes = items.map((item) => ({ id: item.id, label: cutAtWord(item.label, 200), isDefault: item.isDefault }));
+      // 2026-12-15 (module header): the list alone: no resume is read.
+      if (message.facts === false) {
+        log('profile.resume-facts', { status: 200, listOnly: true });
+        return ok({ outcome: 'ready', resumes });
+      }
       // The resume asked about, else the account's default, else the one changed last (as TailorIT's seed chose).
       const latest = items.reduce<(typeof items)[number] | null>((best, item) =>
         best === null || item.updatedAt > best.updatedAt ? item : best, null);
       const wanted = message.resumeId ?? list.value.defaultResumeId ?? latest?.id ?? null;
       const item = items.find((entry) => entry.id === wanted) ?? null;
       const read = item === null ? undefined : await deps.server.resumeFacts?.(item.id);
-      let facts: Extract<ResumeFactsAnswer, { outcome: 'ready' }>['facts'];
+      let facts: NonNullable<Extract<ResumeFactsAnswer, { outcome: 'ready' }>['facts']>;
       if (item === null) facts = { state: 'unavailable' };
       else if (read === undefined) facts = { state: 'not-allowed' };
       else if (!read.ok) {

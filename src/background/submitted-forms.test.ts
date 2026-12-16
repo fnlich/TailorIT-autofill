@@ -209,6 +209,18 @@ describe('the run-start batch\'s claim (ai-tasks.ts)', () => {
     expect(signatureOf(item('a'))).not.toBe(signatureOf(item('a', { scope: 'all' })));
   });
 
+  // 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+  // profiles. They will be fetched from resume."): undo proof: drop the resume from signatureOf or claimable and an
+  // answer asked with one resume stands for a field planned with another.
+  it('one question for one resume alone: an answer asked with one resume never stands for another’s', () => {
+    expect(signatureOf(item('a'), 'resume-tailored')).not.toBe(signatureOf(item('a'), 'resume-default'));
+    expect(signatureOf(item('a'), 'resume-tailored')).not.toBe(signatureOf(item('a')));
+    expect(signatureOf(item('known|1'), 'resume-tailored')).toBe(signatureOf(item('f'), 'resume-tailored'));
+    expect(claimable(item('known|1'), item('f'), 'resume-tailored', 'resume-tailored')).toBe(true);
+    expect(claimable(item('known|1'), item('f'), 'resume-tailored', 'resume-default')).toBe(false);
+    expect(claimable(item('known|1'), item('f'), null, 'resume-default')).toBe(false);
+  });
+
   // 2026-12-12: undo proof: compare the layout or the cap in claimable and a number box never takes a known answer.
   it('lets a field of the same question take it whatever its layout and cap; never another kind or option set', () => {
     const text = item('known|2', { shape: 'text', kind: 'text', options: [], optionSetHash: null });

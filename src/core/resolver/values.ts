@@ -11,6 +11,10 @@
  * - "I currently work here" is ticked only for a current entry; such an entry's end date is not filled.
  * - Several values (skills, languages, races, work arrangements) are a set for a list that takes several, joined for a
  *   text box, and for a list that takes one answer only when there is exactly one.
+ * - 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ *   profiles. They will be fetched from resume."): a role's description is the run's resume's (the profile the planner
+ *   hands the core carries it), and takes the box it goes into: its lines in a text area, one line in any other box,
+ *   and shorter forms by whole lines for a box too short for it (descriptionForms, resolve.ts shapeFor).
  * - EEO, legal and consent values are policy.ts's; the classes with no profile value (free text, unknown) get one only
  *   from a saved answer (saved.ts).
  */
@@ -1214,6 +1218,66 @@ const PREVIOUS_EMPLOYER = /\b(?:previous|prior|former|past|last)\s+(?:employers?
 function employerDetailEntry(spec: FieldSpec): (entry: ExperienceEntry) => boolean {
   const previous = PREVIOUS_EMPLOYER.test(normalizeLabel(`${spec.label} ${spec.description}`));
   return previous ? (entry) => !entry.current : (entry) => entry.current;
+}
+
+// ── 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+// profiles. They will be fetched from resume."): a role's description, as the run's resume gives it ─────────────────
+
+/** A role description's path in the profile the run fills from. */
+const ROLE_DESCRIPTION_PATH = /^experience\[\d+\]\.description$/;
+/** A bullet's marker at the start of a description's line: "- ", as TailorIT writes a resume's bullets, or "• ", "* ",
+ *  "– ". */
+const BULLET_MARKER = /^[-•*–]\s+/;
+/** A line that ends a sentence or a clause already: what follows it on one line comes after a space, not after '; '. */
+const ENDS_CLAUSE = /[.!?;:]$/;
+
+/** 2026-12-15: whether a value is a role's description from the profile the run fills from (the run's resume's): its
+ *  lines follow the box it goes into, and it has shorter forms (descriptionForms). */
+export function isRoleDescription(origin: ValueOrigin | null | undefined): boolean {
+  return origin?.provenance === 'profile' && ROLE_DESCRIPTION_PATH.test(origin.path);
+}
+
+/** 2026-12-15: a description's lines on one line, each bullet's marker dropped: joined with '; ', or with a space after
+ *  a line that ends a sentence or a clause ("Built the shop. Cut costs 20%; Led a team of four"). */
+function oneLine(lines: readonly string[]): string {
+  let text = '';
+  for (const line of lines) {
+    const bare = line.trim().replace(BULLET_MARKER, '').trim();
+    if (bare === '') continue;
+    text = text === '' ? bare : `${text}${ENDS_CLAUSE.test(text) ? ' ' : '; '}${bare}`;
+  }
+  return text;
+}
+
+/**
+ * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
+ * profiles. They will be fetched from resume."): a role's description as a box of `kind` takes it: the whole first,
+ * then its shorter forms, longest first (plan/frame.ts writes the first that fits a box's maxLength). A text area keeps
+ * its lines; any other box takes one line (oneLine), since a one-line box drops line breaks and would read back
+ * otherwise. A shorter form keeps the paragraph (the lines before the first bullet) and the leading bullets, dropping
+ * whole trailing lines, as a place takes its shorter form: never a line cut. A description of one line, or one with no
+ * bullet after its paragraph, has none; an empty one has no form at all.
+ */
+export function descriptionForms(description: string, kind: FieldKind): string[] {
+  const lines = description.replace(/\r\n?/g, '\n').trim().split('\n');
+  if (lines.every((line) => line.trim() === '')) return [];
+  const firstBullet = lines.findIndex((line) => BULLET_MARKER.test(line.trim()));
+  // The last line the shortest form keeps: the paragraph's last (or, with none before it, the first bullet); with no
+  // bullet at all, the paragraph is the whole description.
+  let least = firstBullet === -1 ? lines.length - 1 : firstBullet;
+  for (let at = firstBullet - 1; at >= 0; at -= 1) {
+    if (lines[at]!.trim() !== '') {
+      least = at;
+      break;
+    }
+  }
+  const forms: string[] = [];
+  for (let last = lines.length - 1; last >= least; last -= 1) {
+    if (lines[last]!.trim() === '') continue;
+    const kept = lines.slice(0, last + 1);
+    forms.push(kind === 'textarea' ? kept.join('\n').trimEnd() : oneLine(kept));
+  }
+  return forms;
 }
 
 /** 2026-12-11: a yes or no the profile holds: chosen by its polarity, ticked for yes, typed as "Yes" or "No" into a
