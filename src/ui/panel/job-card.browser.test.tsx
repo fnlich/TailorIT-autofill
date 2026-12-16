@@ -252,6 +252,37 @@ describe('the job card in the side panel (v2)', () => {
       expect(cardOf(root)?.querySelector('[data-job-outcome]')).toBeNull();
     });
 
+  // 2026-12-16 (the owner, with Regions' Workday sign-in at .../apply/applyManually and no card: "currently job summary
+  // is not appeared during the applying ... you should recognize the link, not progress"): an application's own page
+  // with no form (PageState.application, read off its address by the worker) shows its card, with no page strip.
+  it("reads the card of an application's sign-in step with no form, and draws no page strip there", async () => {
+    const signIn = (formKey: string) => ({ support: 'no-form' as const, platform: 'workday' as const, formKey,
+      application: true as const, wall: 'sign-in' as const });
+    const worker = createFakeWorker();
+    worker.script.pages.set(5, signIn('0:doc-1'));
+    worker.script.cards.set(5, jobCard());
+    const root = await open(worker);
+    expect(worker.sentOfType('panel/job')).toEqual([{ v: 1, type: 'panel/job', tabId: 5 }]);
+    expect(cardOf(root)?.dataset.jobState).toBe('found');
+    expect(cardOf(root)?.textContent).toContain('Northwind');
+    expect(root.querySelector('[data-strip]')).toBeNull();
+    // A reload of the same address (a new document): read again.
+    await act(async () => worker.push({ v: 1, type: 'panel/update', tabId: 5, reports: [], page: signIn('0:doc-2') }));
+    await settle();
+    expect(reads(worker, 'panel/job')).toBe(2);
+    expect(cardOf(root)?.dataset.jobState).toBe('found');
+    // Before the sign-in is drawn (no wall said yet), and with no card the worker has: no strip either, never the
+    // posting's "Autofill presses Apply" nor "Open a job's application".
+    const early = createFakeWorker();
+    early.script.pages.set(5, { support: 'no-form', platform: 'workday', formKey: '0:doc-1', application: true });
+    early.script.cards.set(5, null);
+    const bare = await open(early);
+    expect(reads(early, 'panel/job')).toBe(1);
+    expect(cardOf(bare)).toBeNull();
+    expect(bare.querySelector('[data-strip]')).toBeNull();
+    expect(bare.textContent).not.toContain(COPY.strip.posting);
+  });
+
   it('lists the resumes on Change, keeps the one chosen for the tab, and reads the card again', async () => {
     const worker = withForm();
     const root = await open(worker);

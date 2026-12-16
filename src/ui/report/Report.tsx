@@ -418,7 +418,7 @@ function Progress({ reports, actions, minimized, sheet, wall }: { reports: reado
     <div className="tia-lists" id={listsId}>
       {account !== null && <AccountStep kind={account.kind} progress={account.progress} />}
       {lists.groups.map((group) => (
-        <EntryGroupView key={`${group.frameId}:${group.kind}`} group={group}
+        <EntryGroupView key={`${group.frameId}:${group.kind}`} group={group} working={working}
           actions={actions.actionsFrameId === undefined || actions.actionsFrameId === group.frameId ? actions : NO_ACTIONS} />
       ))}
       {lists.counts.length > 0 && (
@@ -495,13 +495,22 @@ function AccountStep({ kind, progress }: { kind: 'sign-in' | 'create-account'; p
 
 /**
  * v5 p1-panel: a section of entries (model.ts EntryGroup; Jobright's Education and Employment results): its heading
- * with its state, the run's count as a chip ("2/3 Added", Jobright's partial toggle) and a chevron, unfolded at first;
- * then each entry ("Education 1") with Go To, which shows its first field on the page, and its fields as rows; then the
- * profile's entries the form shows no block for, "Not Added". Labels and counts only: an entry is named by its place,
- * never by what it holds.
+ * with its state, the run's count as a chip ("2/3 Added", Jobright's partial toggle) and a chevron; then each entry
+ * ("Education 1") with Go To, which shows its first field on the page, and its fields as rows; then the profile's
+ * entries the form shows no block for, "Not Added". Labels and counts only: an entry is named by its place, never by
+ * what it holds.
+ * 2026-12-16 (the owner: "After finishing auto-fill, education and work history will be collapsed status"): unfolded
+ * while the run works (`working`, the sheet's header's), folded once it ends and when first drawn at rest; in between
+ * the chevron is the person's, until the next run works.
  */
-function EntryGroupView({ group, actions }: { group: EntryGroup; actions: ReportActions }) {
-  const [open, setOpen] = useState(true);
+function EntryGroupView({ group, actions, working }: { group: EntryGroup; actions: ReportActions; working: boolean }) {
+  const [open, setOpen] = useState(working);
+  const wasWorking = useRef(working);
+  useEffect(() => {
+    if (wasWorking.current === working) return;
+    wasWorking.current = working;
+    setOpen(working);
+  }, [working]);
   const listId = useId();
   const words = PAGE_COPY.report;
   const name = words.repeatables[group.kind];

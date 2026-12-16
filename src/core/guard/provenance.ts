@@ -202,7 +202,9 @@ const YES_NO_LEGAL: readonly FieldCategory[] = ['workAuth.authorized', 'workAuth
   // 2026-12-12 (review C3, E1: policy.ts handOffValue): the other legal yes or no questions, typed where the rules hand
   // one over on a box of text or a paragraph box, and a clearance asked as yes or no in a text box (clearanceValue).
   'screening.over18', 'screening.relatives', 'screening.restrictiveAgreement', 'screening.governmentService',
-  'screening.essentialFunctions', 'workAuth.clearance'];
+  'screening.essentialFunctions', 'workAuth.clearance',
+  // 2026-12-16: fired or asked to resign; a conflict of interest.
+  'screening.terminated', 'screening.conflictOfInterest'];
 const COMPOSED: readonly FieldCategory[] = ['address.full', 'preferences.relocationPlaces', 'skills.certifications',
   'education.summary',
   // 2026-12-11: the references written out.

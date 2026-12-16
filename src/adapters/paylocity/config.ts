@@ -8,7 +8,8 @@
  *   "Display pronouns" box;
  * - sourcepass-step4-review [paylocity-1]: "Step 4 of 4", the review: read-only summaries with their Edit buttons, then
  *   the Work Authorization DropdownList, the acknowledgement box and Submit in the footer.
- * Step 1 (contact details and the résumé) is in no snapshot: its fields get the standard rules. What no snapshot shows
+ * Step 1 (contact details and the résumé) is in no snapshot: its fields get the standard rules, but for its Work History
+ * and Education groups (2026-12-16, `repeatables` below, from the engine's selectors). What no snapshot shows
  * is left out: an error, the page after Submit, an input-select's open list (the widget relies on the list its aria-owns
  * names, unseen), a screener step. The posting (2026-12-06): the public capture details-ochin, its text and its Apply
  * (`posting` below).
@@ -109,8 +110,53 @@ const RULES: AtsConfig = {
 
 const ruled: ConfiguredHooks = configuredHooks(RULES);
 
+/**
+ * 2026-12-16 (the owner's Paylocity report, three screenshots of Work History 1 to 3: "I didn't write the address1,
+ * address2 on each role on my profile, but this was filled with my home address1. this is issue. If this is mentioned
+ * on profile, you should fill with them, but if not, you should leave it for user"; "`Currently Working Here` checkbox
+ * shouldn't be selected on work history2, work history3. you should write as profile"): the application's Work History
+ * and Education groups, one job or one school each, as the engine's filler reads them (engine/src/sites/paylocity/
+ * rules.ts getExpRules, getEduRules). No snapshot shows them; fixtures/synthetic/paylocity/work-history.html is shaped
+ * on those selectors and the owner's screenshots. Declared, a group's fields are keyed by their entry (experience[i],
+ * education[i]), so TailorIT's own fill of what the engine left empty (D9: ARCHITECTURE "Engine steps followed
+ * through") answers each from that job or school alone, or leaves it: the home address and the person's own phone are
+ * never a block's (core/resolver/values.ts HOME_PLACE_CATEGORIES, OWN_CONTACT_CATEGORIES). Undeclared, they read as the
+ * person's own: Address Line 1, Address Line 2, County and Zip took the home address, and Currently Working Here the
+ * latest job's answer, ticked in every group.
+ */
+const HISTORY = [
+  { kind: 'experience', section: '#pcty-wr-apply-workhistory', block: '.work-history-group' },
+  { kind: 'education', section: '#pcty-wr-apply-education', block: '.education-history-group' },
+] as const;
+
+/** A job group's "Currently Working Here" box, by its label (its label[for], else the label around it); null where
+ *  the group shows none. */
+function currentlyHere(block: Element): HTMLInputElement | null {
+  for (const box of Array.from(block.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))) {
+    const label = (box.id === '' ? null : block.querySelector(`label[for="${CSS.escape(box.id)}"]`)) ?? box.closest('label');
+    if (/\bcurrently\b/i.test(label?.textContent ?? '')) return box;
+  }
+  return null;
+}
+
+/** The two sections as repeatables, in page order. No Add: the engine adds the groups the profile needs
+ *  (expandFormFromProfile), and TailorIT's fill after it never adds one (an unseen button is never pressed). */
+function repeatables(root: Element): ReturnType<NonNullable<ConfiguredHooks['repeatables']>> {
+  return HISTORY.flatMap((rule) => {
+    const section = root.querySelector(rule.section);
+    if (section === null) return [];
+    return [{
+      kind: rule.kind,
+      blocks: () => Array.from(section.querySelectorAll(rule.block)),
+      addButton: () => null,
+      ...(rule.kind === 'experience' ? { currentlyHere } : {}),
+    }];
+  });
+}
+
 /** The hooks no rule can say (DESIGN-NEW-ATS §1 "Paylocity"). */
 const code: Partial<ConfiguredHooks> = {
+  repeatables,
   // An input-select showing chips takes several answers (ethnicity's tag items, each with its Dismiss button); one
   // showing a single value or nothing reads as one, its answer the single value drawn beside its emptied text box
   // (pronouns' div.input-select-input-single-value), '' while it shows none (sourcepass-step3-identity). An empty one's

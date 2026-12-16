@@ -1624,6 +1624,11 @@ function SensitiveFields({ part, value, edit, problem }: { part: SensitivePart; 
         {...bind<SensitiveAnswer<boolean>>(['legal', 'criminalRecord'])} />
       <SensitiveBoolean label={FIELDS.restrictiveAgreement} value={legal.restrictiveAgreement}
         {...bind<SensitiveAnswer<boolean>>(['legal', 'restrictiveAgreement'])} />
+      {/* 2026-12-16 (the owner: "Profile should include following so that can answer for this kind of questions"). */}
+      <SensitiveBoolean label={FIELDS.terminated} value={legal.terminated}
+        {...bind<SensitiveAnswer<boolean>>(['legal', 'terminated'])} />
+      <SensitiveBoolean label={FIELDS.conflictOfInterest} value={legal.conflictOfInterest}
+        {...bind<SensitiveAnswer<boolean>>(['legal', 'conflictOfInterest'])} />
       <SensitiveBoolean label={FIELDS.essentialFunctions} value={legal.essentialFunctions}
         {...bind<SensitiveAnswer<boolean>>(['legal', 'essentialFunctions'])} />
       <SensitiveState label={FIELDS.governmentService} state={governmentService.state}

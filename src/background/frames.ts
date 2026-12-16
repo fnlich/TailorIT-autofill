@@ -44,6 +44,14 @@ export interface FrameEntry {
   /** v3 Phase 3b: the tab's top frame shows, with no form, a posting a platform's parser reads (the worker's own reading
    *  of the frame's address at its hello, never the frame's word): its card shows in the side panel. */
   posting?: true;
+  /** 2026-12-16 (the owner: "currently job summary is not appeared during the applying ... You should consider that
+   *  user can reload the page, so you should recognize the link, not progress"): the tab's top frame shows, with no
+   *  form, an address its platform's parser reads as one application's own page (a sign-in or account step, a step
+   *  between: Workday's /apply/applyManually behind its sign-in, its /login?redirect=, iCIMS's /login, Taleo's login),
+   *  which TailorIT reads (applicationAddress: the worker's own reading of the address at the hello, never the frame's
+   *  word or the steps the tab went through): its card shows as a posting page's does. A page whose address names no
+   *  job (Workday's bare /login) has none. */
+  application?: true;
   /** The v3 Phase 4 review: the tab's top frame shows, with no form, the platform's page after submitting (Lever's
    *  /thanks, Greenhouse's /confirmation): its card is the one POST /applied answered, never looked up. */
   confirmation?: true;
@@ -180,6 +188,9 @@ export async function registerFrame(
     ...(frame.letter === true && frame.hasForm ? { letter: true as const } : {}),
     ...(!frame.hasForm && frame.frameId === 0 && postingAddress(frame.url, frame.tailoritUrl) // jr7 AUTO-7
       ? { posting: true as const } : {}),
+    // 2026-12-16: an application's own page with no form, by its address alone (so a reload reads it again).
+    ...(!frame.hasForm && frame.frameId === 0 && applicationAddress(frame.url, frame.tailoritUrl)
+      ? { application: true as const } : {}),
     // core-x, item 3: the frame that claims a wrapper's application shows its page after submitting as a top frame does.
     ...(!frame.hasForm && (frame.frameId === 0 || frame.claimed === true) && confirmationAddress(frame.url)
       ? { confirmation: true as const } : {}),
@@ -365,6 +376,24 @@ export function postingAddress(url: string, tailoritUrl?: string): boolean {
   }
 }
 
+/** 2026-12-16 (the owner: "you should recognize the link, not progress"): whether a top frame's address, with no form,
+ *  is one application's own page TailorIT reads, so its card shows (FrameEntry.application): its platform's parser
+ *  reads it as an application's (adapters/index.ts applicationOf, page 'application': a sign-in or account step, a step
+ *  between), never a company's own page (a posting it names is postingAddress's), and TailorIT's parseAtsUrl reads the
+ *  address, or the address the card's lookup names the application by (its parser's applicationUrl, tailoritAddressOf:
+ *  Workday's /login?redirect= carries the posting's own /apply address). An address that names no job (Workday's bare
+ *  /login, UKG Pro's sign-in host, Oracle's my-profile sign-in) is none: its parser reads no application there. Read
+ *  off the address alone, so a reload of the page shows the same card. */
+export function applicationAddress(url: string, tailoritUrl?: string): boolean {
+  try {
+    const ref = applicationOf(new URL(url));
+    return ref !== null && ref.platform !== 'site' && ref.page === 'application'
+      && (parseAtsUrl(tailoritUrl ?? url) !== null || (tailoritUrl === undefined && parseAtsUrl(ref.applicationUrl) !== null));
+  } catch {
+    return false;
+  }
+}
+
 /** Whether an address is a platform's page after submitting (the review): Lever's /thanks, Greenhouse's
  *  /confirmation, as the adapters' parsers read them. */
 export function confirmationAddress(url: string): boolean {
@@ -389,12 +418,14 @@ function applicationKeyOf(url: string, kept?: string): { applicationKey?: string
 /** The frame a tab's job card reads through (v3 Phase 3b): its form frame, else its top frame on a recognised posting
  *  page with no form, else (the review) its top frame on the platform's page after submitting, else (jr6 apply F3a,
  *  apply-b-new-2) its top frame with no form whose document said its adapter offers the site's own Apply (ADP's job
- *  details, at an application address). */
+ *  details, at an application address), else (2026-12-16) its top frame on an application's own page with no form (a
+ *  sign-in or account step: FrameEntry.application). */
 export function cardFrameOf(frames: readonly FrameEntry[]): FrameEntry | null {
   return formFrameOf(frames) ?? frames.find((frame) => frame.frameId === 0 && frame.posting === true)
     ?? frames.find((frame) => frame.frameId === 0 && frame.confirmation === true)
     ?? frames.find((frame) => frame.frameId === 0 && !frame.hasForm && frame.entrySaid === true
-      && frame.applicationKey !== undefined) ?? null;
+      && frame.applicationKey !== undefined)
+    ?? frames.find((frame) => frame.frameId === 0 && frame.application === true) ?? null;
 }
 
 /** The frame a tab's form is in (v2): its lowest registered frame with a form, or null. */
@@ -426,11 +457,15 @@ export async function pageOfTab(session: StorageArea, tabId: number): Promise<Pa
   const frames = await framesOfTab(session, tabId);
   const form = formFrameOf(frames);
   if (form === null) {
-    // A recognised posting page (v3 Phase 3b): its card shows, read for its document.
+    // A recognised posting page (v3 Phase 3b): its card shows, read for its document. 2026-12-16: an application's own
+    // page with no form too (a sign-in step), said as one, so the panel draws no posting's strip there; a page that
+    // said its adapter offers the site's own Apply (ADP's job details at an application address) stays a posting's.
     const posting = cardFrameOf(frames);
     if (posting !== null) {
       return { support: 'no-form', platform: posting.platform,
-        ...(posting.confirmation === true ? { confirmation: true as const } : { posting: true as const }),
+        ...(posting.confirmation === true ? { confirmation: true as const }
+          : posting.application === true && posting.entrySaid !== true ? { application: true as const }
+          : { posting: true as const }),
         formKey: frameKeyOf(posting), ...wallOf(frames, true) };
     }
     return { support: frames.length > 0 ? 'no-form' : 'none', platform: null, formKey: null, ...wallOf(frames, true) };

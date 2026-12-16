@@ -541,7 +541,7 @@ describe('jr6 apply F2: forms drawn in place, late or at the posting’s address
       expect(runtime.page?.adapter.id).toBe('adp');
     }, 30_000);
 
-  it('ADP-like details: the card’s job/refresh is relayed before the press, under each pane, and at the guest form; never where no entry was said (P-1)',
+  it('ADP-like details: the card’s job/refresh is relayed before the press, under each pane, and at the guest form; where no entry was said, by its address (P-1, 2026-12-16)',
     async () => {
       const refresh = (worker: FakeWorker, action: 'lookup' | 'add') =>
         worker.platform.deliver({ v: 1, type: 'job/refresh', action });
@@ -588,7 +588,9 @@ describe('jr6 apply F2: forms drawn in place, late or at the posting’s address
       first.runtime.stop();
       runtimes.splice(0);
       removeFixtures(document);
-      // The same page with no posting entry declared never said entry: its card is no frame of ours to relay.
+      // The same page with no posting entry declared never said entry. 2026-12-16 (the owner: "you should recognize the
+      // link, not progress"): its address is the application's own all the same (adp/url.ts: the guest page's), so the
+      // top frame relays its card, which the worker reads off that address (background/frames.ts applicationAddress).
       const { doc } = await openAt(detailsHtml, ADP);
       const worker = applyWorker(DEFAULT_SETTINGS, { script: CARD_ANSWERS });
       const { runtime } = await runtimeAt(doc, ADP, [adpStub({ formInPlace: true }, false, ADP_PANES), genericAdapter],
@@ -596,11 +598,11 @@ describe('jr6 apply F2: forms drawn in place, late or at the posting’s address
       runtimes.push(runtime);
       await deadline(800);
       expect(wallsOf(worker).some((wall) => wall.entry)).toBe(false);
-      expect(await refresh(worker, 'lookup')).toEqual({ ok: false, error: 'expired' });
+      expect(await refresh(worker, 'lookup')).toEqual(relayed);
       drawPane(doc, 'consent');
       await deadline(800);
-      expect(await refresh(worker, 'add')).toEqual({ ok: false, error: 'expired' });
-      expect(worker.of('job/lookup').length + worker.of('job/add').length).toBe(0);
+      expect(await refresh(worker, 'add')).toEqual(relayed);
+      expect([worker.of('job/lookup').length, worker.of('job/add').length]).toEqual([1, 1]);
     }, 40_000);
 
   it('ADP-like details: the posting’s own text is read on its application address while no form shows (item 7)',
@@ -1327,4 +1329,55 @@ describe('jr6 ifix B1: an entry under way when the browser keeps the page in the
       await vi.waitFor(() => expect(wallsOf(worker).at(-1)?.entering).toBe(false), { timeout: 3_000 });
       expect(refusals(worker)).toEqual([]);
     }, 40_000);
+});
+
+describe('2026-12-16: the card is relayed at an application’s own page with no form, read off its address', () => {
+  // The owner's screenshot: Regions' Workday sign-in at .../apply/applyManually, no job card ("you should recognize the
+  // link, not progress"). Workday's bare /login (its email check) names no job.
+  const REGIONS_APPLY = 'https://regions.wd5.myworkdayjobs.com/en-US/Regions_Careers/job/'
+    + 'Hoover%2C-AL---Riverchase-Operations-Center-(Birmingham%2C-AL)/Cloud-DevSecOps-Engineer_R108197/apply/applyManually';
+  const LOGIN = 'https://regions.wd5.myworkdayjobs.com/en-US/Regions_Careers/login';
+  const SIGN_IN_LOADING = '<!doctype html><body><main><h1>Regions Careers</h1><p>Loading</p></main></body>';
+
+  it('relays in the top frame at the sign-in step, never in a subframe there or at a sign-in that names no job',
+    async () => {
+      for (const [address, isTop, relays] of [[REGIONS_APPLY, true, true], [REGIONS_APPLY, false, false],
+        [LOGIN, true, false]] as const) {
+        const said = `${address} isTop ${isTop}`;
+        expect(applicationOf(new URL(address))?.page ?? null, said).toBe(address === LOGIN ? null : 'application');
+        const { doc } = await openAt(SIGN_IN_LOADING, address);
+        const worker = applyWorker(DEFAULT_SETTINGS, { script: CARD_ANSWERS });
+        const { runtime } = await runtimeAt(doc, address, [servedAdapter(workdayAdapter, address), genericAdapter],
+          { worker, isTop, more: { ancestors: () => [] } });
+        runtimes.push(runtime);
+        // Workday's bare /login says no hello at all (no application there); the others say theirs with no form.
+        if (address === LOGIN) await deadline(800);
+        else await vi.waitFor(() => expect(worker.of('frame/hello').length, said).toBeGreaterThan(0), { timeout: 3_000 });
+        expect(helloWithForm(worker), said).toBe(false);
+        expect(await worker.platform.deliver({ v: 1, type: 'job/refresh', action: 'lookup' }), said)
+          .toEqual(relays ? { ok: true, data: {} } : { ok: false, error: 'expired' });
+        expect(worker.of('job/lookup'), said).toHaveLength(relays ? 1 : 0);
+        runtime.stop();
+        runtimes.splice(0);
+        removeFixtures(document);
+      }
+    }, 30_000);
+
+  it('relays again after a reload of the same address: the link, not the steps before it', async () => {
+    for (const reload of [1, 2]) {
+      const { doc } = await openAt(SIGN_IN_LOADING, REGIONS_APPLY);
+      const worker = applyWorker(DEFAULT_SETTINGS, { script: CARD_ANSWERS });
+      const { runtime } = await runtimeAt(doc, REGIONS_APPLY, [servedAdapter(workdayAdapter, REGIONS_APPLY),
+        genericAdapter], { worker });
+      runtimes.push(runtime);
+      await vi.waitFor(() => expect(worker.of('frame/hello').length).toBeGreaterThan(0), { timeout: 3_000 });
+      // No press, no entry and no wall said before it: a fresh document at the sign-in step's address.
+      expect(worker.of('entry/pressed'), `load ${reload}`).toEqual([]);
+      expect(await worker.platform.deliver({ v: 1, type: 'job/refresh', action: 'lookup' }), `load ${reload}`)
+        .toEqual({ ok: true, data: {} });
+      runtime.stop();
+      runtimes.splice(0);
+      removeFixtures(document);
+    }
+  }, 30_000);
 });

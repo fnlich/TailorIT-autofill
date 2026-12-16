@@ -930,15 +930,22 @@ describe('P2 SR-3, SR-7, SR-9, SR-12, smartrecruiters-new-2 (RULES): what each s
       SCREENING.rightToWork]);
   });
 
-  it("SR-7: \"How did you first hear\" is the referral source; prior applications and conflicts are the AI's to classify",
-    async () => {
+  it("SR-7: \"How did you first hear\" is the referral source; prior applications and most conflicts are the AI's to "
+    + 'classify', async () => {
       const { root } = await load('screening');
       const planned = plannedOn(root, 'Xplor');
       expect(planned.of(SCREENING.heard).row).toMatchObject({ category: 'referral.source', status: 'verified' });
-      // RULES item 55's second half (a prior application, a conflict of interest) waits on owner question 14: the five
-      // are classified by the AI, as before; "How did you first hear" no longer is.
+      // RULES item 55's second half (a prior application, a conflict of interest) waited on owner question 412: the
+      // four are classified by the AI, as before; "How did you first hear" no longer is. 2026-12-16 (the owner: "Do you
+      // have any potential conflicts of interest or outside activities …"): "Outside Employment", whose words name a
+      // conflict with the role's responsibilities, is the profile's answer (docs/SPEC-AMENDMENTS.md §56), which the
+      // golden profile leaves unanswered: the person's, never the AI's.
       expect(planned.out.ask?.classify.map((item) => planned.labelOf(item.key).replace(/:.*$/s, ''))).toEqual([
-        SCREENING.applied, 'Intellectual Property', 'Outside Employment', 'Board Memberships', 'Personal Relationships']);
+        SCREENING.applied, 'Intellectual Property', 'Board Memberships', 'Personal Relationships']);
+      const outside = planned.of('Outside Employment: Do you have any outside employment', true);
+      expect(outcome(outside)).toMatchObject({ category: 'screening.conflictOfInterest', reason: 'legal-not-in-profile',
+        value: null });
+      expect(planned.out.ask?.answers?.some((item) => item.key === outside.field.key) ?? false).toBe(false);
     });
 
   it('SR-9, smartrecruiters-new-2: "Additional attachments" is no résumé: its list of file types dropped, nothing uploaded',

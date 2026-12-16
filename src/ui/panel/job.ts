@@ -94,9 +94,10 @@ export function useTabJob(platform: PagePlatform, tabId: number | null, options:
   const [kept, setKept] = useState<{ base: string; card: Answered; patch: JobCardPatch } | null>(null);
   const { page, connection } = options;
   // v3 Phase 3b: a recognised posting page with no form has its card too; the review: so has the platform's page after
-  // submitting, once a submission there gave it one (the worker answers none otherwise).
+  // submitting, once a submission there gave it one (the worker answers none otherwise); 2026-12-16 (the owner: "job
+  // summary is not appeared during the applying"): and an application's own page with no form, a sign-in step's.
   const form = tabId !== null && page !== null && (page.support === 'form' || page.posting === true
-    || (page.confirmation === true && page.submitted !== undefined));
+    || page.application === true || (page.confirmation === true && page.submitted !== undefined));
   const runs = runsKeyOf(options.reports);
   const base = form && typeof connection === 'string' ? `${tabId}|${page.formKey ?? ''}|${connection}` : null;
   // v3 Phase 4: a submitted application's tracker answer becomes the card (Applied): read again when it lands.

@@ -333,6 +333,11 @@ function screeningOf(legal: AutofillSensitive['legal'], issues: Issues, vocab: V
     : explicit(legal.restrictiveAgreement, 'screening.restrictiveAgreement', issues, bool);
   const essentialFunctions = legal.essentialFunctions === undefined ? undefined
     : explicit(legal.essentialFunctions, 'screening.essentialFunctions', issues, bool);
+  // 2026-12-16: fired or asked to resign; a conflict of interest (absent in a copy older than them).
+  const terminated = legal.terminated === undefined ? undefined
+    : explicit(legal.terminated, 'screening.terminated', issues, bool);
+  const conflictOfInterest = legal.conflictOfInterest === undefined ? undefined
+    : explicit(legal.conflictOfInterest, 'screening.conflictOfInterest', issues, bool);
   const governmentService = legal.governmentService === undefined ? undefined
     : explicit(legal.governmentService, 'screening.governmentService', issues, (value) => ({
       military: value.military,
@@ -359,6 +364,8 @@ function screeningOf(legal: AutofillSensitive['legal'], issues: Issues, vocab: V
     });
   return {
     ...(restrictiveAgreement ? { restrictiveAgreement } : {}),
+    ...(terminated ? { terminated } : {}),
+    ...(conflictOfInterest ? { conflictOfInterest } : {}),
     ...(governmentService ? { governmentService } : {}),
     ...(relativesAt ? { relativesAt } : {}),
     ...(essentialFunctions ? { essentialFunctions } : {}),

@@ -1176,8 +1176,9 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
       // The line P review (P-B1): the frame says no longer that it is entering (its entry ended in this document).
       if (message.entering !== true) signUps.settled(from.tabId, entry);
     }
+    // 2026-12-16: an application's own page (FrameEntry.application) had its card loaded at its hello already.
     if (entry.frameId === 0 && entry.entrySaid === true && before?.entrySaid !== true && entry.posting !== true
-      && entry.confirmation !== true && cardFrameOf(frames)?.frameId === entry.frameId) {
+      && entry.confirmation !== true && entry.application !== true && cardFrameOf(frames)?.frameId === entry.frameId) {
       jobs.applicationShown(from.tabId, entry.applicationKey ?? null);
       if (lookupOnLoad && (await auth.connected()) && (await auth.disclosed())) {
         void jobs.loadCard(from.tabId, tailoritFrom(from, entry)).catch(() => undefined);
@@ -1333,8 +1334,9 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
               from.addressFrom === 'tab' ? entry.applicationKey ?? null : null);
           }
           // The job chosen and "Apply without resume" follow the application the tab's card frame shows (the review,
-          // M2): another application lets them go; its posting page, application page or confirmation keep them.
-          if (entry.hasForm || entry.posting === true || entry.confirmation === true) {
+          // M2): another application lets them go; its posting page, application page or confirmation keep them
+          // (2026-12-16: its sign-in step too, FrameEntry.application).
+          if (entry.hasForm || entry.posting === true || entry.confirmation === true || entry.application === true) {
             const card = cardFrameOf(await framesOfTab(session, from.tabId));
             if (card !== null && card.frameId === entry.frameId) jobs.applicationShown(from.tabId, entry.applicationKey ?? null);
           }
@@ -1419,9 +1421,11 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
           // v3 Phase 3: a recognised job page (an application form of ours) is looked up as it loads, so the side
           // panel's card and match show at once; the card's own path, with its merge, rate limit and token checks.
           // v3 Phase 3b: and so is a recognised posting page with no form (frames.ts postingAddress, the worker's own
-          // reading of the frame's address).
+          // reading of the frame's address); 2026-12-16: and an application's own page with no form, a sign-in step's
+          // (frames.ts applicationAddress), so its card shows as it loads, after a reload too.
           // The review: not until the person acknowledged the disclosure as it reads now.
-          if (lookupOnLoad && (entry.hasForm || entry.posting === true) && connected && (await auth.disclosed())) {
+          if (lookupOnLoad && (entry.hasForm || entry.posting === true || entry.application === true) && connected
+            && (await auth.disclosed())) {
             void jobs.loadCard(from.tabId, tailoritFrom(from, entry)).catch(() => undefined);
           }
           // A top frame that loads beside an open side panel keeps its launcher hidden (v3 Phase 3 review): the panel's

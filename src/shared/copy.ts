@@ -959,6 +959,8 @@ const PROFILE = {
     sexualOrientation: 'Sexual orientation',
     transgender: 'Identify as transgender',
     restrictiveAgreement: 'Bound by a non-compete or similar agreement',
+    terminated: 'Ever fired or asked to resign from a job',
+    conflictOfInterest: 'A conflict of interest or outside activity',
     essentialFunctions: "Can perform a role's essential functions",
     governmentService: 'U.S. armed forces or government service',
     military: 'I served in the U.S. armed forces',

@@ -57,7 +57,7 @@ import { hasTripwire } from '../guard/tripwire';
 import { policyClassOf } from '../resolver/categories';
 import { namesSensitiveAnswer, openAnswerTopics, screenForClassify } from '../resolver/classify';
 import { wordsNameAnotherPerson } from '../resolver/classifyRules';
-import { entryOf } from '../resolver/labelRules';
+import { asksFiredOrConflict, entryOf } from '../resolver/labelRules';
 import type { FieldClassification } from '../resolver/resolve';
 import { capCodePoints, foldLetters } from '../text/fold';
 import { asUntrusted } from '../text/untrusted';
@@ -202,7 +202,9 @@ function askedCategory(classification: FieldClassification): FieldCategory {
 export function closedQuestion(field: DraftNeighbour, vocab: Vocab): boolean {
   return field.classification.by === 'tripwire'
     || NO_DRAFT_CLASSES.has(policyClassOf(askedCategory(field.classification)))
-    || screenForClassify(field.spec, vocab) !== null;
+    || screenForClassify(field.spec, vocab) !== null
+    // 2026-12-16: a question whether the person was ever fired, or about a conflict of interest, in words no rule read.
+    || asksFiredOrConflict(field.spec);
 }
 
 /** The questions a box belongs to (module header): the questions whose answers revealed it, and the question before it
@@ -227,6 +229,10 @@ export function questionsOf(spec: FieldSpec, context: DraftContext): DraftNeighb
 /** The classes a question of an `all` answer's context may not be of (the owner's decision of 2026-11-01): a
  *  self-identification or consent question. A legal, pay or attention-check question beside it closes nothing. */
 const OPEN_CLOSING_CLASSES: ReadonlySet<PolicyClass> = new Set<PolicyClass>(['eeo', 'consent']);
+/** 2026-12-16: the profile's answers whether the person was ever fired and about a conflict of interest, which close
+ *  the context of an `all` answer as a self-identification question does (closesOpenAnswer). */
+const FIRED_OR_CONFLICT: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['screening.terminated',
+  'screening.conflictOfInterest']);
 
 /** Whether a question closes the context of an AI answer of TailorIT's `all` scope (plan/answers.ts): a tripwire in
  *  its own text, a self-identification, consent or pronoun question, or text that names a topic the scope never asks
@@ -235,7 +241,10 @@ export function closesOpenAnswer(field: DraftNeighbour, vocab: Vocab): boolean {
   const category = askedCategory(field.classification);
   return field.classification.by === 'tripwire' || OPEN_CLOSING_CLASSES.has(policyClassOf(category))
     || category === 'identity.pronouns'
-    || openAnswerTopics(field.spec, vocab, field.classification.by === 'attention') === null;
+    || openAnswerTopics(field.spec, vocab, field.classification.by === 'attention') === null
+    // 2026-12-16: whether the person was ever fired, or a conflict of interest, read by a rule or not: the profile's
+    // answer, and what more it asks for ("If yes, please explain") the person's alone.
+    || FIRED_OR_CONFLICT.has(category) || asksFiredOrConflict(field.spec);
 }
 
 /** Whether a box sits in a block of closed questions only, whose heading the screen does not name ("Voluntary
@@ -257,6 +266,10 @@ function inClosedBlock(spec: FieldSpec, context: DraftContext, open: boolean): b
  *  TailorIT's `all` scope, whose own text plan/answers.ts screens with openAnswerTopics): only the questions it belongs
  *  to and its block, by closesOpenAnswer. */
 export function inClosedContext(spec: FieldSpec, context: DraftContext, open = false): boolean {
+  // 2026-12-16 (the owner: "profile info ... should be filled from profile info(not AI). If these value is empty, you
+  // should leave them for the user(don't make it)"): a box whose own words ask whether the person was ever fired, or
+  // about a conflict of interest (labelRules asksFiredOrConflict), is never drafted or answered by TailorIT's AI.
+  if (asksFiredOrConflict(spec)) return true;
   if (open) {
     return questionsOf(spec, context).some((field) => closesOpenAnswer(field, context.vocab))
       || inClosedBlock(spec, context, true);

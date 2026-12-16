@@ -17,6 +17,8 @@ const DESIGN_CLASS: Array<[PolicyClass, (category: FieldCategory) => boolean]> =
   // s2 core-gh: the screening answers of snapshot round 2 are the person's own, legal.
   ['legal', (c) => c.startsWith('workAuth.') || c === 'screening.over18' || c === 'screening.criminalHistory'
     || ['screening.restrictiveAgreement', 'screening.governmentService', 'screening.relatives',
+      // 2026-12-16: fired or asked to resign, a conflict of interest (docs/SPEC-AMENDMENTS.md §56).
+      'screening.terminated', 'screening.conflictOfInterest',
       'screening.essentialFunctions',
       // jr6 RULES R3 (WD-29): military training, from the service and veteran answers.
       'screening.militaryTraining'].includes(c)],

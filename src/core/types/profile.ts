@@ -243,6 +243,11 @@ export interface Profile {
      *  perform the role's essential functions with or without accommodation; a security clearance; citizenships
      *  (ISO alpha-2, for "Country of Origin" and nationality questions). */
     restrictiveAgreement?: Explicit<boolean>;
+    /** 2026-12-16 (the owner: "Profile should include following so that can answer for this kind of questions"), the
+     *  same way: ever fired, or asked to leave or resign a job; a conflict of interest or outside activity that could
+     *  affect, or appear to affect, the person's work at the company. */
+    terminated?: Explicit<boolean>;
+    conflictOfInterest?: Explicit<boolean>;
     governmentService?: Explicit<{ military: boolean; militaryEndYear?: number; government: boolean;
       governmentEndYear?: number }>;
     relativesAt?: Explicit<string[]>;

@@ -699,9 +699,12 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
         // keeps loading while that address shows the panes on the way (entrySaid), as the worker's card frame stays.
         // v3.9 X2: and a top frame with no form that named TailorIT its page by another address (a company page's
         // embedded board posting), whose card the worker reads through it; 2026-12-11, or whose own posting the worker
-        // named (ownNamed).
+        // named (ownNamed). 2026-12-16 (the owner: "job summary is not appeared during the applying"): and a top frame
+        // at an application's own address with no form (a sign-in step), whose card the worker reads through it
+        // (background/frames.ts applicationAddress); the worker reads the address itself, never this frame's word.
         return stopped ? refuse('expired') : relayJob(channel, msg.action, page !== null || app?.page === 'posting'
-          || (page === null && (entrySaid || wallTold?.entry === true || addressSaid !== null || ownNamed)));
+          || (page === null && (entrySaid || wallTold?.entry === true || addressSaid !== null || ownNamed))
+          || (isTop && app !== null && app.platform !== 'site' && app.page === 'application'));
       case 'run/skip':
         return current?.skipField(msg.fieldKey as FieldKey) === true ? ok({}) : refuse('expired');
       case 'plan/ready':

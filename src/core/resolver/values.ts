@@ -1212,11 +1212,18 @@ const EMPLOYER_DETAILS: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['ex
   'experience.mayContact', 'experience.reasonForLeaving']);
 /** 2026-12-11: a question about a previous employer ("May we contact your previous employers?"). */
 const PREVIOUS_EMPLOYER = /\b(?:previous|prior|former|past|last)\s+(?:employers?|supervisors?|managers?|jobs?|positions?|companies)\b/;
+/** 2026-12-16: the current job or the latest one, asked as one ("your current or most recent employer", "current/most
+ *  recent", normalized "current most recent"). */
+const CURRENT_OR_RECENT = /\b(?:current|present)\s+(?:(?:and\s+)?or\s+)?(?:most\s+recent|latest|last|previous|prior|former|past)\s+(?:employers?|supervisors?|managers?|jobs?|positions?|company|companies)\b/;
 
 /** 2026-12-11: the entry an employer detail outside a job's block is about: a previous job's where the question names
  *  one ("May we contact your previous employer?"), else the current job's (else the most recent: entryIndex). */
 function employerDetailEntry(spec: FieldSpec): (entry: ExperienceEntry) => boolean {
-  const previous = PREVIOUS_EMPLOYER.test(normalizeLabel(`${spec.label} ${spec.description}`));
+  const text = normalizeLabel(`${spec.label} ${spec.description}`);
+  // 2026-12-16 (the owner: "May MeridianLink contact your CURRENT or MOST RECENT employer?" is the last position's
+  // answer): the current job named first, or as one of two ("current or last employer"), is the current job, else the
+  // most recent.
+  const previous = !CURRENT_OR_RECENT.test(text) && PREVIOUS_EMPLOYER.test(text);
   return previous ? (entry) => !entry.current : (entry) => entry.current;
 }
 

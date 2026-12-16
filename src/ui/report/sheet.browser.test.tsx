@@ -6,8 +6,10 @@
  * shows the account step ("Signing In", "Creating Account"), and while Sign-in Auto signs in the header says so. Labels,
  * categories, section keys and counts only: never a value.
  */
+import { act, useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { COPY } from '../../shared/copy';
+import type { FrameReport } from '../../shared/report';
 import { click, frameReport, mount, PROFILE_SENTINELS, row, unmountAll } from '../ui.testkit';
 import { Report } from './Report';
 
@@ -64,12 +66,17 @@ describe('the report in the progress sheet (v5)', () => {
     const groups = [...root.querySelectorAll<HTMLElement>('section.tia-entries')];
     expect(groups.map((group) => group.dataset.sectionKind)).toEqual(['education', 'experience']);
     const [education, experience] = groups as [HTMLElement, HTMLElement];
-    // The section's heading, its state and its count chip (a toggle, unfolded at first).
+    // The section's heading, its state and its count chip (a toggle; 2026-12-16, folded at rest: "After finishing
+    // auto-fill, education and work history will be collapsed status").
     expect(education.querySelector('.tia-entries__name')?.textContent).toBe('Education');
     const chip = education.querySelector<HTMLButtonElement>('button[data-action="toggle-entries"]')!;
     expect([chip.textContent, chip.getAttribute('aria-expanded'), chip.getAttribute('aria-label')])
-      .toEqual(['2/3 Added', 'true', COPY.report.partialLabel('Education', 2, 3)]);
+      .toEqual(['2/3 Added', 'false', COPY.report.partialLabel('Education', 2, 3)]);
     expect(education.dataset.progress).toBe('missing');
+    expect(education.querySelector('li.tia-entry')).toBeNull();
+    await click(chip);
+    await click(experience.querySelector<HTMLButtonElement>('button[data-action="toggle-entries"]')!);
+    expect(chip.getAttribute('aria-expanded')).toBe('true');
     // Its entries by place, each with its rows; the third entry of the profile is not on the form.
     const entries = [...education.querySelectorAll<HTMLElement>('li.tia-entry')];
     expect(entries.map((entry) => [entry.dataset.entryPlace, entry.querySelector('.tia-entry__name')?.textContent,
@@ -104,6 +111,38 @@ describe('the report in the progress sheet (v5)', () => {
     // Nothing of a value: the entries are named by their place.
     for (const sentinel of PROFILE_SENTINELS) expect(root.textContent).not.toContain(sentinel);
   });
+
+  it('unfolds Education and Work Experience while the run works and folds them once it ends (the owner, 2026-12-16)',
+    async () => {
+      const fields = [row('school-0', { category: 'education.school', section: 'education[0]' }),
+        row('company-0', { category: 'experience.company', section: 'experience[0]' })];
+      const working = frameReport(0, { status: 'fill-step', fields, filling: { current: 'company-0', pending: [] } });
+      const done = frameReport(0, { status: 'review', fields });
+      let show: (reports: FrameReport[]) => void = () => undefined;
+      function Live() {
+        const [reports, setReports] = useState<FrameReport[]>([working]);
+        show = setReports;
+        return <Report reports={reports} sheet={{ open: true }} />;
+      }
+      const root = await mount(<Live />);
+      const expanded = () => [...root.querySelectorAll<HTMLElement>('section.tia-entries')].map((group) =>
+        [group.dataset.sectionKind, group.querySelector('button[data-action="toggle-entries"]')?.getAttribute('aria-expanded'),
+          group.querySelectorAll('li.tia-entry').length]);
+      // While the run fills, its entries show.
+      expect(expanded()).toEqual([['education', 'true', 1], ['experience', 'true', 1]]);
+      // Once it ends, both fold.
+      await act(async () => show([done]));
+      expect(expanded()).toEqual([['education', 'false', 0], ['experience', 'false', 0]]);
+      // The person's chevron decides at rest, and a report at rest does not fold it again.
+      await click(root.querySelector<HTMLButtonElement>('section[data-section-kind="experience"] button[data-action="toggle-entries"]')!);
+      await act(async () => show([{ ...done }]));
+      expect(expanded()).toEqual([['education', 'false', 0], ['experience', 'true', 1]]);
+      // The next run unfolds them again, and its end folds them.
+      await act(async () => show([working]));
+      expect(expanded()).toEqual([['education', 'true', 1], ['experience', 'true', 1]]);
+      await act(async () => show([done]));
+      expect(expanded()).toEqual([['education', 'false', 0], ['experience', 'false', 0]]);
+    });
 
   it('shows the account step at a sign-in, "Signing In" or "Creating Account" while Sign-in Auto works for the run', async () => {
     const fields = [row('first', { required: true })];

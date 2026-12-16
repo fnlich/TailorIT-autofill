@@ -946,6 +946,69 @@ export const KIN_NAMED = /\b(?:relatives?|family\s+members?|members?\s+of\s+(?:t
 /** The role's essential functions (s2-ahead-0 "Confirm the ability to perform the requisite duties of the role with or
  *  without reasonable accommodations"). */
 const ESSENTIAL_FUNCTIONS = /\b(?:able|ability)\s+to\s+perform\b(?:\s+\w+){0,6}?\s+(?:duties|functions|requirements|tasks)\b(?:\s+\w+){0,8}?\s+(?:with\s+or\s+without|reasonable\s+accommodations?)\b|\bessential\s+(?:job\s+)?functions\b/;
+/** 2026-12-16 (the owner: "Have you ever been terminated from or asked to leave any previous position? (or Have you
+ *  ever been fired or asked to resign to avoid being fired from a job?)"; "this kind of questions"): how a job ended
+ *  so: terminated, fired (never "fired up"), discharged, dismissed, let go (never "let go of"), asked or made to leave or
+ *  resign, separated for cause or involuntarily. */
+const ENDED_SO = String.raw`(?:terminated|fired(?!\s+(?:\w+\s+)?up\b)|discharged|dismissed|let\s+go(?!\s+of\b)|asked\s+to\s+(?:leave|resign)|(?:requested|forced|told|pressured)\s+to\s+resign|separated\s+(?:from\s+(?:\w+\s+){0,3}?)?for\s+cause|involuntarily\s+separated)`;
+/** The person asked whether a job ever ended so (ENDED_SO), wherever the question starts ("Have you ever been
+ *  discharged or asked to resign from any job?", "Were you ever fired?", "Termination history: have you ever been
+ *  fired?", "Please indicate whether you have ever been terminated from a job", "Has any employer ever terminated your
+ *  employment?", "Has your employment ever been terminated for cause?", "Have you ever been involuntarily separated
+ *  from employment?", "Have you ever resigned in lieu of termination?"). Never a military discharge, a school's, or a
+ *  lease's (TERMINATED_NOT), and never whether the person ended someone else's ("Have you ever terminated an
+ *  employee?": "have" or "had" asks it only as "been"). Wordings these miss are the person's, never TailorIT's AI's
+ *  (asksFiredOrConflict). */
+const TERMINATED = new RegExp([
+  String.raw`\b(?:were|was)\s+you\s+(?:ever\s+)?(?:(?:involuntarily|previously)\s+)?${ENDED_SO}\b`,
+  String.raw`\b(?:have|had)\s+you\s+(?:ever\s+)?been\s+(?:ever\s+)?(?:(?:involuntarily|previously)\s+)?${ENDED_SO}\b`,
+  String.raw`\byou\s+(?:have\s+)?(?:ever\s+)?been\s+(?:(?:involuntarily|previously)\s+)?${ENDED_SO}\b`,
+  String.raw`\b(?:has|have|did)\s+(?:an?|any)\s+(?:(?:previous|former|prior|past)\s+)?(?:employers?|company|companies|organi[sz]ations?)\s+(?:ever\s+)?(?:terminated|fired|dismissed|discharged|let\s+go)\s+you(?:r\s+employment)?\b`,
+  String.raw`\b(?:has|was)\s+your\s+employment\s+(?:ever\s+)?(?:been\s+)?(?:(?:involuntarily|previously)\s+)?terminated\b`,
+  String.raw`\b(?:have|did)\s+you\s+(?:ever\s+)?resign(?:ed)?\b(?:\s+\w+){0,4}?\s+(?:in\s+lieu\s+of|instead\s+of|to\s+avoid)\b`,
+].join('|'));
+const TERMINATED_NOT = /\b(?:military|armed\s+forces|army|navy|air\s+force|marines?|coast\s+guard|national\s+guard|reserves?|honorabl\w*|dishonorabl\w*|schools?|college|university|lease|tenan\w*|apartment|rental)\b/;
+/** 2026-12-16 (the owner: "Do you have any potential conflicts of interest or outside activities that could affect—or
+ *  appear to affect— your work at (company)?"): a conflict of interest, an outside business activity or interest, a
+ *  conflict with the role's duties, responsibilities or obligations ("Is there anything that could create a conflict
+ *  with your duties at Acme?"), or a competing interest. A relative at the company is its own question (label.relatives,
+ *  tried first). */
+const CONFLICT_OF_INTEREST = /\bconflicts?\s+of\s+interests?\b|\boutside\s+(?:business\s+)?(?:activit(?:y|ies)|interests?)\b|\bconflicts?\s+with\s+(?:your|the|their)\s+(?:\w+\s+){0,2}?(?:duties|responsibilit(?:y|ies)|obligations)\b|\bcompeting\s+(?:business\s+|financial\s+)?interests?\b/;
+/** 2026-12-16: a conflict-of-interest question about one kind of conflict only (outside employment or consulting, a
+ *  board or advisory seat, a business, financial or ownership interest, a relationship with a vendor, supplier,
+ *  contractor, customer or competitor; SmartRecruiters' Xplor: "Outside Employment: Do you have any outside employment
+ *  or consulting arrangements with any potential competitors …?"). The profile's answer covers every kind ("any
+ *  potential conflicts of interest or outside activities"): its No answers such a question, its Yes does not say
+ *  which kind (policy.ts conflictValue). Normalized words. */
+export const CONFLICT_OF_ONE_KIND = /\b(?:outside\s+employment|consult\w*|board|advisory|directors?|financial|ownership|own(?:s|ed)?\s+(?:or\s+\w+\s+)?(?:any|an?|stock|shares)|stocks?|shares|equity|invest\w*|business\s+(?:dealings|interests?|relationships?)|relationships?|friendships?|associations?|vendors?|suppliers?|contractors?|customers?|clients?|competitors?)\b/;
+/** 2026-12-16: the words of a question about either answer, wider than the rules that answer it (TERMINATED,
+ *  CONFLICT_OF_INTEREST): a job ended by a termination, a firing, a dismissal, a discharge, being let go or laid off,
+ *  being made to leave or resign, or a separation that was involuntary or for cause; a conflict of interest, a conflict
+ *  with a job's duties or with an employer, a competing, business or financial interest that could compete or
+ *  conflict, outside employment, moonlighting, or an outside activity or interest that could conflict with, affect or
+ *  interfere with the work. Normalized words. */
+const FIRED_ASKED = /\b(?:terminat(?:ed|ion)|fired(?!\s+(?:\w+\s+)?up\b)|dismiss(?:ed|al)|discharged|let\s+go(?!\s+of\b)|laid\s+off|(?:asked|forced|requested|told|pressured|made)\s+to\s+(?:leave|resign)|resign\w*\s+(?:\w+\s+){0,4}?(?:in\s+lieu\s+of|instead\s+of|to\s+avoid)|involuntar(?:y|ily)\s+(?:\w+\s+)?(?:separat|terminat|discharg|dismiss|resign|leav|depart)\w*|separat(?:ed|ion)\s+(?:\w+\s+){0,5}?for\s+cause)\b/;
+/** A firing the person did ("Have you ever terminated an employee?", "Have you had to let go a team member?"), not one
+ *  done to them ("been", "were", "was", "got": FIRED_TO_YOU), which FIRED_ASKED leaves out. */
+const FIRED_BY_YOU = /\b(?:have|had|did)\s+you\s+(?:ever\s+)?(?:had\s+to\s+)?(?:terminated?|fired?|dismiss(?:ed)?|let\s+go)\s+(?:an?|any|the|your|someone|somebody|anyone|employees?|staff|people|direct\s+reports?|team\s+members?|contractors?|vendors?|contracts?|agreements?)\b/;
+const FIRED_TO_YOU = /\b(?:been|were|was|got|gotten|get|being)\s+(?:\w+\s+){0,2}?(?:terminated|fired|dismissed|discharged|let\s+go)\b/;
+const CONFLICT_ASKED = /\bconflicts?\s+of\s+interests?\b|\bconflicts?\s+with\s+(?:your|the|this|these|their|its)\s+(?:\w+\s+){0,2}?(?:duties|responsibilit(?:y|ies)|obligations?|position|job|employment|employer)\b|\bcompeting\s+(?:\w+\s+)?interests?\b|\b(?:business|financial|ownership|investment)\s+interests?\s+(?:in|with)\b|\binterests?\s+(?:that|which)\s+(?:could|may|might|would|will)\s+(?:compete|conflict)\b|\boutside\s+(?:employment|business\s+(?:activit(?:y|ies)|interests?))\b|\boutside\s+(?:activit(?:y|ies)|interests?|work|jobs?|positions?|engagements?)\b(?:\s+\w+){0,10}?\s+(?:conflict|compet|interfer|affect|impair)\w*|\bmoonlighting\b|\bsecondary\s+employment\b/;
+
+/**
+ * 2026-12-16 (the owner: "Profile should include following so that can answer for this kind of questions"; with
+ * "profile info ... should be filled from profile info(not AI)"): whether a field's own words (its label or its
+ * description) ask whether the person was ever fired or asked to resign, or about a conflict of interest or an outside
+ * activity (FIRED_ASKED, CONFLICT_ASKED; never a military discharge, a school's or a lease's: TERMINATED_NOT). The
+ * profile answers the wordings its rules read; a wording they miss, and a box that only asks for more about one ("If
+ * yes, please explain"), is the person's: never TailorIT's AI's answer or draft (plan/drafts.ts inClosedContext).
+ */
+export function asksFiredOrConflict(spec: { label: string; description: string }): boolean {
+  return [spec.label, spec.description].some((text) => {
+    const words = normalize(text, 'label').key;
+    const firedByYou = FIRED_BY_YOU.test(words) && !FIRED_TO_YOU.test(words);
+    return (FIRED_ASKED.test(words) && !TERMINATED_NOT.test(words) && !firedByYou) || CONFLICT_ASKED.test(words);
+  });
+}
 /** The person's certifications (s2-ahead-0 "Do you hold any industry related certifications?"); never "I certify". */
 const CERTIFICATIONS = /\b(?:any|your|list|hold|have)\s+(?:(?:industry(?:\s+related)?|professional|relevant|technical|other)\s+)?certifications?\b|^(?:(?:professional|industry|relevant|technical)\s+)?certifications?(?:\s+(?:held|obtained|earned))?$/;
 /** Where the person would relocate or work from (s2-ahead-0 "If so, where would you be open to relocating?",
@@ -984,6 +1047,10 @@ const S2_RULES: ReadonlyArray<{ id: string; re: RegExp; category: FieldCategory;
     category: 'screening.governmentService', strength: 'strong' },
   { id: 'label.relatives', re: RELATIVES, unless: RELATIVES_NOT, category: 'screening.relatives', strength: 'strong' },
   { id: 'label.essential-functions', re: ESSENTIAL_FUNCTIONS, category: 'screening.essentialFunctions',
+    strength: 'strong' },
+  // 2026-12-16 (the owner: "Profile should include following so that can answer for this kind of questions").
+  { id: 'label.terminated', re: TERMINATED, unless: TERMINATED_NOT, category: 'screening.terminated', strength: 'strong' },
+  { id: 'label.conflict-of-interest', re: CONFLICT_OF_INTEREST, category: 'screening.conflictOfInterest',
     strength: 'strong' },
   { id: 'label.certifications', re: CERTIFICATIONS, category: 'skills.certifications', strength: 'normal' },
   { id: 'label.relocation-places', re: RELOCATION_PLACES, category: 'preferences.relocationPlaces', strength: 'normal' },
@@ -1202,8 +1269,15 @@ const SUPERVISOR_PARTS = String.raw`(full\s+name|first\s+name|last\s+name|name|j
 const SUPERVISOR_FIELD = new RegExp(String.raw`^${SUPERVISOR_WORD}(?:\s+${SUPERVISOR_PARTS})?$|^${SUPERVISOR_PARTS}\s+of\s+(?:your\s+|the\s+)?${SUPERVISOR_WORD}$`);
 /** 2026-12-11: whether an employer may be contacted ("May we contact your current employer?", "OK to contact this
  *  employer?", "May we contact your supervisor?", "Contact employer?"), never a consent to contact the person. */
-const CONTACT_TARGET = String.raw`(?:(?:your|this|the|that)\s+)?(?:(?:current|present|previous|prior|former|past|last|most\s+recent)\s+)?(?:employers?|supervisors?|managers?|company|organi[sz]ation)`;
-const MAY_CONTACT = new RegExp(String.raw`\b(?:may|can|could)\s+we\s+contact\s+${CONTACT_TARGET}\b|\b(?:ok(?:ay)?|permission)\s+to\s+contact\s+${CONTACT_TARGET}\b|^(?:may\s+)?contact\s+(?:this\s+|current\s+|previous\s+)?(?:employer|supervisor|manager)$`);
+// 2026-12-16 (the owner: "May MeridianLink contact your CURRENT or MOST RECENT employer? This question will be matched
+// to `May we contact this employer?` answer of employer details on last position"): two times joined ("current or most
+// recent", "current/most recent", which normalizing reads "current most recent"), and the company asking in place of
+// "we" (one to four words, never "you" or "I"); values.ts
+// employerDetailEntry takes the current job, else the most recent.
+const CONTACT_WHEN = String.raw`(?:current|present|previous|prior|former|past|last|latest|most\s+recent)`;
+const CONTACT_TARGET = String.raw`(?:(?:your|this|the|that)\s+)?(?:${CONTACT_WHEN}(?:(?:\s+(?:and\s+)?or)?\s+${CONTACT_WHEN})?\s+)?(?:employers?|supervisors?|managers?|company|organi[sz]ation)`;
+const CONTACT_ASKER = String.raw`(?:we|(?!(?:you|i)\b)[a-z0-9]+(?:\s+(?!contact\b)[a-z0-9]+){0,3})`;
+const MAY_CONTACT = new RegExp(String.raw`\b(?:may|can|could)\s+${CONTACT_ASKER}\s+contact\s+${CONTACT_TARGET}\b|\b(?:ok(?:ay)?|permission)\s+to\s+contact\s+${CONTACT_TARGET}\b|^(?:may\s+)?contact\s+(?:this\s+|current\s+|previous\s+)?(?:employer|supervisor|manager)$`);
 /** 2026-12-11 (Paylocity's employment row: "May We Contact for Reference?"): in a job's entry, a may-we-contact that
  *  names no one, the entry's employer. */
 const MAY_CONTACT_IN_JOB = /^(?:(?:may|can|could)\s+we\s+contact|(?:ok(?:ay)?|permission)\s+to\s+contact)(?:\s+(?:them|for\s+(?:a\s+)?references?|as\s+(?:a\s+)?references?))?$/;

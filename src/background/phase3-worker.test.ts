@@ -334,7 +334,9 @@ describe('the job card, looked up as a form’s page loads (v3 Phase 3)', () => 
   it('asks nothing for a page with no form, or while not connected', async () => {
     const worker = await startTestWorker({ token: tokenRecord(), lookupOnLoad: true });
     relaying(worker);
-    await hello(worker, LEVER_FRAME, { hasForm: false });
+    // A page with no form whose address names no job (Lever's board). 2026-12-16: an application's own address with no
+    // form (Lever's /apply, a sign-in step's) is looked up as it loads (application-card-2026-12-16.test.ts).
+    await hello(worker, contentSender({ url: 'https://jobs.lever.co/tailorit-fixture' }), { hasForm: false });
     const offline = await startTestWorker({ lookupOnLoad: true });
     relaying(offline);
     await hello(offline);

@@ -184,6 +184,9 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     await choose(control<HTMLSelectElement>(root, WORDS.fields.relativesAt), 'value');
     await choose(control<HTMLSelectElement>(root, WORDS.fields.transgender), 'declined');
     await choose(control<HTMLSelectElement>(root, WORDS.fields.restrictiveAgreement), 'no');
+    // 2026-12-16 (the owner: "Profile should include following so that can answer for this kind of questions").
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.terminated), 'no');
+    await choose(control<HTMLSelectElement>(root, WORDS.fields.conflictOfInterest), 'yes');
     // The Asian subgroups show beside Asian alone.
     const box = (words: string) => [...root.querySelectorAll<HTMLLabelElement>('label.tia-profile__check')]
       .find((label) => label.textContent === words)?.querySelector('input') ?? null;
@@ -206,6 +209,8 @@ describe('Your autofill information (v3 Phase 3b)', () => {
       citizenships: { state: 'value', value: ['CA'] },
       relativesAt: { state: 'value', value: [] },
       restrictiveAgreement: { state: 'value', value: false },
+      terminated: { state: 'value', value: false },
+      conflictOfInterest: { state: 'value', value: true },
     });
     expect(sensitive.eeo).toMatchObject({ transgender: { state: 'declined' }, races: { state: 'value', value: ['asian'] },
       raceSubgroups: ['east-asian'] });

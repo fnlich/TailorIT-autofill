@@ -48,6 +48,9 @@ export const CATEGORY_CLASS: Readonly<Record<FieldCategory, PolicyClass>> = {
   'links.telegram': 'profile', 'address.full': 'profile', 'workAuth.citizenship': 'legal',
   'screening.restrictiveAgreement': 'legal', 'screening.governmentService': 'legal', 'screening.relatives': 'legal',
   'screening.essentialFunctions': 'legal', 'skills.certifications': 'profile', 'preferences.relocationPlaces': 'profile',
+  // 2026-12-16: fired or asked to resign; a conflict of interest. Not AI-opened (AI_OPENED_CATEGORIES): left for the
+  // person where the profile holds no answer, as the owner's rule of the day has profile info.
+  'screening.terminated': 'legal', 'screening.conflictOfInterest': 'legal',
   'education.summary': 'profile',
   // s2 core-gh end
   // s2 core-wd
@@ -220,6 +223,7 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'workAuth.citizenship': ['text', 'select', 'radio', 'combobox', 'typeahead-remote', 'checkbox-group', 'multiselect'],
   'screening.restrictiveAgreement': YES_NO, 'screening.governmentService': YES_NO, 'screening.relatives': YES_NO,
   'screening.essentialFunctions': YES_NO, 'skills.certifications': [...PROSE, ...YES_NO],
+  'screening.terminated': YES_NO, 'screening.conflictOfInterest': YES_NO,
   'preferences.relocationPlaces': [...PROSE, 'checkbox-group', 'multiselect'], 'education.summary': PROSE,
   // s2 core-gh end
   // s2 core-wd: a suffix typed or chosen from a list (Workday's Suffix); an extension typed; "I have a preferred name"

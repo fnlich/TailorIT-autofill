@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<!--
+  SYNTHETIC (2026-12-16): Paylocity's application step with its Work History and Education groups, which no capture
+  shows. Shaped on the engine's selectors (engine/src/sites/paylocity/rules.ts getExpRules, getEduRules:
+  #pcty-wr-apply-workhistory .work-history-group, #workHistory.companyName.<i>, #workHistory.position.<i>;
+  #pcty-wr-apply-education .education-history-group, #educationHistory.name.<i>, #educationHistory.city.<i>), its
+  personal address ids (engine/src/constants/sites/paylocity.ts PERSONAL_ADDRESS_TEXT_INPUT_IDS) and the owner's
+  screenshots of Work History 1 to 3 (their labels). Every other id is assumed. No personal data.
+-->
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply - Paylocity (synthetic)</title></head>
+<body>
+  <div id="app">
+    <p class="progress-header"><span class="type-bold">Step 1 of 4</span></p>
+    <div id="appDetailDiv">
+      <div id="pcty-wr-apply-info">
+        <h2>My Information</h2>
+        <div class="form-group form-required"><label for="public-site-address-address-1">Address Line 1 <span><em>(required)</em></span></label><input type="text" id="public-site-address-address-1" class="form-control" value=""></div>
+        <div class="form-group"><label for="public-site-address-address-2">Address Line 2</label><input type="text" id="public-site-address-address-2" class="form-control" value=""></div>
+        <div class="form-group form-required"><label for="public-site-address-city">City <span><em>(required)</em></span></label><input type="text" id="public-site-address-city" class="form-control" value=""></div>
+        <div class="form-group"><label for="public-site-address-county">County</label><input type="text" id="public-site-address-county" class="form-control" value=""></div>
+        <div class="form-group form-required"><label for="public-site-address-zip">Zip <span><em>(required)</em></span></label><input type="text" id="public-site-address-zip" class="form-control" value=""></div>
+      </div>
+      <div id="pcty-wr-apply-workhistory">
+        <h2>Work History</h2>
+        <div class="work-history-group">
+          <h3>Work History 1</h3>
+          <div class="form-group form-required"><label for="workHistory.companyName.0">Company Name <span><em>(required)</em></span></label><input type="text" id="workHistory.companyName.0" class="form-control" value=""></div>
+          <div class="form-group form-required"><label for="workHistory.position.0">Position <span><em>(required)</em></span></label><input type="text" id="workHistory.position.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.address1.0">Address Line 1</label><input type="text" id="workHistory.address1.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.address2.0">Address Line 2</label><input type="text" id="workHistory.address2.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.city.0">City</label><input type="text" id="workHistory.city.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.state.0">State</label><input type="text" id="workHistory.state.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.county.0">County</label><input type="text" id="workHistory.county.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.zip.0">Zip</label><input type="text" id="workHistory.zip.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.phone.0">Company Phone Number</label><input type="text" id="workHistory.phone.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.website.0">Company Website</label><input type="text" id="workHistory.website.0" class="form-control" value=""></div>
+          <div class="form-group form-required"><label for="txt-workHistory-startDate-0">Start Date <span><em>(required)</em></span></label><input type="text" id="txt-workHistory-startDate-0" class="form-control" value=""></div>
+          <div class="form-group"><label for="txt-workHistory-endDate-0">End Date</label><input type="text" id="txt-workHistory-endDate-0" class="form-control" value=""></div>
+          <div class="form-group"><input type="checkbox" id="workHistory.currentlyWorking.0"><label for="workHistory.currentlyWorking.0">Currently Working Here</label></div>
+          <div class="form-group"><label for="workHistory.reasonForLeaving.0">Reason for Leaving</label><textarea id="workHistory.reasonForLeaving.0" class="form-control"></textarea></div>
+        </div>
+        <div class="work-history-group">
+          <h3>Work History 2</h3>
+          <div class="form-group form-required"><label for="workHistory.companyName.1">Company Name <span><em>(required)</em></span></label><input type="text" id="workHistory.companyName.1" class="form-control" value=""></div>
+          <div class="form-group form-required"><label for="workHistory.position.1">Position <span><em>(required)</em></span></label><input type="text" id="workHistory.position.1" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.address1.1">Address Line 1</label><input type="text" id="workHistory.address1.1" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.address2.1">Address Line 2</label><input type="text" id="workHistory.address2.1" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.city.1">City</label><input type="text" id="workHistory.city.1" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.state.1">State</label><input type="text" id="workHistory.state.1" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.county.1">County</label><input type="text" id="workHistory.county.1" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.zip.1">Zip</label><input type="text" id="workHistory.zip.1" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.phone.1">Company Phone Number</label><input type="text" id="workHistory.phone.1" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.website.1">Company Website</label><input type="text" id="workHistory.website.1" class="form-control" value=""></div>
+          <div class="form-group form-required"><label for="txt-workHistory-startDate-1">Start Date <span><em>(required)</em></span></label><input type="text" id="txt-workHistory-startDate-1" class="form-control" value=""></div>
+          <div class="form-group"><label for="txt-workHistory-endDate-1">End Date</label><input type="text" id="txt-workHistory-endDate-1" class="form-control" value=""></div>
+          <div class="form-group"><input type="checkbox" id="workHistory.currentlyWorking.1"><label for="workHistory.currentlyWorking.1">Currently Working Here</label></div>
+          <div class="form-group"><label for="workHistory.reasonForLeaving.1">Reason for Leaving</label><textarea id="workHistory.reasonForLeaving.1" class="form-control"></textarea></div>
+        </div>
+        <div class="work-history-group">
+          <h3>Work History 3</h3>
+          <div class="form-group form-required"><label for="workHistory.companyName.2">Company Name <span><em>(required)</em></span></label><input type="text" id="workHistory.companyName.2" class="form-control" value=""></div>
+          <div class="form-group form-required"><label for="workHistory.position.2">Position <span><em>(required)</em></span></label><input type="text" id="workHistory.position.2" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.address1.2">Address Line 1</label><input type="text" id="workHistory.address1.2" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.address2.2">Address Line 2</label><input type="text" id="workHistory.address2.2" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.city.2">City</label><input type="text" id="workHistory.city.2" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.state.2">State</label><input type="text" id="workHistory.state.2" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.county.2">County</label><input type="text" id="workHistory.county.2" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.zip.2">Zip</label><input type="text" id="workHistory.zip.2" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.phone.2">Company Phone Number</label><input type="text" id="workHistory.phone.2" class="form-control" value=""></div>
+          <div class="form-group"><label for="workHistory.website.2">Company Website</label><input type="text" id="workHistory.website.2" class="form-control" value=""></div>
+          <div class="form-group form-required"><label for="txt-workHistory-startDate-2">Start Date <span><em>(required)</em></span></label><input type="text" id="txt-workHistory-startDate-2" class="form-control" value=""></div>
+          <div class="form-group"><label for="txt-workHistory-endDate-2">End Date</label><input type="text" id="txt-workHistory-endDate-2" class="form-control" value=""></div>
+          <div class="form-group"><input type="checkbox" id="workHistory.currentlyWorking.2"><label for="workHistory.currentlyWorking.2">Currently Working Here</label></div>
+          <div class="form-group"><label for="workHistory.reasonForLeaving.2">Reason for Leaving</label><textarea id="workHistory.reasonForLeaving.2" class="form-control"></textarea></div>
+        </div>
+        <button type="button" class="button">Add Work History</button>
+      </div>
+      <div id="pcty-wr-apply-education">
+        <h2>Education</h2>
+        <div class="education-history-group">
+          <h3>Education 1</h3>
+          <div class="form-group form-required"><label for="educationHistory.name.0">School Name <span><em>(required)</em></span></label><input type="text" id="educationHistory.name.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="educationHistory.areaOfStudy.0">Area of Study</label><input type="text" id="educationHistory.areaOfStudy.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="educationHistory.city.0">City</label><input type="text" id="educationHistory.city.0" class="form-control" value=""></div>
+          <div class="form-group"><label for="educationHistory.state.0">State</label><input type="text" id="educationHistory.state.0" class="form-control" value=""></div>
+        </div>
+      </div>
+    </div>
+    <div id="appFooterDiv">
+      <button type="button" id="btn-submit" data-automation-id="btnNext">Next</button>
+    </div>
+  </div>
+</body>
+</html>

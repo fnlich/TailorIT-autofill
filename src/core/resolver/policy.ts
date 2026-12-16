@@ -50,7 +50,8 @@ import { none, value, type Candidate, type Choice, type ValueResult } from './ca
 import { policyClassOf, USER_ONLY_CATEGORIES, VISA_NOT_APPLICABLE } from './categories';
 import { prepareOptions } from '../matcher/prepare';
 import {
-  asksNamedRegion, KIN_AT_COMPANY, KIN_NAMED, maskAsides, PAST_SPONSORSHIP, RELATIVES_NOT, residencePlaceOf,
+  asksNamedRegion, CONFLICT_OF_ONE_KIND, KIN_AT_COMPANY, KIN_NAMED, maskAsides, PAST_SPONSORSHIP, RELATIVES_NOT,
+  residencePlaceOf,
   YES_NO_QUESTION,
   type NeedsUserCause,
 } from './labelRules';
@@ -81,6 +82,8 @@ export const SENSITIVE_PART_CATEGORIES: ReadonlySet<FieldCategory> = new Set<Fie
   // s2 core-gh: the snapshot round's answers from the sensitive part (core/types/profile.ts screening, eeo).
   'workAuth.clearance', 'workAuth.citizenship', 'screening.restrictiveAgreement', 'screening.governmentService',
   'screening.relatives', 'screening.essentialFunctions', 'eeo.sexualOrientation', 'eeo.transgender',
+  // 2026-12-16: fired or asked to resign; a conflict of interest.
+  'screening.terminated', 'screening.conflictOfInterest',
   // jr6 RULES R2 (WD-30): OPT, from the work-authorization entry.
   'workAuth.opt',
   // jr6 RULES R3 (WD-29): military training, from the service and veteran answers.
@@ -887,6 +890,30 @@ const YOU_TOO = /\b(?:you|yourself)\s+(?:or|and(?:\s+or)?|nor)\s+(?:\w+\s+){0,5}
  * (labelRules KIN_AT_COMPANY) in words that name none (THE_COMPANY: "Do you have relatives or close friends working
  * for the company?", "… of any current employee?") and no company is named ("the Company" names none).
  */
+/** 2026-12-16 (the owner: "Have you ever been terminated from or asked to leave any previous position? (or Have you
+ *  ever been fired or asked to resign to avoid being fired from a job?)"): the person's answer, about any job. No
+ *  answers every such question; Yes only one that names no one employer: one about this company ("from Acme", "with
+ *  us", "this company": namesPostingCompany, the posting's company) is the person's, who answers it. */
+function terminatedValue(spec: FieldSpec, profile: Profile, postingCompany: string | undefined): ValueResult {
+  const answer = profile.screening.terminated;
+  const result = asTyped(legalAnswer(answer, 'screening.terminated'), spec);
+  if (answer?.kind !== 'value' || !answer.value) return result;
+  const company = postingCompany === undefined ? '' : companyKey(postingCompany);
+  return namesPostingCompany(`${spec.label} ${spec.description}`, company) ? none('low-confidence', true, true) : result;
+}
+
+/** 2026-12-16 (the owner: "Do you have any potential conflicts of interest or outside activities that could affect—or
+ *  appear to affect— your work at (company)?"): the person's answer, about any kind of conflict. No answers every such
+ *  question; Yes only one about any kind: one about one kind of conflict (labelRules CONFLICT_OF_ONE_KIND: outside
+ *  employment, a board seat, a financial interest, a relationship with a vendor) is the person's, who answers it. */
+function conflictValue(spec: FieldSpec, profile: Profile): ValueResult {
+  const answer = profile.screening.conflictOfInterest;
+  const result = asTyped(legalAnswer(answer, 'screening.conflictOfInterest'), spec);
+  if (answer?.kind !== 'value' || !answer.value) return result;
+  const words = normalize(`${spec.label} ${spec.description}`, 'label').key;
+  return CONFLICT_OF_ONE_KIND.test(words) ? none('low-confidence', true, true) : result;
+}
+
 function relativesValue(spec: FieldSpec, profile: Profile, postingCompany: string | undefined): ValueResult {
   const answer = profile.screening.relativesAt;
   if (answer === undefined) return none('legal-not-in-profile');
@@ -1458,6 +1485,11 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
       return asTyped(legalAnswer(profile.screening.restrictiveAgreement, 'screening.restrictiveAgreement'), spec);
     case 'screening.essentialFunctions':
       return asTyped(legalAnswer(profile.screening.essentialFunctions, 'screening.essentialFunctions'), spec);
+    // 2026-12-16 (the owner: "Profile should include following so that can answer for this kind of questions").
+    case 'screening.terminated':
+      return terminatedValue(spec, profile, legal.postingCompany);
+    case 'screening.conflictOfInterest':
+      return conflictValue(spec, profile);
     case 'screening.governmentService':
       return governmentServiceValue(spec, profile, legal.now);
     case 'screening.relatives':

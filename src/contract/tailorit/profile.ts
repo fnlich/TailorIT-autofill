@@ -565,6 +565,18 @@ export const AutofillSensitiveSchema = z.object({
      * other agreement that may restrict your employment?"
      */
     restrictiveAgreement: sensitive(z.boolean()).default(notProvided),
+    /**
+     * 2026-12-16 (the owner: "Profile should include following so that can answer for this kind of questions: Have you
+     * ever been terminated from or asked to leave any previous position? (or Have you ever been fired or asked to
+     * resign to avoid being fired from a job?)"): true, yes; false, no. Matched to a question by its polarity alone,
+     * never guessed and never sent to Claude, optional in what is sent like `criminalRecord`.
+     */
+    terminated: sensitive(z.boolean()).default(notProvided),
+    /**
+     * 2026-12-16 (the owner: "Do you have any potential conflicts of interest or outside activities that could affect—
+     * or appear to affect— your work at (company)?"): true, yes; false, no; the same way.
+     */
+    conflictOfInterest: sensitive(z.boolean()).default(notProvided),
     /** U.S. armed forces and U.S. federal, state or local government service: whether the person served, and the
      *  year it ended (null while it goes on), for "within the last five years". */
     governmentService: sensitive(
@@ -898,6 +910,8 @@ export const EMPTY_AUTOFILL_SENSITIVE: AutofillSensitive = {
     atLeast18: { state: 'not_provided' },
     criminalRecord: { state: 'not_provided' },
     restrictiveAgreement: { state: 'not_provided' },
+    terminated: { state: 'not_provided' },
+    conflictOfInterest: { state: 'not_provided' },
     governmentService: { state: 'not_provided' },
     relativesAt: { state: 'not_provided' },
     essentialFunctions: { state: 'not_provided' },

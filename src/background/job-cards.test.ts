@@ -99,8 +99,11 @@ describe('the job card (v2)', () => {
 
   it('asks TailorIT nothing without a form in the tab or a connection, and shows no card', async () => {
     const worker = await startTestWorker({ token: tokenRecord() });
-    relayFrom(worker, true);
-    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false }, contentSender());
+    // A page with no form whose address names no job (Lever's board). 2026-12-16: an application's own address with no
+    // form (Lever's /apply, a sign-in step's) has its card (application-card-2026-12-16.test.ts).
+    const board = contentSender({ url: 'https://jobs.lever.co/tailorit-fixture' });
+    relayFrom(worker, true, board);
+    await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false }, board);
     expect(await card(worker)).toEqual({ ok: true, data: { tabId: 7, card: null } });
     expect(await card(worker, 9)).toEqual({ ok: true, data: { tabId: 9, card: null } });
     const offline = await startTestWorker();

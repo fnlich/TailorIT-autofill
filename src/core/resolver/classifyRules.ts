@@ -315,6 +315,10 @@ const MORE_PRECISE_THAN: Readonly<Partial<Record<FieldCategory, FieldCategory>>>
   'contact.altPhone': 'contact.phone',
   'contact.altEmail': 'contact.email',
   'identity.preferredLastName': 'identity.lastName',
+  // 2026-12-16 (the owner's Paylocity report: "Company Phone Number" in every Work History group held the same number):
+  // the employer's phone ("Company Phone Number", EMPLOYER_CONTACT) in a box whose id or name only says it is a phone
+  // (name-id.phone) is the job's, never the person's own (contact.phone, which a job's block never takes).
+  'experience.phone': 'contact.phone',
 };
 
 /** A field about someone other than the applicant, named in the label: a referee, an emergency contact, a manager. A

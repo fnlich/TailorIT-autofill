@@ -99,8 +99,12 @@ describe('reports', () => {
       const read = async (tabId: number) => ((await worker.deliver({ v: 1, type: 'panel/reports', tabId }, pageSender())) as {
         data: { page: unknown } }).data.page;
       expect(await read(7)).toEqual({ support: 'none', platform: null, formKey: null });
-      await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false }, contentSender());
+      await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false },
+        contentSender({ url: 'https://jobs.lever.co/tailorit-fixture', documentId: 'doc-board' }));
       expect(await read(7)).toEqual({ support: 'no-form', platform: null, formKey: null });
+      // 2026-12-16: the top frame at an application's own address, still with no form (a sign-in step), is the card's.
+      await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: false }, contentSender());
+      expect(await read(7)).toEqual({ support: 'no-form', platform: 'lever', application: true, formKey: '0:doc-1' });
       await worker.deliver({ v: 1, type: 'frame/hello', isTop: false, hasForm: true }, EMBED);
       expect(await read(7)).toEqual({ support: 'form', platform: 'greenhouse', formKey: '3:doc-3' });
       await worker.deliver({ v: 1, type: 'frame/hello', isTop: true, hasForm: true }, contentSender());

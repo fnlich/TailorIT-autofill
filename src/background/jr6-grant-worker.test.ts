@@ -713,12 +713,17 @@ describe('ADP\'s job details: an entry at an application address loads its card 
       return worker.deliver({ v: 1, type: 'job/lookup' }, sender);
     };
     await hello(worker, sender, false);
-    await settle();
-    expect(refreshes(worker)).toHaveLength(0);
-    expect((await pageOf(worker))?.posting).toBeUndefined();
-    await wall(worker, sender, { entry: true });
+    // 2026-12-16 (the owner: "you should recognize the link, not progress"): the details' address is the application's
+    // own (adp/url.ts reads the guest page so), so its card loads as the page loads, before any entry is said.
     await vi.waitFor(() => expect(worker.tailorit.count('POST /api/autofill/lookup')).toBe(1));
+    expect(refreshes(worker)).toHaveLength(1);
+    expect(await pageOf(worker)).toMatchObject({ support: 'no-form', application: true });
+    await wall(worker, sender, { entry: true });
+    await settle();
+    expect(worker.tailorit.count('POST /api/autofill/lookup')).toBe(1);
+    // The entry said, its page is a posting's (its Apply is the site's own), the card the same.
     expect(await pageOf(worker)).toMatchObject({ support: 'no-form', posting: true, entry: true });
+    expect((await pageOf(worker))?.application).toBeUndefined();
     // Said again, entering, then its consent (a choice) in place: one lookup, and the card stays.
     await wall(worker, sender, { entry: true, entering: true });
     await wall(worker, sender, { choice: true });
@@ -743,7 +748,10 @@ describe('ADP\'s job details: an entry at an application address loads its card 
     await hello(sub, frame, false);
     await wall(sub, frame, { entry: true });
     await settle();
-    expect(refreshes(sub)).toHaveLength(0);
+    // 2026-12-16: the top frame's address is the application's own, so the card is its, read through it alone; the
+    // subframe's entry adds no lookup and makes no posting.
+    expect(refreshes(sub).map((sent) => sent.options)).toEqual([{ frameId: 0, documentId: 'doc-top' }]);
+    expect(await pageOf(sub)).toMatchObject({ support: 'no-form', application: true });
     expect((await pageOf(sub))?.posting).toBeUndefined();
   });
 });

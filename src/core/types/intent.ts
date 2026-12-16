@@ -43,6 +43,9 @@ export const FIELD_CATEGORIES = [
   'screening.governmentService', 'screening.relatives', 'screening.essentialFunctions', 'skills.certifications',
   'preferences.relocationPlaces', 'education.summary',
   // s2 core-gh end
+  // 2026-12-16 (the owner: "Profile should include following so that can answer for this kind of questions"): ever
+  // fired or asked to resign; a conflict of interest or outside activity; both from the sensitive part.
+  'screening.terminated', 'screening.conflictOfInterest',
   // s2 core-wd: Workday's My Information (the wd study §5): a name's suffix, the phone's extension, and whether the
   // person goes by a preferred name ("I have a preferred name").
   'identity.suffix', 'contact.phoneExtension', 'identity.hasPreferredName',

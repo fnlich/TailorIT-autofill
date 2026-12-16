@@ -767,6 +767,10 @@ export const PageStateSchema = z.strictObject({
   site: z.literal(true).optional(),
   /** v3 Phase 3b: no form, but the tab's top frame shows a posting a platform's parser reads: the job card shows. */
   posting: z.literal(true).optional(),
+  /** 2026-12-16: no form, but the tab's top frame shows an application's own page a platform's parser reads off its
+   *  address (a sign-in or account step: background/frames.ts applicationAddress): the job card shows, as `posting`'s
+   *  does, with no posting's strip. */
+  application: z.literal(true).optional(),
   /** 2026-12-10 (the audit's D6, G-ENGINE-ONLY-NO-CARD, D1-frameless-posting): `posting` with no frame of ours in the
    *  tab, where the autofill engine fills (background/reports.ts: an address the engine supports, or a company's page
    *  that frames a form it fills). The job card then reads the tab's top document, on the panel's ask alone

@@ -1052,8 +1052,12 @@ function Unsupported({ reload, ask, adding, onAdd, added }: { reload: 'ats' | 's
 function PageStrip({ page }: { page: PageState | null }) {
   if (page === null) return null;
   // v5 p2-fill: nor where the site offers its own Apply (the main button's "?" says what Autofill does there).
+  // 2026-12-16: nor on an application's own page with no form (a sign-in step, PageState.application), whose card says
+  // the job: "Open a job's application" would send the person away from the one open.
   if (page.support === 'no-form' && (page.choice === true || page.wall !== undefined || page.entry === true
-    || page.confirmation === true || page.posting === true || page.entryRefused === true)) return null;
+    || page.confirmation === true || page.posting === true || page.application === true || page.entryRefused === true)) {
+    return null;
+  }
   if (page.support === 'form') {
     return (
       <p className="tia-strip" data-strip="form" data-tone="brand">
