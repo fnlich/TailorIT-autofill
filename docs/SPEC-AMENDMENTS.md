@@ -1406,6 +1406,21 @@ Amends §54 (profile info from the profile alone), the sheet's entries (unfolded
 - **Owner question 412** (outside employment, board memberships, relationships with customers or vendors, prior applications): answered in part. Prior applications are the profile's since 2026-12-15 ("Have you applied to us before?"); a conflict of interest or outside activity is one answer since this amendment, which reads the questions that name a conflict. Xplor's "Board Memberships" and "Personal Relationships" (its label cut at 300 characters before "conflicts of interest") and "Intellectual Property" name none: they are classified by TailorIT's AI as before, and the follow-up "If yes, please list the names …" is drafted as before (2026-12-11).
 - **Unchanged:** the engine's own Paylocity fill (it adds the groups and fills what its answers hold; the extension's gap fill writes what it left empty); every other platform's blocks; TailorIT's classifier, which names no category for either question (a wording the extension does not read is left for the person, never answered from the profile); every hard rule below; no new permission.
 
+## 57. An age question beside another age for named places, and an age stated on a lone box, answered from the 18-or-older answer (the owner, 2026-12-16)
+
+Amends §42 ("A question the rules hand over, answered from the person's own answers"), under which an age line with any other wording beside it was the person's.
+
+**The owner's words (verbatim):** quoting two cases the extension left to the person ("When the question also names another age, like "Are you under 18? (or under 21 in Alabama)". Your answer can't settle that. A single tick box, like "I am under 18"."): "in this case, should answer. AI or code will match with profile's ` "Are you 18 or older?"`"
+
+- **The rule:**
+  - **Another age line for named places:** an age line with another age for named places beside it ("Are you under 18? (or under 21 in Alabama)", "Are you under 18 (under 19 in Alabama and Nebraska)?", help text "Under 21 in some states." or "(19 in AL & NE; 21 in Mississippi)") is answered as the line asked, from the person's answer to "Are you 18 or older?": "Are you under 18?" is No for an adult and Yes for a minor. Each place is a state's, a province's or a country's name (a short form only in capitals: "AL", "NE"), or places in general ("some states", "certain jurisdictions").
+  - **Any other condition stays the person's:** "(or under 21 in order to serve alcohol)", "(or under 21 in some cases)", "(servers under 21 in Alabama)", "(under 19 if enrolled in school)", and a place not named ("(or under 21 in the state)").
+  - **An age line stated on a lone box:** "I am under 18", "I'm under the age of 18", "I am younger than 18 years old" read as "Are you under 18?": ticked for a minor, left unticked for an adult, the row settled (`already-correct`). A box the page ticked is never unticked (`unexpected-selection`, as before). "I am under 21" and "I am 21 years of age or older" are settled only for a minor, as their questions are.
+  - **Never the AI:** the answer is the profile's. An empty or declined 18-or-older answer is as before.
+  - **A known limit:** for a person aged 18 to 20 where the named place's age applies, the answer to the line asked may not be that place's; the profile holds no birth date.
+- **What is built:** `core/resolver/policy.ts`: `AGE_OPENER` (the stated wordings of `AGE_LINES`), `PLACE_AGE`, `SOME_PLACES`, `PLACE_JOINERS`, `onlyPlaces`, `placeAgeAside` and `withoutPlaceAges`, read by `ageLineValue`. Tests: `core/plan/age-line-2026-12-16.test.ts`; `core/plan/owner-2026-12-12.test.ts`, whose left-to-the-person examples of these wordings now name another condition.
+- **Unchanged:** the over-18 line itself ("Are you at least 18 years of age (19 in Alabama and Nebraska)?" was already answered); a date of birth or an age (the person's); an age joined to another requirement ("Are you under 18 and enrolled in high school?"); TailorIT's classifier, which names no age category (a wording the rules do not read is as before); §11's AI answer under All where the 18-or-older answer is empty (asked of the owner the same day); every hard rule below; no new permission.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

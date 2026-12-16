@@ -492,7 +492,9 @@ describe('a hand-off whose label reads more after its question (review, round 2)
       'Are you authorized to work in the US without sponsorship? Answer for today.']) {
       leftToThem(radio(label), opt());
     }
-    leftToThem(radio('Are you under 18? (or under 21 in Alabama)'));
+    // 2026-12-16 (the owner): another age line for named places is answered by the line asked
+    // (age-line-2026-12-16.test.ts); another condition is not.
+    leftToThem(radio('Are you under 18? (or under 21 in order to serve alcohol)'));
     leftToThem(radio('Do you hold a valid work permit for the US? (Answer No if you require a work permit.)'),
       workVisa());
     leftToThem(radio('Are you currently located in the US, and will you require sponsorship? We have sponsored many '
@@ -865,7 +867,9 @@ describe('help text read with a hand-off’s question (review, round 3)', () => 
       'We mean today, not in the future.']) {
       leftToThem(joined(description), opt());
     }
-    leftToThem(specOf('Are you under 18?', 'radio', { optionLabels: YES_NO, description: '(or under 21 in Alabama)' }));
+    // 2026-12-16 (the owner): but for another age line for named places (age-line-2026-12-16.test.ts).
+    leftToThem(specOf('Are you under 18?', 'radio', { optionLabels: YES_NO,
+      description: '(or under 21 to serve alcohol)' }));
     leftToThem(specOf('Do you hold a valid work permit for the US?', 'radio', { optionLabels: YES_NO,
       description: 'Answer No if you require a work permit.' }), workVisa());
   });
@@ -1066,8 +1070,10 @@ describe('a hand-off settled only in a wording a template reads whole (review, r
       'As of your start date.']) {
       leftToThem(helped('Are you authorized to work in the US without sponsorship?', description), opt());
     }
-    leftToThem(radio('Are you under 18 (under 19 in Alabama and Nebraska)?'));
-    for (const description of ['Under 21 in some states.', '(under 19 in Nebraska)']) {
+    // 2026-12-16 (the owner): another age line for named places is answered by the line asked
+    // (age-line-2026-12-16.test.ts); another condition is not.
+    leftToThem(radio('Are you under 18 (under 19 if enrolled in school)?'));
+    for (const description of ['Under 21 in some cases.', '(under 19 for night shifts)']) {
       leftToThem(helped('Are you under 18?', description));
     }
     // A permit of a kind.

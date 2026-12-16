@@ -1880,17 +1880,71 @@ const UNCLEAR_TIME_ASKED: readonly RegExp[] = [
 ];
 /** 2026-12-12 (review, round 4): the age lines an over-18 answer settles, each its wording read whole: under 18 (the
  *  over-18 answer's opposite), under 21 and 21 or older (only for a person under 18). AGE_18: 18 named, a line the
- *  over-18 answer reads; OTHER_AGE: another age, which a minor's answer reads too. */
+ *  over-18 answer reads; OTHER_AGE: another age, which a minor's answer reads too. 2026-12-16 (the owner: "A single
+ *  tick box, like "I am under 18" ... in this case, should answer. AI or code will match with profile's "Are you 18 or
+ *  older?""): each stated too ("I am under 18", "I'm under the age of 18": AGE_OPENER), on a lone box ticked for Yes
+ *  and left as it is for No. */
+const AGE_OPENER = String.raw`(?<opener>(?:are\syou|i\sam|im)\s)?`;
 const AGE_LINES: ReadonlyArray<{ asked: RegExp; answer: (adult: boolean) => boolean | null }> = [
-  { asked: new RegExp(String.raw`^(?<opener>are\syou\s)?(?:under|younger\sthan|below)\s(?:the\sage\sof\s)?(?:18|eighteen)${AGE_YEARS}$`),
+  { asked: new RegExp(String.raw`^${AGE_OPENER}(?:under|younger\sthan|below)\s(?:the\sage\sof\s)?(?:18|eighteen)${AGE_YEARS}$`),
     answer: (adult) => !adult },
-  { asked: new RegExp(String.raw`^(?<opener>are\syou\s)?(?:under|younger\sthan|below)\s(?:the\sage\sof\s)?(?:21|twenty\sone)${AGE_YEARS}$`),
+  { asked: new RegExp(String.raw`^${AGE_OPENER}(?:under|younger\sthan|below)\s(?:the\sage\sof\s)?(?:21|twenty\sone)${AGE_YEARS}$`),
     answer: (adult) => (adult ? null : true) },
-  { asked: new RegExp(String.raw`^(?<opener>are\syou\s)?(?:(?:over|at\sleast|older\sthan|above)\s(?:the\sage\sof\s)?(?:21|twenty\sone)${AGE_YEARS}|(?:21|twenty\sone)${AGE_YEARS}\s(?:or|and)\s(?:older|over|above))$`),
+  { asked: new RegExp(String.raw`^${AGE_OPENER}(?:(?:over|at\sleast|older\sthan|above)\s(?:the\sage\sof\s)?(?:21|twenty\sone)${AGE_YEARS}|(?:21|twenty\sone)${AGE_YEARS}\s(?:or|and)\s(?:older|over|above))$`),
     answer: (adult) => (adult ? null : false) },
 ];
 const AGE_18 = /\b(?:18|eighteen)\b/;
 const OTHER_AGE = /\b(?:19|2\d|nineteen|twenty(?:\s+(?:one|two|three|four|five))?)\b/;
+
+/** 2026-12-16 (the owner: "When the question also names another age, like "Are you under 18? (or under 21 in
+ *  Alabama)" ... in this case, should answer"): another age line for named places, beside the line asked ("(or under 21
+ *  in Alabama)", "(under 19 in Alabama and Nebraska)", "Under 21 in some states.", "(19 in AL & NE; 21 in
+ *  Mississippi)"), is set aside and the line asked is answered (withoutPlaceAges). Each of its places is a state's, a
+ *  province's or a country's name (onlyPlaces), or places in general (SOME_PLACES); any other condition ("(or under 21
+ *  in order to serve alcohol)") stays the person's. PLACE_AGE: where one such age starts. */
+const PLACE_AGE = new RegExp(String.raw`(?:or\s)?(?:(?:under|younger\sthan|below|over|at\sleast|older\sthan|above)\s)?(?:the\sage\sof\s)?(?:19|20|21|nineteen|twenty(?:\sone)?)${AGE_YEARS}\sin\s`, 'g');
+const SOME_PLACES = /^(?:some|certain|several|other|most|many|a\sfew)\s(?:us\s)?(?:states|jurisdictions|locations|areas|countries|provinces|regions|territories)$/;
+/** Words between places' names ("the state of Alabama", "Alabama or Nebraska"; normalize drops "and", "of", "the"). */
+const PLACE_JOINERS: ReadonlySet<string> = new Set(['or', 'in', 'state', 'states', 'province', 'provinces']);
+
+/** Whether `words` names places only: each a state's, a province's or a country's name (a short form counts only in
+ *  capitals in `raw`: "AL", "NE"), or places in general (SOME_PLACES). */
+function onlyPlaces(words: string, raw: string, vocab: Vocab): boolean {
+  if (SOME_PLACES.test(words)) return true;
+  const tokens = normalize(words, 'country').core;
+  let named = 0;
+  for (let at = 0; at < tokens.length;) {
+    if (PLACE_JOINERS.has(tokens[at]!)) {
+      at += 1;
+      continue;
+    }
+    const length = Math.max(phraseAt(vocab.phrases('region'), tokens, at, raw).length,
+      phraseAt(vocab.phrases('country'), tokens, at, raw).length);
+    if (length === 0) return false;
+    at += length;
+    named += 1;
+  }
+  return named > 0;
+}
+
+/** Whether an aside's words are only other age lines for named places (PLACE_AGE, onlyPlaces). */
+function placeAgeAside(text: string, vocab: Vocab): boolean {
+  const key = normalize(text, 'label').key;
+  const starts = [...key.matchAll(PLACE_AGE)];
+  if (starts[0]?.index !== 0) return false;
+  return starts.every((start, index) => onlyPlaces(
+    key.slice(start.index + start[0].length, starts[index + 1]?.index ?? key.length).trim(), text, vocab));
+}
+
+/** The field as its age line reads it, with its place-age asides set aside (placeAgeAside): a parenthetical in its
+ *  label, what follows its question mark, and its help text whole. */
+function withoutPlaceAges(spec: FieldSpec, vocab: Vocab): FieldSpec {
+  let label = spec.label.replace(/\(([^()]*)\)/g, (aside, inner: string) => (placeAgeAside(inner, vocab) ? ' ' : aside));
+  const end = label.indexOf('?');
+  if (end >= 0 && placeAgeAside(label.slice(end + 1), vocab)) label = label.slice(0, end + 1);
+  const help = /^\s*\(([^()]*)\)\s*[.!]?\s*$/.exec(spec.description)?.[1] ?? spec.description;
+  return { ...spec, label, description: placeAgeAside(help, vocab) ? '' : spec.description };
+}
 
 /** 2026-12-12 (review C1; review, round 2; review, round 3): whether a label is one yes or no question, as
  *  kindMismatchValue types it: one question mark at most, no condition ("If not, …"), asked as yes or no (asksYesNo),
@@ -2076,15 +2130,18 @@ function unclearTimeValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, 
  *  C1, C4): a declined over-18 answer is the decline for any of them; 21 for an adult is as before (the profile holds no
  *  answer to it). 2026-12-12 (review, round 4): settled only for a line a template reads whole (AGE_LINES, handOffKey:
  *  "Are you under 18?", "Are you 21 years of age or older?", followed only by "Applicants under 18 must have a work
- *  permit."); any other that names 18 (or, for a minor, another age: "(under 19 in Alabama and Nebraska)") is theirs. */
+ *  permit."); any other that names 18 (or, for a minor, another age) is theirs. 2026-12-16 (the owner): but for
+ *  another age line for named places beside it ("Are you under 18? (or under 21 in Alabama)": withoutPlaceAges), which
+ *  the line asked answers. */
 function ageLineValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, vocab: Vocab): ValueResult {
   const declined = declineOf(spec, [[profile.screening.over18, 'screening.over18']]);
   if (declined !== null) return declined;
   const adult = stated(profile.screening.over18);
   if (adult === null) return none('legal-not-in-profile');
-  const question = handOffKey(spec, [FORM_ASIDE], [FORM_TRAILER, MINORS_PERMIT]);
+  const read = withoutPlaceAges(spec, vocab);
+  const question = handOffKey(read, [FORM_ASIDE], [FORM_TRAILER, MINORS_PERMIT]);
   const line = question === null ? undefined
-    : AGE_LINES.find(({ asked }) => templateOf(question, spec.label, [asked], vocab) !== null);
+    : AGE_LINES.find(({ asked }) => templateOf(question, read.label, [asked], vocab) !== null);
   if (line === undefined) {
     const words = `${labelWords(spec.label)} ${labelWords(spec.description)}`;
     return unsettled(AGE_18.test(words) || (!adult && OTHER_AGE.test(words)));
