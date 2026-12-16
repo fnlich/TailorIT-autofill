@@ -55,7 +55,9 @@ import {
   type NeedsUserCause,
 } from './labelRules';
 import { companiesNamed, companyKey, namesPostingCompany, sameCompany } from './values';
-import { basisClassAt, readBasisOptions, type BasisClass, type BasisOption } from './workBasis';
+import {
+  basisClassAt, basisCountryOf, basisOptionAt, readBasisOptions, type BasisClass, type BasisOption, type BasisOptions,
+} from './workBasis';
 import {
   asksYesOrNo, countriesOfStatus, meaningsOfStatus, namesStatusList, readStatusOptions, statusMeaningOf, statusOptionFor,
   type StatusMeaning, type StatusOption,
@@ -391,6 +393,26 @@ function basisOfEntry(entry: WorkAuthorization, citizen = false): BasisClass | '
   return sponsorship === undefined ? null : 'permit';
 }
 
+/**
+ * 2026-12-16 (the owner's Ashby screenshot): the class of a set's options an entry states. A set whose one option of the
+ * right held is the authorized one (workBasis.ts: "authorized to work here without sponsorship") asks no status: an
+ * explicit authorized answer with sponsorship needed neither now nor later is it, and so is a citizen's or a permanent
+ * resident's whatever their sponsorship answers; sponsorship, no right and a decline as basisOfEntry reads them; null
+ * when the entry does not settle it. Any other set: basisOfEntry.
+ */
+function basisFor(entry: WorkAuthorization, citizen: boolean, options: BasisOptions): BasisClass | 'decline' | null {
+  if (!options.has('authorized')) return basisOfEntry(entry, citizen);
+  const sponsorship = combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture);
+  if (sponsorship?.kind === 'value' && sponsorship.value) return 'sponsorship';
+  if (entry.authorized?.kind === 'decline') return 'decline';
+  if (entry.authorized?.kind !== 'value') return null;
+  if (!entry.authorized.value) return 'none';
+  const status = entry.status?.kind === 'value' ? entry.status.value : citizen ? 'citizen' : null;
+  if (status === 'citizen' || status === 'permanent-resident') return 'authorized';
+  if (sponsorship?.kind === 'decline') return 'decline';
+  return sponsorship === undefined ? null : 'authorized';
+}
+
 /** jr6 RULES (SR-12): whether the person's citizenships include a country. */
 function citizenOf(profile: Profile, country: string): boolean {
   const citizenships = profile.screening.citizenships;
@@ -429,9 +451,17 @@ function permanentOptionOf(options: readonly BasisOption[], entry: WorkAuthoriza
 function workBasisValue(spec: FieldSpec, profile: Profile, entry: WorkAuthorization, at: string, fromPosting: boolean,
   vocab: Vocab): ValueResult | null {
   const options = readBasisOptions(spec, vocab);
-  if (options === null) return null;
+  // 2026-12-16: a located set is read by where the person is first (locatedBasisValue), never here.
+  if (options === null || basisCountryOf(options) !== undefined) return null;
+  return basisPick(options, [...options.values()].flat(), profile, entry, at, fromPosting);
+}
+
+/** The option of `candidates` (options of the set `options`) the entry's basis gives (workBasisValue), or why there is
+ *  none. 2026-12-16: of several of the basis, the one that says where the person is (`placed`) where only one does. */
+function basisPick(options: BasisOptions, candidates: readonly BasisOption[], profile: Profile, entry: WorkAuthorization,
+  at: string, fromPosting: boolean): ValueResult {
   const citizen = citizenOf(profile, entry.country);
-  const basis = basisOfEntry(entry, citizen);
+  const basis = basisFor(entry, citizen, options);
   if (basis === null) return none('legal-not-in-profile');
   const factor = fromPosting ? POSTING_COUNTRY_FACTOR : 1;
   const extra: Partial<Candidate> = fromPosting ? { flag: 'filled-low-confidence' } : {};
@@ -439,16 +469,58 @@ function workBasisValue(spec: FieldSpec, profile: Profile, entry: WorkAuthorizat
     return value({ origin: byRule('legal.decline', at), confidence: VALUE_EXPLICIT * factor,
       choice: { intended: intendedDecline('generic'), domain: 'generic' }, ...extra });
   }
-  const offered = options.get(basis) ?? [];
+  const ofBasis = options.get(basis) ?? [];
+  const offered = candidates.filter((option) => ofBasis.includes(option));
   // jr6 RULES (SR-12): no right to work where the list offers none is left as before (the `all` scope's).
   if (offered.length === 0) return none(basis === 'none' ? 'legal-not-in-profile' : 'no-match');
-  const option = offered.length === 1 ? offered[0]!
+  const placed = offered.filter((option) => option.place !== undefined);
+  const option = offered.length === 1 ? offered[0]! : placed.length === 1 ? placed[0]!
     : basis === 'permanent' ? permanentOptionOf(offered, entry, citizen) : null;
   if (option === null) return none('ambiguous-options');
-  const derived = basis === 'permanent' && entry.status === undefined;
+  const derived = (basis === 'permanent' || basis === 'authorized') && entry.status === undefined
+    && (basis === 'permanent' || combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture) === undefined);
   return value({ origin: fromProfile(derived ? 'screening.citizenships' : at,
     fromPosting ? 'legal.posting-country' : 'legal.work-basis'),
   confidence: VALUE_TRANSFORM * factor, choice: { intended: intendedText(option.clean), domain: 'generic' }, ...extra });
+}
+
+/**
+ * 2026-12-16 (the owner's Ashby screenshot, "Which best describes your work eligibility?": "I'm based in the US and
+ * authorized to work here without sponsorship", "I'm based in the US but will need visa sponsorship now or in the
+ * future", "I'm based outside the US", handed to the person): a located set (workBasis.ts), answered by where the
+ * person is, from their address's country, before their answers. Its options that say where they are not are never
+ * theirs. Outside the set's country, the option that says only that is theirs, unless one that says so with a basis
+ * matches their entry for the country; in it, the option of their basis (basisPick), the one that says so before one
+ * that says nowhere. The country is the options' own, so no interpretation reads it and nothing is flagged for it. No
+ * address country, or an entry that does not settle the basis, is legal-not-in-profile (the `all` scope's, guarded by
+ * basisPickContradicts); a basis no option of theirs offers is no-match.
+ */
+function locatedBasisValue(profile: Profile, options: BasisOptions, country: string): ValueResult {
+  const home = profile.address?.country;
+  if (home === undefined) return none('legal-not-in-profile');
+  const inside = home === country;
+  const theirs = [...options.values()].flat().filter((option) => option.place === undefined
+    || option.place.inside === inside).sort((a, b) => a.index - b.index);
+  const elsewhere = theirs.filter((option) => basisClassAt(options, option.index) === 'elsewhere');
+  const placedBasis = theirs.filter((option) => option.place !== undefined && !elsewhere.includes(option));
+  const index = profile.workAuthorization.findIndex((entry) => entry.country === country);
+  const at = `workAuthorization[${index}]`;
+  // Outside the country: the place settles it where no option of theirs says a basis there.
+  if (!inside && placedBasis.length === 0) {
+    if (elsewhere.length !== 1) return none(elsewhere.length === 0 ? 'no-match' : 'ambiguous-options');
+    return value({ origin: fromProfile('address.country', 'legal.work-basis'), confidence: VALUE_TRANSFORM,
+      choice: { intended: intendedText(elsewhere[0]!.clean), domain: 'generic' } });
+  }
+  if (index < 0) return none('legal-not-in-profile');
+  const entry = profile.workAuthorization[index]!;
+  const picked = basisPick(options, inside ? theirs.filter((option) => !elsewhere.includes(option)) : placedBasis,
+    profile, entry, at, false);
+  // Outside it, with no option of their basis there: the one that says only where they are, when there is one.
+  if (!inside && !picked.ok && picked.none.reason === 'no-match' && elsewhere.length === 1) {
+    return value({ origin: fromProfile('address.country', 'legal.work-basis'), confidence: VALUE_TRANSFORM,
+      choice: { intended: intendedText(elsewhere[0]!.clean), domain: 'generic' } });
+  }
+  return picked;
 }
 
 /**
@@ -465,9 +537,17 @@ export function basisPickContradicts(category: FieldCategory, spec: FieldSpec, i
   if (!BASIS_CATEGORIES.has(category)) return false;
   const options = readBasisOptions(spec, vocab);
   const picked = options === null ? null : basisClassAt(options, index);
-  if (picked === null) return false;
-  const found = authorizationEntry(spec, profile, vocab, legal);
-  if ('reason' in found) return false;
+  if (options === null || picked === null) return false;
+  // 2026-12-16: a located set's option that says the person is where their address's country says they are not, and
+  // the entry for the options' own country.
+  const country = basisCountryOf(options);
+  const place = basisOptionAt(options, index)?.place;
+  const home = profile.address?.country;
+  if (place !== undefined && home !== undefined && (home === country) !== place.inside) return true;
+  if (picked === 'elsewhere') return false;
+  const found = country === undefined ? authorizationEntry(spec, profile, vocab, legal)
+    : { index: profile.workAuthorization.findIndex((entry) => entry.country === country) };
+  if ('reason' in found || found.index < 0) return false;
   const entry = profile.workAuthorization[found.index]!;
   const sponsorship = combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture);
   const status = entry.status?.kind === 'value' ? entry.status.value : null;
@@ -482,6 +562,10 @@ export function basisPickContradicts(category: FieldCategory, spec: FieldSpec, i
       return (sponsorship?.kind === 'value' && sponsorship.value) || permanentStatus;
     case 'none':
       return entry.authorized?.kind === 'value' && entry.authorized.value;
+    // 2026-12-16: the right held, needing no sponsorship.
+    case 'authorized':
+      return (sponsorship?.kind === 'value' && sponsorship.value)
+        || (entry.authorized?.kind === 'value' && !entry.authorized.value);
   }
 }
 
@@ -1391,6 +1475,13 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
   if (category === 'workAuth.status' && (readBasisOptions(spec, vocab) === null
     || (spec.options !== 'lazy' && namesStatusList(spec.options.map((option) => option.label))))) {
     return workStatusValue(spec, profile, vocab, legal);
+  }
+  // 2026-12-16 (the owner's Ashby screenshot): a basis set whose options say where the person is based, read by where
+  // they are first (locatedBasisValue).
+  const basisOptions = BASIS_CATEGORIES.has(category) ? readBasisOptions(spec, vocab) : null;
+  const basisCountry = basisOptions === null ? undefined : basisCountryOf(basisOptions);
+  if (basisOptions !== null && basisCountry !== undefined) {
+    return locatedBasisValue(profile, basisOptions, basisCountry);
   }
   // 2026-12-15: the right itself may name its countries as alternatives ("in either the US or Canada": eitherEntry).
   const found = authorizationEntry(spec, profile, vocab, legal, category === 'workAuth.authorized');

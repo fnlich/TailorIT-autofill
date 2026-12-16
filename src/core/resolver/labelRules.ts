@@ -497,8 +497,9 @@ const LANGUAGE_PROFICIENCY = /\b(?:languages?|english|spanish|french|german|ital
 // §8.3's own pattern (the design-verbatim test).
 const WORK_AUTH_WIDE = /\bentitled\s+to\s+work\b|\b(?:eligible|authori[sz]ed|permitted|entitled)\s+to\s+be\s+(?:employed|hired)\b|\beligible\s+for\s+employment\b|\bright\s+(?:(?:or|and)\s+)?entitlement\s+to\s+work\b|\bentitlement\s+to\s+work\b|\beligible\s+for\s+work\s+in\b/;
 /** A question about which work authorization status the applicant holds (Workable's "Work Authorization Status",
- *  "Which best describes your work authorization status?"): which status, never yes or no. */
-const WORK_AUTH_STATUS = /\bauthori[sz]ation\s+status\b|\bwork\s+(?:authori[sz]ation\s+)?status\b/;
+ *  "Which best describes your work authorization status?"): which status, never yes or no. 2026-12-16: an eligibility
+ *  status too ("What is your work eligibility status?"). */
+const WORK_AUTH_STATUS = /\bauthori[sz]ation\s+status\b|\bwork\s+(?:authori[sz]ation\s+|eligibility\s+)?status\b|\bemployment\s+eligibility\s+status\b/;
 /** jr6 RULES (JV-7, Jobvite's NinjaOne "What is your US Work Authorization type?", fixtures/jobvite/ninjaone-step3): the
  *  type of an authorization or a visa, and a country's or an immigration employment status, asked as which one; never
  *  beside a sponsorship ("sponsorship for any visa type"), nor a person's employment ("current employment status"). */
@@ -1129,6 +1130,19 @@ const ELIGIBLE_TO_BEGIN = /\b(?:legally|lawfully)\s+eligible\b(?:\s+\w+){0,5}?\s
  *  (legally) work. Only the verb's form ("authorized to work") was read, so the fallback handed it to the person as a
  *  sensitive topic. */
 const AUTHORIZATION_TO_WORK = /\bauthori[sz]ation\s+to\s+(?:legally\s+|lawfully\s+)?work\b/;
+/** 2026-12-16 (the owner's screenshot, an Ashby radio: "Which best describes your work eligibility?", handed to the
+ *  person as a sensitive topic): eligibility to work, the noun ("work eligibility", "employment eligibility", "eligibility
+ *  to work"), as authorization's (AUTHORIZATION_TO_WORK); never the employer's verification of it ("Employment
+ *  Eligibility Verification", "… will verify your employment eligibility"), which asks no right of the person; nor beside
+ *  a citizenship (JazzHR's "What's your citizenship / employment eligibility?", jr6 RULES JZ-7: which status). */
+const WORK_ELIGIBILITY = /(?<!\bcitizen\w*\b.*)(?:(?<!\bverif\w*\s+(?:\w+\s+){0,2})\b(?:work|employment)\s+eligibility\b(?!\s+verif)|\beligibility\s+(?:for\s+(?:employment|work)\b|to\s+(?:legally\s+|lawfully\s+)?work\b))(?!.*\bcitizen)/;
+/** 2026-12-16 (the owner's screenshots, Regions on Workday: "Do you currently require Regions' sponsorship or need
+ *  Regions' assistance to obtain or maintain authorization to work legally in the United States? …" and its "In the
+ *  future, will you require …", both handed to the person): the right to work as the thing to obtain, keep or extend
+ *  ("assistance to obtain or maintain authorization to work", "sponsorship for authorization to work", "sponsorship to
+ *  remain authorized to work") is what the need is for, never a second question of whether it is held, which the
+ *  combined rule (label.authorization-and-sponsorship, read before it as a lookbehind) joins to the need. */
+const RIGHT_SOUGHT = String.raw`\b(?:(?:obtain|maintain|secur|keep|retain|acquir|extend|renew|continu|gain|get)\w*|apply(?:ing)?\s+for|for|to\s+(?:be|become|remain|stay))(?:\s+(?:or|and)\s+\w+)?(?:\s+(?:your|the|a|an|their|my|legal|lawful|valid|continued|ongoing|proper|necessary|required))*\s+`;
 
 /** jr7 RULES-7 R3: a box that states the person has no middle name. */
 const NO_MIDDLE_NAME = /^i\s+(?:do\s+not|dont|have\s+no)\s+(?:have\s+)?(?:a\s+)?(?:legal\s+)?middle\s+(?:name|initial)$|^no\s+(?:legal\s+)?middle\s+(?:name|initial)$/;
@@ -1451,8 +1465,9 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // jr7 RULES-7 (UP7-08): legally eligible to begin employment (ELIGIBLE_TO_BEGIN).
   // 2026-12-15: authorization to work, the noun (AUTHORIZATION_TO_WORK); never the employer's filings for it
   // (EMPLOYER_FILING_NEED).
-  'label.work-auth': { also: new RegExp(`${WORK_AUTH_WIDE.source}|${ELIGIBLE_TO_BEGIN.source}|${AUTHORIZATION_TO_WORK.source}`),
-    only: new RegExp(`${WORK_AUTH_LEGAL.source}|${AUTHORIZATION_TO_WORK.source}`),
+  // 2026-12-16 (the owner's Ashby screenshot): eligibility to work, the noun (WORK_ELIGIBILITY).
+  'label.work-auth': { also: new RegExp(`${WORK_AUTH_WIDE.source}|${ELIGIBLE_TO_BEGIN.source}|${AUTHORIZATION_TO_WORK.source}|${WORK_ELIGIBILITY.source}`),
+    only: new RegExp(`${WORK_AUTH_LEGAL.source}|${AUTHORIZATION_TO_WORK.source}|${WORK_ELIGIBILITY.source}`),
     unless: new RegExp(`${SPONSORED_NEED.source}|${NEED_TO_SPONSOR.source}|${EMPLOYER_FILING_NEED.source}`),
     unlessQuestionsOnly: true },
   // 2026-12-15: the employer's filings to keep the right to work (EMPLOYER_FILING_NEED).
@@ -1636,7 +1651,8 @@ export const PRE_RULES: ReadonlyArray<PreRule> = [
   // sponsorship."): only the question sentences are read, so a requirement stated after the question joins no second
   // answer to it.
   // 2026-12-15: authorization to work, the noun, as the verb's form (AUTHORIZATION_TO_WORK).
-  { id: 'label.authorization-and-sponsorship', re: /\bwithout\b(?:\s+\w+){0,5}?\s+sponsor\w*|\b(?:not|never|dont|wont|doesnt|cannot|cant|no\s+longer)\b(?:\s+\w+){0,6}?\s+(?:need|require)\w*(?:\s+\w+){0,4}?\s+sponsor\w*|\bno\s+(?:need\s+for\s+|requirement\s+for\s+)?(?:\w+\s+)?sponsorship\b|(?:authori[sz]ed|authori[sz]ation|eligible|permitted|entitled)\s+to\s+work\b.*\bsponsor\w*|\bsponsor\w*\b.*\b(?:authori[sz]ed|authori[sz]ation|eligible|permitted|entitled)\s+to\s+work\b/,
+  // 2026-12-16 (the owner's Regions screenshots): never the right as what the need is for (RIGHT_SOUGHT).
+  { id: 'label.authorization-and-sponsorship', re: new RegExp(String.raw`\bwithout\b(?:\s+\w+){0,5}?\s+sponsor\w*|\b(?:not|never|dont|wont|doesnt|cannot|cant|no\s+longer)\b(?:\s+\w+){0,6}?\s+(?:need|require)\w*(?:\s+\w+){0,4}?\s+sponsor\w*|\bno\s+(?:need\s+for\s+|requirement\s+for\s+)?(?:\w+\s+)?sponsorship\b|(?<!${RIGHT_SOUGHT})(?:authori[sz]ed|authori[sz]ation|eligible|permitted|entitled)\s+to\s+work\b.*\bsponsor\w*|\bsponsor\w*\b.*\b(?<!${RIGHT_SOUGHT})(?:authori[sz]ed|authori[sz]ation|eligible|permitted|entitled)\s+to\s+work\b`),
     questionsOnly: true, category: 'workAuth.authorized', strength: 'strong', needsUser: 'authorization-and-sponsorship' },
   // 2026-12-12 (review, round 2): read after the label's preamble ("Applicants under 18 must have a work permit. Are you
   // under 18?" asks an age line: label.age). 2026-12-12 (review, round 3): and before a statement after the question

@@ -1321,6 +1321,23 @@ Amends §29 (each role's summary from the job's resume) and §32 (the practice p
 - **What is built** (docs/ARCHITECTURE.md "Skills and role descriptions from the run's resume"): `core/profile/resume-summaries.ts` `runProfileOf` and `matchRoles`; `background/resume-roles.ts` `createResumeFacts` (`RunMemo.facts`); the planner's `factsOf`, `withResume` and `askedResumeOf`, the engine's `openEntry`, `answerRules`, `followResume` and `profileNow`; `resolver/values.ts` `descriptionForms`; `resolver/submitted.ts` `restsOnResume` with `resolver/skill-question.ts` `asksAboutSkill`, `resolver/categories.ts` `RESUME_ONLY_CATEGORIES` and the Guard's check by them; the run's resume and the digest of its facts in the AI's batch names and run-start signatures; `resume-choice.ts` `dropAnswers` and `followAnswers`; the dialog's list-only read (`panel/resumeFacts {facts: false}`).
 - **Unchanged:** autofill API 11 (no new field; TailorIT's contract changed its words only); no new permission, scope or manifest key; a role's header from the profile (§51's address included); every hard rule below.
 
+## 53. Work eligibility answered by where the person is based; sponsorship to obtain or keep the right (the owner, 2026-12-16)
+
+Amends §11 (the basis of a right to work) and §50 (authorization to work as a noun).
+
+**The owner's words (verbatim):** on Ashby's radio "Which best describes your work eligibility?": "Currently it is not answered.(on ashby) I think this issue comes from wrong categories, or not enough profile info part. I've already write my profile info as possible. so this should not occured. Fix it". On Regions' two Workday selects, "Do you currently require Regions' sponsorship or need Regions' assistance to obtain or maintain authorization to work legally in the United States? This includes, but is not limited to, H-1B visas (lottery and transfers), TN visas, E-3 visas, or other company-sponsored visas." and its "In the future, will you require …": "They are not answered as well. You should fix them too".
+
+- **The rule:**
+  - **Work eligibility as a noun:** "work eligibility", "employment eligibility" and "eligibility to work" are the work-authorization question, as "work authorization" is; "… work eligibility status" asks which status. The employer's verification of it ("Employment Eligibility Verification") is not. Beside a citizenship it asks which status, as before (JazzHR's).
+  - **The right held without sponsorship:** an option that says the person is authorized to work and needs no sponsorship, naming no permanent right and no permit, fits a citizen, a permanent resident and a visa holder alike. It is theirs when they are explicitly authorized and need sponsorship neither now nor later, or hold a citizen's or permanent resident's status. A list that also offers a permanent or a permit option does not say which one is theirs, and is read as before.
+  - **Where the person is based:** where a list's options say where the person is based ("I'm based in the US and …", "I'm based outside the US"), their address says which options are theirs, before their answers do. Outside that country, the option that says only so is theirs, even with no answers for the country. In it, the option their answers give is theirs. The options name the country, so nothing is flagged for the posting's country. With no country in the address, or answers that do not settle it, it is left as before (§11): theirs, or TailorIT's best guess under AI answers All. A guess is never kept where it puts them where their address says they are not, or states what their answers deny.
+  - **Sponsorship to obtain or keep the right:** a need for the employer's sponsorship or help to obtain, maintain, extend or keep the right to work ("need Regions' assistance to obtain or maintain authorization to work") is the sponsorship question of its time, answered from the person's sponsorship answers. The right named there is what the help is for, not a second question of whether it is held.
+- **What is built** (docs/ARCHITECTURE.md "The owner's reports of 2026-12-16: work eligibility by where the person is based, and Regions' sponsorship questions"):
+  - `labelRules.ts`: `WORK_ELIGIBILITY`, `WORK_AUTH_STATUS` widened, `RIGHT_SOUGHT`.
+  - `workBasis.ts`: the `authorized` and `elsewhere` classes, `placeOf`, `basisCountryOf`, `basisOptionAt`.
+  - `policy.ts`: `basisFor`, `basisPick`, `locatedBasisValue`, `basisPickContradicts` widened.
+- **Unchanged:** a question that asks both the right held and the need is the person's; the basis sets of §11 without places; no new profile field; every hard rule below; no new permission.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:
