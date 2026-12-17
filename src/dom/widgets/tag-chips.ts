@@ -8,7 +8,8 @@
  *   MANY_SEPARATOR (RULES R0). tagValues splits it again: each value trimmed, an empty one dropped, and a value repeated
  *   (white space collapsed, in any case) kept once.
  * - A chip's words are what a person sees of it (visibleText, one line). A value shows as a chip when one chip's words
- *   are the value, white space collapsed and in any case. A hook that throws shows no chip.
+ *   are the value, white space collapsed and in any case, or (2026-12-17) the same skill (same-skill.ts: "Java
+ *   (Programming Language)" shows Java). A hook that throws shows no chip.
  * - The field holds what its text box holds (tagsBoxValue), as a text field does: a box whose chips show the answers
  *   and whose box is empty reads empty, so the planner plans every value and the filler adds only what is missing; the
  *   press counts the box answered while it shows a chip (tagsShowChip).
@@ -21,6 +22,7 @@ import { TEXT_CAP_LABEL } from '../thresholds';
 import type { WidgetTarget } from '../types';
 import { currentValueOf } from '../values';
 import { visibleText } from '../visible-text';
+import { isSameSkill } from './same-skill';
 
 /** A value or a chip's words as compared: white space collapsed, any case. */
 export const tagIdentity = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -56,10 +58,12 @@ export function chipWords(tags: WidgetTags): string[] {
     .filter((words) => words !== '');
 }
 
-/** Whether a value shows as one of `chips` (chipWords' reading). */
+/** Whether a value shows as one of `chips` (chipWords' reading): a chip of its words, or (2026-12-17, the owner's
+ *  Workday skills: "Java" added again beside "Java (Programming Language)") one that is the same skill (same-skill.ts:
+ *  the name with a note in brackets, or with its own abbreviation). */
 export function shownAsChip(chips: readonly string[], value: string): boolean {
   const identity = tagIdentity(value);
-  return identity !== '' && chips.includes(identity);
+  return identity !== '' && (chips.includes(identity) || chips.some((chip) => isSameSkill(chip, value)));
 }
 
 /** The most chips a box takes (WidgetTags.cap): a whole number above 0, or none. */

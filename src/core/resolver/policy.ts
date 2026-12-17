@@ -311,6 +311,26 @@ function authorizationEntry(spec: FieldSpec, profile: Profile, vocab: Vocab, leg
 }
 
 /**
+ * 2026-12-17 (the owner: "Why is not it answered?", an Ashby "What is your current Work Authorization Status?" offering
+ * "US Citizen", "Green Card" and "Sponsorship Needed", left blank): a work status asked as a basis set (its sponsorship
+ * option makes it one) whose label and description name no place reads the one country its options name, as a status
+ * list does (statusCountry): the options' country is the question's own, never an interpretation, so the status is
+ * written and nothing is flagged for it. Null where the label or description names a place, or the options name no
+ * one country (authorizationEntry reads it, as before).
+ */
+function optionsCountryEntry(spec: FieldSpec, profile: Profile, vocab: Vocab):
+  { index: number; fromPosting: false; located?: true } | { reason: 'legal-not-in-profile' } | null {
+  for (const text of [spec.label, spec.description]) {
+    const places = placesNamed(text, vocab);
+    if (places.ambiguous || places.countries.length > 0) return null;
+  }
+  const named = [...new Set((readStatusOptions(spec, vocab) ?? []).flatMap((option) => option.countries))];
+  if (named.length !== 1) return null;
+  const index = profile.workAuthorization.findIndex((entry) => entry.country === named[0]);
+  return index < 0 ? { reason: 'legal-not-in-profile' } : { index, fromPosting: false };
+}
+
+/**
  * 2026-12-15 (the owner's Greenhouse report, countriesAsAlternatives): the entry a question that names its countries as
  * alternatives reads, any one of them enough: one the person is authorized in (their own answer settles the question:
  * Yes); else, where every country named has an entry that says they are not, the first (No); else theirs
@@ -1776,7 +1796,10 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
     return locatedBasisValue(profile, basisOptions, basisCountry);
   }
   // 2026-12-15: the right itself may name its countries as alternatives ("in either the US or Canada": eitherEntry).
-  const found = authorizationEntry(spec, profile, vocab, legal, category === 'workAuth.authorized');
+  // 2026-12-17 (the owner's Ashby "What is your current Work Authorization Status?"): a status asked as a basis set
+  // reads the country its options name where its own words name none (optionsCountryEntry).
+  const found = (category === 'workAuth.status' && basisOptions !== null ? optionsCountryEntry(spec, profile, vocab)
+    : null) ?? authorizationEntry(spec, profile, vocab, legal, category === 'workAuth.authorized');
   if ('reason' in found) return none(found.reason);
   const entry = profile.workAuthorization[found.index]!;
   const at = `workAuthorization[${found.index}]`;

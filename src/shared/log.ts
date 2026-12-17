@@ -417,6 +417,9 @@ export const LOG_CODES = [
   // 2026-12-16 (review): the wait for TailorIT's AI planned again the keys its run forgot, its resume changed
   // (answerer.ts answerRules): how many keys, and whether the poll answered expired (never a key or a value).
   'engine.answers-replanned',
+  // 2026-12-17 (the owner's two-letter state list): the search boxes none of whose drawn options was the value, planned
+  // again as lists read in part (answerer.ts searchUnmatched): how many.
+  'engine.search-unmatched',
   // 2026-12-11 (the owner's Ashby report): an answer for a number box that is no number, left unwritten.
   'engine.answer-not-a-number',
   'engine.answered',

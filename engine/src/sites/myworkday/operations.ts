@@ -560,6 +560,16 @@ function isSchoolSearchField(input, root) {
 function getSelectedItemTexts(root) {
   return root ? getOrderedNodesSafe(searchDropdown.selectedItemsXp(), root).map(item => normalizeText(item?.textContent)).filter(Boolean) : [];
 }
+/**
+ * TailorIT (2026-12-17, engine/README.md "Changes since v4.0"; the owner's Workday skills, "these are skills on my
+ * resume, and skills filled on workday / Find the issue and fix it as well": "Docker (Software)" added after "Docker"
+ * already showed): the name of each pill a skills box `root` shows, as removeWorkdaySkillsNotIn reads it
+ * (workdayPillName: Workday's own label for the item), never the pill's whole text, which may hold words beside its
+ * name that no one sees. Exported for its test (src/adapters/workday/engine-skills.browser.test.ts).
+ */
+export function getSelectedSkillNames(root) {
+  return root ? getOrderedNodesSafe(searchDropdown.selectedItemsXp(), root).map(pill => normalizeText(workdayPillName(pill))).filter(Boolean) : [];
+}
 function isSourceSearchRule(rule) {
   return (rule.type === FIELD_TYPE.SEARCH || rule.type === FIELD_TYPE.MULTI_SELECT) && answerFormatting.sourceQuestionLabels().includes(rule.label);
 }
@@ -876,7 +886,8 @@ export async function fillSearchBoxInputField(input, values, isMulti = false, {
   const isSkillsField = isSkillsSearchField(input, root);
   const skillSelections = new Map();
   const toValueKey = isSkillsField ? toSymbolCompactKey : toCompactKey;
-  const isValueSelected = value => isSkillsField ? includesSkillValue(getSelectedItemTexts(getRoot()), skillSelections.get(toValueKey(value))?.optionText ?? value) : hasSelectedValue(getRoot(), value);
+  // TailorIT (2026-12-17): a skill shows when a pill's name is that skill (getSelectedSkillNames).
+  const isValueSelected = value => isSkillsField ? includesSkillValue(getSelectedSkillNames(getRoot()), skillSelections.get(toValueKey(value))?.optionText ?? value) : hasSelectedValue(getRoot(), value);
   const isSchoolField = isSchoolSearchField(input, root);
   const isFieldOfStudyField = isFieldOfStudySearchField(input, root);
   const isEducationField = isSchoolField || isFieldOfStudyField;
@@ -1374,9 +1385,20 @@ function workdayPillName(pill) {
  * of a list drawn again were no longer the page's, so Workday's own suggestions stayed); it stops when none is left, at
  * one that does not go, or after MAX_SKILL_REMOVAL_COUNT. How many it removed. Exported for its test
  * (src/adapters/workday/engine-skills.browser.test.ts).
+ * 2026-12-17 (the owner's Workday skills: "Docker" and "Docker (Software)", "Terraform" and "Terraform (Software)" both
+ * shown): a pill that is only skills of `keep` a pill before it is already (isSameSkill) is removed too, so each skill
+ * shows once, the first pill showing it kept.
  */
 export async function removeWorkdaySkillsNotIn(searchInput, keep) {
-  const stray = () => getOrderedNodesSafe(searchDropdown.selectedItemsXp(), getSearchFieldRoot(searchInput)).filter(pill => !keep.some(skill => isSameSkill(workdayPillName(pill), skill)));
+  const stray = () => {
+    const shown = new Set();
+    return getOrderedNodesSafe(searchDropdown.selectedItemsXp(), getSearchFieldRoot(searchInput)).filter(pill => {
+      const skills = keep.filter(skill => isSameSkill(workdayPillName(pill), skill)).map(skill => toSymbolCompactKey(skill));
+      const again = skills.every(skill => shown.has(skill));
+      skills.forEach(skill => shown.add(skill));
+      return again;
+    });
+  };
   let removed = 0;
   for (let left = stray(); left.length > 0 && removed < MAX_SKILL_REMOVAL_COUNT; left = stray()) {
     const control = left[0].querySelector('[data-automation-id="DELETE_charm"]') ?? left[0].querySelector(searchDropdown.selectedItemRemoveControlsCss());
@@ -1445,7 +1467,7 @@ export async function fillSkills(skills) {
   await delay(100);
   blurByClickingMainContent();
   await removeWorkdaySkillsNotIn(searchInput, [...resumeSkills, ...skillSelections.map(selection => selection.optionText)]);
-  const summary = getWorkdaySkillsFillSummary(skillsToFill, getSelectedItemTexts(getSearchFieldRoot(searchInput)), skillSelections);
+  const summary = getWorkdaySkillsFillSummary(skillsToFill, getSelectedSkillNames(getSearchFieldRoot(searchInput)), skillSelections);
   console.info(`[MyWorkday][autofill-debug] skills:summary ${JSON.stringify(summary)}`);
   return summary.missingSkills.length === 0;
 }

@@ -1261,6 +1261,36 @@ describe('item 13 (U-05, WD-18): a box of several answers (WidgetDecl.tags)', ()
       expectOurEventsOnly(page.events);
     });
 
+  // 2026-12-17 (the owner: "these are skills on my resume, and skills filled on workday / Find the issue and fix it as
+  // well": "Java" added after every other skill, beside "Java (Programming Language)").
+  it('skips a value a chip shows as the same skill, and chooses the one result that is the same skill', async () => {
+    const catalog = ['Java (Programming Language)', 'Java', 'JavaScript', 'Jenkins (Software)',
+      'Simple Object Access Protocol (SOAP)', 'Docker (Software)', 'Docker', 'Go (Programming Language)', 'Go (Software)'];
+    const pill = (name: string) => `<li class="pill"><span class="pill-label">${name}</span><svg width="8" height="8"></svg></li>`;
+    const html = PILLS.replace("['TypeScript Compiler', 'TypeScript', 'PostgreSQL Administration', 'PostgreSQL', "
+      + "'Kubernetes', 'Docker']", JSON.stringify(catalog)).replace(pill('Docker'),
+      `${pill('Docker')}${pill('Java (Programming Language)')}`);
+    const page = await open(html, 'workday', (doc) => pillsAdapter(doc));
+    const used = tagHooks(page, 'Type to Add Skills');
+    const planned = 'Java, Docker, Jenkins, SOAP, JavaScript';
+    const result = await fillTags(page.target('Type to Add Skills'), planned, page.ctx(), used);
+    expect(result).toEqual({ added: 3, verified: true, reason: 'ok', blocked: false });
+    // Java and Docker show already, as "Java (Programming Language)" and "Docker": never searched again.
+    expect(used.guards).toEqual(['Jenkins', 'SOAP', 'JavaScript']);
+    // A result of the value's own words first ("JavaScript"), else its one result of the same skill.
+    expect(page.win<string[]>('__chosen')).toEqual(['Jenkins (Software)', 'Simple Object Access Protocol (SOAP)',
+      'JavaScript']);
+    expect(chipLabels(page.doc, '#pills .pill')).toEqual(['Docker', 'Java (Programming Language)', 'Jenkins (Software)',
+      'Simple Object Access Protocol (SOAP)', 'JavaScript']);
+    expect(widgetHolds(page.target('Type to Add Skills'), { kind: 'text', text: planned })).toBe(true);
+    // Two results of the same skill and none of its own words: neither is chosen.
+    const go = tagHooks(page, 'Type to Add Skills');
+    expect(await fillTags(page.target('Type to Add Skills'), 'Go', page.ctx(), go))
+      .toEqual({ added: 0, verified: false, reason: 'no-match', blocked: false });
+    expect(page.win<string[]>('__chosen')).toHaveLength(3);
+    expectOurEventsOnly(page.events);
+  });
+
   it('leaves a value no result is, and goes on with the next; the box reads back short of it', async () => {
     const page = await open(PILLS, 'workday', (doc) => pillsAdapter(doc));
     const used = tagHooks(page, 'Type to Add Skills');
@@ -1352,8 +1382,10 @@ describe('item 13 (U-05, WD-18): a box of several answers (WidgetDecl.tags)', ()
     async () => {
       const page = await open(PILLS.replace('<html>', '<html data-variant="marked">'), 'workday',
         (doc) => pillsAdapter(doc));
-      // The page's own pill draws a glyph as text beside its words ("Docker ×"), so the chips do not read it as Docker.
-      page.doc.querySelector('#pills .pill')!.append(Object.assign(page.doc.createElement('span'), { textContent: '×' }));
+      // The page's own pill draws a word beside its words ("Docker Remove"), so the chips do not read it as Docker.
+      // 2026-12-17: a glyph alone ("Docker ×") is read past now, as the same skill (same-skill.ts).
+      page.doc.querySelector('#pills .pill')!.append(Object.assign(page.doc.createElement('span'),
+        { textContent: ' Remove' }));
       const used = tagHooks(page, 'Type to Add Skills');
       const result = await fillTags(page.target('Type to Add Skills'), 'Docker, Kubernetes', page.ctx(), used);
       expect(result).toEqual({ added: 1, verified: false, reason: 'verify-mismatch', blocked: false });

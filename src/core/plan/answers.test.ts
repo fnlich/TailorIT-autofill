@@ -24,8 +24,9 @@ const STANDARD_ONLY = settingsWith({ modes: { ...DEFAULT_SETTINGS.modes, ai: 'pr
 /** Each asked item's key and scope. */
 const scopes = (out: ReturnType<typeof planOf>) => (out.ask?.answers ?? []).map((item) => [item.key, item.scope]);
 
-/** An unknown question no rule classifies, on a radio group. */
-const KUBERNETES = specOf('Do you have hands-on experience running Kubernetes in production?', 'radio',
+/** An unknown question no rule classifies, on a radio group. 2026-12-17 (docs/SPEC-AMENDMENTS.md §68): no longer
+ *  "experience running Kubernetes", which a rule now reads (EXPERIENCE_DOING). */
+const KUBERNETES = specOf('Have you run Kubernetes in production?', 'radio',
   { optionLabels: ['Yes', 'No', 'Some'] });
 /** An unknown question in a short text box. */
 const GO_YEARS = specOf('How many years have you written Go professionally?', 'text');
@@ -184,8 +185,8 @@ describe('the questions asked (answerItemOf)', () => {
         labelVisible: false }),
       specOf('Which cloud platforms have you used?', 'checkbox-group', { optionLabels: ['AWS', 'GCP', 'Azure'] }),
       specOf('I have run Kubernetes in production', 'checkbox'),
-      specOf('Do you have hands-on experience running Kubernetes in production?', 'select', { options: 'lazy' }),
-      specOf('Do you have hands-on experience running Kubernetes in production?', 'combobox',
+      specOf('Have you run Kubernetes in production?', 'select', { options: 'lazy' }),
+      specOf('Have you run Kubernetes in production?', 'combobox',
         { optionLabels: ['Yes', 'No'], optionsPartial: true }),
     ];
     for (const spec of never) expect(planOf([spec]).ask?.answers ?? [], spec.label).toEqual([]);
@@ -231,9 +232,9 @@ describe('the questions asked (answerItemOf)', () => {
   it('never asks over an answer the field holds, or for a contact detail, a link or a date', () => {
     const never: FieldSpec[] = [
       specOf('How many years have you written Go professionally?', 'text', { current: { kind: 'text', text: '6' } }),
-      specOf('Do you have hands-on experience running Kubernetes in production?', 'radio',
+      specOf('Have you run Kubernetes in production?', 'radio',
         { optionLabels: ['Yes', '*No'] }),
-      specOf('Do you have hands-on experience running Kubernetes in production?', 'select',
+      specOf('Have you run Kubernetes in production?', 'select',
         { optionLabels: ['Select...', '*No', 'Yes'] }),
       specOf('Where can we reach your manager?', 'text', { constraints: { format: 'email' } }),
       specOf('Your most interesting project', 'text', { constraints: { format: 'url' } }),

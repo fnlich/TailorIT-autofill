@@ -2322,6 +2322,70 @@ The owner, with three screenshots of a Paylocity application's Work History afte
   `src/core/resolver/categories.test.ts`, `src/core/resolver/values.test.ts`, `src/core/resolver/jr7-labels.test.ts`,
   `src/core/plan/screening-classify-2026-12-14.test.ts`.
 
+## A work status beside a sponsorship option (the owner, 2026-12-17; docs/SPEC-AMENDMENTS.md §67)
+
+- `core/resolver/policy.ts optionsCountryEntry`: a `workAuth.status` question whose options form a basis set (a
+  sponsorship option among the statuses: "US Citizen", "Green Card", "Sponsorship Needed") and whose label and
+  description name no place reads the entry for the one country its options name (`readStatusOptions`' countries), as
+  `statusCountry` does for a status list, with `fromPosting` false; `legalValue` asks it before `authorizationEntry`,
+  and `workBasisValue` then chooses the option (the permanent one by the status, `permanentOptionOf`). Options naming
+  no country, or several, leave `authorizationEntry` to read it as before.
+- **Test:** `src/core/plan/no-ai-questions-2026-12-17.test.ts` ("chooses a status from a list its sponsorship option
+  makes a basis set, …").
+
+## Experience doing something (the owner, 2026-12-17; docs/SPEC-AMENDMENTS.md §68)
+
+- `core/resolver/labelRules.ts EXPERIENCE_DOING` (rule `label.experience-doing` among `NO_AI_RULES`, never with
+  `EXPERIENCE_WITH_NOT`'s topics): "Do you have experience <verb>-ing …?", a light verb aside, read as
+  `skills.experienceWith`; "with", "using" and "working with" stay `EXPERIENCE_WITH`'s, tried first among the jr6 rules.
+- `core/resolver/values.ts experienceWithValue`: for that wording each part ("A and B": each; "A or B": any) is read by
+  `doneIn`: a helper set aside ("helping with"), the verb's regular forms (the -ing cut, a doubled consonant undone,
+  then e, ed, s, er, or, ion, ment, ship and the like), and each word of its object, singular or plural, unless the
+  object is the people it is done for (`DOING_PEOPLE`); a part that opens on no -ing form is read whole (`phraseIn`),
+  as `EXPERIENCE_WITH`'s always are. No part named is `no-profile-value`, which TailorIT's AI answers (§65).
+- **Test:** `src/core/plan/no-ai-questions-2026-12-17.test.ts` ("experience doing something").
+
+## Living in, or moving to, the listed states (the owner, 2026-12-17; docs/SPEC-AMENDMENTS.md §69)
+
+- `core/resolver/labelRules.ts IN_LISTED_REGIONS` gains a third wording: a residence with a move offered beside it
+  ("reside or are open to relocating in one of the following states", "live in or are you willing to move to the listed
+  states"), read as `location.inListedRegion` before the relocation rule (`label.relocation`) can take it.
+  `policy.ts inListedRegionValue` answers it as before: the address's state, then the relocation answer.
+- **Test:** `src/core/plan/no-ai-questions-2026-12-17.test.ts` ("answers living in one of the listed states, or a move
+  to one, …").
+
+## The state's style on an engine step (the owner, 2026-12-17; docs/SPEC-AMENDMENTS.md §70)
+
+- `background/engine/answerer.ts kindOf`: a `search` or `ashby-search` rule with options is a `combobox` (no options:
+  `typeahead-remote`, as before), and a `location` or `complex` rule with options a `select`.
+- `valueOfWrite` types a `query` write's candidate in the drawn options' style (`queryInStyle`: the first code where
+  every drawn option is one, else the first that is none).
+- `searchUnmatched`, after the answers' wait: a search box the planner left for `no-match` is planned once more with
+  `optionsPartial`, so `core/plan/frame.ts searchInstead` gives its queries. `planEntries` keeps each box's reason for
+  it. It is logged as `engine.search-unmatched`.
+- **Tests:** `src/background/engine/answerer.test.ts` ("types a search's candidate answer in the style …", "answers
+  Ashby's state list in its own style, …").
+
+## Each Workday skill shown once (the owner, 2026-12-17; docs/SPEC-AMENDMENTS.md §71)
+
+- `dom/widgets/same-skill.ts isSameSkill`: the engine's `fill/methods/same-skill.ts` reading, over Unicode letters and
+  digits; `tag-chips.ts shownAsChip` takes a chip that is the same skill as showing the value, and `tags.ts searchOne`
+  chooses a result in the value's own words, else the one result that is the same skill.
+- The engine (`sites/myworkday/operations.ts`):
+  - `getSelectedSkillNames` reads each pill by `workdayPillName`, and the skills box's `isValueSelected` and the fill's
+    summary use it.
+  - `removeWorkdaySkillsNotIn` also takes out a pill whose skills of `keep` a pill before it shows already.
+- **Tests:** `src/dom/widgets/same-skill.test.ts`, `src/dom/widgets/jr6-widgets.browser.test.ts` (item 13: "skips a
+  value a chip shows as the same skill, …"), `src/adapters/workday/engine-skills.browser.test.ts`.
+
+## An answer given while the run works (the owner, 2026-12-17; docs/SPEC-AMENDMENTS.md §72)
+
+- `content/orchestrator.ts personInput` notes trusted input heard while the run works (`heardWorking`; `ended` null)
+  instead of dropping it. `end` then schedules `refreshLeft` once (`scheduleLeftRefresh`), whichever way the run
+  rests, so the rows it left read the page again (`withFilledByYou`), and the report goes out where one changed.
+- **Test:** `src/content/answered-while-working.browser.test.ts`: the run's first plan is held while the person types
+  and clicks, on an engine step and on TailorIT's own fill.
+
 ## Where the work happens
 - **The extension:** a new git repository at `F:\Develop\TailorIT-autofill`, with no remote until the owner adds one; nothing is pushed.
   - One npm package, Node 24, exact dependency versions, a committed lockfile, and Windows-first Node scripts (TailorIT's conventions).

@@ -1063,6 +1063,8 @@ export class FillRun {
    *  personPressed): it is never read again for a press of the run's (recheckNow), so Next is never pressed twice. */
   private restPressed = false;
   private recheckFill: RunState['lastFill'] = null;
+  /** 2026-12-17 (personInput): the person's input was heard while the run worked: the rows are read once it rests. */
+  private heardWorking = false;
   private restSince = 0;
   /** The planned fields the page may offer Edit with AI on, by base key: each plan answer's `aiEditable`. */
   private readonly aiEditable = new Set<BaseKey>();
@@ -1757,7 +1759,14 @@ export class FillRun {
    * Space) first reads again what the run wrote (E9). Elements only, and a value's MAC; no value is kept.
    */
   personInput(type: HeardType, path: readonly Element[], heard: Heard): void {
-    if (this.ended === null || this.request.dryRun) return;
+    if (this.request.dryRun) return;
+    // 2026-12-17 (the owner: "I did change some input, but extension bullets is not updated.(not checked) / currently
+    // sync with extension bullets and input is not working well / Find the reason and fix it"): input while the run
+    // still works (the engine's fill, TailorIT's own after it, a draft it waits for) is read once it rests (end).
+    if (this.ended === null) {
+      this.heardWorking = true;
+      return;
+    }
     // 2026-12-10 (wave 2 F3; the owner's D10): an answer the person committed at rest (a change, a click) while the run
     // waits with its Next to press: the step is read again once it is in (refreshLeft), and Next pressed where nothing
     // holds it any more. Typing alone is no answer yet: the box's change, as they leave it, is.
@@ -2936,6 +2945,12 @@ export class FillRun {
     // jr6 SHELL-A (D-d): a run at rest fills no gate: the gate is its pause again (a fill cut before its validation).
     this.gateFilling = false;
     this.ended = how;
+    // 2026-12-17 (personInput): what the person answered while the run worked, which the rows it rests with were read
+    // before, is read now as their input at rest is (refreshLeft): a field they answered reads filled by them.
+    if (this.heardWorking) {
+      this.heardWorking = false;
+      this.scheduleLeftRefresh();
+    }
     this.liveGate += 1;
     const resolve = this.restedOnce;
     this.restedOnce = null;

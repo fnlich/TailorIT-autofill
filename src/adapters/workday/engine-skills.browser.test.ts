@@ -13,6 +13,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 interface OperationsModule {
   removeWorkdaySkillsNotIn(searchInput: HTMLInputElement, keep: string[]): Promise<number>;
+  getSelectedSkillNames(root: Element | null): string[];
   workdaySkillsWritable(): boolean;
 }
 /** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the Advanced settings as the engine reads them, and a job row's field. */
@@ -121,6 +122,39 @@ describe('Workday’s skills box keeps the resume’s skills alone', () => {
     const stray = skillsBox(['Excel', 'Typing']);
     expect(await removeWorkdaySkillsNotIn(stray.input, ['Python'])).toBe(2);
     expect(stray.names).toEqual([]);
+  });
+
+  // 2026-12-17 (the owner: "these are skills on my resume, and skills filled on workday / Find the issue and fix it as
+  // well", the box showing "Docker" and "Docker (Software)", "Terraform" and "Terraform (Software)").
+  it('removes a pill that is a skill a pill before it shows already, keeping the first', async () => {
+    const { removeWorkdaySkillsNotIn } = await operations();
+    const box = skillsBox(['Docker', 'Terraform', 'Java (Programming Language)', 'Python', 'Docker (Software)',
+      'Terraform (Software)', 'Kubernetes', 'Excel', 'Jenkins (Software)', 'Java']);
+    const resume = ['Java', 'Python', 'Docker', 'Kubernetes', 'Terraform', 'Jenkins'];
+    // The search's own choices are kept too, as fillSkills keeps them: never a second pill of one skill.
+    expect(await removeWorkdaySkillsNotIn(box.input, [...resume, 'Java (Programming Language)', 'Docker (Software)']))
+      .toBe(4);
+    expect(box.names).toEqual(['Docker', 'Terraform', 'Java (Programming Language)', 'Python', 'Kubernetes',
+      'Jenkins (Software)']);
+    // Skills of their own each keep their pill.
+    const apart = skillsBox(['Java', 'JavaScript', 'SQL', 'Microsoft SQL Server', 'C', 'C++', 'C#']);
+    expect(await removeWorkdaySkillsNotIn(apart.input, ['Java', 'JavaScript', 'SQL', 'Microsoft SQL Server', 'C', 'C++',
+      'C#'])).toBe(0);
+    expect(apart.names).toEqual(['Java', 'JavaScript', 'SQL', 'Microsoft SQL Server', 'C', 'C++', 'C#']);
+  });
+
+  it('reads each pill by its name, never by words beside it that no one sees', async () => {
+    const { getSelectedSkillNames, removeWorkdaySkillsNotIn } = await operations();
+    const box = skillsBox(['Docker', 'Terraform']);
+    const root = box.input.closest('[data-automation-id="multiSelectContainer"]');
+    const unseen = document.createElement('span');
+    unseen.setAttribute('style', 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)');
+    unseen.textContent = 'press delete to remove';
+    root!.querySelector('[data-automation-id="selectedItem"]')!.append(unseen);
+    expect(root!.querySelector('[data-automation-id="menuItem"]')!.textContent).toBe('Dockerpress delete to remove');
+    expect(getSelectedSkillNames(root)).toEqual(['docker', 'terraform']);
+    expect(await removeWorkdaySkillsNotIn(box.input, ['Docker', 'Terraform'])).toBe(0);
+    expect(getSelectedSkillNames(null)).toEqual([]);
   });
 
   it('stops at a pill that does not go, never looping on it', async () => {

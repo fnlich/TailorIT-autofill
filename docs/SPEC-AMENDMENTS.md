@@ -1646,6 +1646,93 @@ Amends §62 (a sixteenth agreement: identity verification), §63 (a non-compete 
   - Tests: `core/plan/no-ai-questions-2026-12-17.test.ts`; the tests that read these questions as TailorIT's or the person's now read them as the rules'.
 - **Unchanged:** every answer the profile held before; the owner's choices of §65 (essays, unnamed skills, yes or no guesses and matching stay TailorIT's AI's); the disclosure (less is sent).
 
+## 67. A work status offered beside a sponsorship option, for the country its options name (the owner, 2026-12-17)
+
+Amends §66 and the jr6 readings of a work status (JV-7, JZ-7, SR-12).
+
+**The owner's words (verbatim):** "Why is not it answered?", with a screenshot of an Ashby list left blank: "What is your current Work Authorization Status?", offering "US Citizen", "Green Card" and "Sponsorship Needed".
+
+- **Why it was left:** its "Sponsorship Needed" made the list a basis set (`workBasis.ts`), not a status list, and a basis set took its country from its label alone. This label names none, so the country was the posting's (interpretation 1), and a status is never written for a country the question does not name.
+- **Now:** a status asked as a basis set whose label and description name no place reads the one country its options name ("US Citizen": the United States), as a status list does (`statusCountry`). The country is the options' own, so nothing is flagged for it:
+  - a citizen, or a person with no status set whose citizenships include the country: "US Citizen";
+  - a permanent resident: "Green Card";
+  - sponsorship needed now or later: "Sponsorship Needed";
+  - authorized with no status set: left for the person (it may be either status), never TailorIT's AI's; a visa needing no sponsorship: no option is theirs, left.
+- Options that name no country ("Citizen", "Green Card", "Sponsorship Needed"), or several, are read as before: a status is still never written for the posting's country.
+- **What is built:** `core/resolver/policy.ts` (`optionsCountryEntry`, read in `legalValue` for a status asked as a basis set). Test: `core/plan/no-ai-questions-2026-12-17.test.ts` ("chooses a status from a list its sponsorship option makes a basis set, …").
+- **Unchanged:** every other work-authorization reading; nothing more is sent to TailorIT's AI.
+
+## 68. Experience doing something, read by a rule and answered from the resume (the owner, 2026-12-17)
+
+Amends §65 (a skill the resume does not name stays TailorIT's AI's to answer) and JV-16's experience with a tool.
+
+**The owner's words (verbatim):** "Why is not it answered? Fix it", with screenshots of "Do you have experience mentoring other and helping with onboarding?" and "Are you willing to undergo a background check, in accordance with local law/regulations?", both left blank.
+
+- **Experience doing something:** the mentoring question names no tool after "experience with", so no rule read it and TailorIT's AI was asked what it asks. A rule now reads experience doing something, the verb's -ing form right after "experience" ("experience managing budgets"), as experience with it:
+  - Yes where the chosen resume's skills, job titles or descriptions name each thing done, in a regular form of its verb ("Mentored", "mentorship", "onboarding"; an irregular one, "led", is none), and each word of what it is done to ("budget" for "budgets"). The people it is done for ("others", "new hires") need no naming.
+  - Otherwise TailorIT's AI answers it, as a skill the resume does not name (§65), but is never asked what it asks.
+  - A light verb ("experience working remotely"), "experience in" a field, and a customer's or a client's work are read as before.
+- **The background check** is answered from the profile's "A background check" (Checks and agreements, §62): Yes for "I consent", No for "I don't consent". With no answer it stays the person's, never TailorIT's AI's. Nothing changed.
+- **What is built:** `core/resolver/labelRules.ts` (`EXPERIENCE_DOING`, rule `label.experience-doing` among `NO_AI_RULES`), `core/resolver/values.ts` (`experienceWithValue` reads it: `doneIn`, `phraseIn`). Test: `core/plan/no-ai-questions-2026-12-17.test.ts` ("experience doing something").
+- **Unchanged:** experience "with", "using" or "working with" a tool, read whole as before.
+
+## 69. Living in, or moving to, one of the listed states (the owner, 2026-12-17)
+
+Amends §65 (a preference stays the profile's) and the jr7 reading of a residence in listed states (RBP7-08).
+
+**The owner's words (verbatim):** "why is it not answered? I've already checked all AI on settings", with a screenshot of a required list (Select… / Yes / No) asking "Do you currently reside or are open to relocating in one of the following states: Arizona, California, Colorado, …, Texas, Utah, Washington, or Wisconsin?", and the Settings page with every AI answer setting on.
+
+- **Why it was left:** a move offered beside the residence ("reside or are open to relocating in") was not among the wordings of a residence in listed states, so the question read as the relocation preference, which only the profile answers (§65): unset, it stayed the person's under any AI setting.
+- **Now** it is the residence in listed states (`IN_LISTED_REGIONS`, also "live in or are you willing to move to"), answered as one:
+  - Yes where the address's state is one listed;
+  - else from the relocation answer: Yes where the person is willing to relocate, No where not;
+  - with neither, TailorIT's AI answers it, as the listed-states question already was (where the AI settings allow).
+- "Are you willing to relocate?" stays the relocation preference, and "willing to travel to the following states" stays travel.
+- **What is built:** `core/resolver/labelRules.ts` (`IN_LISTED_REGIONS`). Test: `core/plan/no-ai-questions-2026-12-17.test.ts` ("answers living in one of the listed states, or a move to one, …").
+
+## 70. A state chosen in the style of the list, on a step the autofill engine fills (the owner, 2026-12-17)
+
+Amends §66 (the state the person lives in) for the engine's search boxes.
+
+**The owner's words (verbatim):** "If state value is 2 letter(e.g. TX, CO, ...), should be converted to that style", with a screenshot of Ashby's "Where do you plan to reside while working from home? This should be your state of primary residence." left on "Select" over a list of two-letter codes.
+
+- **Why it was left:** TailorIT's own fill already chooses "TX" from a list of codes and "Texas" from a list of names (§66; jr8). Ashby's form is filled by the autofill engine, which asks TailorIT's planner for each answer (`background/engine/answerer.ts`); there a search box was a box of free text, so the answer was the state's name, which a list of codes filters to nothing.
+- **Now** a search box whose list the engine opened is a list of the options it drew:
+  - A value among them is chosen in their style: "TX" among codes, "Texas" among names.
+  - A list that drew only its first options, none of them the state, is planned again as a list read in part, so the planner searches it. The engine types the candidate answer in the drawn options' style: "TX" where every option drawn is a code.
+  - A location box with options is a list too.
+- **What is built:** `background/engine/answerer.ts` (`kindOf`, `queryInStyle`, `searchUnmatched`, the planner's reasons kept per box), `shared/log.ts` (`engine.search-unmatched`). Tests: `background/engine/answerer.test.ts`.
+- **Unchanged:** a box the engine drew no options for is typed as before, by the name; TailorIT's own fill after the engine (§64 D9) still fills what it left.
+
+## 71. Each Workday skill shown once (the owner, 2026-12-17)
+
+Amends the Workday skills of 2026-12-16 (the resume's skills alone, engine/README.md "Changes since v4.0").
+
+**The owner's words (verbatim):** "these are skills on my resume, and skills filled on workday / Find the issue and fix it as well", with the resume's Skills and Soft Skills and Workday's box showing "Docker" and "Docker (Software)", "Terraform" and "Terraform (Software)", "Java (Programming Language)" and, last of all, "Java".
+
+- **Why:**
+  - The last "Java": TailorIT's own fill after the engine read a chip as showing a skill only in the skill's own words. "Java (Programming Language)" was not Java to it, so it searched "Java" and added that result.
+  - "Docker (Software)" after "Docker", and Terraform's: the engine's check whether a skill shows already read each pill's whole text, where its removal of other skills reads the pill's name. A pill holding words beside its name, unseen, would be missed, and the skill's other result added. The captured pills hold their name alone, so this cause is the likely one, not seen on a page.
+- **Now:**
+  - A chip or a pill that is the same skill shows the skill, and nothing more is searched for it. The same skill is the name with a note in brackets, Workday's "(Suggested)", or its own abbreviation, never a part of another ("JavaScript" is not Java, "C++" not C).
+  - TailorIT's fill chooses a result in the value's own words first, else the one result that is the same skill ("Jenkins (Software)" for Jenkins); of two such results, neither.
+  - The engine reads each pill by its name. Its removal also takes out a pill that is only skills a pill before it shows, so each skill shows once, the first pill kept.
+- **What is built:**
+  - The extension: `dom/widgets/same-skill.ts`, `dom/widgets/tag-chips.ts` (`shownAsChip`), `dom/widgets/tags.ts` (the result chosen).
+  - The engine: `sites/myworkday/operations.ts` (`getSelectedSkillNames`, `removeWorkdaySkillsNotIn`), listed in engine/README.md.
+  - Tests: `dom/widgets/same-skill.test.ts`, `dom/widgets/jr6-widgets.browser.test.ts` (item 13), `adapters/workday/engine-skills.browser.test.ts`.
+
+## 72. An answer given while the run works, read once it rests (the owner, 2026-12-17)
+
+Amends the person's input at rest (v3 Phase 3 review: their answers read again, the lists' check marks).
+
+**The owner's words (verbatim):** "I did change some input, but extension bullets is not updated.(not checked) / currently sync with extension bullets and input is not working well / Find the reason and fix it", with two screenshots. One shows a compensation question the person typed "160000" into; the other, "Do you have any relatives working at …?" with "No" chosen. Each is still an empty circle in the panel's list.
+
+- **Why:** the person's input is read only while the run rests: at review, or waiting for their Next. Input while the run still works was dropped: during the engine's fill, TailorIT's own fill after it, or a draft it waits for. The rows the run then rested with had been read before that input, so the list kept the field empty until the person's next input on the page.
+- **Now** input heard while the run works is noted. Once the run rests, the fields it left are read again, as input at rest reads them: a field the person answered reads filled by them, and one still empty stays missing.
+- **Not found:** an answer given after the run rests already turned its row filled in every test, including a page like the owner's with the engine's list and a required mark drawn as a star alone. If a row stays empty after an answer given at rest, that page differs, and needs looking at.
+- **What is built:** `content/orchestrator.ts` (`personInput`, `end`). Test: `content/answered-while-working.browser.test.ts`.
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

@@ -109,6 +109,35 @@ describe('where the person lives', () => {
       ?.category).not.toBe('location.inCountry');
   });
 
+  // 2026-12-17 (the owner: "why is it not answered? I've already checked all AI on settings"): read before as the
+  // relocation preference alone, left while that is unset.
+  it('answers living in one of the listed states, or a move to one, from the address and then the relocation', () => {
+    const states = 'Do you currently reside or are open to relocating in one of the following states: Arizona, '
+      + 'California, Colorado, Florida, Georgia, Illinois, Kansas, Massachusetts, Michigan, Minnesota, Nevada, New '
+      + 'Jersey, New York, North Carolina, Rhode Island, Ohio, Oregon, Pennsylvania, Tennessee, Texas, Utah, '
+      + 'Washington, or Wisconsin?';
+    const listed = field(states, 'select', ['Select...', 'Yes', 'No']);
+    expect(readAs(listed)).toBe('location.inListedRegion');
+    // The made-up address is in Texas, which the question lists.
+    expect(written(listed)).toBe('Yes');
+    const elsewhere = (relocation?: boolean) => profileWith((profile) => {
+      profile.address = { ...profile.address!, city: 'Richmond', region: { code: 'VA', name: 'Virginia' } };
+      if (relocation === undefined) delete profile.preferences.relocation;
+      else profile.preferences.relocation = { kind: 'value', value: relocation };
+    });
+    expect(written(listed, elsewhere(true))).toBe('Yes');
+    expect(written(listed, elsewhere(false))).toBe('No');
+    for (const label of ['Do you live in or are you willing to move to one of the following states: Ohio, Texas, or '
+      + 'Utah?', 'Are you located in, or willing to relocate to, one of the following states: Ohio, Texas, or Utah?']) {
+      expect(written(field(label, 'radio', YES_NO)), label).toBe('Yes');
+    }
+    // A move alone stays the relocation preference's, and travel its own.
+    expect(classifyByRules(field('Are you willing to relocate?', 'radio', YES_NO))?.category)
+      .toBe('preferences.relocation');
+    expect(classifyByRules(field('Are you willing to travel to the following states: Ohio, Texas, or Utah?', 'radio',
+      YES_NO))?.category).not.toBe('location.inListedRegion');
+  });
+
   it('chooses the state of residence asked for working from home', () => {
     expect(written(field('Where do you plan to reside while working from home? This should be your state of primary '
       + 'residence.', 'combobox', ['AL', 'AK', 'AZ', 'CA', 'TX', 'WA']))).toBe('TX');
@@ -172,6 +201,28 @@ describe('work authorization', () => {
       profile.screening.over18 = { kind: 'value', value: false };
       delete profile.screening.birthDate;
     }));
+  });
+
+  // 2026-12-17 (the owner: "Why is not it answered?", with a screenshot of the list, left blank).
+  it('chooses a status from a list its sponsorship option makes a basis set, for the country its options name', () => {
+    const status = (options: readonly string[], kind: FieldKind = 'combobox') =>
+      field('What is your current Work Authorization Status?', kind, options);
+    const LIST = ['US Citizen', 'Green Card', 'Sponsorship Needed'];
+    expect(readAs(status(LIST))).toBe('workAuth.status');
+    expect(written(status(LIST), withStatus('citizen'))).toBe('US Citizen');
+    expect(written(status(['Select', ...LIST], 'select'), withStatus('citizen'))).toBe('US Citizen');
+    expect(written(status(LIST), withStatus('permanent-resident'))).toBe('Green Card');
+    expect(written(status(LIST), profileWith((profile) => {
+      profile.workAuthorization[0]!.status = { kind: 'value', value: 'work-visa' };
+      profile.workAuthorization[0]!.sponsorshipNow = { kind: 'value', value: true };
+    }))).toBe('Sponsorship Needed');
+    // A citizenship stands for a status none is set for; a right held with no status is neither status.
+    expect(written(status(LIST), profileWith((profile) => {
+      profile.screening.citizenships = { kind: 'value', value: ['US'] };
+    }))).toBe('US Citizen');
+    leftToThem(status(LIST));
+    // Options that name no country: a status is still never written for the posting's country.
+    leftToThem(status(['Citizen', 'Green Card', 'Sponsorship Needed']), withStatus('citizen'));
   });
 });
 
@@ -290,5 +341,42 @@ describe('checks, agreements and acknowledgements', () => {
     expect(written(field('Yes Pursuant to the Immigration Reform and Control Act of 1986, all applicants who are offered '
       + 'employment must produce documents establishing their identity and authorization for employment in the United '
       + 'States. Please acknowledge by selecting "Yes" in the box below.', 'checkbox'))).toBe('check');
+  });
+});
+
+// 2026-12-17 (the owner: "Why is not it answered? Fix it", with a screenshot of the question, left blank).
+describe('experience doing something', () => {
+  const MENTORING = field('Do you have experience mentoring other and helping with onboarding?', 'radio', YES_NO);
+  const described = (description: string) => profileWith((profile) => {
+    profile.experience[0]!.description = description;
+  });
+
+  it('answers Yes where the resume names each thing done in a form of its verb, without TailorIT\'s AI', () => {
+    expect(classifyByRules(MENTORING)?.category).toBe('skills.experienceWith');
+    expect(written(MENTORING, described('Mentored two junior engineers and ran onboarding for new hires.')))
+      .toBe('Yes');
+    expect(written(MENTORING, profileWith((profile) => {
+      profile.skills = ['Mentorship', 'Onboarding'];
+    }))).toBe('Yes');
+    expect(written(field('Do you have experience managing budgets?', 'radio', YES_NO),
+      described('Managed a 2M budget for the platform.'))).toBe('Yes');
+    // The golden resume's "Leads the Quillfeather ledger platform team.".
+    expect(written(field('Do you have experience leading a team?', 'radio', YES_NO))).toBe('Yes');
+  });
+
+  it('leaves what the resume does not name to TailorIT\'s AI to answer, never to read', () => {
+    // Mentoring named, onboarding not: a skill the resume does not name is the AI's to answer (the owner's choice,
+    // §65).
+    for (const settings of [DEFAULT_SETTINGS, PROFILE_ONLY]) {
+      const out = planOf([MENTORING], { profile: described('Mentored two junior engineers.'), settings,
+        posting: POSTING });
+      expect(out.ask?.classify ?? []).toEqual([]);
+      expect(out.ask?.answers ?? []).toHaveLength(1);
+      expect(fieldOf(out, MENTORING).write).toBeUndefined();
+    }
+    // A light verb, and a customer's work, are read as before (EXPERIENCE_WITH_NOT).
+    for (const label of ['Do you have experience working remotely?', 'Do you have experience helping customers?']) {
+      expect(classifyByRules(field(label, 'radio', YES_NO))?.category).not.toBe('skills.experienceWith');
+    }
   });
 });

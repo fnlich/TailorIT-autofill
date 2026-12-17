@@ -124,7 +124,8 @@ describe('S-4: how the application was made is the person’s to say', () => {
   });
 
   it('a named assistant’s or sole authorship’s attestation makes the frame profile-only; a denial of automation alone does not', () => {
-    const open = specOf('Do you have hands-on experience running Kubernetes in production?', 'radio',
+    // 2026-12-17 (§68): a question no rule reads ("experience running Kubernetes" is EXPERIENCE_DOING's now).
+    const open = specOf('Have you run Kubernetes in production?', 'radio',
       { optionLabels: ['Yes', 'No', 'Some'] });
     for (const label of ['I confirm that I did not use Claude or Gemini to write my answers.',
       'I wrote every answer in this application myself.']) {

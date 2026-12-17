@@ -177,9 +177,13 @@ export function kindOf(rule: EngineRule): FieldKind | null {
   if (type === 'multi-select' || type === 'skill_set') return options.length > 0 ? 'multiselect' : 'typeahead-remote';
   if (type === 'select' || type === 'dropdown' || type === 'select-original' || type === 'listbox'
     || type === 'lyte-dropdown') return options.length > 0 ? 'select' : 'typeahead-remote';
-  if (type === 'search' || type === 'ashby-search' || type === 'location' || type === 'complex') {
-    return options.length > 0 ? 'select' : 'typeahead-remote';
-  }
+  // 2026-12-17 (the owner: "If state value is 2 letter(e.g. TX, CO, ...), should be converted to that style", Ashby's
+  // "Where do you plan to reside while working from home? This should be your state of primary residence." over the
+  // states' codes, left empty): a search box's options are those its list drew when the filler opened it, maybe only
+  // the first of them, so it is a combobox, as TailorIT's own scan reads one: a value none of them is becomes a search
+  // (core/plan/frame.ts searchInstead), typed in the style the drawn options show (queryInStyle).
+  if (type === 'search' || type === 'ashby-search') return options.length > 0 ? 'combobox' : 'typeahead-remote';
+  if (type === 'location' || type === 'complex') return options.length > 0 ? 'select' : 'typeahead-remote';
   if (type === 'date' || type === 'sdf-date-picker') return 'date';
   if (TEXTAREA_TYPES.has(type)) return 'textarea';
   // 2026-12-09 (the owner's decision on AI answers, D3: "a one-line box at most 20 words"): a text rule whose box is a
@@ -413,6 +417,25 @@ function specsOf(rules: readonly EngineRule[], profile: Profile, platform: Platf
   return planned;
 }
 
+/** A code: two or three capitals ("TX", "CO", "USA"). */
+const CODE = /^[A-Z]{2,3}$/;
+
+/**
+ * 2026-12-17 (the owner: "If state value is 2 letter(e.g. TX, CO, ...), should be converted to that style"): the one
+ * query the filler types into a search (it types one), of the planner's candidate answers in order ("Texas", "TX"): the
+ * first written as the options the list drew are, codes where every one of them is a code, else the first that is no
+ * code; the first of all where the list drew none, or none is in its style.
+ */
+export function queryInStyle(queries: readonly string[], options: readonly string[]): string | undefined {
+  const drawn = options.map((option) => option.trim()).filter((option) => option !== '');
+  if (drawn.length >= 2) {
+    const codes = drawn.every((option) => CODE.test(option));
+    const styled = queries.find((query) => CODE.test(query.trim()) === codes);
+    if (styled !== undefined) return styled;
+  }
+  return queries[0];
+}
+
 /** A planned write as the value the reference's filler expects: the rule's own option texts for a choice. */
 export function valueOfWrite(write: WriteValue, rule: EngineRule): unknown {
   const options = optionsOf(rule);
@@ -427,7 +450,7 @@ export function valueOfWrite(write: WriteValue, rule: EngineRule): unknown {
     case 'options':
       return write.indices.map((index, at) => options[index] ?? write.cleanLabels[at] ?? '').filter((label) => label !== '');
     case 'query':
-      return write.queries[0] ?? '';
+      return queryInStyle(write.queries, options) ?? '';
     case 'check':
       // A box on its own is ticked by "Yes" (the reference's convention: its fillers read yes/true, and the shared
       // single-box fill also its label); a group's box by its option's label.
@@ -601,10 +624,11 @@ function oneLine(value: unknown, kind: FieldKind, rule: EngineRule): unknown {
 }
 
 /** One plan/request over `entries` (the frame's whole scan of them, each planned; 2026-12-15 (review): or, the scan
- *  the same, only the keys in `only`): their writes and rows noted in `values` and `categories`; answers the keys it
- *  awaits. */
+ *  the same, only the keys in `only`): their writes and rows noted in `values` and `categories` (2026-12-17: and each
+ *  row's reason in `reasons`, when given); answers the keys it awaits. */
 async function planEntries(deps: AnswererDeps, run: AnswerRun, entries: readonly Planned[],
-  values: Map<FieldKey, unknown>, categories: Map<string, string>, only?: ReadonlySet<string>): Promise<string[]> {
+  values: Map<FieldKey, unknown>, categories: Map<string, string>, only?: ReadonlySet<string>,
+  reasons?: Map<string, string>): Promise<string[]> {
   const specs = entries.map((entry) => entry.spec);
   const keys = specs.map((spec) => spec.key).filter((key) => only === undefined || only.has(key));
   const repeatables = (['education', 'experience'] as const).flatMap((kind) => {
@@ -622,9 +646,39 @@ async function planEntries(deps: AnswererDeps, run: AnswerRun, entries: readonly
     throw new Error(`plan_${first.error}`);
   }
   for (const write of first.data.writes) values.set(write.key as FieldKey, write.value);
-  for (const row of first.data.results ?? []) if (row.key !== undefined) categories.set(row.key, row.category);
+  for (const row of first.data.results ?? []) {
+    if (row.key === undefined) continue;
+    categories.set(row.key, row.category);
+    reasons?.set(row.key, row.reason);
+  }
   noteGuesses(run, first.data.results);
   return first.data.awaiting;
+}
+
+/** The search boxes' rule types (kindOf: a combobox where the filler drew options). */
+const SEARCH_TYPES: ReadonlySet<string> = new Set(['search', 'ashby-search']);
+
+/**
+ * 2026-12-17 (the owner: "If state value is 2 letter(e.g. TX, CO, ...), should be converted to that style"): the search
+ * boxes none of whose drawn options is the profile's value (no-match: a list that drew only its first codes, the
+ * person's state past them), planned once more as lists read in part (FieldSpec.optionsPartial), so the planner
+ * searches them with the value's candidate answers (core/plan/frame.ts searchInstead), and the filler types the one in
+ * the drawn options' style (queryInStyle: "TX" among codes). Never a box the planner answered, or left for any other
+ * reason.
+ */
+async function searchUnmatched(deps: AnswererDeps, run: AnswerRun, planned: readonly Planned[],
+  values: Map<FieldKey, unknown>, categories: Map<string, string>, reasons: Map<string, string>): Promise<void> {
+  const unmatched = planned.filter((entry) => entry.spec.kind === 'combobox'
+    && SEARCH_TYPES.has(text(entry.rule.type).toLowerCase()) && !values.has(entry.spec.key)
+    && reasons.get(entry.spec.key) === 'no-match');
+  if (unmatched.length === 0) return;
+  log('engine.search-unmatched', { boxes: unmatched.length });
+  try {
+    await planEntries(deps, run, unmatched.map((entry) => ({ ...entry, spec: { ...entry.spec, optionsPartial: true } })),
+      values, categories, undefined, reasons);
+  } catch {
+    // Refused (planEntries logged it): the boxes stay as they were, unanswered.
+  }
 }
 
 /** The answer to one getGptResults: `{ fill_data_list, profile_data }`, the reference backend's `result`. */
@@ -634,6 +688,7 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
   const { profile } = run;
   const values = new Map<FieldKey, unknown>();
   const categories = new Map<string, string>();
+  const reasons = new Map<string, string>();
   const presets = new Map<EngineRule, unknown>();
   // The reference's own conventions first (the phone's country code, its national and international forms).
   for (const rule of rules.slice(0, MAX_ENGINE_RULES)) {
@@ -652,7 +707,7 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
     const blocks = payBlocksOf(planned);
     const first = new Set(blocks.flatMap((block) => [block.basis, ...block.parts]));
     if (first.size > 0) {
-      awaiting = await planEntries(deps, run, [...first], values, categories);
+      awaiting = await planEntries(deps, run, [...first], values, categories, undefined, reasons);
       for (const block of blocks) {
         const choice = basisChoiceOf(block.basis, values.get(block.basis.spec.key));
         if (choice === null) continue;
@@ -663,7 +718,9 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
       }
     }
     const rest = planned.filter((entry) => !first.has(entry));
-    if (rest.length > 0) awaiting = [...awaiting, ...await planEntries(deps, run, rest, values, categories)];
+    if (rest.length > 0) {
+      awaiting = [...awaiting, ...await planEntries(deps, run, rest, values, categories, undefined, reasons)];
+    }
     const started = deps.now();
     // 2026-12-15 (review): keys the run forgot while they waited (its resume changed: resume-choice.ts dropAnswers
     // dropped what the AI was asked with the old one, so the poll answers expired, or leaves a key out with no write
@@ -696,7 +753,7 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
       try {
         for (const scan of [[...first], rest]) {
           if (!scan.some((entry) => forgotten.has(entry.spec.key))) continue;
-          awaiting = [...awaiting, ...await planEntries(deps, run, scan, values, categories, forgotten)];
+          awaiting = [...awaiting, ...await planEntries(deps, run, scan, values, categories, forgotten, reasons)];
         }
       } catch {
         // Refused (planEntries logged it): what is in so far is answered.
@@ -704,6 +761,7 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
       }
     }
     if (awaiting.length > 0) log('engine.answers-timed-out', { left: awaiting.length });
+    await searchUnmatched(deps, run, planned, values, categories, reasons);
     // 2026-12-16 (review): the run's resume read again now the planner answered. Its profile was built as the request
     // began (service.ts), so after a Change during the wait profile_data (the skills, each Employment Description) and
     // the entry parts the planner left were still the old resume's, beside the re-plan's answers from the new one;

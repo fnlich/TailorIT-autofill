@@ -47,7 +47,7 @@ import { phoneText } from './format';
 import {
   EMPLOYED_NOW, entryOf, EXPERIENCE_WITH, hoursAsked, IN_TIME_ZONE, KIN_NAMED, namePartAsked, NOT_COMPLETED,
   officeDaysAsked, OTHER_NAMES_ASKED, REFERRED_BY_EMPLOYEE, referenceField, schedulesJoined, workDoneAsked, workNotWanted,
-  COUNTRY_AND_REGION, DEGREE_HELD, LANGUAGE_NAME, LEARN_MORE, START_ASKED_TOO, X_LINK,
+  COUNTRY_AND_REGION, DEGREE_HELD, EXPERIENCE_DOING, LANGUAGE_NAME, LEARN_MORE, START_ASKED_TOO, X_LINK,
   YEARS_IN, YEARS_OF,
 } from './labelRules';
 import { nameIdText } from './nameId';
@@ -2477,13 +2477,52 @@ function yearsInValue(spec: FieldSpec, profile: Profile, now: Ymd): ValueResult 
     flag: 'filled-low-confidence' });
 }
 
+/** Whether `text` (normalized) names `phrase` as whole words. */
+function phraseIn(text: string, phrase: string): boolean {
+  return new RegExp(String.raw`(?<![\p{L}\p{N}])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/\s+/g, '\\s+')}(?![\p{L}\p{N}])`, 'u').test(text);
+}
+
+/** 2026-12-17 (the owner's "Do you have experience mentoring other and helping with onboarding?"): a helper before what
+ *  is done ("helping with onboarding"); the people it is done for, which name nothing done of their own ("mentoring
+ *  others", "training new hires"); the small words of what it is done to ("the", "of"). */
+const DOING_HELPER = /^(?:helping|assisting)\s+(?:with|in|on)\s+/;
+const DOING_PEOPLE = /^(?:(?:new|junior|other|fellow|less\s+experienced)\s+)*(?:others?|people|colleagues|peers|teammates|team\s+members|members|staff|employees|hires|engineers|developers|individuals|associates)$/;
+const DOING_FILLER: ReadonlySet<string> = new Set(['a', 'an', 'the', 'of', 'to', 'for', 'with', 'in', 'on', 'at', 'by',
+  'our', 'your', 'their', 'new']);
+
+/**
+ * 2026-12-17: whether `text` (normalized) names a thing done, a part of EXPERIENCE_DOING's: its verb in a regular form
+ * ("mentoring": mentor, mentored, mentors, mentorship; "managing": manage, managed, manager, management; an irregular
+ * one, "led", is none), and each word of what it is done to, singular or plural, the people it is done for aside
+ * ("others"). A part that opens on no verb's -ing form is read whole, as EXPERIENCE_WITH's are.
+ */
+function doneIn(text: string, part: string): boolean {
+  const words = part.replace(DOING_HELPER, '').split(/\s+/).filter((word) => word !== '');
+  const verb = words[0] ?? '';
+  if (!/^[a-z]{2,}ing$/.test(verb)) return phraseIn(text, words.join(' '));
+  let stem = verb.slice(0, -3);
+  if (/([bdgklmnprt])\1$/.test(stem)) stem = stem.slice(0, -1);
+  const forms = new RegExp(String.raw`(?<![\p{L}\p{N}])${stem}${stem.at(-1)!}?(?:e|ed|es|s|d|ing|ings|er|ers|or|ors|`
+    + String.raw`ion|ions|ment|ments|ement|ements|ship|ships|ership|orship)?(?![\p{L}\p{N}])`, 'u');
+  if (!forms.test(text)) return false;
+  const object = words.slice(1);
+  if (DOING_PEOPLE.test(object.join(' '))) return true;
+  return object.filter((word) => !DOING_FILLER.has(word)).every((word) =>
+    phraseIn(text, word) || phraseIn(text, word.endsWith('s') && word.length > 3 ? word.slice(0, -1) : `${word}s`));
+}
+
 /**
  * JV-16 (VHL's "Question 4: Do you have experience with …?"): experience with a tool or a field, yes when the person's
  * skills, or an experience entry's title or description, name it as a whole word (each of "A and B"; any of "A, B or
- * C") (skills.experience-with); otherwise nothing, never a no (TailorIT's AI answers it).
+ * C") (skills.experience-with); otherwise nothing, never a no (TailorIT's AI answers it). 2026-12-17 (the owner's
+ * "Do you have experience mentoring other and helping with onboarding?"): experience doing something
+ * (EXPERIENCE_DOING), yes when they name each thing done in a form of its verb (doneIn).
  */
 function experienceWithValue(spec: FieldSpec, profile: Profile): ValueResult {
-  const found = EXPERIENCE_WITH.exec(questionKey(spec.label));
+  const key = questionKey(spec.label);
+  const withFound = EXPERIENCE_WITH.exec(key);
+  const found = withFound ?? EXPERIENCE_DOING.exec(key);
   if (found === null) return none('no-profile-value', false);
   const asked = found[1]!.replace(/^(?:a|an|the)\s+/, '').trim();
   const all = /\s+and\s+/.test(asked);
@@ -2491,11 +2530,13 @@ function experienceWithValue(spec: FieldSpec, profile: Profile): ValueResult {
     .filter((part) => part !== '');
   const own = normalizeLabel([...profile.skills, ...profile.experience.flatMap((entry) => [entry.title,
     entry.description ?? ''])].join(' | '));
-  const named = (part: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    .replace(/\s+/g, '\\s+')}(?![\p{L}\p{N}])`, 'u').test(own);
+  const named = (part: string) => (withFound !== null ? phraseIn(own, part) : doneIn(own, part));
   const yes = parts.length > 0 && (all ? parts.every(named) : parts.some(named));
   if (!yes) return none('no-profile-value', false);
-  const bySkill = parts.some((part) => profile.skills.some((skill) => normalizeLabel(skill) === part));
+  const skills = normalizeLabel(profile.skills.join(' | '));
+  const bySkill = withFound !== null
+    ? parts.some((part) => profile.skills.some((skill) => normalizeLabel(skill) === part))
+    : parts.some((part) => doneIn(skills, part));
   return value({ origin: byRule('skills.experience-with', bySkill ? 'skills' : 'experience'),
     confidence: VALUE_TRANSFORM, choice: { intended: { kind: 'boolean', value: true }, domain: 'polarity' },
     check: true });

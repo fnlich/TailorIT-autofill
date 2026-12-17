@@ -5,14 +5,16 @@
  * and added by the Add beside it) is one field of kind 'text' (dom/scan.ts), planned as the person's values joined with
  * MANY_SEPARATOR (core/resolver/values.ts manyValues, RULES R0). fillTags writes them:
  * - the planned text is split on MANY_SEPARATOR again (tag-chips.ts tagValues);
- * - a value the chips show already is skipped (in any case): the run adds only what is missing, and never removes a
- *   chip, its own or the page's;
+ * - a value the chips show already is skipped (in any case; 2026-12-17: or as the same skill, "Java (Programming
+ *   Language)" for Java, tag-chips.ts shownAsChip): the run adds only what is missing, and never removes a chip, its own
+ *   or the page's;
  * - each other value, in order, is a guarded write of its own (hooks.guard: the field found again on a fresh scan, the
  *   Guard's verdict on that one value), then:
  *   - search (WD-18): searched for as a remote typeahead's query is (typeahead.ts searchTypeahead: its declared results
  *     list, its declared query key, the result clicked through assertNotSubmit), and only a result whose shown words are
  *     the value itself is chosen (Jobright 1.25.2's MyWorkDay fillSkills searches each profile skill and picks its own
- *     result); a value no result is: left, and the next one tried; a result its list marks chosen already (a pill the
+ *     result), else (2026-12-17) the one result that is the same skill (same-skill.ts); a value no result is: left, and
+ *     the next one tried; a result its list marks chosen already (a pill the
  *     chips do not read as the value: a glyph in its words) is never chosen, since that choice would take the answer
  *     away (searchTypeahead's keepChosen; jr6 line W review, ENG-REV-3): the value is left unverified, the next tried;
  *   - add (U-05): typed into the text box with the text filler's setter and its input event, the page given its answer
@@ -42,6 +44,7 @@ import { monotonicNow } from '../time';
 import type { FieldTarget, WidgetOptionRead } from '../types';
 import { isUserVisible } from '../visibility';
 import { afterAction, type WidgetContext } from './interact';
+import { isSameSkill } from './same-skill';
 import { chipWords, declaredTags, shownAsChip, tagIdentity, tagsCap, tagValues, chipsOf } from './tag-chips';
 import { searchTypeahead } from './typeahead';
 
@@ -108,9 +111,14 @@ async function searchOne(target: FieldTarget, value: string, ctx: WidgetContext,
       if (verdict.ok) current = verdict.target;
       return verdict;
     },
-    // Only a result whose shown words are the value itself is chosen (WidgetDecl.tags.search: Workday's pills).
+    // Only a result whose shown words are the value itself is chosen (WidgetDecl.tags.search: Workday's pills), else
+    // (2026-12-17, the owner's Workday skills) the one result that is the same skill ("Jenkins (Software)" for
+    // Jenkins: same-skill.ts), as the autofill engine chooses one; never two of them, nor a near spelling.
     match: async (results: readonly WidgetOptionRead[]) => {
-      const index = results.findIndex((result) => !result.disabled && tagIdentity(result.label) === tagIdentity(value));
+      const usable = results.map((result, at) => ({ result, at })).filter(({ result }) => !result.disabled);
+      const exact = usable.find(({ result }) => tagIdentity(result.label) === tagIdentity(value));
+      const same = usable.filter(({ result }) => isSameSkill(cleanOptionLabel(result.label), value));
+      const index = exact?.at ?? (same.length === 1 ? same[0]!.at : -1);
       return index < 0 ? { choose: null, reason: 'no-match', blocked: false }
         : { choose: { index, cleanLabel: cleanOptionLabel(results[index]!.label) } };
     },

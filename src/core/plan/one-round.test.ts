@@ -16,8 +16,9 @@ import { fieldOf, goldenProfile, planOf, settingsWith, specOf } from './plan.tes
 import type { PlanAi } from './types';
 
 const TASK = 'c3e5a7b9-2d4f-4b6c-8e0a-1f3b5d7e9a20';
-/** An unknown question no rule classifies, on a radio group. */
-const KUBERNETES = specOf('Do you have hands-on experience running Kubernetes in production?', 'radio',
+/** An unknown question no rule classifies, on a radio group. 2026-12-17 (docs/SPEC-AMENDMENTS.md §68): no longer
+ *  "experience running Kubernetes", which a rule now reads (EXPERIENCE_DOING). */
+const KUBERNETES = specOf('Have you run Kubernetes in production?', 'radio',
   { optionLabels: ['Yes', 'No', 'Some'] });
 /** A text box no rule classifies, which the classifier would name the person's current employer. */
 const WHERE = specOf('Where do you spend your working days at the moment?', 'text');

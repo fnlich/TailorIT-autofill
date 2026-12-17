@@ -2090,6 +2090,12 @@ export const YEARS_OF = /^(?:do|have)\s+you\s+(?:have\s+)?(?:at\s+least\s+|a\s+m
  *  (RULES-R48-EXPERIENCE-WITH-USING, REVC-8): VHL's own wording "experience with using Terraform" captures the tool, not
  *  "using terraform". */
 export const EXPERIENCE_WITH = /^(?:do|have)\s+you\s+(?:have\s+)?(?:any\s+)?(?:(?:prior|previous|professional|hands\s+on|practical)\s+)*experience\s+(?:with\s+(?:using\s+)?|using\s+|working\s+with\s+)(.+)$/;
+/** 2026-12-17 (the owner: "Why is not it answered?", "Do you have experience mentoring other and helping with
+ *  onboarding?", sent to TailorIT's AI to be read): experience doing something, its verb's -ing form right after the
+ *  word ("experience mentoring others", "experience managing budgets"), what is done captured (values.ts
+ *  experienceWithValue). "Using" and "working with" are EXPERIENCE_WITH's; a light verb ("working", "doing") names no
+ *  experience of its own, and "experience in" a field stays the AI's, as before. */
+export const EXPERIENCE_DOING = /^(?:do|have)\s+you\s+(?:have\s+)?(?:any\s+)?(?:(?:prior|previous|professional|hands\s+on|practical)\s+)*experience\s+(?!(?:using|working|doing|being|having|getting|going|making|taking)\b)([a-z]+ing(?:\s.*)?)$/;
 /** jr6 RULES R3: what experience with a tool is never asked about: a self-identification, legal, pay or consent topic
  *  ("experience with sponsorship sales", "racial equity programs": the person's own, as the sensitive screen reads them),
  *  a government's or another client's work (the AI's, as before). */
@@ -2119,8 +2125,12 @@ const RESIDENCE_IN = /^is\s+your\s+(?:(?:primary|permanent|current|main|principa
  *  states prior to your start date. Do you currently reside in, or are you willing and able to relocate to, one of the
  *  states listed below before your start date?", read as the start date): a word or two before the states ("the
  *  following eligible states"), and a move to them asked in between ("reside in, or … relocate to, one of the states
- *  listed below"), which policy.ts inListedRegionValue answers from the relocation answer. */
-const IN_LISTED_REGIONS = /\b(?:residen(?:ce|cy|t|ts)|resides?|reside|live|lives|located|based)\b(?:\s+\w+){0,4}?\s+in\s+(?:one\s+of\s+)?the\s+(?:following|listed|below)\s+(?:\w+\s+){0,2}?(?:states|provinces|regions)\b|\b(?:reside|live|located|based)\s+in\s+(?:(?:\w+\s+){1,10}?(?:to|in)\s+)?one\s+of\s+the\s+(?:\w+\s+){0,2}?(?:states|provinces|regions)\s+(?:where|in\s+which|listed|below)\b/;
+ *  listed below"), which policy.ts inListedRegionValue answers from the relocation answer.
+ *  2026-12-17 (the owner: "why is it not answered? I've already checked all AI on settings", "Do you currently reside
+ *  or are open to relocating in one of the following states: Arizona, California, … Texas, Utah, Washington, or
+ *  Wisconsin?", read as the relocation preference and left while that is unset): a move offered beside the residence
+ *  ("reside or are open to relocating in", "live in or are you willing to move to"), the address answering it first. */
+const IN_LISTED_REGIONS = /\b(?:residen(?:ce|cy|t|ts)|resides?|reside|live|lives|located|based)\b(?:\s+\w+){0,4}?\s+in\s+(?:one\s+of\s+)?the\s+(?:following|listed|below)\s+(?:\w+\s+){0,2}?(?:states|provinces|regions)\b|\b(?:reside|live|located|based)\s+in\s+(?:(?:\w+\s+){1,10}?(?:to|in)\s+)?one\s+of\s+the\s+(?:\w+\s+){0,2}?(?:states|provinces|regions)\s+(?:where|in\s+which|listed|below)\b|\b(?:resides?|residing|live|lives|living|located|based)\b(?:\s+in)?\s+or\s+(?:\w+\s+){0,5}?(?:relocat\w*|move|moving)\s+(?:in|to|into)\s+(?:one\s+of\s+)?the\s+(?:following|listed|below)\s+(?:\w+\s+){0,2}?(?:states|provinces|regions)\b/;
 /** jr6 RULES R3 (JZ-11): never a preference, a move, a commute or travel ("Are you willing to relocate to the United
  *  States?"), and never the right to work there (work authorization's own question). */
 const IN_COUNTRY_NOT = /\b(?:willing|open|prepared|happy|want|wish|like|prefer|plan|planning|intend|intending|relocat\w*|move|moving|commut\w*|travel\w*|authori[sz]\w*|eligib\w*|permit\w*|entitled|right|legal\w*|lawful\w*|citizen\w*|visas?|sponsor\w*|resident|residency|remote\s+role)\b/;
@@ -2484,6 +2494,10 @@ const NO_AI_RULES: readonly Jr6Rule[] = [
   { id: 'label.work-from', re: WORK_FROM_PLACE, category: 'location.current', strength: 'normal' },
   // 2026-12-17 (the owner's screenshot): the country and the state lived in (COUNTRY_AND_REGION).
   { id: 'label.country-and-region', re: COUNTRY_AND_REGION, category: 'location.current', strength: 'normal' },
+  // 2026-12-17 (the owner's screenshot, "Do you have experience mentoring other and helping with onboarding?"):
+  // experience doing something, read as experience with it (EXPERIENCE_DOING; values.ts experienceWithValue).
+  { id: 'label.experience-doing', re: EXPERIENCE_DOING, unless: EXPERIENCE_WITH_NOT, category: 'skills.experienceWith',
+    strength: 'normal' },
   { id: 'label.interviewed-before', re: INTERVIEWED_BEFORE, strength: 'normal',
     category: (c) => (c.kind === 'textarea' && JOINED_QUESTION.test(c.label) ? null
       : profileYesNo('screening.previouslyApplied')(c)) },

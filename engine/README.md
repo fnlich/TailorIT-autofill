@@ -425,6 +425,13 @@ them alone:
   SQL), nor a near spelling: the reference took the best fuzzy result (`findBestWorkdaySearchOption`), so a skill could
   add another. A skill no result is stays out, and the Skills row reads missed, as before. Tests:
   `test/engine-workday-skills.test.ts`.
+- 2026-12-17, the owner, with the resume's skills and the box Workday showed ("Docker" first, then "Docker (Software)";
+  "Terraform", then "Terraform (Software)"): "these are skills on my resume, and skills filled on workday / Find the
+  issue and fix it as well". Whether a skill shows already reads each pill's name (`getSelectedSkillNames`: Workday's
+  label for the item, as the removal reads it), never the pill's whole text, which may hold words no one sees beside
+  the name; the reference read the whole text. And the removal also takes out a pill that is only skills a pill
+  before it is already, so each skill shows once, the first pill showing it kept. Tests:
+  `src/adapters/workday/engine-skills.browser.test.ts`.
 
 Paylocity's personal address (`sites/paylocity`, `sites/address-client-search.ts`), 2026-12-16, the owner, with a
 screenshot of Address Line 1 empty and the home city and state in Address Line 2: "my profile has Address1, and

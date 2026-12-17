@@ -11,8 +11,8 @@ import type { FieldKey, FieldSpec } from '../../core/types/field';
 import type { Profile, Salary } from '../../core/types/profile';
 import { DEFAULT_SETTINGS, type Settings } from '../../core/types/settings';
 import {
-  ANSWER_POLL_MS, ANSWER_WAIT_MS, answerRules, kindOf, valueOfWrite, yearFirst, type AnswererDeps, type AnswerRun,
-  type EngineRule,
+  ANSWER_POLL_MS, ANSWER_WAIT_MS, answerRules, kindOf, queryInStyle, valueOfWrite, yearFirst, type AnswererDeps,
+  type AnswerRun, type EngineRule,
 } from './answerer';
 import { engineReport } from './report';
 
@@ -118,6 +118,11 @@ describe("the engine's rules as the planner's fields", () => {
       .toBe('radio');
     expect(kindOf({ type: 'checkbox', options: ['I agree'], inputType: 'radio' })).toBe('checkbox');
     expect(kindOf({ type: 'multi-select', options: ['A', 'B'] })).toBe('multiselect');
+    // 2026-12-17: a search box whose list drew options is a combobox (it may have drawn only its first ones).
+    expect(kindOf({ type: 'ashby-search', options: ['AL', 'AK'] })).toBe('combobox');
+    expect(kindOf({ type: 'search', options: ['AL', 'AK'] })).toBe('combobox');
+    expect(kindOf({ type: 'ashby-search' })).toBe('typeahead-remote');
+    expect(kindOf({ type: 'location', options: ['Austin, TX', 'Boston, MA'] })).toBe('select');
     expect(kindOf({ type: 'date' })).toBe('date');
     // 2026-12-09: a text rule whose box is a text area (the engine's request says so) is one.
     expect(kindOf({ type: 'text', inputType: 'textarea' })).toBe('textarea');
@@ -137,6 +142,20 @@ describe("the engine's rules as the planner's fields", () => {
     expect(valueOfWrite({ kind: 'check' }, { type: 'checkbox' })).toEqual(['Yes']);
     expect(valueOfWrite({ kind: 'query', queries: ['Austin, TX'] }, { type: 'location' })).toBe('Austin, TX');
     expect(valueOfWrite({ kind: 'date', iso: '2019-05-01' }, { type: 'date' })).toBe('2019-05-01');
+  });
+
+  // 2026-12-17 (the owner: "If state value is 2 letter(e.g. TX, CO, ...), should be converted to that style").
+  it("types a search's candidate answer in the style of the options its list drew", () => {
+    expect(queryInStyle(['Texas', 'TX'], ['AL', 'AK', 'AZ'])).toBe('TX');
+    expect(queryInStyle(['Texas', 'TX'], ['Alabama', 'Alaska'])).toBe('Texas');
+    expect(queryInStyle(['TX', 'Texas'], ['Alabama', 'Alaska'])).toBe('Texas');
+    // None drawn, or one alone: the first candidate, as before.
+    expect(queryInStyle(['Texas', 'TX'], [])).toBe('Texas');
+    expect(queryInStyle(['Texas', 'TX'], ['AL'])).toBe('Texas');
+    // No candidate in the drawn options' style: the first.
+    expect(queryInStyle(['Texas'], ['AL', 'AK'])).toBe('Texas');
+    expect(valueOfWrite({ kind: 'query', queries: ['Texas', 'TX'] }, { type: 'ashby-search', options: ['AL', 'AK'] }))
+      .toBe('TX');
   });
 });
 
@@ -583,6 +602,34 @@ describe('getGptResults, answered from TailorIT', () => {
       [{ type: 'checkbox', label: question, options: ['Yes', 'No'], required: true }]);
     expect(requests[0]!.specs.map((spec) => [spec.label, spec.kind])).toEqual([[question, 'radio']]);
     expect(answered.fill_data_list).toEqual([{ name: question, value: ['Yes'] }]);
+  });
+
+  // 2026-12-17 (the owner's screenshot of Ashby's two-letter state list, left empty): the profile's state is chosen in
+  // the style of the list's codes, from the codes the list drew or a search past them.
+  it("answers Ashby's state list in its own style, from the codes it drew or a search past them", async () => {
+    const question = 'Where do you plan to reside while working from home? This should be your state of primary '
+      + 'residence.';
+    const codes = ['AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'TN', 'TX', 'UT', 'VT', 'VA'];
+    const answer = async (rule: EngineRule) => {
+      const { planner, requests } = realPlanner();
+      const answered = await answerRules(deps(planner), { ...runOf(), platform: 'ashby' }, [rule]);
+      return { value: answered.fill_data_list.find((item) => item.name === question)?.value, requests };
+    };
+    // The whole list drawn: its code chosen, in one request.
+    const whole = await answer({ type: 'ashby-search', label: question, options: codes, required: true });
+    expect(whole.value).toBe('TX');
+    expect(whole.requests).toHaveLength(1);
+    // Only its first ten drawn: planned again as a list read in part, and its code typed into the search.
+    const first = await answer({ type: 'ashby-search', label: question, options: codes.slice(0, 10), required: true });
+    expect(first.value).toBe('TX');
+    expect(first.requests.map((specs) => specs.map((spec) => spec.optionsPartial ?? false))).toEqual([[false], [true]]);
+    // A list of names: the name.
+    expect((await answer({ type: 'ashby-search', label: question, options: ['Alabama', 'Alaska', 'Arizona'],
+      required: true })).value).toBe('Texas');
+    // A fixed list (a select) is never searched: none of its options is the state, so nothing is written.
+    const fixed = await answer({ type: 'select', label: question, options: codes.slice(0, 10), required: true });
+    expect(fixed.value).toBeUndefined();
+    expect(fixed.requests).toHaveLength(1);
   });
 
   it('keeps the legend where its boxes are not the disability answers (iCIMS asks its veteran question under it)', async () => {
