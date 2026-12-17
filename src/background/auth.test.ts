@@ -289,7 +289,7 @@ describe('the connection', () => {
     expect(await worker.deliver({ v: 1, type: 'auth/acknowledgeDisclosure' }, pageSender())).toMatchObject({ ok: true,
       data: { disclosure: 'current', holds: { submit: [] }, payToAi: true } });
     expect([await auth.disclosed(), await auth.payToAiAllowed()]).toEqual([true, true]);
-    expect(await fakeBrowser.storage.local.get(DISCLOSURE_KEY)).toEqual({ [DISCLOSURE_KEY]: { version: 20 } });
+    expect(await fakeBrowser.storage.local.get(DISCLOSURE_KEY)).toEqual({ [DISCLOSURE_KEY]: { version: 21 } });
     // 18, or none kept: neither, and the notice holds Submit and Sign-in.
     for (const version of [18, null]) {
       if (version === null) await fakeBrowser.storage.local.remove(DISCLOSURE_KEY);

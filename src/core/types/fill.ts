@@ -119,6 +119,10 @@ export const REASON_CODES = [
   // 2026-12-11 (the owner: "Are you referred by employee -> Auto-No/leave for you"): a question the person chose in
   // their profile to answer themselves (preferences.referredByEmployee `leave`): left for them, never asked of an AI
   'left-for-you',
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): a skills box or a job's description left as the person's Advanced settings
+  // say for the platform (only when empty, only when empty and required, or never): what it holds kept, or, empty, left
+  // for them
+  'advanced-setting',
   // a bug
   'internal-error',
 ] as const;

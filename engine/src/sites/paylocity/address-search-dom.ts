@@ -1,7 +1,7 @@
 import { sendToBackground } from "../../platform/messaging";
 import { checkpoint, cancellableDelay } from "../../fill/methods/cancellation";
 import { delay } from "../../utils/delay";
-import { PAYLOCITY_LOCATION_MAX_LENGTH, resolvePaylocityAddress, getPaylocityAddressOriginal } from "./address-client-search";
+import { PAYLOCITY_LOCATION_MAX_LENGTH, resolvePaylocityAddress, getPaylocityAddressOriginal, getPaylocityAddressParts, matchesPaylocityAddressCandidate } from "./address-client-search";
 const addressSearchStates = new WeakMap();
 const getAddressInput = () => document.getElementById("public-site-address-address-1");
 const normalizeText = text => text.trim().toLowerCase().replace(/\s+/g, " ");
@@ -113,6 +113,9 @@ export async function fillPaylocityAddressWithClientSearch(input, street, record
   let observer = null;
   let isAborted = false;
   let isCommitted = false;
+  // 2026-12-16 (TailorIT, engine/README.md "Changes since v4.0"): the person's address, whose suggestions alone the
+  // worker is offered (matchesPaylocityAddressCandidate), and whose street and city it searches first.
+  const target = getPaylocityAddressParts(street, record);
   addressSearchStates.set(input, {
     value: input.value,
     selected: false
@@ -139,9 +142,11 @@ export async function fillPaylocityAddressWithClientSearch(input, street, record
       stableCount = snapshot === lastSnapshot ? stableCount + 1 : 0;
       lastSnapshot = snapshot;
       const hasFreshOptions = options.length > 0 && (snapshot !== baselineOptions || hasListboxMutation);
+      // 2026-12-16 (TailorIT): the list is read whole, as before; the worker is offered only the suggestions that are
+      // the person's address. A list without it is read with nothing offered, and the worker names its next search.
       if ((hasLookupResponse(query, searchStartTime) || hasFreshOptions) && stableCount >= 2) return {
         status: options.length ? "ready" : "no-results",
-        candidates: options
+        candidates: options.filter(option => matchesPaylocityAddressCandidate(option.text, target))
       };
       if (stableCount >= 2 && !options.length) {
         const lookupResult = await checkPriorLookupResult(query, searchStartTime);
@@ -232,6 +237,9 @@ export async function fillPaylocityAddressWithClientSearch(input, street, record
         const readField = field => field === "street" ? committedInput.value : field === "state" ? document.querySelector("#public-site-address-us-state-select-wrapper .input-select-input-single-value")?.textContent || "" : (document.getElementById(`public-site-address-${field}`) as any)?.value || "";
         return isCommitted = isPaylocityAddressCandidateCommitted(candidate, readField);
       }
+    }, {
+      street: target.street,
+      city: target.city
     });
     console.info("[Paylocity][PersonalAddress] client-search result", {
       success: result.success,

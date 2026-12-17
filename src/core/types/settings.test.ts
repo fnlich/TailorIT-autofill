@@ -1,4 +1,8 @@
 /*
+ * Settings version 14 (2026-12-16, docs/SPEC-AMENDMENTS.md §64: the Advanced settings, Workday's apply method and when
+ * the skills box and each job's description are filled on Workday, UltiPro and Oracle Cloud; every version 13 value
+ * takes their defaults, Apply Manually and always). The older eras' fixtures hold no `advanced`, and what they expect is
+ * read as version 14, with the defaults (`asV10` adds them).
  * Settings version 13 (2026-12-09, the owner's D1: "Keep within the job's posted salary range", off by default; every
  * version 12 value takes it off). The older eras' fixtures hold no `salary`, and what they expect is read as version 13,
  * with it off (`asV10` adds it).
@@ -22,38 +26,88 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_MODES, DEFAULT_QUEUE, DEFAULT_SALARY, DEFAULT_SETTINGS, DEFAULT_UI, migrateSettings, migrateSettingsV10,
-  migrateSettingsV11, migrateSettingsV12, migrateSettingsV2,
+  advancedFillPlatform, DEFAULT_ADVANCED, DEFAULT_MODES, DEFAULT_QUEUE, DEFAULT_SALARY, DEFAULT_SETTINGS, DEFAULT_UI,
+  fillsWhen, FILL_WHEN_CHOICES, migrateSettings, migrateSettingsV10, migrateSettingsV11, migrateSettingsV12,
+  migrateSettingsV13, migrateSettingsV2,
   migrateSettingsV3, migrateSettingsV4, migrateSettingsV5, migrateSettingsV6, migrateSettingsV7, migrateSettingsV8,
   migrateSettingsV9, MODE_CHOICES, NO_MATCH_MODES, NOTIFICATION_TIMES, PANEL_PLACES, QUEUE_AUTOFILL_CHOICES, QUEUE_LIMITS,
   queueWaitMs, SETTINGS_VERSION, type ModesV6, type ModesV8, type SettingsV1, type SettingsV10, type SettingsV11,
-  type SettingsV12, type SettingsV2,
+  type SettingsV12, type SettingsV13, type SettingsV2,
   type SettingsV3, type SettingsV4, type SettingsV5, type SettingsV6, type SettingsV7, type SettingsV8, type SettingsV9,
 } from './settings';
 
 // v1.5 X: the older versions' fixtures hold no `ui` (they are pinned to their own era); v1.5 QX: nor `queue`; and they
 // hold the anonymous counters' opt-in, which version 12 dropped; 2026-12-09: nor `salary` (version 13).
-const { ui: _ui, queue: _queue, salary: _salaryV9, ...DEFAULT_V9 } = { ...DEFAULT_SETTINGS, version: 9 as const,
-  telemetry: { optIn: false } };
-/** 2026-12-09: the settings as version 12 kept them, before the salary choice. */
-const { salary: _salaryV12, ...DEFAULT_V12_FIELDS } = DEFAULT_SETTINGS;
+const { ui: _ui, queue: _queue, salary: _salaryV9, advanced: _advancedV9, ...DEFAULT_V9 } = { ...DEFAULT_SETTINGS,
+  version: 9 as const, telemetry: { optIn: false } };
+/** 2026-12-09: the settings as version 12 kept them, before the salary choice (and 2026-12-16's Advanced settings). */
+const { salary: _salaryV12, advanced: _advancedV12, ...DEFAULT_V12_FIELDS } = DEFAULT_SETTINGS;
+/** 2026-12-16: the settings as version 13 kept them, before the Advanced settings. */
+const { advanced: _advancedV13, ...DEFAULT_V13_FIELDS } = DEFAULT_SETTINGS;
 /** A version's settings without the anonymous counters' opt-in, as version 12 keeps them. */
 const withoutOptIn = (era: object) => {
   const { telemetry: _telemetry, ...kept } = era as { telemetry?: unknown };
   return kept;
 };
-/** v1.5 X: what a version 9 era expected, as version 13 reads it: the UI choices and (v1.5 QX) the queue settings at
- *  their defaults, (version 12) no opt-in, and (version 13) the salary choice off. */
-const asV10 = (era: object) => ({ ...withoutOptIn(era), version: 13, ui: { skipUploadEditConfirm: false },
+/** v1.5 X: what a version 9 era expected, as version 14 reads it: the UI choices and (v1.5 QX) the queue settings at
+ *  their defaults, (version 12) no opt-in, (version 13) the salary choice off, and (version 14) the Advanced settings'
+ *  defaults. */
+const asV10 = (era: object) => ({ ...withoutOptIn(era), version: 14, ui: { skipUploadEditConfirm: false },
   queue: { durationSec: 8, accelerationSec: 0.5, autofillOnOpen: 'auto', maxOpenTabs: 5 },
-  salary: { withinPostedRange: false } });
+  salary: { withinPostedRange: false }, advanced: DEFAULT_ADVANCED });
+
+// 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, the owner: "user can set on extension advanced settings: 1. workday -
+// workday apply method: manually, autofill on workday - when skills input is filled by tailorit autofill: always(if
+// exists, refilled), if empty, if empty and only required, leave - when each job description is filled ... 2.
+// ultipro/oraclecloud ...").
+describe('settings version 14 (2026-12-16: the Advanced settings)', () => {
+  it('starts Workday applications with Apply Manually and fills skills and descriptions always, as before', () => {
+    expect(SETTINGS_VERSION).toBe(14);
+    expect(DEFAULT_SETTINGS.version).toBe(14);
+    expect(DEFAULT_SETTINGS.advanced).toEqual({ workdayApply: 'manual', fill: {
+      workday: { skills: 'always', descriptions: 'always' }, ultipro: { skills: 'always', descriptions: 'always' },
+      oracle: { skills: 'always', descriptions: 'always' } } });
+    expect(DEFAULT_SETTINGS.advanced).toEqual(DEFAULT_ADVANCED);
+    // A copy: changing one never changes the other.
+    expect(DEFAULT_SETTINGS.advanced).not.toBe(DEFAULT_ADVANCED);
+    expect(DEFAULT_SETTINGS.advanced.fill.workday).not.toBe(DEFAULT_ADVANCED.fill.workday);
+    expect(FILL_WHEN_CHOICES).toEqual(['always', 'empty', 'empty-required', 'never']);
+  });
+
+  it('migrates version 13: every choice kept, the Advanced settings at their defaults', () => {
+    const v13: SettingsV13 = { ...DEFAULT_V13_FIELDS, version: 13, panel: 'side', modes: { ...DEFAULT_MODES,
+      submit: 'auto' }, salary: { withinPostedRange: true }, queue: { durationSec: 3, accelerationSec: 0,
+      autofillOnOpen: 'manual', maxOpenTabs: 2 } };
+    const migrated = migrateSettingsV13(v13);
+    expect(migrated).toEqual({ ...v13, version: 14, advanced: DEFAULT_ADVANCED });
+    expect(migrated.salary).not.toBe(v13.salary);
+    expect(migrated.advanced).not.toBe(DEFAULT_ADVANCED);
+    expect(migrated.advanced.fill.oracle).not.toBe(DEFAULT_ADVANCED.fill.oracle);
+  });
+
+  it('reads each choice by what a box holds and whether the form requires it', () => {
+    // always: whatever it holds; empty: only an empty box; empty-required: only an empty required one; never: none.
+    for (const [filled, required] of [[false, false], [false, true], [true, false], [true, true]] as const) {
+      expect(fillsWhen('always', filled, required)).toBe(true);
+      expect(fillsWhen('never', filled, required)).toBe(false);
+      expect(fillsWhen('empty', filled, required)).toBe(!filled);
+      expect(fillsWhen('empty-required', filled, required)).toBe(!filled && required);
+    }
+  });
+
+  it('governs Workday, UltiPro and Oracle Cloud alone', () => {
+    expect(advancedFillPlatform('workday')).toBe('workday');
+    expect(advancedFillPlatform('ultipro')).toBe('ultipro');
+    expect(advancedFillPlatform('oracle')).toBe('oracle');
+    expect(advancedFillPlatform('oraclecloud')).toBe('oracle');
+    for (const other of ['greenhouse', 'icims', 'site', undefined]) expect(advancedFillPlatform(other)).toBeNull();
+  });
+});
 
 // 2026-12-09 (the owner's D1: "The setting 'Keep within the job's posted salary range' lives in the extension's
 // Settings, off by default").
 describe('settings version 13 (2026-12-09: the salary choice)', () => {
   it('keeps an expected-salary answer within the job\'s posted range only when the person turns it on', () => {
-    expect(SETTINGS_VERSION).toBe(13);
-    expect(DEFAULT_SETTINGS.version).toBe(13);
     expect(DEFAULT_SETTINGS.salary).toEqual({ withinPostedRange: false });
     expect(DEFAULT_SALARY).toEqual({ withinPostedRange: false });
     // A copy: changing one never changes the other.
@@ -68,7 +122,7 @@ describe('settings version 13 (2026-12-09: the salary choice)', () => {
       ui: { skipUploadEditConfirm: true }, queue: { durationSec: 3, accelerationSec: 0, autofillOnOpen: 'manual',
         maxOpenTabs: 2 } };
     const migrated = migrateSettingsV12(v12);
-    expect(migrated).toEqual({ ...v12, version: 13, salary: { withinPostedRange: false } });
+    expect(migrated).toEqual({ ...v12, version: 14, salary: { withinPostedRange: false }, advanced: DEFAULT_ADVANCED });
     // Nothing of the old object is shared, nor the default.
     expect(migrated.modes).not.toBe(v12.modes);
     expect(migrated.modes.agentSkip).not.toBe(v12.modes.agentSkip);
@@ -90,7 +144,7 @@ describe('settings version 12 (2026-12-06: the anonymous counters removed)', () 
       llm: { ...DEFAULT_SETTINGS.llm, drafts: false }, telemetry: { optIn: true }, ui: { skipUploadEditConfirm: true },
       queue: { durationSec: 3, accelerationSec: 0, autofillOnOpen: 'manual', maxOpenTabs: 2 } };
     const migrated = migrateSettingsV11(v11);
-    expect(migrated).toEqual({ ...withoutOptIn(v11), version: 13, salary: DEFAULT_SALARY });
+    expect(migrated).toEqual({ ...withoutOptIn(v11), version: 14, salary: DEFAULT_SALARY, advanced: DEFAULT_ADVANCED });
     expect('telemetry' in migrated).toBe(false);
     expect(migrateSettingsV11({ ...v11, telemetry: { optIn: false } })).toEqual(migrated);
     // Nothing of the old object is shared.
@@ -126,15 +180,16 @@ describe('settings version 11 (v1.5 QX)', () => {
       modes: { ...DEFAULT_MODES, submit: 'auto', agentSkip: { requiredEmpty: false, noAi: true, legalGuess: true } },
       llm: { ...rest.llm, drafts: false }, telemetry: { optIn: true }, ui: { skipUploadEditConfirm: true } };
     const migrated = migrateSettingsV10(v10);
-    expect(migrated).toEqual({ ...withoutOptIn(v10), version: 13, queue: DEFAULT_QUEUE, salary: DEFAULT_SALARY });
+    expect(migrated).toEqual({ ...withoutOptIn(v10), version: 14, queue: DEFAULT_QUEUE, salary: DEFAULT_SALARY,
+      advanced: DEFAULT_ADVANCED });
     // Nothing of the old object is shared, nor the defaults.
     expect(migrated.modes).not.toBe(v10.modes);
     expect(migrated.ui).not.toBe(v10.ui);
     expect(migrated.queue).not.toBe(DEFAULT_QUEUE);
     // Version 9 goes through it.
     const { ui: _u, ...v9 } = v10;
-    expect(migrateSettingsV9({ ...v9, version: 9 })).toEqual({ ...withoutOptIn(v10), version: 13, ui: DEFAULT_UI,
-      queue: DEFAULT_QUEUE, salary: DEFAULT_SALARY });
+    expect(migrateSettingsV9({ ...v9, version: 9 })).toEqual({ ...withoutOptIn(v10), version: 14, ui: DEFAULT_UI,
+      queue: DEFAULT_QUEUE, salary: DEFAULT_SALARY, advanced: DEFAULT_ADVANCED });
   });
 });
 // end v1.5 QX

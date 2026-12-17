@@ -13,7 +13,7 @@
     "forms.ts": "0f280c076ea1e8b411218fcdc26a860d12245b15931e3738ad1788e95d76989c",
     "index.ts": "86cab394a8793ebd0f760d842347b29e2d7eed9fea531b91d8286f7619ed0cad",
     "lookup.ts": "e2fc0d0d5e150e7831ae0b2a970e73343beeeea2d323ed9fb6a0c45e1ce73061",
-    "profile.ts": "9635ae49aa9a48fc7b32ebb7b6cfe65710fd546607c0234f2679402c1c58a22d",
+    "profile.ts": "76921c7b8fbaa1163bf3f3aec2c864af9e2958090599938f5df82e5839af90e4",
     "registry.ts": "db68ba400ff3c4f3a439385f8694ec5ce1dc0c19801da27f60e3372097168432",
     "resumes.ts": "1505b849fa46a4461e0f5d121c954f01041834cde900924b6367df0cadee7f39",
     "sites.ts": "8277ea2ad73f9b4253f89c460af91c4635d3aee2b6f29b94024e5482e3abf3ef",
@@ -1660,6 +1660,26 @@
                 "default": "",
                 "type": "string",
                 "maxLength": 200
+              },
+              "employmentType": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "full-time",
+                      "part-time",
+                      "contract",
+                      "contract-to-hire",
+                      "temporary",
+                      "seasonal",
+                      "internship"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -1676,7 +1696,8 @@
               "supervisor",
               "mayContact",
               "reasonForLeaving",
-              "address"
+              "address",
+              "employmentType"
             ],
             "additionalProperties": false
           }
@@ -2048,6 +2069,271 @@
                   "type": "null"
                 }
               ]
+            },
+            "agreements": {
+              "default": {
+                "aiScreening": null,
+                "aiInterview": null,
+                "interviewRecording": null,
+                "backgroundCheck": null,
+                "drugTest": null,
+                "fingerprinting": null,
+                "creditCheck": null,
+                "drivingRecord": null,
+                "medicalExam": null,
+                "vaccination": null,
+                "referenceCheck": null,
+                "assessment": null,
+                "confidentiality": null,
+                "polygraph": null,
+                "eVerify": null
+              },
+              "type": "object",
+              "properties": {
+                "aiScreening": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "aiInterview": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "interviewRecording": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "backgroundCheck": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "drugTest": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "fingerprinting": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "creditCheck": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "drivingRecord": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "medicalExam": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "vaccination": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "referenceCheck": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "assessment": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "confidentiality": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "polygraph": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "eVerify": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "yes",
+                        "no"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "aiScreening",
+                "aiInterview",
+                "interviewRecording",
+                "backgroundCheck",
+                "drugTest",
+                "fingerprinting",
+                "creditCheck",
+                "drivingRecord",
+                "medicalExam",
+                "vaccination",
+                "referenceCheck",
+                "assessment",
+                "confidentiality",
+                "polygraph",
+                "eVerify"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2073,7 +2359,8 @@
             "overtime",
             "officeDays",
             "driversLicense",
-            "transportation"
+            "transportation",
+            "agreements"
           ],
           "additionalProperties": false
         },
@@ -3046,6 +3333,57 @@
                 }
               ]
             },
+            "birthDate": {
+              "default": {
+                "state": "not_provided"
+              },
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "not_provided"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "declined"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "value"
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
             "criminalRecord": {
               "default": {
                 "state": "not_provided"
@@ -3197,6 +3535,106 @@
               ]
             },
             "conflictOfInterest": {
+              "default": {
+                "state": "not_provided"
+              },
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "not_provided"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "declined"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "value"
+                    },
+                    "value": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "clearanceConcern": {
+              "default": {
+                "state": "not_provided"
+              },
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "not_provided"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "declined"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "value"
+                    },
+                    "value": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "healthcareExclusion": {
               "default": {
                 "state": "not_provided"
               },
@@ -3590,10 +4028,13 @@
           },
           "required": [
             "atLeast18",
+            "birthDate",
             "criminalRecord",
             "restrictiveAgreement",
             "terminated",
             "conflictOfInterest",
+            "clearanceConcern",
+            "healthcareExclusion",
             "governmentService",
             "relativesAt",
             "essentialFunctions",
@@ -4434,6 +4875,26 @@
                     "default": "",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "employmentType": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "full-time",
+                          "part-time",
+                          "contract",
+                          "contract-to-hire",
+                          "temporary",
+                          "seasonal",
+                          "internship"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -4450,7 +4911,8 @@
                   "supervisor",
                   "mayContact",
                   "reasonForLeaving",
-                  "address"
+                  "address",
+                  "employmentType"
                 ],
                 "additionalProperties": false
               }
@@ -4822,6 +5284,271 @@
                       "type": "null"
                     }
                   ]
+                },
+                "agreements": {
+                  "default": {
+                    "aiScreening": null,
+                    "aiInterview": null,
+                    "interviewRecording": null,
+                    "backgroundCheck": null,
+                    "drugTest": null,
+                    "fingerprinting": null,
+                    "creditCheck": null,
+                    "drivingRecord": null,
+                    "medicalExam": null,
+                    "vaccination": null,
+                    "referenceCheck": null,
+                    "assessment": null,
+                    "confidentiality": null,
+                    "polygraph": null,
+                    "eVerify": null
+                  },
+                  "type": "object",
+                  "properties": {
+                    "aiScreening": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "aiInterview": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "interviewRecording": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "backgroundCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drugTest": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "fingerprinting": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "creditCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drivingRecord": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "medicalExam": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "vaccination": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "referenceCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "assessment": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confidentiality": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "polygraph": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "eVerify": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "aiScreening",
+                    "aiInterview",
+                    "interviewRecording",
+                    "backgroundCheck",
+                    "drugTest",
+                    "fingerprinting",
+                    "creditCheck",
+                    "drivingRecord",
+                    "medicalExam",
+                    "vaccination",
+                    "referenceCheck",
+                    "assessment",
+                    "confidentiality",
+                    "polygraph",
+                    "eVerify"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -4847,7 +5574,8 @@
                 "overtime",
                 "officeDays",
                 "driversLicense",
-                "transportation"
+                "transportation",
+                "agreements"
               ],
               "additionalProperties": false
             },
@@ -5863,6 +6591,57 @@
                     }
                   ]
                 },
+                "birthDate": {
+                  "default": {
+                    "state": "not_provided"
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "not_provided"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "declined"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "value"
+                        },
+                        "value": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
                 "criminalRecord": {
                   "default": {
                     "state": "not_provided"
@@ -6014,6 +6793,106 @@
                   ]
                 },
                 "conflictOfInterest": {
+                  "default": {
+                    "state": "not_provided"
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "not_provided"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "declined"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "value"
+                        },
+                        "value": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "clearanceConcern": {
+                  "default": {
+                    "state": "not_provided"
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "not_provided"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "declined"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "value"
+                        },
+                        "value": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "healthcareExclusion": {
                   "default": {
                     "state": "not_provided"
                   },
@@ -6407,10 +7286,13 @@
               },
               "required": [
                 "atLeast18",
+                "birthDate",
                 "criminalRecord",
                 "restrictiveAgreement",
                 "terminated",
                 "conflictOfInterest",
+                "clearanceConcern",
+                "healthcareExclusion",
                 "governmentService",
                 "relativesAt",
                 "essentialFunctions",
@@ -7243,6 +8125,26 @@
                     "default": "",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "employmentType": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "full-time",
+                          "part-time",
+                          "contract",
+                          "contract-to-hire",
+                          "temporary",
+                          "seasonal",
+                          "internship"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -7259,7 +8161,8 @@
                   "supervisor",
                   "mayContact",
                   "reasonForLeaving",
-                  "address"
+                  "address",
+                  "employmentType"
                 ],
                 "additionalProperties": false
               }
@@ -7631,6 +8534,271 @@
                       "type": "null"
                     }
                   ]
+                },
+                "agreements": {
+                  "default": {
+                    "aiScreening": null,
+                    "aiInterview": null,
+                    "interviewRecording": null,
+                    "backgroundCheck": null,
+                    "drugTest": null,
+                    "fingerprinting": null,
+                    "creditCheck": null,
+                    "drivingRecord": null,
+                    "medicalExam": null,
+                    "vaccination": null,
+                    "referenceCheck": null,
+                    "assessment": null,
+                    "confidentiality": null,
+                    "polygraph": null,
+                    "eVerify": null
+                  },
+                  "type": "object",
+                  "properties": {
+                    "aiScreening": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "aiInterview": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "interviewRecording": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "backgroundCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drugTest": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "fingerprinting": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "creditCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drivingRecord": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "medicalExam": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "vaccination": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "referenceCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "assessment": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confidentiality": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "polygraph": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "eVerify": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "aiScreening",
+                    "aiInterview",
+                    "interviewRecording",
+                    "backgroundCheck",
+                    "drugTest",
+                    "fingerprinting",
+                    "creditCheck",
+                    "drivingRecord",
+                    "medicalExam",
+                    "vaccination",
+                    "referenceCheck",
+                    "assessment",
+                    "confidentiality",
+                    "polygraph",
+                    "eVerify"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -7656,7 +8824,8 @@
                 "overtime",
                 "officeDays",
                 "driversLicense",
-                "transportation"
+                "transportation",
+                "agreements"
               ],
               "additionalProperties": false
             },
@@ -8628,6 +9797,57 @@
                     }
                   ]
                 },
+                "birthDate": {
+                  "default": {
+                    "state": "not_provided"
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "not_provided"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "declined"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "value"
+                        },
+                        "value": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
                 "criminalRecord": {
                   "default": {
                     "state": "not_provided"
@@ -8779,6 +9999,106 @@
                   ]
                 },
                 "conflictOfInterest": {
+                  "default": {
+                    "state": "not_provided"
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "not_provided"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "declined"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "value"
+                        },
+                        "value": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "clearanceConcern": {
+                  "default": {
+                    "state": "not_provided"
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "not_provided"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "declined"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "value"
+                        },
+                        "value": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "healthcareExclusion": {
                   "default": {
                     "state": "not_provided"
                   },
@@ -9172,10 +10492,13 @@
               },
               "required": [
                 "atLeast18",
+                "birthDate",
                 "criminalRecord",
                 "restrictiveAgreement",
                 "terminated",
                 "conflictOfInterest",
+                "clearanceConcern",
+                "healthcareExclusion",
                 "governmentService",
                 "relativesAt",
                 "essentialFunctions",
@@ -10011,6 +11334,26 @@
                     "default": "",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "employmentType": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "full-time",
+                          "part-time",
+                          "contract",
+                          "contract-to-hire",
+                          "temporary",
+                          "seasonal",
+                          "internship"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -10027,7 +11370,8 @@
                   "supervisor",
                   "mayContact",
                   "reasonForLeaving",
-                  "address"
+                  "address",
+                  "employmentType"
                 ],
                 "additionalProperties": false
               }
@@ -10399,6 +11743,271 @@
                       "type": "null"
                     }
                   ]
+                },
+                "agreements": {
+                  "default": {
+                    "aiScreening": null,
+                    "aiInterview": null,
+                    "interviewRecording": null,
+                    "backgroundCheck": null,
+                    "drugTest": null,
+                    "fingerprinting": null,
+                    "creditCheck": null,
+                    "drivingRecord": null,
+                    "medicalExam": null,
+                    "vaccination": null,
+                    "referenceCheck": null,
+                    "assessment": null,
+                    "confidentiality": null,
+                    "polygraph": null,
+                    "eVerify": null
+                  },
+                  "type": "object",
+                  "properties": {
+                    "aiScreening": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "aiInterview": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "interviewRecording": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "backgroundCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drugTest": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "fingerprinting": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "creditCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drivingRecord": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "medicalExam": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "vaccination": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "referenceCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "assessment": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confidentiality": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "polygraph": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "eVerify": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "aiScreening",
+                    "aiInterview",
+                    "interviewRecording",
+                    "backgroundCheck",
+                    "drugTest",
+                    "fingerprinting",
+                    "creditCheck",
+                    "drivingRecord",
+                    "medicalExam",
+                    "vaccination",
+                    "referenceCheck",
+                    "assessment",
+                    "confidentiality",
+                    "polygraph",
+                    "eVerify"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -10424,7 +12033,8 @@
                 "overtime",
                 "officeDays",
                 "driversLicense",
-                "transportation"
+                "transportation",
+                "agreements"
               ],
               "additionalProperties": false
             },
@@ -11396,6 +13006,57 @@
                     }
                   ]
                 },
+                "birthDate": {
+                  "default": {
+                    "state": "not_provided"
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "not_provided"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "declined"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "value"
+                        },
+                        "value": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
                 "criminalRecord": {
                   "default": {
                     "state": "not_provided"
@@ -11547,6 +13208,106 @@
                   ]
                 },
                 "conflictOfInterest": {
+                  "default": {
+                    "state": "not_provided"
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "not_provided"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "declined"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "value"
+                        },
+                        "value": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "clearanceConcern": {
+                  "default": {
+                    "state": "not_provided"
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "not_provided"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "declined"
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "const": "value"
+                        },
+                        "value": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "healthcareExclusion": {
                   "default": {
                     "state": "not_provided"
                   },
@@ -11940,10 +13701,13 @@
               },
               "required": [
                 "atLeast18",
+                "birthDate",
                 "criminalRecord",
                 "restrictiveAgreement",
                 "terminated",
                 "conflictOfInterest",
+                "clearanceConcern",
+                "healthcareExclusion",
                 "governmentService",
                 "relativesAt",
                 "essentialFunctions",
@@ -12822,6 +14586,26 @@
                     "default": "",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "employmentType": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "full-time",
+                          "part-time",
+                          "contract",
+                          "contract-to-hire",
+                          "temporary",
+                          "seasonal",
+                          "internship"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -12838,7 +14622,8 @@
                   "supervisor",
                   "mayContact",
                   "reasonForLeaving",
-                  "address"
+                  "address",
+                  "employmentType"
                 ],
                 "additionalProperties": false
               }
@@ -13210,6 +14995,271 @@
                       "type": "null"
                     }
                   ]
+                },
+                "agreements": {
+                  "default": {
+                    "aiScreening": null,
+                    "aiInterview": null,
+                    "interviewRecording": null,
+                    "backgroundCheck": null,
+                    "drugTest": null,
+                    "fingerprinting": null,
+                    "creditCheck": null,
+                    "drivingRecord": null,
+                    "medicalExam": null,
+                    "vaccination": null,
+                    "referenceCheck": null,
+                    "assessment": null,
+                    "confidentiality": null,
+                    "polygraph": null,
+                    "eVerify": null
+                  },
+                  "type": "object",
+                  "properties": {
+                    "aiScreening": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "aiInterview": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "interviewRecording": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "backgroundCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drugTest": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "fingerprinting": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "creditCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drivingRecord": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "medicalExam": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "vaccination": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "referenceCheck": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "assessment": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confidentiality": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "polygraph": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "eVerify": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "yes",
+                            "no"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "aiScreening",
+                    "aiInterview",
+                    "interviewRecording",
+                    "backgroundCheck",
+                    "drugTest",
+                    "fingerprinting",
+                    "creditCheck",
+                    "drivingRecord",
+                    "medicalExam",
+                    "vaccination",
+                    "referenceCheck",
+                    "assessment",
+                    "confidentiality",
+                    "polygraph",
+                    "eVerify"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -13235,7 +15285,8 @@
                 "overtime",
                 "officeDays",
                 "driversLicense",
-                "transportation"
+                "transportation",
+                "agreements"
               ],
               "additionalProperties": false
             },
@@ -13627,6 +15678,26 @@
                 "default": "",
                 "type": "string",
                 "maxLength": 200
+              },
+              "employmentType": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "full-time",
+                      "part-time",
+                      "contract",
+                      "contract-to-hire",
+                      "temporary",
+                      "seasonal",
+                      "internship"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -13643,7 +15714,8 @@
               "supervisor",
               "mayContact",
               "reasonForLeaving",
-              "address"
+              "address",
+              "employmentType"
             ],
             "additionalProperties": false
           }

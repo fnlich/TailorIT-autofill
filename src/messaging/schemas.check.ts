@@ -44,11 +44,12 @@ export type PlanAnswerRepeatablesMatch = Assert<Same<Unbrand<NonNullable<PlanOut
   Unbrand<NonNullable<z.infer<typeof PlanAnswerSchema>['repeatables']>>>>;
 /** settings/changed carries the part of the core's Settings a frame may know, and nothing more (the Phase 5 review,
  *  C-S2): the worker's contentSettingsOf. v5 p1-shell: the Default view too (the top frame's sidebar opens by itself
- *  under Expanded). jr6: and whether a saved job-site password may be typed (a flag, never the password). */
+ *  under Expanded). jr6: and whether a saved job-site password may be typed (a flag, never the password). 2026-12-16
+ *  (§64): and how Workday's application starts (the Advanced settings' workdayApply). */
 type SettingsChanged = Extract<z.infer<typeof WorkerToContentSchema>, { type: 'settings/changed' }>;
 export type SettingsChangedMatches = Assert<Same<Unbrand<Pick<Settings, 'panel' | 'view' | 'llm' | 'offerToSaveAnswers'>
   & { modes: Pick<Settings['modes'], 'next' | 'afterPageTurn' | 'submit' | 'agentSkip' | 'signIn' | 'noMatch'
-    | 'notifications'> } & { typeSignIn: boolean }>,
+    | 'notifications'> } & { typeSignIn: boolean } & Pick<Settings['advanced'], 'workdayApply'>>,
   Unbrand<SettingsChanged['settings']>>>;
 /** panel/shown carries whether the in-page panel is open in the sending frame, and nothing more (Phase 6): the worker
  *  sends report/update to that frame alone. */

@@ -115,24 +115,37 @@ describe('53 (JV-13): a current employee of the company', () => {
       startDate: { y: 2024, m: 1 } }, ...golden.experience] };
     expect(written(planned([spec], spec, { posting, profile: there }).write)).toBe('Yes');
   });
-  it('never answers for a company the question sets aside (“outside of Twitch”, “other than GitHub”)', () => {
+  // 2026-12-16 (the owner: "this should be answered without AI. AI will be used for only matching for 1st applier"):
+  // answered from the current entries now, the company set aside never counting; a No is flagged for review.
+  it('never counts a company the question sets aside (“outside of Twitch”, “other than GitHub”)', () => {
     const twitch = specOf('Are you a current employee with Amazon or any Amazon subsidiary (outside of Twitch)?',
       'radio', { optionLabels: YES_NO });
-    expect(planned([twitch], twitch, { posting: { company: 'Twitch' } }).write).toBeUndefined();
+    const now = (company: string): Profile => ({ ...golden, experience: [{ company, title: 'Engineer', current: true,
+      startDate: { y: 2024, m: 1 } }, ...golden.experience.map((entry) => ({ ...entry, current: false }))] });
+    const posting = { company: 'Twitch' };
+    expect(planned([twitch], twitch, { posting })).toMatchObject({ write: { value: { cleanLabel: 'No' } },
+      row: { reason: 'filled-low-confidence' } });
+    expect(written(planned([twitch], twitch, { posting, profile: now('Twitch') }).write)).toBe('No');
+    expect(written(planned([twitch], twitch, { posting, profile: now('Amazon Web Services') }).write)).toBe('Yes');
     const github = specOf('Are you a current Full-Time employee at Microsoft or a Microsoft subsidiary other than GitHub?',
       'select', { optionLabels: YES_NO });
-    expect(planned([github], github, { posting: { company: 'GitHub' } }).write).toBeUndefined();
+    expect(planned([github], github, { posting: { company: 'GitHub' } })).toMatchObject({
+      write: { value: { cleanLabel: 'No' } }, row: { reason: 'filled-low-confidence' } });
+    expect(written(planned([github], github, { posting: { company: 'GitHub' }, profile: now('GitHub') }).write))
+      .toBe('No');
   });
   // jr6 fix (ICIMS:stage1-4, merge1-18): on githubinc-candidate-questions.frame-1 that question's options name
   // Microsoft's subsidiaries, among them "Gaming Studios: Id Software", which the answer screen read as an identifier:
   // the question was left for the person, never asked of the AI as the item's moved row says.
-  it('asks the AI a set-aside company’s question whose options name a company called "Id"', () => {
+  // 2026-12-16 (the owner: "this should be answered without AI"): the work history answers it now, never the AI.
+  it('answers a set-aside company’s question whose options name a company called "Id" from the employers', () => {
     const github = specOf('Are you a current Full-Time employee at Microsoft or a Microsoft subsidiary other than GitHub?',
       'select', { required: true, optionLabels: ['Select...', 'No', 'Microsoft', 'LinkedIn', 'Gaming Studios: Id Software',
         'Gaming Studios: Mojang'] });
-    expect(scopes([github], { posting: { company: 'GitHub' } })).toEqual(['standard']);
-    expect(planned([github], github, { posting: { company: 'GitHub' } }).row).toMatchObject({
-      category: 'screening.previouslyEmployed', reason: 'unknown-field' });
+    expect(scopes([github], { posting: { company: 'GitHub' } })).toEqual([]);
+    expect(planned([github], github, { posting: { company: 'GitHub' } })).toMatchObject({
+      write: { value: { cleanLabel: 'No' } }, row: { category: 'screening.previouslyEmployed',
+        reason: 'filled-low-confidence' } });
     expect(namesUnanswerableTopic('Gaming Studios: Id Software')).toBe(false);
     // An identifier stays one, in capitals or not, before an identifier's word or alone.
     for (const text of ['ID', 'Login Id', 'Employee Id Number', 'Please enter your id', 'Skype id', 'Id Card',
@@ -301,7 +314,8 @@ describe('60 (adp-new-2): a civilian employee at a government agency is governme
       value: { military: false, government: true } } }) }).write)).toBe('Yes');
     expect(written(planned([spec], spec, { profile: screening({ governmentService: { kind: 'value',
       value: { military: true, government: false } } }) }).write)).toBe('No');
-    expect(scopes([spec])).toEqual(['all']);
+    // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63): with no government answer, the person's (the `all` scope's before).
+    expect(scopes([spec])).toEqual([]);
   });
 });
 

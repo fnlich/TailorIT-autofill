@@ -405,6 +405,86 @@ while an entry's editor is open (data-ui=editor, its Update data-ui=save-section
   uploaded once, and Workable's Submit"): TailorIT's own fill after the engine's puts no file in but a cover letter
   (which the engine is never given), and Workable's adapter reads a drop zone showing a file as holding it.
 
+Workday's skills (`sites/myworkday`, `fill/methods/same-skill.ts`), 2026-12-16, the owner: "You should use skills
+and soft skills in resume. Currently there is some skills that is not mentioned on skills on my resume on workday.
+Double check it and fix it", then "You don't need to write 30 all. you should use only skills in resume". The skills
+the worker gives are the run's resume's Skills and Soft Skills sections' (TailorIT's facts); the box now ends holding
+them alone:
+
+- `operations.ts fillSkills` removes every pill that is none of the resume's skills (`removeWorkdaySkillsNotIn`) before
+  its search, and again after it, for a suggestion Workday drew late or a result its search committed by itself. A pill
+  that is one of them stays (none is removed to be added again). The removal reads the pills again after each one, as
+  Workday draws its list again on a removal: the reference clicked every delete mark of the list it had read once, and
+  those of a list drawn again were no longer the page's, so Workday's own skills (from the résumé it read) stayed. It
+  stops when none is left, at a pill that does not go, or after `MAX_SKILL_REMOVAL_COUNT` (100). Tests:
+  `src/adapters/workday/engine-skills.browser.test.ts`.
+- A result is chosen, and a pill counted, only where it is the resume's skill itself (`same-skill.ts isSameSkill`,
+  `pickSameSkillOption`: the same words, case, spaces and Workday's "(Suggested)" aside; the same name with a note in
+  brackets, "Python (Programming Language)"; or a name with its own abbreviation, "Amazon Web Services (AWS)" for AWS),
+  the result of the same name first. Never one that contains it or is contained in it ("Microsoft SQL Server" for
+  SQL), nor a near spelling: the reference took the best fuzzy result (`findBestWorkdaySearchOption`), so a skill could
+  add another. A skill no result is stays out, and the Skills row reads missed, as before. Tests:
+  `test/engine-workday-skills.test.ts`.
+
+Paylocity's personal address (`sites/paylocity`, `sites/address-client-search.ts`), 2026-12-16, the owner, with a
+screenshot of Address Line 1 empty and the home city and state in Address Line 2: "my profile has Address1, and
+Address2 is empty. But as you can see the screenshot. it is not exactly filled. This is occured on paylocity. Fix it",
+then, with the reference's own run (the street and city typed in Address Line 1, the address chosen from Paylocity's
+list): "You can refer this image and refer-source code that i've already shared before".
+
+- `address-client-search.ts resolveAddressClientSearch` names, in its first request, the longest search the filler
+  types (`max_query_length`) and, where the filler gives them, the address's street and city (`address`). The
+  reference's backend chose a search within the length itself; the worker searched the whole address first (street,
+  city, state, postal code and country), past Paylocity's 40 characters (`PAYLOCITY_LOCATION_MAX_LENGTH`), so the
+  lookup ended at once ("invalid-search") and Address Line 1 stayed empty. The worker now types "<street>, <city>",
+  then the street alone, and never a search longer than the filler types (`src/background/engine/search.ts
+  clientSearchTerms`). ADP's lookup names no address (its 256 characters held its searches already). Tests:
+  `search.test.ts` "searches an address as the reference did, its street and city first, never past the filler's
+  length"; `test/engine-paylocity-address.test.ts`.
+- `paylocity/address-search-dom.ts fillPaylocityAddressWithClientSearch` offers the worker only the suggestions that
+  are the person's address (`address-client-search.ts matchesPaylocityAddressCandidate`: "<street>, <city>, <ST>
+  <zip>" with the same street, number and unit, by `adp-workforcenow/address.ts isSameStreetAddress`, the same city, the
+  same state and the same five-digit zip), as ADP's lookup does since 2026-12-11. A list without it is read with nothing
+  offered, and the worker names its next search. Tests: `src/adapters/paylocity/engine-address.browser.test.ts` "types
+  the street and city, as the reference did, and chooses the person's address among the neighbours", "never chooses a
+  suggestion that is not the person's address, offering the worker none of them"; `test/engine-paylocity-address.test.ts`.
+- `paylocity.ts fillRegularFields` empties Address Line 2 before the address is written where it holds the person's
+  home place alone (city, state, zip and country, in any order: `isPaylocityHomePlaceText`) and the profile has no
+  second line (`paylocity/operations.ts clearPaylocityStrayAddressLine2`). Paylocity, or a run before, had put "Austin,
+  TX" there; the reference's fill left a box it had no answer for as it was. A Line 2 with anything else in it is the
+  person's, and kept. Tests: `engine-address.browser.test.ts` "is emptied where the profile has no second line, and any
+  second line is kept", "is emptied before the filler writes the address"; `engine-paylocity-address.test.ts` "reads the
+  city, state, postal code and country as the home place, any other words as a second line".
+
+The skills box and each job's description under the person's Advanced settings (`fill/methods/fill-when.ts`;
+docs/SPEC-AMENDMENTS.md §64), 2026-12-16, the owner: "user can set on extension advanced settings: 1. workday - workday
+apply method: manually, autofill on workday - when skills input is filled by tailorit autofill: always(if exists,
+refilled), if empty, if empty and only required, leave - when each job description is filledby tailorit autofill:
+always(if exists, refilled), if empty, if empty and only required, leave 2. ultipro/oraclecloud - ...". The worker
+names the choices for Workday, UltiPro and Oracle Cloud in the autofill information (`fillWhen`) and in its answers
+(`fill_when`); `store/autofill-info.ts` and `answer.ts initUserData` hand them to `setFillChoices`. None named, or a
+value not one of them, reads as Always, the reference's own fill. A choice is Always (write, replacing what the box
+holds), Only when empty, Only when empty and required, or Never (`fillsWhen`); under Never the worker gives neither the
+skills nor the descriptions at all (`src/core/profile/resume-summaries.ts fillChoicesProfile`).
+
+- Workday: `myworkday/operations.ts workdaySkillsWritable` reads the skills box's pills and whether its field is
+  required (`rules.ts isWorkdaySectionRequired`, the rule's own reading); the skills task ends at once where the
+  choice keeps the box (`skills:left-by-setting`). Workday's My Experience is emptied and built again on each fill
+  (`preclickAddButtons` deletes every job's row): `holdEmploymentDescriptions` reads each row's title, company and
+  description before that, unless Always, and `answer.ts descriptionPlan` writes a held description back into its
+  job's new row where the choice keeps the box (`heldDescriptionOf`: the title and company, spaces and case aside, of
+  one row alone), and leaves the row's box empty where it held none. A row's other fields are never the choice's.
+- UltiPro: `ultipro/index.ts fillEduOrExpFields` asks `descriptionPlan` of a job's fields; `operations.ts fillSkills`
+  ends where `skillsPanelWritable` keeps the panel (its selected skills, its title's `*` or required mark), and under
+  Always removes, after Edit, each selected skill that is none of the resume's (`removeSkillsNotIn`, the editor's
+  remove button). The reference added the resume's skills beside the ones there.
+- Oracle Cloud: `oraclecloud/index.ts` leaves the Skills block where `oracleSkillsWritable` keeps it (a skill tile
+  drawn, or the block not required) and logs `profile-item:skills-left-by-setting`. Its Always adds the resume's
+  skills as before and removes none (no capture of its delete control).
+
+Tests: `test/engine-fill-when.test.ts`; `src/adapters/workday/engine-skills.browser.test.ts` "the skills box and each
+job's description under the Advanced settings (2026-12-16)".
+
 On the worker's side (`src/background/engine`), beside these: the autofill information carries the job site's email
 as the reference's `regenerationEmail` (the Sign-up Information email, else the profile's; none where the worker gives
 no way to read it: `structured.ts jobSiteEmail`, `handlers.ts`), which iCIMS's gate and Create a login, and the

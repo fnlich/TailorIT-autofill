@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { bestOption, bestPlace, placeWords, similarity, words } from './match';
 import { bestDegree } from './match';
-import { createClientSearch, isPlacesPredictions, isPlaceType, optionTexts, resolveOperation, searchTerms, searchUrl }
+import { clientSearchTerms, createClientSearch, isPlacesPredictions, isPlaceType, optionTexts, resolveOperation, searchTerms,
+  searchUrl }
   from './search';
 
 const timers = { after: () => () => undefined };
@@ -231,6 +232,47 @@ describe("the reference's searches, answered in the worker", () => {
       options: [{ candidate_key: 'degree:0', value: 'x', text: "Bachelor's degree or equivalent" },
         { candidate_key: 'degree:1', value: 'y', text: "Master's degree or equivalent" }] }))
       .toMatchObject({ action: 'SELECT_OPTIONS', selected_values: ["Bachelor's degree or equivalent"] });
+  });
+
+  // 2026-12-16 (the owner, on Paylocity's Address Line 1 left empty, the reference's own run beside it, "<street>,
+  // <city>" typed in Address Line 1 and the address chosen from the list: "You can refer this image and refer-source
+  // code"). The address is the golden profile's (made up).
+  it("searches an address as the reference did, its street and city first, never past the filler's length", () => {
+    const whole = '4417 Quillfeather Lane, Austin, TX 78701, United States';
+    const address = { street: '4417 Quillfeather Lane', city: 'Austin' };
+    expect(clientSearchTerms(whole, 'location', address, 40)).toEqual(['4417 Quillfeather Lane, Austin',
+      '4417 Quillfeather Lane']);
+    // A street and city past the length: the street alone; a street past it too: nothing to search.
+    expect(clientSearchTerms(whole, 'location', { street: '4417 Quillfeather Lane', city: 'Rancho Santa Margarita' }, 40))
+      .toEqual(['4417 Quillfeather Lane']);
+    expect(clientSearchTerms(whole, 'location', { street: 'x'.repeat(41), city: 'Austin' }, 40)).toEqual([]);
+    // No address named (ADP's lookup, Kula's search): the answer's own searches, as before, none past the length.
+    expect(clientSearchTerms('University of Texas at Austin', 'school')).toEqual(searchTerms('University of Texas at Austin',
+      'school'));
+    expect(clientSearchTerms(whole, 'location', undefined, 40)).toEqual(searchTerms(whole, 'location')
+      .filter((term) => term.length <= 40));
+    expect(clientSearchTerms(whole, 'location', undefined, 40)).not.toContain(whole);
+
+    // The protocol: the first search is the street and city, which Paylocity's filler types (its 40 characters; the
+    // whole address, 55, ended its search before anything was typed); the person's address is chosen from its list.
+    const search = createClientSearch(() => 0, () => 'pay');
+    const first = search.step({ source: 'paylocity', field_type: 'location', question: 'What is your street address?',
+      original_answer: whole, max_query_length: 40, address });
+    expect(first).toMatchObject({ action: 'REQUEST_SEARCH', search_input: '4417 Quillfeather Lane, Austin' });
+    expect(search.step({ resolve_session_id: 'pay', round_id: first.round_id, execution_status: 'COMPLETED',
+      options: [{ candidate_key: 'a1:0', value: '4417 Quillfeather Lane, Austin, TX 78701',
+        text: '4417 Quillfeather Lane, Austin, TX 78701' }] }))
+      .toMatchObject({ action: 'SELECT_OPTIONS', selected_values: ['4417 Quillfeather Lane, Austin, TX 78701'],
+        selected_candidate_key: 'a1:0' });
+    // A list without the address (the filler offers none of a neighbour's): the street alone, then nothing.
+    const again = createClientSearch(() => 0, () => 'pay2');
+    const start = again.step({ source: 'paylocity', field_type: 'location', question: 'q', original_answer: whole,
+      max_query_length: 40, address });
+    const next = again.step({ resolve_session_id: 'pay2', round_id: start.round_id, execution_status: 'COMPLETED',
+      options: [] });
+    expect(next).toMatchObject({ action: 'REQUEST_SEARCH', search_input: '4417 Quillfeather Lane' });
+    expect(again.step({ resolve_session_id: 'pay2', round_id: next.round_id, execution_status: 'COMPLETED',
+      options: [] })).toEqual({ action: 'RETURN_EMPTY' });
   });
 
   it('names a shorter search when nothing matched, then gives up with RETURN_EMPTY', () => {

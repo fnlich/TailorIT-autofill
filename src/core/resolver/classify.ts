@@ -433,10 +433,11 @@ export const SCREEN_TOPICS = ['authorization', 'self_identification', 'age', 'pa
   'identity_number'] as const;
 export type ScreenTopic = (typeof SCREEN_TOPICS)[number];
 
-/** The topics TailorIT's `all` answer scope asks about (its OPEN_TOPICS): work authorization (sponsorship, a visa,
- *  citizenship or residence status, a clearance, export control), age, pay and criminal history. */
-export const OPEN_SCREEN_TOPICS: ReadonlySet<ScreenTopic> = new Set<ScreenTopic>(['authorization', 'age', 'pay',
-  'criminal']);
+/** The topics TailorIT's `all` answer scope asks about: pay. TailorIT's own OPEN_TOPICS also hold work authorization
+ *  (sponsorship, a visa, citizenship or residence status, a clearance, export control), age and criminal history,
+ *  which 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI ... AI will be used for
+ *  only matching") the extension never asks about: the profile's answer, or the person's. */
+export const OPEN_SCREEN_TOPICS: ReadonlySet<ScreenTopic> = new Set<ScreenTopic>(['pay']);
 
 /** Each topic's terms and acronyms, the pinned lists' and the extension's own: together, exactly the screen's. */
 const TOPIC_SCREENS: ReadonlyArray<{ topic: ScreenTopic; terms: readonly RegExp[]; acronyms: readonly RegExp[] }> = [

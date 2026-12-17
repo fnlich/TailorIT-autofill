@@ -66,6 +66,45 @@ describe("the engine's autofill information", () => {
     expect(infoOf(answer.data).regenerationEmail).toBe('');
     expect(JSON.stringify(answer)).not.toMatch(/password/i);
   });
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the person's Advanced settings for the frame's platform, and nothing they
+  // leave to the person. Undo proof: drop fillChoicesProfile from getAutofillInfo and the skills are given under Never.
+  it("carries the person's Advanced settings, and no skills or descriptions they leave to the person", async () => {
+    const profile = goldenProfile();
+    // The run's resume's skills and each role's description (a fill's are its resume's: runProfileOf).
+    const facts = { skills: ['Go', 'Rust'], roles: profile.experience.map((entry, at) => ({ company: entry.company,
+      title: entry.title, startDate: null, description: `Role ${at}` })) };
+    const asked: string[] = [];
+    const withChoices = (choices: { skills: 'never' | 'empty'; descriptions: 'never' | 'empty' } | null) => {
+      const deps = {
+        profiles: { get: async () => ({ ok: true, value: { profile } }) },
+        factsOf: async () => facts,
+        server: {}, letters: {}, search: {}, clientSearch: { step: () => ({}) },
+        countryName: (alpha2: string) => (alpha2 === 'US' ? 'United States' : ''),
+        runOf: () => null,
+        answerRules: async () => ({ fill_data_list: [], profile_data: {} }),
+        fillChoicesOf: async (from: EngineFrom) => (asked.push(from.url), choices),
+      } as unknown as EngineHandlerDeps;
+      return createEngineHandlers(deps);
+    };
+    type Shown = { skills: string[]; workExperience: Array<{ summary: string }>; fillWhen?: unknown };
+    const info = async (choices: Parameters<typeof withChoices>[0]) =>
+      await withChoices(choices)('getAutofillInfo', {}, FROM) as Shown;
+    const none = await info(null);
+    expect(none.fillWhen).toBeUndefined();
+    expect(none.skills).toEqual(['Go', 'Rust']);
+    expect(none.workExperience.map((role) => role.summary)).toEqual(['Role 0', 'Role 1']);
+    const empty = await info({ skills: 'empty', descriptions: 'empty' });
+    expect(empty.fillWhen).toEqual({ skills: 'empty', descriptions: 'empty' });
+    expect(empty.skills).toEqual(['Go', 'Rust']);
+    const never = await info({ skills: 'never', descriptions: 'never' });
+    expect(never.fillWhen).toEqual({ skills: 'never', descriptions: 'never' });
+    expect(never.skills).toEqual([]);
+    expect(never.workExperience.map((role) => role.summary)).toEqual(['', '']);
+    const user = await withChoices({ skills: 'never', descriptions: 'never' })('getUserProfile', {}, FROM) as
+      { data: { userProfile: { profile: Shown } } };
+    expect(user.data.userProfile.profile.skills).toEqual([]);
+    expect(asked.every((url) => url === FROM.url)).toBe(true);
+  });
 });
 
 type Reference = NonNullable<EngineHandlerDeps['reference']>;

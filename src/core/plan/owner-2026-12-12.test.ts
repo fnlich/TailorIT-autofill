@@ -189,14 +189,17 @@ describe('the AI’s part', () => {
     expect(out.ask?.answers ?? []).toEqual([]);
   });
 
-  it('shows every legal answer of its own as a guess', () => {
+  // 2026-12-16 (§63): never asks a legal question, and writes no AI answer for one should it come.
+  it('never asks a legal question nor writes an AI’s answer for one', () => {
     const spec = specOf('Are you authorized to work in the US without sponsorship?', 'radio', { optionLabels: YES_NO });
     const profile = { ...goldenProfile(), workAuthorization: [] };
-    expect((planOf([spec], { profile }).ask?.answers ?? []).map((item) => item.key)).toEqual([spec.key]);
+    expect((planOf([spec], { profile }).ask?.answers ?? []).map((item) => item.key)).toEqual([]);
     const answer: AnswerVerdict = { key: spec.key as FieldKey, kind: 'choice', optionSetHash: spec.optionSetHash,
       index: 0, labelHash: sha256Hex('Yes'), basis: 'resume', taskId: 'task-1' };
     const ai: PlanAi = { verdicts: new Map(), classifications: new Map(), answers: new Map([[spec.key as string, answer]]) };
-    expect(fieldOf(planOf([spec], { profile, ai }), spec).row).toMatchObject({ status: 'verified', reason: 'ai-guess' });
+    const { write, row } = fieldOf(planOf([spec], { profile, ai }), spec);
+    expect(write).toBeUndefined();
+    expect(row).toMatchObject({ status: 'flagged', needsUserAction: true });
   });
 
   it('leaves relatives the person named, at a company the question does not tell, to the person', () => {
@@ -285,10 +288,11 @@ describe('a hand-off read from its own question alone (review C1)', () => {
     expect(fieldOf(planOf([spec]), spec).write?.value).toMatchObject({ kind: 'option', cleanLabel: 'Yes' });
   });
 
-  it('leaves one to TailorIT’s AI where the person holds no answer, as before', () => {
+  // 2026-12-16 (§63): the person's, never TailorIT's AI's any more.
+  it('leaves one to the person where they hold no answer', () => {
     const spec = specOf(refused[0]![0], 'radio', { optionLabels: YES_NO });
     expect(intendedOf(spec, noEntries())).toMatchObject({ action: 'needs-user', reason: 'legal-not-in-profile' });
-    expect(askedOf(spec, noEntries())).toEqual([spec.key]);
+    expect(askedOf(spec, noEntries())).toEqual([]);
   });
 });
 
@@ -364,25 +368,31 @@ describe('a legal hand-off the person holds an answer to (review C3, E1)', () =>
       description: 'Are you legally authorized to work in the United States?' });
     expect(intendedOf(help)).toMatchObject({ action: 'needs-user', intended: null });
     expect(askedOf(help)).toEqual([]);
+    // 2026-12-16 (the owner's export-control screenshot, docs/SPEC-AMENDMENTS.md §61): a citizen or resident of the
+    // sanctioned places listed is answered from the citizenships listed (sanctioned-2026-12-16.test.ts).
     const nationality = specOf('Are you a citizen or permanent resident of any of the following countries: Cuba, Iran, '
       + 'North Korea, Syria?', 'radio', { optionLabels: YES_NO });
     const citizen = withScreening({ citizenships: { kind: 'value', value: ['US'] } });
-    expect(intendedOf(nationality, citizen)).toMatchObject({ action: 'needs-user', intended: null });
+    expect(intendedOf(nationality, citizen)).toMatchObject({ category: 'workAuth.sanctionedCountry',
+      intended: { kind: 'boolean', value: false } });
     expect(askedOf(nationality, citizen)).toEqual([]);
   });
 
-  it('asks TailorIT’s AI where they hold none, as before', () => {
+  // 2026-12-16 (§63): the person's, never TailorIT's AI's any more.
+  it('leaves it to the person where they hold none', () => {
     const adult = specOf('Are you at least 18 years of age?', 'text');
-    expect(askedOf(adult, withScreening({ over18: undefined }))).toEqual([adult.key]);
+    expect(askedOf(adult, withScreening({ over18: undefined }))).toEqual([]);
     const sponsorship = specOf('Will you now or in the future require sponsorship for employment visa status?',
       'textarea');
-    expect(askedOf(sponsorship, noEntries())).toEqual([sponsorship.key]);
+    expect(askedOf(sponsorship, noEntries())).toEqual([]);
     const help = specOf('Question 4', 'radio', { optionLabels: YES_NO,
       description: 'Are you legally authorized to work in the United States?' });
-    expect(askedOf(help, noEntries())).toEqual([help.key]);
+    expect(askedOf(help, noEntries())).toEqual([]);
+    // 2026-12-16 (docs/SPEC-AMENDMENTS.md §61): a citizen or resident of sanctioned places never, now: the person's
+    // where the profile lists no citizenship.
     const nationality = specOf('Are you a citizen or permanent resident of any of the following countries: Cuba, Iran, '
       + 'North Korea, Syria?', 'radio', { optionLabels: YES_NO });
-    expect(askedOf(nationality)).toEqual([nationality.key]);
+    expect(askedOf(nationality)).toEqual([]);
   });
 
   it('leaves a follow-up that asks more than their yes or no as before', () => {
@@ -531,11 +541,12 @@ describe('a follow-up that asks a yes or no (review, round 2)', () => {
     }
   });
 
-  it('still asks TailorIT’s AI one that asks more than a yes or no', () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63): the person's now, never TailorIT's AI's.
+  it('leaves one that asks more than a yes or no to the person', () => {
     const sponsorship = radio('Will you now or in the future require sponsorship for employment visa status?');
     const months = specOf('If no, how many months is your current work authorization valid for?', 'text',
       { ordinal: 1 });
-    expect((planOf([sponsorship, months]).ask?.answers ?? []).map((item) => item.key)).toEqual([months.key]);
+    expect((planOf([sponsorship, months]).ask?.answers ?? []).map((item) => item.key)).toEqual([]);
   });
 });
 
@@ -550,8 +561,8 @@ describe('work authorization asked beyond whether it is held (review, round 2)',
         expect(intendedOf(spec), at).toMatchObject({ reason: 'legal-not-in-profile', intended: null });
         const out = planOf([spec]);
         expect(fieldOf(out, spec).write, at).toBeUndefined();
-        // The profile holds no answer to it: TailorIT's AI's guess under the `all` scope, as before.
-        expect((out.ask?.answers ?? []).map((item) => item.key), at).toEqual([spec.key]);
+        // The profile holds no answer to it: the person's (§63; TailorIT's AI's guess under the `all` scope before).
+        expect((out.ask?.answers ?? []).map((item) => item.key), at).toEqual([]);
       }
     }
     // A hand-off asked so too.
@@ -747,9 +758,9 @@ describe('work authorization read in its question sentence (review, round 3)', (
       'Is your US work authorization contingent on your current employer?']) {
       leftToThem(radio(label));
       leftToThem(specOf(label, 'text'));
-      // The profile holds nothing for the country: TailorIT's AI's guess under the `all` scope, as before.
+      // The profile holds nothing for the country: the person's (§63; TailorIT's AI's guess under `all` before).
       expect(intendedOf(radio(label), noEntries()), label).toMatchObject({ reason: 'legal-not-in-profile' });
-      expect(askedOf(radio(label), noEntries()), label).toEqual([radio(label).key]);
+      expect(askedOf(radio(label), noEntries()), label).toEqual([]);
     }
     leftToThem(radio('Is your authorization to work in the US without sponsorship temporary?'));
     leftToThem(radio('Are you authorized to work in the US permanently and without sponsorship?'));
@@ -1457,12 +1468,15 @@ describe('a joined question that asks the right without restriction beside its p
 });
 
 describe('a status asked of a country the question does not name, or of another (review, round 5)', () => {
-  const others = ['Export Control: Are you a citizen or permanent resident of any country subject to United States '
+  const others = ['This position requires access to export-controlled information. Are you a citizen or permanent '
+    + 'resident of a country other than the United States?', 'Do you hold dual citizenship?'];
+  // 2026-12-16 (the owner's export-control screenshot: "You should answer without AI even if user profile include
+  // these country work authorization", docs/SPEC-AMENDMENTS.md §61): a citizen or resident of a sanctioned place is
+  // its own question, the profile's alone (sanctioned-2026-12-16.test.ts).
+  const sanctioned = ['Export Control: Are you a citizen or permanent resident of any country subject to United States '
     + 'embargo or sanctions?', 'Are you a citizen or permanent resident of any country subject to United States embargo '
     + 'or sanctions?', 'This position may require access to export-controlled technology. Are you a citizen or permanent '
-    + 'resident of any country subject to U.S. sanctions (e.g., Cuba, Iran, North Korea, Syria)?',
-  'This position requires access to export-controlled information. Are you a citizen or permanent resident of a '
-    + 'country other than the United States?', 'Do you hold dual citizenship?'];
+    + 'resident of any country subject to U.S. sanctions (e.g., Cuba, Iran, North Korea, Syria)?'];
 
   it('is never answered from the person’s US status, and theirs where they list their citizenships', () => {
     for (const label of others) {
@@ -1471,6 +1485,19 @@ describe('a status asked of a country the question does not name, or of another 
         expect(intendedOf(radio(label), profile), label).toMatchObject({ reason: 'legal-not-in-profile', intended: null });
         expect(writtenOf(radio(label), profile), label).toBeUndefined();
       }
+    }
+  });
+
+  it('answers a sanctioned place from the citizenships listed, a US citizen’s No flagged, never TailorIT’s AI', () => {
+    for (const label of sanctioned) {
+      verifiedAs(radio(label), citizenOfUs(), 'No');
+      const unlisted = planOf([radio(label)], { profile: usCitizen() });
+      expect(fieldOf(unlisted, radio(label)), label).toMatchObject({ write: { value: chosen('No') },
+        row: { status: 'flagged', reason: 'filled-low-confidence' } });
+      expect(unlisted.ask?.answers ?? [], label).toEqual([]);
+      expect(intendedOf(radio(label), permanentResident()), label).toMatchObject({ reason: 'legal-not-in-profile',
+        intended: null });
+      expect(askedOf(radio(label), permanentResident()), label).toEqual([]);
     }
   });
 
@@ -1620,18 +1647,25 @@ describe('sanctions that qualify no country asked about (review, round 6)', () =
     verifiedAs(radio('Are you a U.S. citizen or permanent resident not subject to U.S. sanctions?'), h1b(), 'No');
   });
 
-  it('still reads a status of a sanctioned country, or sanctions before the question, as a nationality', () => {
+  it('still reads sanctions before a US status question as a nationality', () => {
+    const label = 'Due to U.S. sanctions and export control laws, are you a U.S. citizen or permanent resident?';
+    leftToThem(radio(label), citizenOfUs());
+    expect(intendedOf(radio(label), permanentResident())).toMatchObject({ reason: 'legal-not-in-profile',
+      intended: null });
+  });
+
+  it('answers a citizen or resident of a sanctioned place from the citizenships listed (2026-12-16, §61)', () => {
     for (const label of ['Export Control: Are you a citizen or permanent resident of any country subject to United '
       + 'States embargo or sanctions?', 'Are you a citizen or national of Cuba, Iran, Syria, or another embargoed country?',
-    // Oracle's (fixtures/oracle/jr7-oraclecloud1-section-blank.html).
+    // Oracle's (fixtures/oracle/jr7-oraclecloud1-section-blank.html), the owner's screenshot.
     'This position may require access to or disclosure of technologies or materials controlled by relevant United States '
       + 'laws and regulations including the Export Administration Regulations (EAR). Are you a citizen or permanent '
       + 'resident of any country or region subject to an embargo/sanctions order from the United States Office of '
-      + 'Foreign Assets Control (OFAC) (including Cuba, Iran, North Korea, Sudan, Syria or Crimea)?',
-    'Due to U.S. sanctions and export control laws, are you a U.S. citizen or permanent resident?']) {
-      leftToThem(radio(label), citizenOfUs());
+      + 'Foreign Assets Control (OFAC) (including Cuba, Iran, North Korea, Sudan, Syria or Crimea)?']) {
+      verifiedAs(radio(label), citizenOfUs(), 'No');
       expect(intendedOf(radio(label), permanentResident()), label).toMatchObject({ reason: 'legal-not-in-profile',
         intended: null });
+      expect(askedOf(radio(label), permanentResident()), label).toEqual([]);
     }
   });
 });

@@ -169,7 +169,7 @@ import { bridgeInstallsAt, framedByEmployerPage, readableAncestors } from '../ad
 import { chainPageOf, hrefHash } from '../adapters/chain';
 import { companyOfUrl, scopeOf } from '../adapters/company';
 import { BOARD_FRAMES, BOARD_LOADERS } from '../adapters/site/embedded-board'; // v3.9 FIX-EXT (ext-L1)
-import type { Adapter, HandOverKind } from '../adapters/types';
+import type { Adapter, EntryChoices, HandOverKind } from '../adapters/types';
 import type { Platform } from '../core/enums';
 import { reduceRun, resumeMode, type RunEvent } from '../core/steps/machine';
 import { stepSignature } from '../core/steps/signature';
@@ -481,6 +481,9 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
   /** jr6: a job-site password is saved and may be typed (ContentSettings.typeSignIn): frame/hello's, then each
    *  settings/changed. */
   let signInTypes = false;
+  /** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the Advanced settings an entry follows (Workday's apply method:
+   *  ContentSettings.workdayApply), frame/hello's, then each settings/changed; Apply Manually until a worker says. */
+  let entryChoices: EntryChoices = { workdayApply: 'manual' };
   // ── jr7 AUTO-7 (ENGINE-7 E2's edit 1: UP7-04; FIX7PLAN D-9) ──
   /** The person's Consents mode and pre-approved consents (frame/hello's, then each settings/changed), for every sign-in
    *  step (SignInContext.consents: an account's optional terms ticked per the mode). Undefined until a worker says it. */
@@ -659,6 +662,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
         placementChanged(msg.settings.panel);
         signInMode = msg.settings.modes.signIn;
         signInTypes = msg.settings.typeSignIn === true;
+        entryChoices = { workdayApply: msg.settings.workdayApply }; // 2026-12-16 (§64)
         consentsNow = accountConsentsOf(msg.settings); // jr7 AUTO-7 (ENGINE-7 E2's edit 1)
         // The jr6 review (sec-8): no saved password may be typed any more (it was deleted): none typed for the person's
         // press stays in this document.
@@ -877,6 +881,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
     signInMode = answer.data.settings.modes.signIn;
     const typedBefore = signInTypes;
     signInTypes = answer.data.settings.typeSignIn === true;
+    entryChoices = { workdayApply: answer.data.settings.workdayApply }; // 2026-12-16 (§64)
     // jr7 AUTO-7 (ENGINE-7 E2's edit 2, jr6 L3): a paused run hears it too (a password saved while the document was away
     // ends its wait for one).
     current?.helloAnswered(answer.data.settings);
@@ -1592,7 +1597,8 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       },
       // v4 (D7): at an entry choice, the adapter's declared entry ("Apply manually"), through the entry door; jr6 ifix
       // SEC-2: with the frame's address, so a choice that leads to another site is refused as an entry's is.
-      enterChoice: () => pressEntryChoice(doc, on.adapter, urlOf(readHref()) ?? undefined),
+      // 2026-12-16 (§64): the person's Workday apply method (its Autofill with Resume pressed instead).
+      enterChoice: () => pressEntryChoice(doc, on.adapter, urlOf(readHref()) ?? undefined, entryChoices),
       // v4 (D10): the no-sign-in toast's Open.
       openSignInSettings: () => openSignInSettings(),
     }, request);
@@ -2148,7 +2154,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
       // jr6 apply F2 item 1: the address's own adapters alone.
       if (adapter.id === 'generic') return false;
       try {
-        const control = adapter.entryControl?.(doc) ?? null;
+        const control = adapter.entryControl?.(doc, entryChoices) ?? null; // 2026-12-16 (§64)
         return control !== null && isUserVisible(control, cache);
       } catch {
         return false;
@@ -2688,7 +2694,7 @@ export async function startContentRuntime(platform: ContentPlatform, doc: Docume
         facts.before ??= before;
         facts.onChoice = onChoice;
         entryPressed(source, facts, pressed, false);
-      }, { address: at, here: () => !gone() });
+      }, { address: at, here: () => !gone(), choices: entryChoices }); // 2026-12-16 (§64)
     if (stopped) return;
     if (result.outcome === 'pressed') {
       facts.followed = result.followed !== false;

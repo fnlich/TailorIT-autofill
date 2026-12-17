@@ -53,7 +53,7 @@
  * before every other page (dom/pause-detect.ts): the entry is 'blocked' by it, the choice included (the v3 Phase 6/7b
  * review, S1).
  */
-import type { Adapter, ChainStepFacts } from '../adapters/types'; // jr6 SHELL-B: ChainStepFacts
+import type { Adapter, ChainStepFacts, EntryChoices } from '../adapters/types'; // jr6 SHELL-B: ChainStepFacts
 import type { EntryAnswer, EntryBlock, StepTarget, PressAnswer } from '../messaging/schemas';
 import type { FrameReport } from '../shared/report';
 import { accountLeft } from '../dom/account-section';
@@ -314,8 +314,10 @@ export function blockOf(kind: PauseKind): EntryBlock {
  *  form or a challenge shows, never a control the adapter never presses): 'pressed', else 'none' (the run then rests
  *  silently, and follows the person's own choice). Called by src/content/runtime.ts alone (RunEnv.enterChoice).
  *  jr6 ifix SEC-2: `address`, the frame's own, lets the door refuse a choice that leads to another origin, as at the
- *  entry (pressEntry's options.address): 'none' then, nothing pressed. */
-export function pressEntryChoice(doc: Document, adapter: Adapter, address?: URL): 'pressed' | 'none' {
+ *  entry (pressEntry's options.address): 'none' then, nothing pressed. 2026-12-16 (§64): `choices`, the person's
+ *  Advanced settings the entry follows (Workday's apply method: its Autofill with Resume pressed instead). */
+export function pressEntryChoice(doc: Document, adapter: Adapter, address?: URL, choices?: EntryChoices):
+  'pressed' | 'none' {
   if (pageChallenged(doc)) return 'none';
   let state: ReturnType<NonNullable<Adapter['authState']>> = null;
   try {
@@ -326,15 +328,16 @@ export function pressEntryChoice(doc: Document, adapter: Adapter, address?: URL)
   if (state !== 'entry-choice') return 'none';
   // jr6 apply F2 item 4: a control the door refused by where it goes is no press either; jr6 ifix SEC-2: another
   // origin included.
-  const clicked = pressDoor(adapter, doc, address);
+  const clicked = pressDoor(adapter, doc, address, choices);
   return clicked !== null && typeof clicked === 'object' ? 'pressed' : 'none';
 }
 
 /** The entry door (not-submit.ts clickAdapterEntry), opened from this one place: the agent's entry and v4's entry
  *  choice alike. jr6 apply F2 item 4: the element clicked, null, or why the door refused the control by where its
  *  press would go (`address`: the frame's own, for the origin rule). */
-function pressDoor(adapter: Adapter, doc: Document, address?: URL): HTMLElement | EntryDoorRefusal | null {
-  return clickAdapterEntry(adapter, doc, address);
+function pressDoor(adapter: Adapter, doc: Document, address?: URL, choices?: EntryChoices):
+  HTMLElement | EntryDoorRefusal | null {
+  return clickAdapterEntry(adapter, doc, address, choices);
 }
 
 /** How long the entry waits for a control the address's adapters draw late: the longest quirks.entryWaitMs of those
@@ -378,7 +381,8 @@ function pressesOf(adapter: Adapter): number {
  * never pressed for this one.
  */
 export function pressEntry(doc: Document, adapters: readonly Adapter[], signal: AbortSignal, waitMs = ENTRY_WAIT_MS,
-  followMs = ENTRY_FOLLOW_MS, onPress?: OnEntryPress, options: { address?: URL; here?: () => boolean } = {}): // jr6 apply F2
+  followMs = ENTRY_FOLLOW_MS, onPress?: OnEntryPress,
+  options: { address?: URL; here?: () => boolean; choices?: EntryChoices } = {}): // jr6 apply F2; 2026-12-16 (§64)
   Promise<EntryResult> {
   const own = adapters.filter((adapter) => adapter.entryControl !== undefined);
   if (own.length === 0 || signal.aborted) return Promise.resolve({ outcome: 'not-offered' });
@@ -400,14 +404,14 @@ export function pressEntry(doc: Document, adapters: readonly Adapter[], signal: 
     for (const adapter of own) {
       let offered: Element | null = null;
       try {
-        offered = adapter.entryControl!(doc);
+        offered = adapter.entryControl!(doc, options.choices);
       } catch {
         offered = null;
       }
       if (offered === null || pressed.has(offered)) continue;
       // jr6 apply F2 item 6: what a person could see before our first press.
       before ??= dialogsShown(doc);
-      const clicked = pressDoor(adapter, doc, options.address);
+      const clicked = pressDoor(adapter, doc, options.address, options.choices);
       // jr6 apply F2 item 4: refused by where it goes: nothing pressed, and the entry says why at once.
       if (typeof clicked === 'string') {
         refused = clicked;

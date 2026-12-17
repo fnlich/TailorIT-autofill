@@ -10,8 +10,9 @@
  *   (TailorIT has no credits; the extension's own submission recording stays its own).
  * An unknown name answers null, as a handler that found nothing did.
  */
-import { runProfileOf, type ResumeFacts } from '../../core/profile/resume-summaries';
+import { fillChoicesProfile, runProfileOf, type ResumeFacts } from '../../core/profile/resume-summaries';
 import type { Profile } from '../../core/types/profile';
+import type { PlatformFillChoices } from '../../core/types/settings';
 import { log } from '../../shared/log';
 import { toBase64 } from '../bytes';
 import { fetchLetter, type LetterDeps } from '../cover-letters';
@@ -53,6 +54,10 @@ export interface EngineHandlerDeps {
    *  profiles. They will be fetched from resume."): the facts of the resume the asking frame's run chose now (a frame
    *  with no run of its own: its tab's run's). Absent, or null: none (no skills, every description left empty). */
   factsOf?(from: EngineFrom): Promise<ResumeFacts | null>;
+  /** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the person's Advanced settings for the asking frame's platform (when the
+   *  skills box and each job's description are filled). The autofill information carries them (`fillWhen`) and drops
+   *  what they leave to the person (fillChoicesProfile). Absent, or null: none, everything as before. */
+  fillChoicesOf?(from: EngineFrom): Promise<PlatformFillChoices | null>;
   /** Answers a fill's rules (answerer.ts answerRules, bound to the worker's planner). */
   answerRules(run: AnswerRun, rules: readonly EngineRule[]):
     Promise<{ fill_data_list: Array<{ name: string; value: unknown }>; profile_data: Record<string, unknown> }>;
@@ -141,6 +146,11 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     return runProfileOf(loaded.value.profile, facts);
   }
 
+  /** 2026-12-16 (§64): the person's Advanced settings for the frame's platform; null where none applies. */
+  async function choicesNow(from: EngineFrom): Promise<PlatformFillChoices | null> {
+    return deps.fillChoicesOf === undefined ? null : await deps.fillChoicesOf(from).catch(() => null);
+  }
+
   /** The autofill information in the reference's shape, with the job site's email (registrationEmail). */
   async function autofillInfoNow(profile: Profile) {
     const signup = deps.registrationEmail === undefined ? null : await deps.registrationEmail().catch(() => '');
@@ -188,7 +198,10 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     async getAutofillInfo(body, from) {
       const profile = await profileNow(from);
       if (profile === null) return null;
-      const data = await autofillInfoNow(profile);
+      // 2026-12-16 (§64): the person's Advanced settings for the frame's platform, and what they leave out.
+      const choices = await choicesNow(from);
+      const data = { ...await autofillInfoNow(fillChoicesProfile(profile, choices)),
+        ...(choices === null ? {} : { fillWhen: { skills: choices.skills, descriptions: choices.descriptions } }) };
       return body.withAutoUpdate === true ? { data, autoUpdate: true, revision: null } : data;
     },
     async getGptResults(body, from) {
@@ -264,7 +277,9 @@ export function createEngineHandlers(deps: EngineHandlerDeps) {
     async getUserProfile(_body, from) {
       const profile = await profileNow(from);
       if (profile === null) return { data: { userStage: null, userProfile: null } };
-      return { data: { userStage: { logined: true }, userProfile: { step: 5, profile: await autofillInfoNow(profile) } } };
+      // 2026-12-16 (§64): without what the person's Advanced settings leave to them, as the autofill information.
+      const shown = fillChoicesProfile(profile, await choicesNow(from));
+      return { data: { userStage: { logined: true }, userProfile: { step: 5, profile: await autofillInfoNow(shown) } } };
     },
   };
 

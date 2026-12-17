@@ -229,13 +229,15 @@ describe('"If you are currently on a VISA sponsorship, what type of VISA?"', () 
     expect(planned(specOf(VISA, 'select', { required: true, optionLabels: ['H-1B', 'F1'] }))).toMatchObject({
       written: null, reason: 'no-match' });
   });
-  it("leaves a visa held, or one needed later, to TailorIT's AI, and a declined status to the person", () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63): every one to the person now, never TailorIT's AI.
+  it('leaves a visa held, one needed later, and a declined status to the person', () => {
     const needsLater = authorizedAs({ sponsorshipNow: said(false), sponsorshipFuture: said(true) });
     const onVisa = authorizedAs({ status: said('work-visa'), sponsorshipNow: said(false), sponsorshipFuture: said(false) });
     for (const profile of [needsLater, onVisa]) {
       const out = planOf([box], { profile });
       expect(fieldOf(out, box).write).toBeUndefined();
-      expect(out.awaiting).toContain(box.key);
+      expect(out.awaiting).toEqual([]);
+      expect(out.ask?.answers ?? []).toEqual([]);
     }
     const declined = planOf([box], { profile: authorizedAs({ status: { kind: 'decline' } }) });
     expect(fieldOf(declined, box)).toMatchObject({ write: undefined, row: { reason: 'decline-option-missing' } });

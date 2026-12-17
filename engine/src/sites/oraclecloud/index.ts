@@ -33,7 +33,7 @@ import { recoverOracleEmptyInlineTimeline } from "./empty-inline-timeline";
 import { repairOracleConfirmedDisciplines } from "./confirmed-discipline";
 import { waitForOracleEmailFormReady, waitForOracleApplyFormReady } from "./form-readiness";
 import { hasOracleCityStateConflict, canFillOracleSelectRule, isOracleAddressDependentRule, needsOracleRecruitmentSourceFallback, resolveOracleRecruitmentPostingUrl, formatAnswer, applyOracleAutofillLocationFallbacks, shouldSkipOracleAddressDependentFill, findOracleSelectOptionIndex, resolveOracleCountryValue, isOraclePostalCodeDependentRule, isOracleCityDependentRule, isOracleProfileCountryRule, excludeOracleProfileCountryRules, isOracleLinkRule, applyOracleProfileLinkAnswers, orderOracleRegularRules, isOraclePhoneCountryCodeField, isOracleRecruitmentSourceDetail } from "./answer";
-import { fillSelectField, fillListboxField, fillRadioGroupField, fillDateField, hasOracleCoverLetterSlot, fillCountry, fillOracleProtectedStreet, getOracleResumeAttachmentProgress, ensureOracleLinkRows, waitForOracleEmailGateReady, proceedOracleEmailGateStep, proceedOracleJobDetailToApply, uploadResume, openOracleTimelineEducationCard, saveEducation, saveExperience, cleanEduAndExp, fillSkills, fillLanguages, uploadCoverLetter } from "./operations";
+import { fillSelectField, fillListboxField, fillRadioGroupField, fillDateField, hasOracleCoverLetterSlot, fillCountry, fillOracleProtectedStreet, getOracleResumeAttachmentProgress, ensureOracleLinkRows, waitForOracleEmailGateReady, proceedOracleEmailGateStep, proceedOracleJobDetailToApply, uploadResume, openOracleTimelineEducationCard, saveEducation, saveExperience, cleanEduAndExp, fillSkills, fillLanguages, uploadCoverLetter, oracleSkillsWritable } from "./operations";
 import { getRules, getFormSnapshot, getCurrentOracleFormSnapshot, isOracleSkillsRule, isOracleLanguagesRule, createOracleRuleReadContext, getOracleExistingEducationRules, getSectionRowSnapshot, addAndGetWorkRules, getSubmitButtonText, hasOracleEducationSection, addAndGetEduRules, getOracleEducationDependentFields, hasOracleExperienceSection, isOracleAdditionalSkillsOnlyRule } from "./rules";
 import { hasOracleQuickResumeImportSlot } from "./quick-resume-import";
 import { waitForOracleQuickApplyReady, isOracleQuickApplyPassivePage, isOracleQuickApplyStartPath, getOracleQuickManualEntry } from "./page-ready";
@@ -2135,6 +2135,9 @@ export class OracleCloud extends BaseFiller {
       if (skillsRule && isOracleAdditionalSkillsOnlyRule(skillsRule)) {
         this.progressTracker.updateMissedProgress(skillsRule.label);
         logOracleFlow("profile-item:skills-manual-supplement");
+      } else if (skillsRule && !oracleSkillsWritable(skillsRule.required === true)) {
+        // TailorIT (2026-12-16, §64): left as the person's Advanced settings say (operations.ts oracleSkillsWritable).
+        logOracleFlow("profile-item:skills-left-by-setting");
       } else if (skillsRule) {
         this.taskQueue.add(async () => {
           updateCurrentField(skillsRule.label);

@@ -520,6 +520,43 @@ describe('getGptResults, answered from TailorIT', () => {
         .toEqual(['First 0.', 'First 1.']);
     });
 
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, the owner's Advanced settings: "when skills input is filled by tailorit
+  // autofill: always(if exists, refilled), if empty, if empty and only required, leave", the same for each job
+  // description): the answer tells the filler the choices, and gives it no skills or descriptions it leaves to the
+  // person. Undo proof: drop fillChoicesProfile from answerRules and the skills and descriptions are given under Never.
+  it("tells the filler the person's Advanced settings, and gives it nothing they leave to the person", async () => {
+    const golden = goldenProfile();
+    const roleOf = (at: number, description: string) => ({ company: golden.experience[at]!.company,
+      title: golden.experience[at]!.title, startDate: null, description });
+    const profile = runProfileOf(golden, { skills: ['Go'], roles: [roleOf(0, 'First 0.'), roleOf(1, 'First 1.')] });
+    const rules: EngineRule[] = [{ type: 'employment', label: 'Employment',
+      options: [{ type: 'text', label: 'Role Description', inputType: 'textarea' }] }];
+    const run = { ...runOf(), platform: 'workday' as const, profile };
+    const answered = async (fillChoices: AnswererDeps['fillChoices']) =>
+      answerRules({ ...deps(fakePlanner({}).planner), fillChoices }, run, rules);
+    const descriptions = (answer: Awaited<ReturnType<typeof answered>>) =>
+      (answer.profile_data.Employment as Array<Record<string, unknown>>).map((row) => row['Role Description'] ?? null);
+    // None given (a platform the settings do not govern): as before, and no choices said.
+    const plain = await answered(undefined);
+    expect('fill_when' in plain).toBe(false);
+    expect(plain.profile_data.skills).toEqual(['Go']);
+    expect(descriptions(plain)).toEqual(['First 0.', 'First 1.']);
+    // Only when empty: everything given, the filler reads each box before it writes it.
+    const empty = await answered({ skills: 'empty', descriptions: 'empty-required' });
+    expect(empty.fill_when).toEqual({ skills: 'empty', descriptions: 'empty-required' });
+    expect(empty.profile_data.skills).toEqual(['Go']);
+    expect(descriptions(empty)).toEqual(['First 0.', 'First 1.']);
+    // Never: neither given.
+    const never = await answered({ skills: 'never', descriptions: 'never' });
+    expect(never.fill_when).toEqual({ skills: 'never', descriptions: 'never' });
+    expect(never.profile_data.skills).toEqual([]);
+    expect(descriptions(never)).toEqual([null, null]);
+    expect((never.profile_data.Employment as Array<Record<string, unknown>>).map((row) => row.Description ?? null))
+      .toEqual([null, null]);
+    // The run's own profile is unchanged: the planner's other answers still read it.
+    expect(run.profile.skills).toEqual(['Go']);
+  });
+
   // 2026-12-08 (the owner, on a Workday tenant's Self Identify step: "This is not working on extension (can't select)"):
   // the disability form's legend names no topic, so its boxes are planned under the form's title, and the answer goes
   // back under the legend, the rule's own label, where the reference's Workday filler reads it.

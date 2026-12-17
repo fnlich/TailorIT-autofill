@@ -44,7 +44,9 @@ import type { FieldKind } from '../enums';
 import { cutInjected } from '../guard/injected';
 import { qualifiedLabel, sectionKey } from '../text/keys';
 import { normalizeLabel } from '../text/normalize';
-import { ANSWERABLE_PROFILE_CATEGORIES, PROFILE_INFO_CATEGORIES, RESUME_ONLY_CATEGORIES } from './categories';
+import {
+  ANSWERABLE_PROFILE_CATEGORIES, PROFILE_INFO_CATEGORIES, RESUME_ONLY_CATEGORIES, WORK_HISTORY_CATEGORIES,
+} from './categories';
 import { entryOf } from './labelRules';
 import { asksAboutSkill } from './skill-question';
 import type { FieldSpec } from '../types/field';
@@ -250,6 +252,9 @@ export function findDraftAnswer(
   // info's own answers (PROFILE_INFO_CATEGORIES), nor a field in a job's or a school's own block: TailorIT's AI wrote
   // the answers it prepared.
   if (PROFILE_INFO_CATEGORIES.has(ctx.category) || entryOf(spec.section) !== null) return null;
+  // 2026-12-16 (the owner: "this should be answered without AI"): nor whether the person worked for a company before,
+  // the work history's alone (WORK_HISTORY_CATEGORIES).
+  if (WORK_HISTORY_CATEGORIES.has(ctx.category)) return null;
   // 2026-12-15 (module header): the person's skills and a role's description are the run's resume's alone.
   if (fromResume(ctx)) return null;
   // Read as this job's own answers, through the same matching, with no sensitive class allowed.

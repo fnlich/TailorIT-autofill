@@ -366,6 +366,13 @@ export const HAND_OVER_KINDS = ['assessment', 'documents'] as const;
 export type HandOverKind = (typeof HAND_OVER_KINDS)[number];
 // ── end jr7 ENGINE-7 E0 ──
 
+/** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, the owner: "workday apply method: manually, autofill on workday"): the
+ *  person's Advanced settings an entry control follows. `workdayApply`: Workday's choice of how to apply answers its
+ *  Apply Manually ('manual', the default) or its Autofill with Resume ('resume'). */
+export interface EntryChoices {
+  workdayApply?: 'manual' | 'resume';
+}
+
 export interface Adapter {
   id: AdapterId;
   /** Pure (url.ts): does this adapter handle this address? */
@@ -615,8 +622,9 @@ export interface Adapter {
    *  the entry door of dom/fillers/not-submit.ts, for the agent alone, and (v5 p2-fill) for the person's Open
    *  Application (the panel's main button on such a page: content/runtime.ts atWall). Where quirks.entryPresses allows it, a press
    *  that leaves the page in the same document is followed by the next control the hook answers then (v3 Phase 7b:
-   *  Workday's Apply opens its choice in place, and the hook then answers its Apply Manually). */
-  entryControl?(doc: Document): HTMLElement | null;
+   *  Workday's Apply opens its choice in place, and the hook then answers its Apply Manually). 2026-12-16 (§64):
+   *  `choices`, the person's Advanced settings an entry follows (EntryChoices: Workday's apply method). */
+  entryControl?(doc: Document, choices?: EntryChoices): HTMLElement | null;
   /** v3 Phase 5 review: the entry control is one of this adapter's own never-pressed controls (neverPress: Ashby's
    *  Application tab, which no run presses), and the entry door may press that one element, nothing beside it. Without
    *  this mark an entry control neverPress lists, holds or sits in is refused. */

@@ -142,6 +142,7 @@ import { asUntrusted } from '../text/untrusted';
 import type { FieldKey, FieldSpec } from '../types/field';
 import type { FillResult, PlannedWrite, ReasonCode } from '../types/fill';
 import type { FieldCategory, PolicyClass, ValueOrigin, VocabDomain, WriteValue } from '../types/intent';
+import { fillsWhen, type PlatformFillChoices } from '../types/settings';
 import { intendedDecline } from '../matcher/intended';
 import type { Match, MatchFlag, Resolution } from '../types/match';
 import type { UntrustedText, VisibleText } from '../types/text';
@@ -1458,6 +1459,46 @@ function optionalLetter(spec: FieldSpec, field: ResolvedField, ctx: FieldPlanCon
   return { row: rowWithout(spec, category, 'skipped', 'cover-letter-optional', 0) };
 }
 
+/** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the categories the Advanced settings govern, each with its choice. */
+const ADVANCED_CATEGORIES: ReadonlyMap<FieldCategory, keyof PlatformFillChoices> = new Map([
+  ['skills.list', 'skills'], ['experience.description', 'descriptions'],
+] as const);
+
+/**
+ * 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, the owner's Advanced settings: "when skills input is filled by tailorit
+ * autofill: always(if exists, refilled), if empty, if empty and only required, leave", the same for each job
+ * description): a skills box or a job's description box the person's choice for the run's platform keeps from this
+ * plan (PlanInput.fillWhen), as its row: one holding text or a choice keeps it (skipped, advanced-setting: nothing
+ * written over it); an empty one is left for the person, flagged where the form requires it, else skipped. Null: the
+ * field is planned as any other ('always', no choice given, another category, or the choice lets this one be written:
+ * empty, and required where only a required one is).
+ */
+function advancedKept(spec: FieldSpec, field: ResolvedField, choices: PlatformFillChoices | undefined): FillResult | null {
+  const which = choices === undefined ? undefined : ADVANCED_CATEGORIES.get(field.resolution.category);
+  if (which === undefined || choices === undefined) return null;
+  const filled = !currentEmpty(spec.current);
+  if (fillsWhen(choices[which], filled, spec.required)) return null;
+  const { category, confidence } = field.resolution;
+  if (filled) return rowWithout(spec, category, 'skipped', 'advanced-setting', confidence);
+  return rowWithout(spec, category, spec.required ? 'flagged' : 'skipped', 'advanced-setting', 0);
+}
+
+/** Whether a field shows nothing now: no text, no tick, no choice, no file. */
+function currentEmpty(current: FieldSpec['current']): boolean {
+  switch (current.kind) {
+    case 'empty':
+      return true;
+    case 'text':
+      return current.text.trim() === '';
+    case 'checked':
+      return !current.checked;
+    case 'selected':
+      return current.labels.length === 0;
+    case 'files':
+      return current.count === 0;
+  }
+}
+
 /**
  * A cover-letter upload (Phase G; docs/SPEC-AMENDMENTS.md "Cover letters"). With the run's letter ready, the profile
  * carries it (withCoverLetter) and planField plans it as any upload, through guardWrite: provenance `profile`, path
@@ -1800,8 +1841,9 @@ export function planFrame(asked: PlanInput): PlanOutput {
   // profile-only run asks neither, and rows what only they could fill as ai-off-for-posting.
   const drafting = input.settings.llm.drafts && !input.dryRun;
   const answering = input.settings.llm.answers && !input.dryRun;
-  // The `all` scope (settings.modes.ai 'all'): the legal, pay and attention-check questions the profile leaves open are
-  // asked too; a profile-only frame rows them ai-off-for-posting, as any question only the AI could answer.
+  // The `all` scope (settings.modes.ai 'all'): the pay and attention-check questions the profile leaves open are asked
+  // too (2026-12-16, §63: never a legal one); a profile-only frame rows them ai-off-for-posting, as any question only
+  // the AI could answer.
   const answerAll = wantedLlm.answers && input.settings.modes.ai === 'all';
   const draftContext: DraftContext = { fields: classified, revealEdges: input.revealEdges ?? [], vocab: input.vocab,
     noWorkAuthorization: input.sensitiveState === 'loaded' && profile.workAuthorization.length === 0 };
@@ -1962,6 +2004,9 @@ export function planFrame(asked: PlanInput): PlanOutput {
       }
       return { spec, ...standing };
     }
+    // 2026-12-16 (§64): a skills box or a job's description, as the person's Advanced settings say for the platform.
+    const kept = advancedKept(spec, field, input.fillWhen);
+    if (kept !== null) return { spec, row: kept };
     // v3 Phase 3b: a cover-letter text box takes the run's letter, typed in, rather than a draft of its own.
     if (field.resolution.category === 'freeText.coverLetter' && (spec.kind === 'textarea' || spec.kind === 'text')) {
       return { spec, ...planCoverLetterText(spec, field, ctx, { letter: input.coverLetter, aiMay: letterAi, aiOff,

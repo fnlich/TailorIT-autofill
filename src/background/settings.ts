@@ -14,7 +14,9 @@
  * takes the sequential auto-apply's defaults (migrateSettingsV10, v1.5 QX), and every version 11 value loses the
  * anonymous counters' opt-in (migrateSettingsV11, 2026-12-06: the counters removed), the counts an install kept
  * (`telemetry:v1`) removed with it, and every version 12 value takes "Keep within the job's posted salary range" off
- * (migrateSettingsV12, 2026-12-09, the owner's D1); each is stored again.
+ * (migrateSettingsV12, 2026-12-09, the owner's D1), and every version 13 value takes the Advanced settings at their
+ * defaults, Apply Manually and always (migrateSettingsV13, 2026-12-16, docs/SPEC-AMENDMENTS.md §64); each is stored
+ * again.
  * Content scripts get only the part they need (panel placement, the modes, the AI switches, the offer to save answers)
  * with frame/hello and run/begin, and again with settings/changed whenever the person saves them (pushSettings: every
  * registered frame with a form, so a run in progress reads the Next mode as it is now: the Phase 5 review, C-S2), each
@@ -29,7 +31,7 @@
 import {
   DEFAULT_SETTINGS, migrateSettings, migrateSettingsV2, migrateSettingsV3, migrateSettingsV4, migrateSettingsV5,
   migrateSettingsV6, migrateSettingsV7, migrateSettingsV8, migrateSettingsV9, migrateSettingsV10, migrateSettingsV11,
-  migrateSettingsV12, SETTINGS_VERSION, type Settings,
+  migrateSettingsV12, migrateSettingsV13, SETTINGS_VERSION, type Settings,
 } from '../core/types/settings';
 import type { HoldReason } from '../messaging/page-schemas'; // 2026-12-09 (D8)
 import type { StorageArea, WorkerPlatform } from '../platform/types';
@@ -39,6 +41,7 @@ import { SETTINGS_KEY, SettingsSchema, type ContentSettings } from '../shared/se
 import {
   SettingsV1Schema, SettingsV2Schema, SettingsV3Schema, SettingsV4Schema, SettingsV5Schema, SettingsV6Schema,
   SettingsV7Schema, SettingsV8Schema, SettingsV9Schema, SettingsV10Schema, SettingsV11Schema, SettingsV12Schema,
+  SettingsV13Schema,
 } from '../shared/settings-stored';
 import { frameTarget, type FrameEntry } from './frames';
 import { createKeyedQueue } from './locks';
@@ -145,6 +148,7 @@ export function contentSettingsOf(settings: Settings, options: ContentHolds = {}
     llm: { ...settings.llm },
     offerToSaveAnswers: settings.offerToSaveAnswers,
     preapprovedConsent: [...settings.preapprovedConsent], // jr7 AUTO-7 (ENGINE-7 E2's edit 1)
+    workdayApply: settings.advanced.workdayApply, // 2026-12-16 (§64): the person's own, everywhere
     // jr6: never where Sign-in is held (no password saved, or the disclosure not acknowledged); the jr6 review (sec-3):
     // never in the auto-apply agent's window, where nobody is there to press what Manual types (its Sign-in on Auto
     // still signs in).
@@ -215,6 +219,18 @@ export function createSettingsStore(local: StorageArea): SettingsStore {
       const parsed = SettingsSchema.safeParse(stored);
       if (parsed.success) {
         cached = withShippedModes(parsed.data);
+        return cached;
+      }
+      // 2026-12-16 (§64): version 13 (before the Advanced settings).
+      const v13 = SettingsV13Schema.safeParse(stored);
+      if (v13.success) {
+        cached = migrateSettingsV13(v13.data);
+        try {
+          await local.set({ [SETTINGS_KEY]: cached });
+          log('settings.migrated', { from: 13, to: SETTINGS_VERSION });
+        } catch {
+          log('settings.migrated', { from: 13, to: SETTINGS_VERSION, stored: false });
+        }
         return cached;
       }
       // 2026-12-09: version 12 (before the salary choice), whose counts went with its own migration.

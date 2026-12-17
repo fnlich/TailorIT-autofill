@@ -925,9 +925,10 @@ describe('P2 SR-3, SR-7, SR-9, SR-12, smartrecruiters-new-2 (RULES): what each s
       /^If yes, please list the names of the individual\(s\) and relationship\. \(this follows the question: "Personal Relationships: Do you have/);
     expect(outcome(follow)).toMatchObject({ reason: 'conditional-question', value: null });
     expect(planned.out.awaiting).toContain(follow.field.key);
-    // The salary and the right to work are the AI's answers (the `all` scope), as the step's other questions are again.
-    expect(planned.out.ask?.answers?.map((item) => planned.labelOf(item.key))).toEqual([SCREENING.salary,
-      SCREENING.rightToWork]);
+    // The salary is the AI's answer (the `all` scope), as the step's other questions are again. 2026-12-16
+    // (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI"): the right to work was asked too
+    // until then; it is the person's now where the profile does not settle it (SR-12).
+    expect(planned.out.ask?.answers?.map((item) => planned.labelOf(item.key))).toEqual([SCREENING.salary]);
   });
 
   it("SR-7: \"How did you first hear\" is the referral source; prior applications and most conflicts are the AI's to "
@@ -976,11 +977,14 @@ describe('P2 SR-3, SR-7, SR-9, SR-12, smartrecruiters-new-2 (RULES): what each s
     async () => {
       const { root } = await load('screening');
       // The golden profile is authorized with no sponsorship, but gives no status: citizen and permanent resident both
-      // fit, so the statement is not the rules' (the `all` scope's AI answers it).
+      // fit, so the statement is not the rules'. 2026-12-16 (§63): the person's, asked of no AI and awaited by
+      // nothing (the `all` scope's AI answered it until then).
       const golden = plannedOn(root, 'Xplor');
       expect(outcome(golden.of(SCREENING.rightToWork))).toEqual({ category: 'workAuth.authorized', status: 'flagged',
         reason: 'legal-not-in-profile', value: null, origin: null });
-      expect(golden.out.awaiting).toContain(golden.of(SCREENING.rightToWork).field.key);
+      expect(golden.out.awaiting).not.toContain(golden.of(SCREENING.rightToWork).field.key);
+      expect(golden.out.ask?.answers?.some((item) => item.key === golden.of(SCREENING.rightToWork).field.key))
+        .toBe(false);
       const citizen = plannedOn(root, 'Xplor', { profile: withWorkStatus('citizen') });
       expect(outcome(citizen.of(SCREENING.rightToWork))).toEqual({ category: 'workAuth.authorized', status: 'verified',
         reason: 'ok', value: 'I am a US citizen', origin: 'profile workAuthorization[0] legal.work-basis' });

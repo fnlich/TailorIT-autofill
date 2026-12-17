@@ -11,6 +11,7 @@ import { policyHits } from '../core/guard/policy';
 import { planFrame } from '../core/plan/frame';
 import { attachResume, canonicalizeProfile } from '../core/profile/canonicalize';
 import type { RunState } from '../core/types/run';
+import { advancedFillPlatform } from '../core/types/settings';
 import { ok, refuse } from '../messaging/envelope';
 import { type ContentMessage } from '../messaging/schemas';
 import { ExternalMessageSchema } from '../messaging/page-schemas';
@@ -957,6 +958,11 @@ export function startWorker(options: WorkerOptions = {}): WorkerState {
         .modes.afterPageTurn }),
     // 2026-12-10 (the audit's review, B-4): a run's lookup carried to the fill adopted after it, within one token.
     generation: () => keeper.generation,
+    // 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the person's Advanced settings for the page's platform, as they are now.
+    fillChoices: async (platformOfPage) => {
+      const at = advancedFillPlatform(platformOfPage);
+      return at === null ? null : { ...(await settings.get()).advanced.fill[at] };
+    },
   });
   // 2026-12-10 (the audit's S2-01 = S5-02): a Submit armed where the engine owned the frame, whose page after submitting
   // loads as a new document of the tab: read by the engine's success rules (engine-confirm.ts), taken as its

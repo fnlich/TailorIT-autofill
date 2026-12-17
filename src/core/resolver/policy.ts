@@ -40,10 +40,11 @@ import { leadingPolarity } from '../matcher/polarity';
 import type { MatchDomain, PreparedOption } from '../matcher/types';
 import { conditionOf, notApplicableOption } from '../plan/conditional';
 import type { PlanSensitiveState } from '../plan/types';
+import { ageOn } from '../profile/canonicalize';
 import { normalize } from '../text/normalize';
 import type { FieldSpec } from '../types/field';
 import type { FieldCategory, ProfilePath, RuleId, ValueOrigin, VocabDomain } from '../types/intent';
-import type { AsianSubgroup, Explicit, Profile, SexualOrientation, WorkAuthorization, Ymd } from '../types/profile';
+import type { AgreementKind, AsianSubgroup, Explicit, Profile, SexualOrientation, WorkAuthorization, Ymd } from '../types/profile';
 import type { Settings } from '../types/settings';
 import type { Vocab } from '../vocab/types';
 import { none, value, type Candidate, type Choice, type ValueResult } from './candidate';
@@ -55,7 +56,7 @@ import {
   YES_NO_QUESTION,
   type NeedsUserCause,
 } from './labelRules';
-import { companiesNamed, companyKey, namesPostingCompany, sameCompany } from './values';
+import { companiesNamed, companyKey, namesPostingCompany, rolesAtAskedCompany, sameCompany } from './values';
 import {
   basisClassAt, basisCountryOf, basisOptionAt, readBasisOptions, type BasisClass, type BasisOption, type BasisOptions,
 } from './workBasis';
@@ -82,8 +83,11 @@ export const SENSITIVE_PART_CATEGORIES: ReadonlySet<FieldCategory> = new Set<Fie
   // s2 core-gh: the snapshot round's answers from the sensitive part (core/types/profile.ts screening, eeo).
   'workAuth.clearance', 'workAuth.citizenship', 'screening.restrictiveAgreement', 'screening.governmentService',
   'screening.relatives', 'screening.essentialFunctions', 'eeo.sexualOrientation', 'eeo.transgender',
-  // 2026-12-16: fired or asked to resign; a conflict of interest.
-  'screening.terminated', 'screening.conflictOfInterest',
+  // 2026-12-16: fired or asked to resign; a conflict of interest; a citizen or resident of a sanctioned country (§61).
+  'screening.terminated', 'screening.conflictOfInterest', 'workAuth.sanctionedCountry',
+  // 2026-12-16 (§63): a background that may affect a clearance; an exclusion and a reinstatement after one; belonging to
+  // the LGBTQIA+ community.
+  'screening.clearanceConcern', 'screening.healthcareExclusion', 'screening.exclusionReinstated', 'eeo.lgbtq',
   // jr6 RULES R2 (WD-30): OPT, from the work-authorization entry.
   'workAuth.opt',
   // jr6 RULES R3 (WD-29): military training, from the service and veteran answers.
@@ -875,21 +879,6 @@ const THE_EMPLOYER = /^(?:organi[sz]ation|firm|employer|business|enterprise|inst
  *  settles. Normalized words. */
 const YOU_TOO = /\b(?:you|yourself)\s+(?:or|and(?:\s+or)?|nor)\s+(?:\w+\s+){0,5}?(?:relatives?|family|spouses?|partners?|household|in\s+laws?|siblings?|parents?|children|cousins?)\b/;
 
-/**
- * A relative at the company (s2-onestream-related-open question_8152427009 "Are you related to anyone currently
- * employed at OneStream?"): yes when the person named the posting's company (values.ts companyKey) among those where a
- * relative works, no otherwise (none named: no everywhere). Only for a question that names the posting's company or
- * points at it ("here", "this company"); without the posting's company there is no answer. No relative's name is held.
- * 2026-12-12 (review, round 6): a question that asks besides of someone the relatives answer never settles, in its own
- * words (labelRules RELATIVES_NOT, owner Q14: a close friend, a customer, a client, a vendor, a supplier, a
- * subcontractor: "Do you have any relatives or close friends who are currently employed by Acme?") takes only the Yes
- * a relative at a company those words name entails; any other answer the person holds is theirs (low-confidence),
- * never TailorIT's AI's. Its own words are its label where that asks a question, else its help text too (a heading over
- * the question: "Relatives" over "Do you have any relatives or close friends employed by Acme?"). 2026-12-12 (review,
- * round 7): those words ask about the posting's company too where they put the kin at the company itself
- * (labelRules KIN_AT_COMPANY) in words that name none (THE_COMPANY: "Do you have relatives or close friends working
- * for the company?", "… of any current employee?") and no company is named ("the Company" names none).
- */
 /** 2026-12-16 (the owner: "Have you ever been terminated from or asked to leave any previous position? (or Have you
  *  ever been fired or asked to resign to avoid being fired from a job?)"): the person's answer, about any job. No
  *  answers every such question; Yes only one that names no one employer: one about this company ("from Acme", "with
@@ -914,6 +903,207 @@ function conflictValue(spec: FieldSpec, profile: Profile): ValueResult {
   return CONFLICT_OF_ONE_KIND.test(words) ? none('low-confidence', true, true) : result;
 }
 
+// ── 2026-12-16 (docs/SPEC-AMENDMENTS.md §63): the owner's screenshots of the evening ───────────────────────────────────
+
+/** An option that says the person never had the status asked ("I have never worked for Akamai Technologies"). */
+const STATUS_NEVER = /\bnever\b|\bhave\s+not\s+(?:ever\s+)?(?:been|worked)\b|\bnot\s+(?:a\s+)?(?:current\s+or\s+(?:former|previous)|former|previous)\b/;
+/** An option of the status now, and one of the status before. */
+const STATUS_NOW = /\b(?:currently|current|presently|now)\b/;
+const STATUS_BEFORE = /\b(?:previously|formerly|former|past|in\s+the\s+past|before|prior)\b/;
+/** An option of a contingent worker's status (a contractor, a temporary, seasonal or agency worker, a consultant). */
+const STATUS_CONTINGENT = /\b(?:contingent|temporary|temp|contract(?:or|ors)?|consultants?|seasonal|agency|freelance\w*|vendors?)\b/;
+const STATUS_EMPLOYEE = /\bemployees?\b|\bemployed\b/;
+/** The employment types of a contingent worker's role; the others (full-time, part-time, an internship) an employee's. */
+const CONTINGENT_TYPES: ReadonlySet<string> = new Set(['contract', 'contract-to-hire', 'temporary', 'seasonal']);
+
+/**
+ * 2026-12-16 (§63, the owner, of "Are you currently or have you ever been an employee, temporary worker, or contingent
+ * worker at Akamai Technologies?": "you should answer them without AI ... AI will be used for only matching"): a list
+ * whose options each state a status at the company the question asks about: never there ("I have never worked for
+ * …"), there now or before, as an employee or as a contingent or temporary worker. The person's roles at that company
+ * are the worked-before answer's (values.ts rolesAtAskedCompany): none, never; a current role, now, else before. An
+ * employee's for a role of full-time, part-time or internship work, a contingent worker's for contract,
+ * contract-to-hire, temporary or seasonal work (each role's employment type); where the options tell no kinds apart,
+ * the time alone. A role whose type is not given among options that tell the kinds apart, roles of both kinds, or no
+ * one option that fits leaves it to the person. Null where the options are no such list, or the question asks about
+ * no company: read as before (values.ts previouslyEmployedValue).
+ */
+export function employmentStatusValue(spec: FieldSpec, profile: Profile, postingCompany: string | undefined,
+  vocab: Vocab): ValueResult | null {
+  const options = plainOptions(spec, vocab);
+  if (options === null || options.length < 2) return null;
+  const read = options.map((option) => {
+    const words = normalize(option.clean, 'label').key;
+    const never = STATUS_NEVER.test(words);
+    return { option, never, now: !never && STATUS_NOW.test(words), before: !never && STATUS_BEFORE.test(words),
+      kind: STATUS_CONTINGENT.test(words) ? 'contingent' as const
+        : STATUS_EMPLOYEE.test(words) ? 'employee' as const : 'any' as const };
+  });
+  if (!read.some((item) => item.never) || !read.some((item) => item.now || item.before)) return null;
+  const at = rolesAtAskedCompany(profile, postingCompany, `${spec.label} ${spec.description}`);
+  if (at === null) return null;
+  const origin: ValueOrigin = { provenance: 'rule', ruleId: 'screening.employment-status' };
+  const pick = (test: (item: (typeof read)[number]) => boolean): ValueResult => {
+    const found = read.filter(test);
+    return found.length === 1 ? value({ origin, confidence: VALUE_TRANSFORM,
+      choice: { intended: intendedText(found[0]!.option.clean), domain: 'generic' },
+      ...(at.another ? { flag: 'filled-low-confidence' as const } : {}) })
+      : none('low-confidence', true, true);
+  };
+  if (at.roles.length === 0) return pick((item) => item.never);
+  const current = at.roles.filter((entry) => entry.current);
+  const now = current.length > 0;
+  const atTime = (item: (typeof read)[number]) => (now ? item.now : item.before);
+  const kinds = new Set((now ? current : at.roles).map((entry) => (entry.employmentType === undefined ? 'unknown'
+    : CONTINGENT_TYPES.has(entry.employmentType) ? 'contingent' : 'employee')));
+  const kind = kinds.size === 1 ? [...kinds][0]! : 'mixed';
+  if (kind === 'employee' || kind === 'contingent') {
+    return pick((item) => atTime(item) && (item.kind === kind || item.kind === 'any'));
+  }
+  const apart = read.some((item) => item.kind === 'contingent') && read.some((item) => item.kind === 'employee');
+  return apart ? none('low-confidence', true, true) : pick(atTime);
+}
+
+/** 2026-12-16 (§63, the owner, of "Have you been reinstated after any period of exclusion, debarment, suspension or
+ *  ineligibility?"): from the exclusion answer. Never excluded: the list's not-applicable option where it has one,
+ *  else No; excluded, whether they were reinstated is the person's; a decline, the decline; no answer, the person's. */
+function reinstatedValue(spec: FieldSpec, profile: Profile, vocab: Vocab): ValueResult {
+  const answer = profile.screening.healthcareExclusion;
+  if (answer === undefined || answer.kind === 'decline') {
+    return asTyped(legalAnswer(answer, 'screening.healthcareExclusion'), spec);
+  }
+  if (answer.value) return none('low-confidence', true, true);
+  const origin = fromProfile('screening.healthcareExclusion', 'legal.exclusion-reinstated');
+  const options = plainOptions(spec, vocab);
+  const labels = options?.map((option) => option.clean) ?? [];
+  const at = notApplicableOption(labels);
+  if (at !== null) {
+    return value({ origin, confidence: VALUE_TRANSFORM, choice: { intended: intendedText(labels[at]!), domain: 'generic' } });
+  }
+  return asTyped(yesNo(false, origin, VALUE_TRANSFORM), spec);
+}
+
+// ── 2026-12-16: a citizen or resident of a sanctioned place (docs/SPEC-AMENDMENTS.md §61) ─────────────────────────────
+
+/** The places a question about sanctions may name, by their names or their people's, as ISO alpha-2 codes: those of
+ *  the United States Treasury's (OFAC's) country programs in 2026. Only these are read as named, so a question's other
+ *  places ("relevant United States laws", "the Crimea region of Ukraine") never are. Normalized words. */
+const SANCTIONED_NAMES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bcuban?\b/, 'CU'], [/\biran(?:ian)?\b/, 'IR'],
+  [/\bnorth\s+korean?\b|\bdprk\b|\bdemocratic\s+people\s*s?\s+republic\s+of\s+korea\b|\bkorea\s+(?:the\s+)?democratic\s+people\b/,
+    'KP'],
+  [/\bsyrian?\b/, 'SY'], [/(?<!\bsouth\s)\bsudan(?:ese)?\b/, 'SD'], [/\bsouth\s+sudan(?:ese)?\b/, 'SS'],
+  [/\bvenezuelan?\b/, 'VE'], [/\brussian?\b/, 'RU'], [/\bbelarus(?:ian)?\b/, 'BY'], [/\bburm(?:a|ese)\b|\bmyanmar\b/, 'MM'],
+  [/\bnicaraguan?\b/, 'NI'], [/\blibyan?\b/, 'LY'], [/\bsomali(?:a|an)?\b/, 'SO'], [/\byemeni?\b/, 'YE'],
+  [/\biraqi?\b/, 'IQ'], [/\bleban(?:on|ese)\b/, 'LB'], [/\bafghan(?:istan|i)?\b/, 'AF'],
+  [/\bcentral\s+african\s+republic\b/, 'CF'], [/\bdemocratic\s+republic\s+of\s+(?:the\s+)?congo\b|\bdrc\b/, 'CD'],
+  [/\bmalian?\b/, 'ML'], [/\bethiopian?\b/, 'ET'], [/\bzimbabwe(?:an)?\b/, 'ZW'],
+];
+
+/** What a question about sanctions or an embargo in general means, whatever it names: the places under a
+ *  comprehensive United States embargo (Cuba, Iran, North Korea). */
+const EMBARGOED: ReadonlySet<string> = new Set(['CU', 'IR', 'KP']);
+
+/** Places with a United States sanctions program of their own that a question about sanctions in general may or may
+ *  not mean (Syria, whose embargo was lifted in 2025; Russia, Belarus, Venezuela, Burma, Sudan, …): a citizen or
+ *  resident of one answers such a question, never the profile. One the question names is sanctioned. */
+const SANCTIONS_UNSURE: ReadonlySet<string> = new Set(['SY', 'RU', 'BY', 'VE', 'MM', 'NI', 'SD', 'SS', 'LY', 'SO', 'YE',
+  'IQ', 'LB', 'AF', 'CF', 'CD', 'ML', 'ET', 'ZW']);
+
+/** A question about sanctions or an embargo in general, not only a list of places. Normalized words. */
+const SANCTIONS_IN_GENERAL = /\bembargo\w*|\bsanction\w*|\bofac\b|\boffice\s+of\s+foreign\s+assets\s+control\b/;
+
+/** The sanctioned regions of Ukraine (Crimea, Sevastopol, Donetsk, Luhansk), which an address in Ukraine or Russia may
+ *  be in: its country never says. Normalized words. */
+const SANCTIONED_REGION = /\bcrimea\w*|\bsevastopol\b|\bdonetsk\b|\blu[hg]ansk\b|\b(?:occupied|covered)\s+regions?\b/;
+
+/** What ties a sanctions question to the person: a citizenship, a residence or a nationality. Normalized words. */
+const SANCTIONED_TIE = /\bcitizen\w*|\bresiden(?:t|ts|ce|cy)\b|\bnationals?\b|\bnationalit(?:y|ies)\b/;
+
+/** Words that leave a sanctions question the person's: asked in the negative ("I am not a citizen of …", "… a country
+ *  not subject to sanctions"), of the past or of a birth ("Have you ever lived in …", "born in"), of someone else (a
+ *  family member, a spouse), of travel, or of the Export Administration Regulations' country groups (D:1 holds China).
+ *  Normalized words, read in the question sentence (NOT_NEGATING set aside). */
+const SANCTIONED_UNSETTLED = /\b(?:not|neither|nor|never|non)\b|\b(?:ever|previously|formerly|born|birth\w*|lived|resided)\b|\b(?:famil\w*|relatives?|spouses?|partners?|parents?|household|dependents?|children)\b|\btravel\w*|\bvisit\w*|\bcountry\s+groups?\b/;
+
+/** A "not" that negates nothing asked ("including but not limited to", "whether or not"). Normalized words. */
+const NOT_NEGATING = /\b(?:but\s+)?not\s+limited\s+to\b|\bwhether\s+or\s+not\b|\bor\s+not\b/g;
+
+/**
+ * 2026-12-16 (the owner's export-control screenshot, Oracle's "… Are you a citizen or permanent resident of any country
+ * or region subject to an embargo/sanctions order from the United States Office of Foreign Assets Control (OFAC)
+ * (including Cuba, Iran, North Korea, Sudan, Syria or Crimea)?": "You should answer without AI even if user profile
+ * include these country work authorization"): whether the person is a citizen or resident of a sanctioned place, from
+ * the profile alone (labelRules asksSanctionedPlace). The places asked about are those the question names
+ * (SANCTIONED_NAMES), and for a question about sanctions or an embargo in general the embargoed ones too (EMBARGOED).
+ * The person's ties are their citizenships, every country a work-authorization entry states them a citizen or a
+ * permanent resident of, and their address's country. Yes where a tie is a place asked about; theirs (never an AI's)
+ * where a tie, or an entry that may make them a citizen or permanent resident (no status, "other", declined), is a
+ * place a question in general may mean (SANCTIONS_UNSURE), or they may live in a sanctioned region (an address in
+ * Ukraine or Russia), or the question asks what the profile never states (SANCTIONED_UNSETTLED); the decline where they
+ * declined their citizenships; No where they list citizenships; and, without them, a No flagged for a look where an
+ * entry states a citizenship (a second one may be missing). Else theirs, never an AI's (the category is not
+ * AI-opened).
+ */
+function sanctionedCountryValue(spec: FieldSpec, profile: Profile): ValueResult {
+  const words = `${labelWords(spec.label)} ${spec.description === '' ? '' : labelWords(spec.description)}`;
+  const ownSentence = labelWords(questionSentence(spec.label));
+  const sentence = SANCTIONED_TIE.test(ownSentence) || spec.description === '' ? ownSentence
+    : labelWords(questionSentence(spec.description));
+  if (SANCTIONED_UNSETTLED.test(sentence.replace(NOT_NEGATING, ' '))) return none('low-confidence', true, true);
+  const general = SANCTIONS_IN_GENERAL.test(words);
+  const asked = new Set<string>([...SANCTIONED_NAMES.filter(([re]) => re.test(words)).map(([, code]) => code),
+    ...(general ? EMBARGOED : [])]);
+  const unsure = (country: string) => general && !asked.has(country) && SANCTIONS_UNSURE.has(country);
+  const citizenships = profile.screening.citizenships;
+  const listed = citizenships?.kind === 'value' ? citizenships.value.filter((code) => code.trim() !== '') : [];
+  const ties: Array<{ country: string; at: string }> = listed.map((country) => ({ country,
+    at: 'screening.citizenships' }));
+  const maybe: string[] = [];
+  profile.workAuthorization.forEach((entry, index) => {
+    const status = entry.status?.kind === 'value' ? entry.status.value : undefined;
+    if (status === 'citizen' || status === 'permanent-resident') {
+      ties.push({ country: entry.country, at: `workAuthorization[${index}].status` });
+    } else if (status !== 'work-visa' && status !== 'student-visa'
+      && !(entry.authorized?.kind === 'value' && !entry.authorized.value)) {
+      maybe.push(entry.country);
+    }
+  });
+  const home = profile.address?.country;
+  if (home !== undefined && home !== '') ties.push({ country: home, at: 'address.country' });
+  const answer = (yes: boolean, at: string, extra: Partial<Candidate> = {}) => asTyped(yesNo(yes,
+    fromProfile(at, 'legal.sanctioned-country'), VALUE_TRANSFORM, extra), spec);
+  const hit = ties.find((tie) => asked.has(tie.country));
+  if (hit !== undefined) return answer(true, hit.at);
+  const region = general || SANCTIONED_REGION.test(words);
+  const nearRegion = (country: string | undefined) => country === 'UA' || country === 'RU';
+  if (ties.some((tie) => unsure(tie.country)) || maybe.some((country) => asked.has(country) || unsure(country))
+    || (region && (home === undefined || home === '' ? ties.some((tie) => nearRegion(tie.country)) : nearRegion(home)))) {
+    return none('low-confidence', true, true);
+  }
+  if (citizenships?.kind === 'decline') return asTyped(legalAnswer({ kind: 'decline' }, 'screening.citizenships'), spec);
+  if (listed.length > 0) return answer(false, 'screening.citizenships');
+  const citizen = profile.workAuthorization.findIndex((entry) => entry.status?.kind === 'value'
+    && entry.status.value === 'citizen');
+  return citizen < 0 ? none('legal-not-in-profile')
+    : answer(false, `workAuthorization[${citizen}].status`, { flag: 'filled-low-confidence' });
+}
+
+/**
+ * A relative at the company (s2-onestream-related-open question_8152427009 "Are you related to anyone currently
+ * employed at OneStream?"): yes when the person named the posting's company (values.ts companyKey) among those where a
+ * relative works, no otherwise (none named: no everywhere). Only for a question that names the posting's company or
+ * points at it ("here", "this company"); without the posting's company there is no answer. No relative's name is held.
+ * 2026-12-12 (review, round 6): a question that asks besides of someone the relatives answer never settles, in its own
+ * words (labelRules RELATIVES_NOT, owner Q14: a close friend, a customer, a client, a vendor, a supplier, a
+ * subcontractor: "Do you have any relatives or close friends who are currently employed by Acme?") takes only the Yes
+ * a relative at a company those words name entails; any other answer the person holds is theirs (low-confidence),
+ * never TailorIT's AI's. Its own words are its label where that asks a question, else its help text too (a heading over
+ * the question: "Relatives" over "Do you have any relatives or close friends employed by Acme?"). 2026-12-12 (review,
+ * round 7): those words ask about the posting's company too where they put the kin at the company itself
+ * (labelRules KIN_AT_COMPANY) in words that name none (THE_COMPANY: "Do you have relatives or close friends working
+ * for the company?", "… of any current employee?") and no company is named ("the Company" names none).
+ */
 function relativesValue(spec: FieldSpec, profile: Profile, postingCompany: string | undefined): ValueResult {
   const answer = profile.screening.relativesAt;
   if (answer === undefined) return none('legal-not-in-profile');
@@ -1231,7 +1421,9 @@ const RIGHT_TO_WORK = String.raw`the\s(?:legal\s)?right\s${TO_WORK}`;
  *  without the need for sponsorship now or in the future?"): the country of the application, named as such ("the
  *  country to which you are applying", "the country where the position is located"): no place of its own, so the
  *  country authorizationEntry reads (one the label names, else the posting's). */
-const APPLIED_COUNTRY = String.raw`the\scountry\s(?:(?:to|in|for)\swhich|where|that)\syou\s(?:are\s|re\s)?(?:applying|apply)(?:\s(?:to|for|in))?|the\scountry\s(?:where|in\swhich)\s(?:the|this)\s(?:position|job|role)\sis\s(?:located|based)|the\scountry\sof\s(?:the|this)\s(?:position|job|role)`;
+// 2026-12-16 (§63, the owner's "Are you currently authorized to work in the country in which this role is listed?"):
+// and the country it is listed, posted, advertised or offered in.
+const APPLIED_COUNTRY = String.raw`the\scountry\s(?:(?:to|in|for)\swhich|where|that)\syou\s(?:are\s|re\s)?(?:applying|apply)(?:\s(?:to|for|in))?|the\scountry\s(?:where|in\swhich)\s(?:the|this)\s(?:position|job|role)\sis\s(?:located|based|listed|posted|advertised|offered)|the\scountry\sof\s(?:the|this)\s(?:position|job|role)`;
 /** A right asked in the application's own country (authorizationEntry). */
 const APPLIED_COUNTRY_ASKED = new RegExp(String.raw`\b(?:in|within)\s(?:${APPLIED_COUNTRY})\b`);
 /** The place a right is held in, a few words countryAt reads as one country ("in the United States"), or the
@@ -1479,6 +1671,9 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
   switch (category) {
     case 'workAuth.citizenship':
       return citizenshipValue(spec, profile, vocab);
+    // 2026-12-16 (the owner's export-control screenshot, docs/SPEC-AMENDMENTS.md §61).
+    case 'workAuth.sanctionedCountry':
+      return sanctionedCountryValue(spec, profile);
     case 'workAuth.clearance':
       return clearanceValue(spec, profile, vocab);
     case 'screening.restrictiveAgreement':
@@ -1490,6 +1685,14 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
       return terminatedValue(spec, profile, legal.postingCompany);
     case 'screening.conflictOfInterest':
       return conflictValue(spec, profile);
+    // 2026-12-16 (§63): a background that may affect a clearance or Public Trust; an exclusion from a federal health
+    // care program, and a reinstatement after one.
+    case 'screening.clearanceConcern':
+      return asTyped(legalAnswer(profile.screening.clearanceConcern, 'screening.clearanceConcern'), spec);
+    case 'screening.healthcareExclusion':
+      return asTyped(legalAnswer(profile.screening.healthcareExclusion, 'screening.healthcareExclusion'), spec);
+    case 'screening.exclusionReinstated':
+      return reinstatedValue(spec, profile, vocab);
     case 'screening.governmentService':
       return governmentServiceValue(spec, profile, legal.now);
     case 'screening.relatives':
@@ -1894,6 +2097,8 @@ const AGE_LINES: ReadonlyArray<{ asked: RegExp; answer: (adult: boolean) => bool
     answer: (adult) => (adult ? null : false) },
 ];
 const AGE_18 = /\b(?:18|eighteen)\b/;
+/** 2026-12-16 (§62): a label naming 18 or 21, whose lines AGE_LINES reads as before. */
+const AGE_18_NAMED = /\b(?:18|eighteen|21|twenty\sone)\b/;
 const OTHER_AGE = /\b(?:19|2\d|nineteen|twenty(?:\s+(?:one|two|three|four|five))?)\b/;
 
 /** 2026-12-16 (the owner: "When the question also names another age, like "Are you under 18? (or under 21 in
@@ -2125,17 +2330,101 @@ function unclearTimeValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, 
   return declineOf(spec, [[need, at]], fromPosting, located) ?? unsettled(anyHeld(answers));
 }
 
+/**
+ * 2026-12-16 (§62, the owner: "Profile will include birthday(this is used for age-relevant question like `Are you 18
+ * or older?`? or age range in EEO, ...)"): what the date of birth answers, never sent to TailorIT's AI. A date of birth
+ * asked whole, its label naming nothing else (its format a parenthetical: "Date of Birth (MM/DD/YYYY)"), or one of its
+ * parts ("Year of birth", "Birth month", "Date of Birth - Day"): BIRTH_ASKED; the age ("Age", "What is your age?", "How
+ * old are you?"): AGE_ASKED; its range ("Age range", "Which age group are you in?"): AGE_RANGE_ASKED, the one option
+ * whose range holds the age ("Under 40", "40 or older", "25-34", "65+"); and an age line of any age (AGE_LINE: "Are
+ * you at least 16 years old?", "Are you 21 years of age or older?", "I am under 18").
+ */
+const ASK_LEAD = String.raw`(?:(?:what\sis|please\s(?:enter|provide|state|select|indicate|choose)|enter|provide|state|select|indicate|choose)\s)?(?:your\s)?`;
+const BIRTH_ASKED = new RegExp(String.raw`^${ASK_LEAD}(?:(?:date\sof\sbirth|birth\s?date|birthday|dob|d\so\sb)(?:\s(?<after>month|day|year))?|(?<of>month|day|year)\sof\sbirth|birth\s?(?<birth>month|year))$`);
+const AGE_ASKED = new RegExp(String.raw`^${ASK_LEAD}(?:current\s)?age(?:\sin\syears)?$|^how\sold\sare\syou$`);
+const AGE_RANGE_ASKED = new RegExp(String.raw`^${ASK_LEAD}(?:current\s)?age\s(?:range|group|bracket)$|^(?:which|what)\sage\s(?:range|group|bracket)\s(?:are\syou\sin|do\syou\s(?:fall|belong)\s(?:in|into|under|to|within))$`);
+const AGE_NUMBER = String.raw`\d{1,2}|sixteen|seventeen|eighteen|nineteen|twenty\sone|twenty|forty`;
+const AGE_LINE = new RegExp(String.raw`^${AGE_OPENER}(?:(?<before>at\sleast|over|above|older\sthan|under|below|younger\sthan|less\sthan)\s(?:the\sage\sof\s)?(?<n1>${AGE_NUMBER})${AGE_YEARS}|(?:age\s)?(?<n2>${AGE_NUMBER})${AGE_YEARS}\s(?:or|and)\s(?<after>older|over|above|younger|under|below))$`);
+const AGE_WORDS: Readonly<Record<string, number>> = { sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, 'twenty one': 21, forty: 40 };
+const AGE_NAMED = new RegExp(String.raw`\b(?:${AGE_NUMBER})\b`, 'g');
+/** The kinds a date of birth's part or an age range is chosen in. */
+const BIRTH_LIST_KINDS: ReadonlySet<FieldKind> = new Set<FieldKind>(['select', 'radio', 'combobox', 'typeahead-remote']);
+
+const ageNumberOf = (word: string): number => AGE_WORDS[word] ?? Number(word);
+
+/** An age line read whole (AGE_LINE, a template handOffKey reads: "Are you at least 16 years old?", "I am under 21"):
+ *  its answer for an age, Yes or No where every age it names answers alike (its own, and those of the place-age asides
+ *  set aside: withoutPlaceAges, "(or under 21 in Alabama)"), else null; null for any other wording. At least, over,
+ *  older than, or N or older: that age or more ("Are you over 21?" asks 21 or more, as the 21 line always read it);
+ *  under, below, younger than: less; N or younger, N and under: that age or less. */
+function ageLineOf(spec: FieldSpec, vocab: Vocab): ((age: number) => boolean | null) | null {
+  const read = withoutPlaceAges(spec, vocab);
+  const question = handOffKey(read, [FORM_ASIDE], [FORM_TRAILER, MINORS_PERMIT]);
+  const found = question === null ? null : templateOf(question, read.label, [AGE_LINE], vocab);
+  const groups = found?.groups;
+  const asked = groups?.n1 ?? groups?.n2;
+  if (groups === undefined || asked === undefined) return null;
+  const less = groups.before !== undefined && /^(?:under|below|younger\sthan|less\sthan)$/.test(groups.before);
+  const most = groups.after !== undefined && /^(?:younger|under|below)$/.test(groups.after);
+  const holds = (age: number, limit: number) => (less ? age < limit : most ? age <= limit : age >= limit);
+  const set = read.label !== spec.label || read.description !== spec.description;
+  const ages = [ageNumberOf(asked), ...(set ? [...`${labelWords(spec.label)} ${labelWords(spec.description)}`
+    .matchAll(AGE_NAMED)].map((named) => ageNumberOf(named[0])) : [])];
+  return (age) => {
+    const answers = new Set(ages.map((limit) => holds(age, limit)));
+    return answers.size === 1 ? holds(age, ages[0]!) : null;
+  };
+}
+
+/** 2026-12-16 (§62): an age question from the date of birth (above); what it does not read is the person's, never
+ *  TailorIT's AI's (the profile holds the answer). */
+function birthDateValue(spec: FieldSpec, takes: YesNoTaken, birth: Ymd, now: Ymd, vocab: Vocab): ValueResult {
+  const origin = fromProfile('screening.birthDate', 'legal.birth-date');
+  const key = normalize(spec.label, 'label').key;
+  const typed = TYPED_KINDS.has(spec.kind);
+  const listed = BIRTH_LIST_KINDS.has(spec.kind);
+  const asked = BIRTH_ASKED.exec(key);
+  if (asked !== null) {
+    const part = asked.groups?.after ?? asked.groups?.of ?? asked.groups?.birth;
+    if (part === undefined) {
+      return spec.kind === 'date' || typed ? value({ origin, confidence: VALUE_EXPLICIT, date: birth })
+        : none('format-unsupported', true, true);
+    }
+    if (typed && part !== 'month') {
+      return value({ origin, confidence: VALUE_EXPLICIT, text: String(part === 'year' ? birth.y : birth.d) });
+    }
+    // A list's part as resolve.ts datePartChoice reads it from the label (datePartOf).
+    return listed ? value({ origin, confidence: VALUE_EXPLICIT, date: birth }) : none('format-unsupported', true, true);
+  }
+  const age = ageOn(birth, now);
+  const range = AGE_RANGE_ASKED.test(key);
+  if (range || AGE_ASKED.test(key)) {
+    // The age is exact, as the date is: its range is no guess.
+    if (typed && !range) return value({ origin, confidence: VALUE_EXPLICIT, text: String(age) });
+    return listed ? value({ origin, confidence: VALUE_EXPLICIT,
+      choice: { intended: { kind: 'number', value: age, unit: 'years' }, domain: 'number' } })
+      : none('format-unsupported', true, true);
+  }
+  const answer = ageLineOf(spec, vocab)?.(age) ?? null;
+  if (answer === null) return none('low-confidence', true, true);
+  return settledAs(asTyped(yesNo(answer, origin, VALUE_TRANSFORM), spec), takes);
+}
+
 /** An age line other than 18: under 18 is the over-18 answer's opposite; under or over 21 is settled only for a person
- *  under 18. A date of birth, an age or its range is as before (the profile holds none of them). 2026-12-12 (review
+ *  under 18. 2026-12-16 (§62): with a date of birth in the profile, every age question from it (birthDateValue);
+ *  without one, a date of birth, an age or its range is as before (the profile holds none of them). 2026-12-12 (review
  *  C1, C4): a declined over-18 answer is the decline for any of them; 21 for an adult is as before (the profile holds no
  *  answer to it). 2026-12-12 (review, round 4): settled only for a line a template reads whole (AGE_LINES, handOffKey:
  *  "Are you under 18?", "Are you 21 years of age or older?", followed only by "Applicants under 18 must have a work
  *  permit."); any other that names 18 (or, for a minor, another age) is theirs. 2026-12-16 (the owner): but for
  *  another age line for named places beside it ("Are you under 18? (or under 21 in Alabama)": withoutPlaceAges), which
  *  the line asked answers. */
-function ageLineValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, vocab: Vocab): ValueResult {
+function ageLineValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, vocab: Vocab, now?: Ymd): ValueResult {
   const declined = declineOf(spec, [[profile.screening.over18, 'screening.over18']]);
   if (declined !== null) return declined;
+  const birth = profile.screening.birthDate;
+  if (birth?.kind === 'value' && now !== undefined) return birthDateValue(spec, takes, birth.value, now, vocab);
   const adult = stated(profile.screening.over18);
   if (adult === null) return none('legal-not-in-profile');
   const read = withoutPlaceAges(spec, vocab);
@@ -2143,6 +2432,17 @@ function ageLineValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, voca
   const line = question === null ? undefined
     : AGE_LINES.find(({ asked }) => templateOf(question, read.label, [asked], vocab) !== null);
   if (line === undefined) {
+    // 2026-12-16 (§62): another age's line ("Are you at least 16 years old?"), with no date of birth: the over-18
+    // answer's, where every age it allows answers it alike (an adult is at least 16, a minor not 19 or older); else
+    // the person's.
+    const other = AGE_18_NAMED.test(labelWords(spec.label)) ? null : ageLineOf(spec, vocab);
+    if (other !== null) {
+      const [youngest, oldest] = adult ? [18, 130] : [0, 17];
+      const first = other(youngest);
+      if (first === null || other(oldest) !== first) return none('low-confidence', true, true);
+      return settledAs(asTyped(yesNo(first, fromProfile('screening.over18', 'legal.age-line'), VALUE_TRANSFORM),
+        spec), takes);
+    }
     const words = `${labelWords(spec.label)} ${labelWords(spec.description)}`;
     return unsettled(AGE_18.test(words) || (!adult && OTHER_AGE.test(words)));
   }
@@ -2223,7 +2523,7 @@ export function handOffValue(cause: NeedsUserCause, category: FieldCategory, spe
     case 'unclear-time':
       return unclearTimeValue(spec, takesYesNo(spec, vocab), profile, vocab, legal);
     case 'age':
-      return ageLineValue(spec, takesYesNo(spec, vocab), profile, vocab);
+      return ageLineValue(spec, takesYesNo(spec, vocab), profile, vocab, legal.now);
     case 'kind-mismatch':
       return kindMismatchValue(category, spec, profile, vocab, legal);
     case 'description-only': {
@@ -2359,7 +2659,7 @@ function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPos
   if (meaning !== statusMeaningOf(sentence.replace(/\([^()]*\)|\[[^[\]]*\]/g, ' ')) || instructs(spec)) {
     return unsettled(person !== null || citizenships !== undefined);
   }
-  const key = normalize(sentence, 'label').key;
+  const key = ownStatusKey(normalize(sentence, 'label').key);
   const asked = ASKS_OWN_STATUS.test(key) ? ASKED_STATUSES[meaning ?? 'visa'] : undefined;
   if (asked === undefined) return none('legal-not-in-profile');
   const beyond = BEYOND_STATUS.test(key);
@@ -2379,6 +2679,12 @@ function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPos
   }
   return none('legal-not-in-profile');
 }
+
+/** 2026-12-16 (§63, the owner's "To confirm eligibility for this position, please indicate whether you are a United
+ *  States citizen."): an ask to state the person's own status ("please indicate whether you are …", "confirm if you
+ *  are …"), after any clause that leads it, read as the question it asks ("you are …"). Normalized words. */
+const STATED_STATUS_ASK = /^(?:.*?\s)?(?:please\s+)?(?:indicate|confirm|state|specify|select|tell\s+us|let\s+us\s+know)\s+(?:whether|if)\s+(?=you\s+are\s)/;
+const ownStatusKey = (key: string): string => key.replace(STATED_STATUS_ASK, '');
 
 /** 2026-12-14: an option's yes ("Yes - I am a born US Citizen"). */
 const YES_LEAD = /^\s*yes\b/i;
@@ -2704,6 +3010,47 @@ function orientationOrTransgender(category: 'eeo.sexualOrientation' | 'eeo.trans
 
 // s2 core-gh end
 
+/**
+ * 2026-12-16 (§63, the owner, of "Do you belong to the LGBTQIA+ community?": "you should answer them without AI"): from
+ * the sexual orientation, transgender and gender answers of the sensitive part. Yes for an orientation other than
+ * heterosexual (asexual, bisexual or pansexual, gay, lesbian, queer), for a person who identifies as transgender, or a
+ * non-binary gender. No for heterosexual alone, not transgender, and a gender that is female or male, or none given. A
+ * decline of either answer, with nothing that says yes, is the form's decline option; anything else (an orientation in
+ * the person's own words alone, a self-described gender) is the person's; no answer, the decline default as before.
+ */
+function lgbtqValue(spec: FieldSpec, profile: Profile, settings: Settings, vocab: Vocab): ValueResult {
+  if (!EEO_CHOICE_KINDS.includes(spec.kind)) return none('format-unsupported');
+  // A list of orientations ("Gay", "Lesbian", "Straight"), with no Yes among its options, is the orientation's.
+  const options = plainOptions(spec, vocab);
+  if (options !== null && options.length > 0 && !options.some((option) => YES_LEAD.test(option.clean))) {
+    return orientationOrTransgender('eeo.sexualOrientation', spec, profile, settings, vocab);
+  }
+  const { sexualOrientation: orientation, transgender, gender } = profile.eeo;
+  const values = orientation?.kind === 'value' ? orientation.value.values : [];
+  // The answer it rests on: the orientation where it says yes or is given, else the transgender or gender answer.
+  const at = values.some((each) => each !== 'heterosexual' && each !== 'self-describe') || orientation !== undefined
+    ? 'eeo.sexualOrientation' : transgender?.kind === 'value' && transgender.value ? 'eeo.transgender'
+      : gender !== undefined ? 'eeo.gender' : 'eeo.transgender';
+  const origin = fromProfile(at, 'eeo.lgbtq');
+  const yes = values.some((each) => each !== 'heterosexual' && each !== 'self-describe')
+    || (transgender?.kind === 'value' && transgender.value)
+    || (gender?.kind === 'value' && gender.value.identity === 'non-binary');
+  if (yes) return yesNo(true, origin, VALUE_TRANSFORM);
+  if (orientation?.kind === 'decline' || transgender?.kind === 'decline') {
+    return value({ origin: byRule('eeo.decline', orientation?.kind === 'decline' ? 'eeo.sexualOrientation'
+      : 'eeo.transgender'), confidence: VALUE_EXPLICIT,
+      choice: { intended: intendedDecline('generic'), domain: 'generic' } });
+  }
+  const straight = values.length > 0 && values.every((each) => each === 'heterosexual');
+  const cisgender = transgender?.kind === 'value' && !transgender.value;
+  const binary = gender?.kind !== 'value' || gender.value.identity === 'female' || gender.value.identity === 'male';
+  if (straight && cisgender && binary) return yesNo(false, origin, VALUE_TRANSFORM);
+  if (orientation === undefined && transgender === undefined) {
+    return eeoDeclineDefault('eeo.lgbtq', spec, settings) ?? none('eeo-not-in-profile');
+  }
+  return none('low-confidence', true, true);
+}
+
 /** The value of a self-identification question (§8.7). */
 export function eeoValue(category: FieldCategory, spec: FieldSpec, profile: Profile, settings: Settings, vocab: Vocab):
   ValueResult {
@@ -2711,6 +3058,8 @@ export function eeoValue(category: FieldCategory, spec: FieldSpec, profile: Prof
   if (category === 'eeo.sexualOrientation' || category === 'eeo.transgender') {
     return orientationOrTransgender(category, spec, profile, settings, vocab);
   }
+  // 2026-12-16 (§63): belonging to the LGBTQIA+ community.
+  if (category === 'eeo.lgbtq') return lgbtqValue(spec, profile, settings, vocab);
   const domain = EEO_DOMAIN[category];
   if (domain === undefined) return eeoDeclineDefault(category, spec, settings) ?? none('eeo-not-in-profile');
   const { eeo } = profile;
@@ -2835,6 +3184,10 @@ export interface ConsentContext {
    *  texts about the application (classifyRules textsNameMoreOf: news, offers, events, products, marketing). That yes
    *  does not approve it, which the Consents setting decides as before; a no to texts still unticks it. */
   textsBeyond?: true;
+  /** 2026-12-16 (§62): the checks and agreements the field's words name (classifyRules agreementKindsOf), where it also
+   *  agrees to more ("I agree to the privacy policy and consent to a drug test"): one the person said no to is never
+   *  agreed to, as a kind they said no to is not; the rest decide as before. */
+  agreements?: readonly AgreementKind[];
 }
 
 /** 2026-12-13 (the owner's decision: text messages and WhatsApp are two separate profile choices; "Profile should
@@ -2898,8 +3251,11 @@ export function consentValue(category: FieldCategory, consentKinds: readonly Fie
   // decided as before.
   const declined = consent.bindingWaiver === true ? undefined
     : kinds.find((kind) => consentChoiceOf(kind, profile) === false);
-  if (declined !== undefined) {
-    const at = `preferences.${CONSENT_CHOICES[declined]!}`;
+  // 2026-12-16 (§62): so too a check or agreement it names that the person said no to.
+  const refused = consent.bindingWaiver === true || declined !== undefined ? undefined
+    : consent.agreements?.find((agreement) => profile.preferences.agreements?.[agreement] === false);
+  if (declined !== undefined || refused !== undefined) {
+    const at = declined !== undefined ? `preferences.${CONSENT_CHOICES[declined]!}` : `preferences.agreements.${refused!}`;
     if (consent.list === true && (consent.choice === null || consent.choice === undefined)) {
       return value({ origin: byRule('consent.profile-choice', at), confidence: VALUE_CONSENT_PREAPPROVED,
         choice: { intended: { kind: 'boolean', value: false }, domain: 'polarity' satisfies MatchDomain },
@@ -2965,6 +3321,37 @@ export function consentValue(category: FieldCategory, consentKinds: readonly Fie
   }
   if (chosenAt !== undefined && !USER_ONLY_CATEGORIES.has(category)) return ticked('consent.profile-choice', option, chosenAt);
   return ticked(approved && !USER_ONLY_CATEGORIES.has(category) ? 'consent.preapproved' : 'consent.required', option);
+}
+
+/**
+ * 2026-12-16 (the owner: "profile info will include: I understand (or consent ...): AI analyze my resume, AI transcript
+ * for the interview, ..., Drug test, FingerPrint, ... If these types of question is encountered, it will be answered
+ * without AI (like previous one). AI will be used for only matching"; docs/SPEC-AMENDMENTS.md §62): a box or a question
+ * that asks consent to checks and agreements alone (labelRules agreementHit), from the profile's answer to each it names
+ * (`kinds`), never an AI's. A no to any: a question gets its No, an optional box is left unticked, and a required one,
+ * or a list whose one option agrees, is the person's (as a consent kind they said no to is: consentValue). A yes to
+ * every one: ticked, or its Yes (or its one option that agrees) chosen. Otherwise, as it was read before them
+ * (`before`: a consent then decided as before, and anything else the person's).
+ */
+export function agreementValue(kinds: readonly AgreementKind[], profile: Profile,
+  consent: Pick<ConsentContext, 'required' | 'choice' | 'list'>, before: () => ValueResult): ValueResult {
+  if (consent.choice === 'pending') return none('waiting-for-options');
+  const said = profile.preferences.agreements ?? {};
+  const refused = kinds.find((agreement) => said[agreement] === false);
+  if (refused !== undefined) {
+    const at = `preferences.agreements.${refused}`;
+    if (consent.list === true && (consent.choice === null || consent.choice === undefined)) {
+      return value({ origin: byRule('consent.profile-choice', at), confidence: VALUE_CONSENT_PREAPPROVED,
+        choice: { intended: { kind: 'boolean', value: false }, domain: 'polarity' satisfies MatchDomain },
+        check: false });
+    }
+    if (consent.required || consent.list === true) return none('consent-requires-user', true, true);
+    return value({ origin: byRule('consent.profile-choice', at), confidence: VALUE_CONSENT_PREAPPROVED, check: false });
+  }
+  if (kinds.length > 0 && kinds.every((agreement) => said[agreement] === true)) {
+    return ticked('consent.profile-choice', consent.choice, `preferences.agreements.${kinds[0]!}`);
+  }
+  return before();
 }
 
 // ── jr6 RULES (FIXPLAN §6.3 R1): a signature's date, an EEO decline box, and the choices read from a list's own words ─

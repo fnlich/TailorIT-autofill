@@ -81,7 +81,7 @@ import { cutInjected } from '../guard/injected';
 import { chooseable, prepareOptions } from '../matcher/prepare';
 import {
   AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, PERSONAL_DETAIL_CATEGORIES, policyClassOf,
-  PROFILE_INFO_CATEGORIES, USER_ONLY_CATEGORIES,
+  PROFILE_INFO_CATEGORIES, USER_ONLY_CATEGORIES, WORK_HISTORY_CATEGORIES,
 } from '../resolver/categories';
 import { classifiable, openAnswerTopics, sectionWordsOfKey, type ScreenTopic } from '../resolver/classify';
 import { GUARDIAN_COMPANY, namesAnotherPerson } from '../resolver/classifyRules';
@@ -318,6 +318,10 @@ const TIE_GAPS: ReadonlySet<ReasonCode> = new Set<ReasonCode>(['ambiguous-option
 function answerableGap(spec: FieldSpec, resolution: Resolution, row: FillResult): boolean {
   const { category } = resolution;
   if (USER_ONLY_CATEGORIES.has(category)) return false;
+  // 2026-12-16 (the owner: "this should be answered without AI. AI will be used for only matching for 1st applier"):
+  // whether the person worked for a company before is the work history's alone (WORK_HISTORY_CATEGORIES); a question
+  // its rule leaves ("a government agency", a spouse asked of too) is the person's.
+  if (WORK_HISTORY_CATEGORIES.has(category)) return false;
   switch (policyClassOf(category)) {
     case 'unknown':
       return row.reason === 'unknown-field';
@@ -412,8 +416,9 @@ const openGap = (reason: ReasonCode, context: DraftContext) => OPEN_GAPS.has(rea
   || (reason === 'work-auth-country-unknown' && context.noWorkAuthorization === true);
 
 /** A birth date, which no AI answer ever gives (an identifier the facts do not hold). 2026-12-12: nor a place or
- *  country of birth, nor a national or ethnic origin (a protected characteristic, never the AI's guess). */
-const BIRTH_DATE = /\b(?:date\s+of\s+birth|birth\s*(?:date|day|year|place|country|city)|years?\s+of\s+birth|dob|born|(?:country|place|city|town|state|province)\s+of\s+birth|(?:national|ethnic)\s+origin)\b/;
+ *  country of birth, nor a national or ethnic origin (a protected characteristic, never the AI's guess). 2026-12-16
+ *  (§62): nor a birth date's month or day. */
+const BIRTH_DATE = /\b(?:date\s+of\s+birth|birth\s*(?:date|day|year|month|place|country|city)|(?:years?|months?|days?)\s+of\s+birth|dob|born|(?:country|place|city|town|state|province)\s+of\s+birth|(?:national|ethnic)\s+origin)\b/;
 
 /** A box's label (normalized) that names a part of an address, the address's own words first ("Address Cont.",
  *  "Addr 2", "Street", "Zip", "Apt No", "Mailing Address"), at most four words: no question of its own. */

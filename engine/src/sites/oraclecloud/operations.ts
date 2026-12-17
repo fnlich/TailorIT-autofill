@@ -1,6 +1,7 @@
 import { sendToBackground } from "../../platform/messaging";
 import { STATE_MAP } from "../../constants/general";
 import { fetchPdfAsBlob, fetchCoverLetterPdfAsBlob } from "../../fill/methods/answer";
+import { fillChoicesNow, fillsWhen } from "../../fill/methods/fill-when";
 import { triggerEvents } from "../../fill/methods/dom";
 import { waitForCondition } from "../../fill/methods/observer";
 import { isOraclePhoneCountryCodeField, isOracleNationalityField, isOracleSalarySelectField, isOracleAddressSelectField, findOracleSelectOptionIndex, getOracleStateSearchCode, matchesOracleResolvedAddress, resolveOracleCountryValue } from "./answer";
@@ -2889,6 +2890,18 @@ function findAddSkillButton(block) {
           'skill'
         )
       ]`, block) || null;
+}
+/**
+ * TailorIT (2026-12-16, docs/SPEC-AMENDMENTS.md §64; fill-when.ts): whether the Skills block takes skills now, under the
+ * person's Advanced settings: by whether it shows a saved skill already (an article.apply-flow-profile-item-tile of
+ * its own, outside an open editor) and whether the form requires it (`required`, its rule's).
+ */
+export function oracleSkillsWritable(required: boolean): boolean {
+  const when = fillChoicesNow().skills;
+  if (when === "always") return true;
+  const block = findSkillsBlock() as Element | null;
+  const holds = !!block && Array.from(block.querySelectorAll("article.apply-flow-profile-item-tile")).some(tile => tile.closest("apply-flow-block") === block && !tile.closest(".profile-item-content--form") && isElementRendered(tile));
+  return fillsWhen(when, holds, required);
 }
 export async function fillSkills(skills) {
   const skillNames = splitSkillValues(skills).slice(0, 10);

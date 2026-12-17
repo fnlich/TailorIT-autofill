@@ -141,10 +141,11 @@ import type { WorkerPlatform } from '../platform/types';
 import { canaryWords, profileIndex } from '../core/guard/canary';
 import { checkHoneypot } from '../core/guard/honeypot';
 import type { Profile } from '../core/types/profile';
-import type { Settings } from '../core/types/settings';
+import { advancedFillPlatform, type PlatformFillChoices, type Settings } from '../core/types/settings';
 import { parsePostedPay } from '../core/resolver/pay';
 import { restsOnResume } from '../core/resolver/submitted';
-import type { Platform } from '../core/enums';
+import { PLATFORMS, type Platform } from '../core/enums';
+import { platformOfUrl } from '../shared/hosts';
 import type { SubmittedAnswer } from '../core/types/submitted';
 import {
   fieldKeyOf, KNOWN_FIELDS_READS, KNOWN_FORM_WAIT_MS, knownSpecsOf, within, type KnownForms,
@@ -161,6 +162,22 @@ type PlanRequest = Extract<ContentMessage, { type: 'plan/request' }>;
  */
 export function keepWithinPostedOf(settings: Settings): boolean {
   return (settings.salary as Settings['salary'] | undefined)?.withinPostedRange === true;
+}
+
+/** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the plan's PlanInput.fillWhen for a run on `platform`, from the person's
+ *  Advanced settings; none for a platform they do not govern, or where both are 'always' (as before). Settings without
+ *  them (a test's) give none. */
+export function fillWhenOf(settings: Settings, platform: Platform): { fillWhen?: PlatformFillChoices } {
+  const at = advancedFillPlatform(platform);
+  const choices = at === null ? undefined : (settings.advanced as Settings['advanced'] | undefined)?.fill[at];
+  return choices === undefined || (choices.skills === 'always' && choices.descriptions === 'always') ? {}
+    : { fillWhen: { skills: choices.skills, descriptions: choices.descriptions } };
+}
+
+/** The platform a run fills: its application key's (`${platform}:${hash}`, the adapter's), else its frame's address's. */
+function platformOfRun(applicationKey: string, url: string): Platform {
+  const named = applicationKey.slice(0, applicationKey.indexOf(':'));
+  return (PLATFORMS as readonly string[]).includes(named) ? named as Platform : platformOfUrl(url) ?? 'site';
 }
 
 /** The lookup's job, as the run's memo holds it. */
@@ -557,6 +574,9 @@ export function createPlanner(deps: PlannerDeps) {
       // 2026-12-11 (the owner): under the person's cover-letter setting "Only when the application requires it"
       // (TailorIT's default), a cover-letter field the form leaves optional takes no letter: none is asked for it.
       ...(profile.value.coverLetters === 'always' ? {} : { lettersOnlyWhenRequired: true }),
+      // 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the person's Advanced settings for the run's platform (Workday,
+      // UltiPro, Oracle Cloud): when a skills box and each job's description are written.
+      ...fillWhenOf(settings, platformOfRun(run.applicationKey, url)),
       // v5 p2-stream (one round): a question nothing classified asks its category with its answer, while TailorIT
       // answers both (ai-tasks.ts oneRoundUsable).
       ...(deps.ai.oneRoundUsable?.() === false ? {} : { oneRound: true }),

@@ -1,8 +1,23 @@
 import { checkpoint, CancelledError, SkippedError } from "../fill/methods/cancellation";
 import { requestClientSearchWithExecution, executionRequest } from "./client-search-execution";
+// 2026-12-16 (TailorIT, engine/README.md "Changes since v4.0"; the owner, on Paylocity's Address Line 1 left empty: "You
+// can refer this image and refer-source code"): the first request also names the longest search this filler types
+// (`max_query_length`) and, where the filler gives them, the address's street and city (`address`). The reference's
+// backend chose a search within the length itself ("<street>, <city>" on Paylocity); the worker (src/background/engine/
+// search.ts createClientSearch) names none longer, and on an address it starts with "<street>, <city>". Before, its
+// first search was the whole address with its state, postal code and country, past Paylocity's 40 characters, and the
+// search ended at once ("invalid-search" below), nothing typed.
 export async function resolveAddressClientSearch(originalAddress, {
   source,
-  maxQueryLength
+  maxQueryLength,
+  address
+}: {
+  source: string;
+  maxQueryLength: number;
+  address?: {
+    street: string;
+    city: string;
+  };
 }, handlers) {
   let rounds = 0;
   const fail = reason => ({
@@ -15,7 +30,16 @@ export async function resolveAddressClientSearch(originalAddress, {
     source,
     field_type: "location",
     question: "What is your street address?",
-    original_answer: originalAddress
+    original_answer: originalAddress,
+    ...(Number.isInteger(maxQueryLength) && maxQueryLength > 0 ? {
+      max_query_length: maxQueryLength
+    } : {}),
+    ...(address?.street?.trim() ? {
+      address: {
+        street: address.street.trim(),
+        city: address.city?.trim() ?? ""
+      }
+    } : {})
   };
   let resolveSessionId = "";
   let currentSearchInput = "";

@@ -6,6 +6,7 @@ import { diffPersonalFields, diffArrayFields, EDU_FIELD_MAP, WORK_FIELD_MAP } fr
 import { createAutofillSnapshotStorage } from "./autofill-storage";
 import { useResumeStore } from "./resume";
 import { extractSkillList } from "../utils/skill-list";
+import { setFillChoices } from "../fill/methods/fill-when";
 const snapshotStorage = createAutofillSnapshotStorage();
 let latestFetchRequestId = 0;
 let pendingFetchPromise = null;
@@ -88,6 +89,8 @@ export const useAutofillInfoStore = create<any>(setState => ({
             useResumeStore.getState().setAutofillChangedFields(changedFields);
           } else await snapshotStorage.set(STORAGE_KEY.AUTOFILL_INFO_SNAPSHOT, autofillInfo);
           if (isSuperseded()) return pendingFetchPromise ?? useAutofillInfoStore.getState().autofillInfo;
+          // TailorIT (2026-12-16, §64): when the skills box and each job's description are written (fill-when.ts).
+          setFillChoices(autofillInfo.fillWhen ?? null);
           setState({
             autofillInfo,
             revision,

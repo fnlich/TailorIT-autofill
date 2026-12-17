@@ -1421,6 +1421,170 @@ Amends §42 ("A question the rules hand over, answered from the person's own ans
 - **What is built:** `core/resolver/policy.ts`: `AGE_OPENER` (the stated wordings of `AGE_LINES`), `PLACE_AGE`, `SOME_PLACES`, `PLACE_JOINERS`, `onlyPlaces`, `placeAgeAside` and `withoutPlaceAges`, read by `ageLineValue`. Tests: `core/plan/age-line-2026-12-16.test.ts`; `core/plan/owner-2026-12-12.test.ts`, whose left-to-the-person examples of these wordings now name another condition.
 - **Unchanged:** the over-18 line itself ("Are you at least 18 years of age (19 in Alabama and Nebraska)?" was already answered); a date of birth or an age (the person's); an age joined to another requirement ("Are you under 18 and enrolled in high school?"); TailorIT's classifier, which names no age category (a wording the rules do not read is as before); §11's AI answer under All where the 18-or-older answer is empty (asked of the owner the same day); every hard rule below; no new permission.
 
+## 58. Skills from the resume's Skills and Soft Skills sections alone, read without AI, and Workday's box holding them alone (the owner, 2026-12-16)
+
+Amends §52 (skills and each role's description from the run's resume), under which a resume's skills were every skill it named, each role's own among them, and an upload's were the AI's reading of it.
+
+**The owner's words (verbatim):** "You should use skills and soft skills in resume.
+
+Currently there is some skills that is not mentioned on skills on my resume on workday
+
+Double check it and fix it", then "You don't need to write 30 all. you should use only skills in resume", then "so you don't need to use AI to extract skills".
+
+- **The rule:**
+  - **The resume's skills are its Skills and Soft Skills sections':** the technical ones first, then the soft ones, each once, as many as the resume lists (none is added to make up a number; Workday's box still takes at most 39, as before). A role's own skills are never among them.
+  - **An upload's skills are read from its text, never by an AI:** the lines under a Skills, Technical Skills, Core Competencies or Soft Skills heading, or after such a label ("Skills: Python, SQL"), each item as written; a label inside a group ("Cloud: AWS, GCP") is left out, and so are a sentence, spoken languages and another section's lines (certifications, a role, a school). The AI's reading of an upload gives its roles alone. A built resume's are its two sections, as it prints.
+  - **Workday's skills box ends with the resume's skills alone:** every pill that is none of them is removed (Workday's own, from the résumé it read, and any a search committed by itself), one at a time, before and after the search; a pill that is one of them stays. A search's result is chosen only where it is the skill itself (the same words, case and Workday's "(Suggested)" aside; the same name with a note in brackets; a name with its own abbreviation), never one that contains it ("Microsoft SQL Server" for SQL) or a near spelling. A skill no result is stays out, and the Skills row reads missed.
+- **What is built:** TailorIT: `apps/api/src/features/autofill/resume-skills.ts` (`resumeSkillsOf` without a role's skills, `skillsInText`), `profile/seed.ts resumeFactsOf` (an upload's skills from its text). The engine (engine/README.md "Changes since v4.0", "Workday's skills"): `fill/methods/same-skill.ts` (`isSameSkill`, `pickSameSkillOption`), `sites/myworkday/operations.ts` (`fillSkills`, `removeWorkdaySkillsNotIn`, `includesSkillValue`, the skills search's `findMatchingOption`), `constants/sites/myworkday.ts` (`MAX_SKILL_REMOVAL_COUNT`). Tests: TailorIT `apps/api/test/autofill-resume-skills.test.ts`, `autofill-seed-upload.test.ts`, `autofill-profile.test.ts`, `autofill-draft.test.ts`; the extension `test/engine-workday-skills.test.ts`, `src/adapters/workday/engine-skills.browser.test.ts`.
+- **Unchanged:** the other platforms' skills boxes and the extension's own fallback (exact matches only, never a pill removed); a skill question answered from the run's resume (§52); a role's description; the contract (the facts' skills list).
+
+## 59. Paylocity's personal address: the street and city searched, the person's address chosen, and a stray second line emptied (the owner, 2026-12-16)
+
+**The owner's words (verbatim):** with a screenshot of Paylocity's personal address after a fill (Address Line 1 empty, the city and state in Address Line 2, the city, county, state and zip filled): "And also my profile has Address1, and Address2 is empty.
+But as you can see the screenshot. it is not exactly filled.
+
+This is occured on paylocity. 
+
+
+Fix it", then, with a screenshot of the reference's own run (the street and city typed in Address Line 1, the address chosen from Paylocity's list under it, Address Line 2 empty): "You can refer this image and refer-source code that i've already shared before".
+
+- **The rule:**
+  - **Address Line 1 is chosen from Paylocity's list:** the extension types the street and city ("<street>, <city>"), then the street alone, as the reference did, never a search longer than Paylocity's box takes (40 characters), and chooses the suggestion that is the person's address: the same street, number and unit, city, state and five-digit zip. A list without it is passed over for the next search; with none, Address Line 1 is typed from the profile, as before.
+  - **A stray Address Line 2 is emptied:** where the profile has no second address line and Address Line 2 holds the person's home place alone (their city, state, zip or country, in any order), it is emptied before the address is written. Anything else in it is the person's, and kept.
+- **What is built:** the engine (engine/README.md "Changes since v4.0", "Paylocity's personal address"): `sites/address-client-search.ts` (`max_query_length`, `address`), `sites/paylocity/address-client-search.ts` (`getPaylocityAddressParts`, `matchesPaylocityAddressCandidate`, `isPaylocityHomePlaceText`), `sites/paylocity/address-search-dom.ts`, `sites/paylocity/operations.ts` (`clearPaylocityStrayAddressLine2`), `sites/paylocity.ts` (`fillRegularFields`), `sites/adp-workforcenow/address.ts` (`isSameStreetAddress`); the worker's `src/background/engine/search.ts` (`clientSearchTerms`). Tests: `src/background/engine/search.test.ts`, `test/engine-paylocity-address.test.ts`, `src/adapters/paylocity/engine-address.browser.test.ts`.
+- **Unchanged:** ADP's address lookup (2026-12-11), whose searches were within its length already; Paylocity's work history groups (§56: a role's address only, never the home address); the city, county, state and zip the chosen suggestion fills; every hard rule below; no new permission.
+
+## 60. "Have you worked for <company> before?" answered from the work history alone, a company's affiliates too (the owner, 2026-12-16)
+
+Amends §8 ("Have you worked here before?" compares the profile's employers with the company TailorIT's lookup names; with no company known, the AI answers it), its later readings (jr6 RULES WD-17, §39's D12) and the Phase E review's M3, under which a company named with its affiliates in words alone, several companies, and an employer by its kind went to TailorIT's AI too.
+
+**The owner's words (verbatim):** with a screenshot of Regions' Workday question "Have you previously worked for Regions or any of its affiliates?*" left unanswered and flagged required: "this should be answered without AI
+AI will be used for only matching for 1st applier"
+
+- **The rule:**
+  - **A company with its group in words alone** ("Regions or any of its affiliates", "HJF or any of our subsidiaries or affiliates", "Amazon or any Amazon subsidiary") is answered from the work history: Yes for a role at the company or one whose name begins with its name ("Regions Bank" for Regions), else No. "Our" affiliates count the posting's own company too.
+  - **The posting's company by its first words:** a company the question names whose name begins the posting's, or the posting's begins its ("Regions" for "Regions Financial Corporation" or "Regions Bank"), or that names it by its initials ("RTS"), is the posting's: its answer is unflagged, as before for an exact name. With no posting company known, the answer is flagged for a look.
+  - **Several companies** ("Have you ever worked for Google, Meta or Amazon?") are answered Yes for a role at any of them, by its own name, else No, flagged for a look (as another named company was since WD-17).
+  - **Never the AI's:** whether the person worked for a company before is the work history's alone. A question the rule cannot answer (an employer by its kind: "a government agency", "a startup"; "this company" with no posting company known; a spouse asked of too) is left for the person, never answered by TailorIT's AI in either AI answers mode, and never by an answer TailorIT prepared for the job. The person's own answers (saved, or given on an application before) still apply. TailorIT's AI may still work out what an unread wording asks (§45); it names no category for this question yet.
+- **What is built:** `core/resolver/values.ts` (`employersAsked`, `EMPLOYER_SEPARATOR`, `EMPLOYER_AT_START`, `OUR_GROUP`, `previouslyEmployedValue`), `core/resolver/categories.ts` (`WORK_HISTORY_CATEGORIES`), `core/plan/answers.ts` (`answerableGap`), `core/resolver/submitted.ts` (`findDraftAnswer`), `core/guard/provenance.ts` (`checkCategoryPolicy`). Tests: `core/plan/worked-before-2026-12-16.test.ts`; `answers.test.ts`, `jr6-r3.test.ts`, `jr6-r3b.test.ts` and `owner-2026-12-09.test.ts`, whose cases the AI answered before.
+- **Unchanged:** the label rule that reads the question (a wording without "previously", "ever" or "former employee", such as "Have you worked for Google, Meta or Amazon?", is not this question, as before); employment by a competitor and by the US government (other rules, as before); a relative at the company (§42, D12); every hard rule below; no new permission.
+
+## 61. A citizen or resident of a sanctioned country answered from the profile alone (the owner, 2026-12-16)
+
+Amends §11 (a legal question the profile leaves empty is TailorIT's AI's guess under All) for this question; owner Q7-3 (jr7 RULES-7 EFA-10, "a citizen or resident of any of the following countries" left the person's) for a yes or no that names the places; and the 2026-12-12 review's rounds 5 and 6, under which a question about sanctions was the person's where they listed citizenships and the AI's guess under All where they did not.
+
+**The owner's words (verbatim):** with a screenshot of Oracle's Yes/No question "This position may require access to or disclosure of technologies or materials controlled by relevant United States laws and regulations including the Export Administration Regulations (EAR). Are you a citizen or permanent resident of any country or region subject to an embargo/sanctions order from the United States Office of Foreign Assets Control (OFAC) (including Cuba, Iran, North Korea, Sudan, Syria or Crimea)? *" left unanswered: "You should answer without AI even if user profile include these country work authorization"
+
+- **The question:** a category of its own, `workAuth.sanctionedCountry` (legal, from the sensitive part), read by `label.sanctioned-country` before the pre-rules. It is a yes or no ("are you", "do you", "is your", "whether you", "I am") about being a citizen, national or resident of a place under sanctions or an embargo in general, or of a list naming two sanctioned places at least (Eightfold's twilio). Never the US status asked under export control ("Are you a U.S. citizen, as required by U.S. export control and sanctions laws?", "a U.S. person"), which the US status answers as before; never a list whose places are its options (Workday's unity, WD7-07), the person's as before.
+- **The places asked about:** those the question names, read from the US Treasury's (OFAC's) country programs (Cuba, Iran, North Korea, Syria, Sudan, Russia, Belarus, Venezuela, Burma, …); and, for a question about sanctions in general, Cuba, Iran and North Korea, under a comprehensive embargo, whether named or not. The question's other places ("United States laws", "Crimea Region of Ukraine") are not asked about.
+- **The person's ties:** the citizenships listed, every country a work-authorization entry says they are a citizen or a permanent resident of, and the address's country. A work or student visa there, or "not authorized" there, is no tie: the owner's "even if user profile include these country work authorization".
+- **The answer:**
+  - **Yes** where a tie is a place asked about.
+  - **Left for the person:**
+    - where a tie is a place a question in general may or may not mean: a country with a US sanctions program of its own that the question does not name (Syria, whose embargo was lifted in 2025; Russia, Belarus, Venezuela, …);
+    - where an entry for a place asked about states no status (they may be a citizen there);
+    - where a sanctioned region is asked about and they may live in it (an address in Ukraine or Russia);
+    - where the question asks what the profile never states: the negative ("I am not a citizen of …", "a country not subject to sanctions"; "including but not limited to" negates nothing), the past or a birth, someone else (a family member), travel, or the Export Administration Regulations' country groups.
+  - **The decline option** where they declined their citizenships (left for them where the form offers none).
+  - **No** where they list citizenships and nothing above applies.
+  - **No, flagged for a look** where they list no citizenship but a work-authorization entry says they are a citizen: a second citizenship may be missing from the profile.
+  - **Left for the person** otherwise (no citizenship known: a permanent resident, a visa holder, an entry with no status).
+  - **Never TailorIT's AI's**, under All and Profile only: the category is not AI-opened. A box of text asked as a yes or no takes "Yes" or "No", as the other legal questions do.
+- **What is built:** `core/types/intent.ts` (the category and the rule `legal.sanctioned-country`), `core/resolver/categories.ts`, `core/resolver/labelRules.ts` (`asksSanctionedPlace`, `SANCTIONED_RULE`), `core/resolver/policy.ts` (`sanctionedCountryValue`, `SANCTIONED_NAMES`, `EMBARGOED`, `SANCTIONS_UNSURE`; the category among `SENSITIVE_PART_CATEGORIES`), `core/guard/provenance.ts` (the rule's scope). Tests: `core/plan/sanctioned-2026-12-16.test.ts`; `core/plan/owner-2026-12-12.test.ts`, `core/resolver/jr7-labels.test.ts` and `adapters/eightfold/jr7-eightfold-p2.browser.test.ts` (EFA-10: the question's rule; still left for the person, the golden profile stating no tie) updated to the new rule.
+- **Unchanged:** a nationality asked by country (`workAuth.citizenship`), the US status asked under export control, the list whose places are its options (WD7-07), and every other legal question's reading under §11.
+
+## 62. Checks and agreements, and the date of birth, answered from the profile alone (the owner, 2026-12-16)
+
+Amends §11 for these questions (a question about a check the person is asked to agree to, which no rule read, and an age question the 18-or-older answer did not settle were TailorIT's AI's guess under All); the consent reading of §13 (D5) and of 2026-12-13's choices for a box that names them; and §57's limit on a line of another age for named places.
+
+**The owner's words (verbatim):** "And also profile info will include:
+
+I understand(or contend - you should choose suitable expression for all):
+- AI analyze my resume
+- AI transcript for the interview
+- ....
+- Drug test
+- FingerPrint
+....
+
+All things
+-----------------
+
+If these types of question is encountered, it will be answered without AI(like previous one). AI will be used for only matching
+------------------
+
+And also Profile will include birthday(this is used for age-relevant question like `Are you 18 or older?`? or age range in EEO, ...)
+So `Are you 18 or older?` question will be useless anymore"
+
+- **The profile (TailorIT's contract):**
+  - `preferences.agreements`: a Yes, a No or no answer to each of 15 checks and agreements: AI reviewing the resume and application (`aiScreening`), AI notes or transcripts of interviews (`aiInterview`), recorded interviews, a background check, a drug test, fingerprinting, a credit check, a driving record (MVR) check, a medical exam or physical, a vaccination requirement, contacting references, an assessment or skills test, a confidentiality agreement (NDA), a polygraph, and the employer's use of E-Verify. TailorIT's Profile asks them under "Checks and agreements", worded "I consent" or "I agree" as each reads best ("I acknowledge" for E-Verify).
+  - `legal.birthDate`, in the sensitive part: a calendar day from 1900-01-01 to today. TailorIT's Profile asks it in place of "Are you 18 or older?", writes the 18-or-older answer with it, and serves that answer as the age the date gives today (GET /profile/sensitive).
+- **Checks and agreements:** a category of its own, `consent.agreement`, read by `label.agreement` before the pre-rules, on a box or a Yes/No list (radio, select, combobox) that asks the person to consent to, agree to, acknowledge, authorize, permit, accept, undergo, submit to, comply with, take or complete checks and agreements alone. Never:
+  - a question of fact ("Have you ever failed a drug test?", "Are you vaccinated?", "Can you pass a drug screen?");
+  - a refusal ("I do not consent to …");
+  - an "I did not use AI" attestation;
+  - a box that also agrees to more (a privacy policy, terms, an arbitration agreement), or one whose help text binds the person to more: read as before;
+  - one whose other words ask another question ("… and relocate to Austin, TX?"): read as before.
+- **Their answer:**
+  - **Yes to every one it names:** the box ticked, or its Yes (or its one agreeing option) chosen, from `preferences.agreements` (rule `consent.profile-choice`).
+  - **No to any:** a question's No; an optional box left unticked; a required box, or a list whose only answer agrees, left for the person. A box that also agrees to more is never ticked where it names a check they said No to.
+  - **No answer:** a box keeps the reading it had before: a required consent of no kind the Consents setting approves is ticked as required, a background check the setting approves is ticked, an optional one is left. So does a question worded as consent ("Do you consent to a credit check?"). A question that was no consent before ("Are you willing to undergo a background check?"), and a box about the employer's AI (read before as an "I did not use AI" attestation), are left for the person.
+  - **Never TailorIT's AI's**, under All and Profile only.
+- **The date of birth:** the 18-or-older answer is the age it gives on the run's day, whatever was saved beside it. A declined date, with the declined 18-or-older answer TailorIT writes with it, declines as before. The age rule (`label.age`) answers from the date (rule `legal.birth-date`):
+  - **a date of birth**, asked whole (a date control; a box of text, in its format: "Date of Birth (MM/DD/YYYY)") or by its parts ("Year of birth", "Birth month", "Month of birth", "Date of Birth - Day");
+  - **the age**, typed ("Age", "What is your age?", "How old are you?"), and the one option of a list whose range holds it ("Age range", "Which age group are you in?", a self-identification "Age" of "Under 40", "40 or older", "Prefer not to say");
+  - **an age line of any age**, now read for other ages than 18 too ("Are you at least 16 years old?", "Are you 40 years of age or older?", "I am under the age of 16"), from the exact age. At least, over, older than and "N or older" read as N or more; under, below and younger than as less than N; "N or younger" and "N and under" as N or less. A line with another age for named places beside it ("(or under 21 in Alabama)") is answered only where every age it names gives the same answer, else left for the person (§57's limit, for a person who gives the date);
+  - **the person's, never the AI's:** a wording it does not read, a part a box of text cannot take (a month), or a list no range of which holds the age.
+- **No date given:** the 18-or-older answer saved earlier, as before. A line of another age than 18 and 21 is answered from it only where every age it allows gives the same answer (an adult is at least 16; a minor is not 19 or older), else left for the person. A line of 18 or 21, an age, a date of birth or a range is as before (§11: a Yes or No or a list's answer is TailorIT's AI's guess under All). A date of birth or any part of it is never asked of the AI, now its month and day too.
+- **Never sent:** the date of birth is in the sensitive part, which TailorIT's AI never reads; the extension never sends it, and asks the AI no age question while the profile holds it.
+- **What is built:** the extension's `core/types/profile.ts` (`AGREEMENT_KINDS`, `preferences.agreements`, `screening.birthDate`), `core/profile/canonicalize.ts` (`birthDateOf`, `ageOn`, the 18-or-older answer from the date, the agreements), `core/types/intent.ts` (the category, the rule `legal.birth-date`), `core/resolver/categories.ts`, `core/resolver/labelRules.ts` (`agreementHit`, `AGREEMENT_WORDS`, `namesOnlyAgreements`, `bindsMoreThanAgreements`; `label.age` widened), `core/resolver/classifyRules.ts` (`agreementKindsOf`, the `noAgreements` option, help text that binds more), `core/resolver/policy.ts` (`agreementValue`, a refused agreement in `consentValue`, `birthDateValue`, `ageLineOf`), `core/resolver/resolve.ts` (the wiring; `datePartOf` reads "Year of birth"), `core/matcher/range.ts` ("40 or older", "17 and under"), `core/plan/answers.ts` (a birth month or day never asked), `core/guard/provenance.ts` (the scopes). TailorIT: the contract (`packages/shared/src/autofill/profile.ts`), the Profile's Eligibility and Checks and agreements questions, and GET /profile/sensitive. Tests: `core/plan/agreements-2026-12-16.test.ts`, `core/plan/birth-date-2026-12-16.test.ts`; `core/profile/canonicalize.test.ts` (the lists equal the contract's; the golden fixture's agreements), `core/resolver/labelRules.test.ts`, `core/resolver/classifyRules.test.ts` and `core/resolver/categories.test.ts` updated to the new rules; on captured pages, `adapters/workday/jr7-workday-p2.browser.test.ts` (unity's WD7-08, "Do you consent to the use of AI to create written transcripts and summaries of your interviews?") and `adapters/ultipro/jr7-ultipro.browser.test.ts` (Presidio's "Are you willing to fully participate in this process?", of a drug screen, a background check, reference checks and a skill assessment): the person's with no answer, Yes or No from the answers.
+- **Unchanged:** every other consent's reading; "Are you 18 or older?" and the other lines of 18 (`label.over18`), now answered from the date where it is given; §11 for every other legal question.
+
+## 63. The evening's screenshot questions, and every legal question, answered from the profile alone (the owner, 2026-12-16)
+
+Amends §11 (the legal questions TailorIT's AI guessed under All, where the profile held no answer), the `all` answer scope's topics, and the disclosure (version 21).
+
+**The owner's words (verbatim),** with seven screenshots (a status at the company, the type of employment desired, a background that may affect a Public Trust determination, a United States citizen, the city and state the person resides in, the right to work in the country the role is listed in, the LGBTQIA+ community, an exclusion from a federal health care program and a reinstatement after one): "And also you should answer them without AI. If new sample question is needed on profile info, add. AI will be used for only matching"
+
+- **The profile (TailorIT's contract):** each role's `employmentType` (one of the job preferences' employment types: full-time, part-time, contract, contract-to-hire, temporary, seasonal, internship), asked in the work history; `legal.clearanceConcern` (anything in the background that may affect a clearance or Public Trust) and `legal.healthcareExclusion` (excluded from a federal health care program), in the sensitive part, asked under the Profile's screening questions.
+- **The questions, each the profile's, else the person's:**
+  - **A status at the company** ("Are you currently or have you ever been an employee, temporary worker, or contingent worker at <company>?"): the worked-before question (§60), its option chosen from the roles at the company (`values.ts rolesAtAskedCompany`, the company's name as §60 reads it, the posting's where the question points at it): never, or now or before, an employee or a contingent worker, from the role's dates and its employment type. A role with no type is left for the person where the options tell the kinds apart; options that name no kind are chosen by the time alone; a Yes or No is §60's.
+  - **"Type of employment desired?":** the profile's employment types.
+  - **A background that may affect a clearance or Public Trust** (`screening.clearanceConcern`): never the clearance held (`workAuth.clearance`).
+  - **"please indicate whether you are a United States citizen":** the citizenships' answer, read as the citizenship question.
+  - **The city and state the person resides in** ("What city & state do you currently and permanently reside in?", "Where do you currently reside?"): the current location, typed or searched.
+  - **"the country in which this role is listed":** read as the posting's country; the work authorization answer for it, unflagged.
+  - **Belonging to the LGBTQIA+ community** (`eeo.lgbtq`, a self-identification): from the orientation, transgender and gender answers where they settle it, else the person's; never experience with the community.
+  - **An exclusion from a federal health care program** (`screening.healthcareExclusion`), never a federal contract's debarment; **a reinstatement after one** (`screening.exclusionReinstated`): N/A (else No) for a person never excluded, else the person's.
+- **No legal question is TailorIT's AI's any more:** `AI_OPENED_CATEGORIES` holds the expected pay, its currency and attention checks alone; work authorization, sponsorship (now, in the future, or both), a work status, a visa type, OPT or CPT, a clearance, being 18 or over, criminal history, government service, military training, a non-compete and relatives were opened to it under All and are the profile's alone now, else the person's. The extension's screen asks TailorIT about the pay topic alone (`classify.ts OPEN_SCREEN_TOPICS`); a box of text no rule reads about one of these topics is neither answered nor drafted by the AI. AI is used for matching alone: a list's option to the profile's answer.
+- **The disclosure (version 21):** the AI paragraph says All guesses attention checks alone, and that these questions are answered from the profile alone or left for the person. Less is sent, so no feature waits for it.
+- **What is built:** the extension's `core/resolver/categories.ts`, `core/resolver/classify.ts`, `core/resolver/labelRules.ts`, `core/resolver/policy.ts` (`employmentStatusValue`, `reinstatedValue`, `lgbtqValue`, the stated-status and applied-country readings), `core/resolver/resolve.ts`, `core/profile/values.ts`, `core/plan/drafts.ts`, `shared/copy.ts`, `shared/stored.ts`; docs/PRIVACY.md. TailorIT: the contract (`packages/shared/src/autofill/profile.ts`), the Profile's work history (Employment type) and screening questions. Tests: `core/plan/screenshots-2026-12-16.test.ts`; the tests that read a legal question as an AI guess under All now read it as the person's.
+- **Unchanged:** the expected pay (§39), attention checks, and every answer the profile holds.
+
+## 64. Advanced settings: how a Workday application starts, and when the skills and each job's description are filled (the owner, 2026-12-16)
+
+Adds settings version 14 (`advanced`), and amends the engine's fill of skills and job descriptions on Workday, UltiPro and Oracle Cloud (engine/README.md "Changes since v4.0") and TailorIT's own fill of them.
+
+**The owner's words (verbatim):** "And also user can set on extension advanced settings:
+1. workday
+- workday apply method: manually, autofill on workday
+- when skills input is filled by tailorit autofill: always(if exists, refilled), if empty, if empty and only required, leave
+- when each job description is filledby tailorit autofill: always(if exists, refilled), if empty, if empty and only required, leave
+
+2. ultipro/oraclecloud
+- when skills input is filled by tailorit autofill: always(if exists, refilled), if empty, if empty and only required, leave
+- when each job description is filledby tailorit autofill: always(if exists, refilled), if empty, if empty and only required, leave"
+
+- **The settings (version 14, `advanced`):** `workdayApply` (Apply Manually, the default; or Autofill with Resume), and for each of Workday, UltiPro and Oracle Cloud a choice for the skills box and one for each job's description: Always (replace what is there; the default, as before), Only when empty, Only when empty and required, or Never (leave it to me). Version 13's settings gain the defaults. The panel's Settings view draws them in an Advanced Settings group after TailorIT: the Workday apply method, Workday's two choices, then UltiPro and Oracle Cloud's two, which set both platforms' choices (the owner listed them together; the data stays per platform).
+- **How a Workday application starts:** where a posting offers the choice, the press of Apply (the content runtime's entry, `adapters/workday entryControl`) presses Workday's own "Autofill with Resume" with that choice, else Apply Manually as before (a choice the page does not show, or one leading off the application). Workday then reads the résumé into its form, and the engine's fill goes on from the upload page as it did.
+- **When a box is filled:** Always writes; Never never does; Only when empty writes into an empty box; Only when empty and required writes into an empty box the form requires. A box holding something is kept under every choice but Always.
+  - **The worker:** under Never it gives the engine neither the skills nor the job descriptions (`core/profile/resume-summaries.ts fillChoicesProfile`), and names the choices in the autofill information (`fillWhen`) and its answers (`fill_when`).
+  - **The engine:** Workday's, UltiPro's and Oracle Cloud's fillers read the box (its pills or its text) and whether it is required before writing (engine/README.md). Workday's My Experience is emptied and built again on each fill: each job's description is read before that and written back into its job's new row where the choice keeps the box. Under Always UltiPro's skills editor now ends holding the resume's skills alone (others removed); Oracle Cloud's adds them beside any there (no capture of its delete control).
+  - **TailorIT's own fill** (after the engine's: the owner's D9 of 2026-12-09): a skills box or a job's description box the choice keeps is skipped, its row saying so ("Left as your Advanced settings say for skills and job descriptions on this site."; reason `advanced-setting`); an empty one is left for the person, flagged where the form requires it. TailorIT's own fill never writes over a box the page filled, under Always too (as before); the engine's is what refills.
+- **Never AI:** the choices change where the resume's skills and the profile's descriptions are written, never what; no AI is asked.
+- **What is built:** `core/types/settings.ts` (version 14, `migrateSettingsV13`, `fillsWhen`, `advancedFillPlatform`), `shared/settings.ts`, `shared/settings-stored.ts`, `background/settings.ts`, `adapters/types.ts` (`EntryChoices`), `adapters/workday/index.ts`, `content/press.ts`, `content/runtime.ts`, `dom/fillers/not-submit.ts`, `background/engine/handlers.ts`, `answerer.ts`, `service.ts`, `background/index.ts`, `background/planner.ts` (`fillWhenOf`), `core/plan/frame.ts` (`advancedKept`), `core/types/fill.ts`, `shared/copy.ts`, `ui/page/modes.tsx` (`AdvancedFields`); the engine's `fill/methods/fill-when.ts`, `fill/methods/answer.ts` (`descriptionPlan`), `sites/myworkday`, `sites/ultipro`, `sites/oraclecloud`. Tests: `core/types/settings.test.ts`, `background/settings.test.ts`, `core/plan/advanced-settings-2026-12-16.test.ts`, `background/engine/answerer.test.ts`, `handlers.test.ts`, `background/planner.test.ts`, `test/engine-fill-when.test.ts`, `adapters/workday/workday.browser.test.ts` (Autofill with Resume), `adapters/workday/engine-skills.browser.test.ts`, `ui/page/advanced-settings.browser.test.tsx`.
+- **Unchanged:** every other platform's fill; every other field of a job's row; the skills given (the run's resume's, §58).
+
 ## The hard rules that stay
 
 None of the amendments changes these, but as §11 notes in each:

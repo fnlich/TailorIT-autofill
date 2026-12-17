@@ -6,7 +6,7 @@ import {
   type AutofillSensitive,
 } from '../../contract/tailorit';
 import * as contractProfile from '../../contract/tailorit/profile';
-import { CONTACT_METHODS, EMPLOYMENT_TYPES, NAME_PREFIXES, WEEKDAYS, WORK_SHIFTS } from '../types/profile';
+import { AGREEMENT_KINDS, CONTACT_METHODS, EMPLOYMENT_TYPES, NAME_PREFIXES, WEEKDAYS, WORK_SHIFTS } from '../types/profile';
 import { goldenWire, NOW, vocab } from '../plan/plan.testkit';
 import { attachResume, canonicalizeProfile, placeText, RESUME_MIME_TYPES } from './canonicalize';
 import { CANONICALIZE_ISSUE_CODES } from './entities';
@@ -362,6 +362,16 @@ describe('the basic information of 2026-12-13 (TailorIT’s example basic-inform
     expect(EMPLOYMENT_TYPES).toEqual(contractProfile.EMPLOYMENT_TYPES);
     expect(WEEKDAYS).toEqual(contractProfile.WEEKDAYS);
     expect(WORK_SHIFTS).toEqual(contractProfile.WORK_SHIFTS);
+    expect(AGREEMENT_KINDS).toEqual(contractProfile.AGREEMENT_KINDS);
+  });
+
+  // 2026-12-16 (§62): the checks and agreements the person answered, and none they left.
+  it('maps the checks and agreements answered, and leaves out those not', () => {
+    const wire = goldenWire();
+    expect(canonical(wire.profile).profile.preferences.agreements).toBeUndefined();
+    const answered = { ...wire.profile, preferences: { ...wire.profile.preferences,
+      agreements: { ...wire.profile.preferences.agreements, drugTest: 'yes' as const, polygraph: 'no' as const } } };
+    expect(canonical(answered).profile.preferences.agreements).toEqual({ drugTest: true, polygraph: false });
   });
 });
 

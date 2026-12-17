@@ -10,7 +10,7 @@ import { createEducationTraceRunId } from "../education-item-trace";
 import { getWorkdayCountryFillValue, formatAnswer } from "./answer";
 import { buildWorkdayEducationRuntimeValidationTrackingData, getWorkdayEducationRuntimeValidationLogEntries, buildWorkdayEducationRuntimeValidationRetryRecord, resolveWorkdayEducationRecordsInParallel, buildWorkdayEducationResolveTrackingData, getUnresolvedWorkdayEducationRuntimeValidationLogEntries } from "./education-operation";
 import { cloneWorkdayEducationRecords, runDeferredWorkdayEducationResolve } from "./education-resolve-scheduler";
-import { fillMyWorkdayTextField, fillMyWorkdayCheckBoxesField, fillMyWorkdaySearchRule, fillMyWorkdayListboxRule, fillMyWorkdayDateField, prepareMyWorkdayQuestionnaireListboxRule, unbindMyWorkdaySubmitTracking, waitPageClean, fillCountry, preclickAddButtons, blurPage, clearWorkdaySearchSelection, uploadResume, hasWorkdayResumeUploadInput, expandForm, fillSkills, bindMyWorkdaySubmitTracking, hasCommittedWorkdaySourceSearchValue, getWorkdaySourceSearchProgressRoot } from "./operations";
+import { fillMyWorkdayTextField, workdaySkillsWritable, fillMyWorkdayCheckBoxesField, fillMyWorkdaySearchRule, fillMyWorkdayListboxRule, fillMyWorkdayDateField, prepareMyWorkdayQuestionnaireListboxRule, unbindMyWorkdaySubmitTracking, waitPageClean, fillCountry, preclickAddButtons, blurPage, clearWorkdaySearchSelection, uploadResume, hasWorkdayResumeUploadInput, expandForm, fillSkills, bindMyWorkdaySubmitTracking, hasCommittedWorkdaySourceSearchValue, getWorkdaySourceSearchProgressRoot } from "./operations";
 import { syncMyWorkdaySectionResult } from "./section-results";
 import { mayAskAboutWorkAuthorization, getWorkdayJobCountry, getWorkdayJobPostingEndpoint } from "./job-country";
 import { prepareWorkdayWebsiteField } from "./website-operation";
@@ -690,6 +690,11 @@ export class MyWorkDay extends BaseFiller {
       if (!this.answer.skills?.length) return;
       const hasSkillsSearchInput = !!document.querySelector('[data-automation-id="skillsSection"] input[placeholder="Search"], [data-automation-id="formField-skills"] input[placeholder="Search"], [id*="Skills-section"] input[placeholder="Search"]');
       if (!hasSkillsSearchInput) return;
+      // TailorIT (2026-12-16, §64): left as the person's Advanced settings say (operations.ts workdaySkillsWritable).
+      if (!workdaySkillsWritable()) {
+        logAutofillDebug("skills:left-by-setting");
+        return;
+      }
       const skillsLabel = findWorkdaySkillsProgressLabel(this.progressTracker.fieldStatus);
       if (skillsLabel) updateCurrentField(skillsLabel);
       try {

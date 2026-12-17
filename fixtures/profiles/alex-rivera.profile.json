@@ -91,7 +91,8 @@
       },
       "mayContact": null,
       "reasonForLeaving": "",
-      "address": ""
+      "address": "",
+      "employmentType": null
     },
     {
       "id": "exp-marrowgate",
@@ -116,7 +117,8 @@
       },
       "mayContact": null,
       "reasonForLeaving": "",
-      "address": ""
+      "address": "",
+      "employmentType": null
     }
   ],
   "languages": [
@@ -158,7 +160,24 @@
     "overtime": null,
     "officeDays": null,
     "driversLicense": null,
-    "transportation": null
+    "transportation": null,
+    "agreements": {
+      "aiScreening": null,
+      "aiInterview": null,
+      "interviewRecording": null,
+      "backgroundCheck": null,
+      "drugTest": null,
+      "fingerprinting": null,
+      "creditCheck": null,
+      "drivingRecord": null,
+      "medicalExam": null,
+      "vaccination": null,
+      "referenceCheck": null,
+      "assessment": null,
+      "confidentiality": null,
+      "polygraph": null,
+      "eVerify": null
+    }
   },
   "certifications": [],
   "documents": {

@@ -12,6 +12,7 @@ import { CUSTOM_ERROR_CODES } from "../../utils/http-status";
 import { resolveCurrentJobId } from "../../utils/current-job-id";
 import { formatFieldLabelForDisplay } from "../../utils/field-label";
 import { extractSkillList } from "../../utils/skill-list";
+import { boxText, fillChoicesNow, fillsWhen, heldDescriptionOf, isRoleDescriptionLabel, setFillChoices } from "./fill-when";
 import { requestStreamedGptResults, AutofillStreamRequestError } from "./autofill-stream-client";
 import { MONTH_ABBREVIATIONS, REQUEST_OMITTED_RULE_KEYS, SPECIAL_CHARACTERS_REGEX, NO_RESUME_FOUND_ERROR, EDUCATION_TITLE_KEYS, EDUCATION_SUBTITLE_KEYS, EMPLOYMENT_TITLE_KEYS, EMPLOYMENT_SUBTITLE_KEYS, TEXT_INPUT_TYPE_REGEX } from "../../constants/fill/methods";
 function serializeRuleForRequest(rule) {
@@ -376,6 +377,8 @@ export function initUserData(response, falconAnswerRequest?) {
     });
   }
   if (response.streamCompletion) userData.streamCompletion = response.streamCompletion;
+  // TailorIT (2026-12-16, §64): when the skills box and each job's description are written (fill-when.ts).
+  if (response.data && "fill_when" in response.data) setFillChoices(response.data.fill_when);
   return markFalconResponseAnswer(userData, falconAnswerRequest);
 }
 function extractLabelSymbols(label) {
@@ -701,6 +704,40 @@ export function getEducationOperations(rules, records, operationConfig, transfor
     }
   }];
 }
+/**
+ * TailorIT (2026-12-16, docs/SPEC-AMENDMENTS.md §64; fill-when.ts): whether a job row's field is written, and from what
+ * record. Any field but the row's description box (isRoleDescriptionLabel), or a description under "always": as
+ * before. Otherwise the box is judged by the text it holds now, or the text its job's row held before the filler
+ * cleared it (Workday's My Experience: heldDescriptionOf), and whether the form requires it (fillsWhen): written from
+ * the record when the setting allows it; else that earlier text is written back, so a cleared row keeps its own
+ * description, and a box with nothing to keep is left as it is.
+ */
+export function descriptionPlan(childRule, record): { skip: boolean; record: any } {
+  const when = fillChoicesNow().descriptions;
+  if (when === "always" || !isRoleDescriptionLabel(childRule?.label)) return { skip: false, record };
+  const now = boxText(childRule?.$input);
+  const before = now === "" ? heldDescriptionOf(recordPart(record, EMPLOYMENT_SUBTITLE_KEYS), recordPart(record, EMPLOYMENT_TITLE_KEYS)) : "";
+  if (fillsWhen(when, now !== "" || before !== "", childRule?.required === true)) return { skip: false, record };
+  if (before === "") return { skip: true, record };
+  const kept = { ...record };
+  for (const key of Object.keys(kept)) if (isMatched(childRule.label, key)) delete kept[key];
+  kept[childRule.label] = before;
+  return { skip: false, record: kept };
+}
+
+/** The first of `keys` a record names a value for (EMPLOYMENT_SUBTITLE_KEYS: its job title; EMPLOYMENT_TITLE_KEYS: its
+ *  company), or "". */
+function recordPart(record, keys): string {
+  for (const key of keys ?? []) {
+    try {
+      const value = findValueInRecord(key, record);
+      if (typeof value === "string" && value !== "") return value;
+    } catch {
+      // Not in this record.
+    }
+  }
+  return "";
+}
 export function getEmploymentOperations(rules, records, operationConfig, transformRecordByRule, callbacks, options?) {
   const employmentRules = rules.filter(rule => rule.type === FIELD_TYPE.EMPLOYMENT);
   return [async () => {
@@ -724,8 +761,15 @@ export function getEmploymentOperations(rules, records, operationConfig, transfo
             records[recordIndex] = record;
           }
           if (options?.shouldSkipField?.(childRule)) continue;
+          // TailorIT (2026-12-16, §64): a job's description box as the person's Advanced settings say (descriptionPlan).
+          const described = descriptionPlan(childRule, record);
+          if (described.skip) {
+            sectionReporter.updateField(row, childRule.label, undefined, "skipped", childRule.required);
+            sectionReporter.emit();
+            continue;
+          }
           const operationHandler = operationConfig[childRule.type];
-          const fillResult = typeof operationHandler === "function" && (await operationHandler(childRule, record, false));
+          const fillResult = typeof operationHandler === "function" && (await operationHandler(childRule, described.record, false));
           sectionReporter.updateRow(row, record);
           const displayValue = getFieldDisplayValue(childRule.label, record);
           sectionReporter.updateField(row, childRule.label, displayValue, fillResult !== false && displayValue ? "filled" : "missed", childRule.required);

@@ -2161,6 +2161,112 @@ The owner, with three screenshots of a Paylocity application's Work History afte
   - Undo proofs: undoing the blocks, `currentlyHere`, the phone precedence, the asker, the two times, `CURRENT_OR_RECENT`, the fold (at rest, at the run's end), each rule and each widened form, the "been", the exclusions, each answer, the company check, the one-kind check, the profile reading, the panel's row, each place of the net (own words, follow-up, `all` by words and by category), the firing the person did, or the military/school/lease exclusion each fails a test.
 - **Known limits:** not checked on Paylocity's live page (the fixture is synthetic). The profile keeps a role's address as one line, so Address Line 2, County and Zip in a Paylocity group are always the person's. A wording of either question that no rule reads is left for the person rather than answered from the profile: TailorIT's classifier has no category for them (adding them, as the 2026-12-14 screening facts, is a decision for the owner).
 
+## Skills from the resume's two skill sections, read without AI, and Workday's box holding them alone (the owner, 2026-12-16; docs/SPEC-AMENDMENTS.md §58)
+
+- **Where the skills come from:** TailorIT's resume facts (`GET /api/autofill/resumes/:id/facts`, `profile/seed.ts
+  resumeFactsOf`) give the resume's Skills and Soft Skills sections alone (`resume-skills.ts resumeSkillsOf`): never a
+  role's own skills. An upload's are read from its text (`skillsInText`), no AI asked; the AI's reading of an upload
+  gives its roles alone. The extension takes them as before (`runProfileOf`: `skills` from the facts).
+- **Workday:** the engine's `fillSkills` (engine/README.md "Changes since v4.0", "Workday's skills") removes every pill
+  that is none of them before and after its search, reading the pills again after each removal
+  (`removeWorkdaySkillsNotIn`), and chooses a result only where it is the skill itself (`fill/methods/same-skill.ts`).
+  The extension's own fallback (`dom/widgets/tags.ts`) is unchanged: exact matches only, never a pill removed.
+
+## Paylocity's personal address (the owner, 2026-12-16; docs/SPEC-AMENDMENTS.md §59)
+
+- **The search:** the engine's address lookup names its box's length and the address's street and city in its first
+  request (`sites/address-client-search.ts`); the worker searches "<street>, <city>", then the street, never past the
+  length (`src/background/engine/search.ts clientSearchTerms`). The worker's first search was the whole address, past
+  Paylocity's 40 characters, and the lookup ended before typing anything.
+- **The choice:** the engine offers the worker only the suggestions that are the person's address
+  (`sites/paylocity/address-client-search.ts matchesPaylocityAddressCandidate`, with ADP's `isSameStreetAddress`).
+- **Address Line 2:** emptied before the address is written where it holds the home place alone and the profile has no
+  second line (`sites/paylocity/operations.ts clearPaylocityStrayAddressLine2`). The extension's gap fill writes only a
+  field the engine left empty, so it never emptied one; the engine does it now.
+
+## "Have you worked for <company> before?" from the work history alone (the owner, 2026-12-16; docs/SPEC-AMENDMENTS.md §60)
+
+- **The rule** (`core/resolver/values.ts previouslyEmployedValue`): the employers a question names are read by
+  `employersAsked` (one, several listed after the verb, a company with its group in words alone, and the company of a
+  group named by its capitals), beside D12's example lists (`companiesNamed`, first). A named company is the posting's
+  where either name begins the other or it names the posting's initials; "our" affiliates are the posting's own group
+  (`OUR_GROUP`). Entries count by companyKey, and by a name's start where the question asks of a group (`sameCompany`).
+- **Never the AI's:** `core/resolver/categories.ts WORK_HISTORY_CATEGORIES` (`screening.previouslyEmployed`) is closed to
+  TailorIT's AI in `core/plan/answers.ts answerableGap`, to a prepared answer in `core/resolver/submitted.ts
+  findDraftAnswer`, and to both in the Guard (`core/guard/provenance.ts checkCategoryPolicy`). A field the rule leaves is
+  the person's.
+
+## A citizen or resident of a sanctioned country, from the profile alone (the owner, 2026-12-16; docs/SPEC-AMENDMENTS.md §61)
+
+- **The question** (`core/resolver/labelRules.ts asksSanctionedPlace`, checked before the pre-rules): a yes or no about
+  being a citizen, national or resident of a place under sanctions or an embargo, or of a list naming two sanctioned
+  places at least; never the US status asked under export control (`US_STATUS_ASKED`). Its category,
+  `workAuth.sanctionedCountry`, is legal and not AI-opened; a box of text is handed over as `kind-mismatch` and typed.
+- **The answer** (`core/resolver/policy.ts sanctionedCountryValue`): the places asked about are those named
+  (`SANCTIONED_NAMES`) and, for sanctions in general, the embargoed ones (`EMBARGOED`); the person's ties are the
+  citizenships, a citizen's or permanent resident's work-authorization entry, and the address's country. Yes on a tie
+  asked about; the person's on a place a general question may or may not mean (`SANCTIONS_UNSURE`), an entry with no
+  status there, a possible home in a sanctioned region, or wording the profile never settles (`SANCTIONED_UNSETTLED`);
+  the decline for declined citizenships; No from listed citizenships; a flagged No from a citizen's entry alone.
+
+## Checks and agreements, and the date of birth, from the profile alone (the owner, 2026-12-16; docs/SPEC-AMENDMENTS.md §62)
+
+- **The profile:** `preferences.agreements` holds a yes or no to each of `AGREEMENT_KINDS` (15 checks and agreements);
+  `screening.birthDate` holds the date of birth from the sensitive part, and `screening.over18` is the age it gives on
+  the run's day (`core/profile/canonicalize.ts ageOn`), else the saved answer.
+- **Checks and agreements** (`core/resolver/labelRules.ts agreementHit`, before the pre-rules; `consent.agreement` on a
+  box or a Yes/No list): consent wording (`AGREEMENT_ASK`) naming checks and agreements alone (`AGREEMENT_WORDS`,
+  `namesOnlyAgreements`), never a fact (`AGREEMENT_FACT`), a refusal, an "I did not use AI" attestation, or another
+  question joined. Help text that binds more reads the field as before (`classifyRules.ts`, the `noAgreements`
+  option). `core/resolver/policy.ts agreementValue` answers from the profile; with no answer, `resolve.ts` falls back
+  to the reading before agreements (`classifyByRules(spec, { noAgreements: true })`) where it was a consent, else the
+  person's. A box that also agrees to more is never ticked where it names a refused check (`consentValue`).
+- **The date of birth** (`core/resolver/policy.ts birthDateValue`, from `ageLineValue` on the `age` hand-off): a date
+  of birth or its part (`BIRTH_ASKED`; `resolve.ts datePartOf` reads "Year of birth"), the age (`AGE_ASKED`), its
+  range (`AGE_RANGE_ASKED`, a number choice the range matcher places: `core/matcher/range.ts` reads "40 or older" and
+  "17 and under"), and an age line of any age (`AGE_LINE`, `ageLineOf`, every age named answering alike). Anything
+  else with a date given is the person's. With no date, `ageLineOf` settles a line of another age than 18 and 21 from
+  the 18-or-older answer where it can. `core/plan/answers.ts BIRTH_DATE` keeps a birth month or day from the AI.
+
+## The evening's screenshot questions, and no legal question opened to the AI (the owner, 2026-12-16; docs/SPEC-AMENDMENTS.md §63)
+
+- **No AI guess of a legal question:** `core/resolver/categories.ts AI_OPENED_CATEGORIES` is the expected pay, its
+  currency and attention checks alone; `core/resolver/classify.ts OPEN_SCREEN_TOPICS` is `pay` alone, so the screen
+  never asks TailorIT about work authorization, age or criminal history. A question of those topics the profile does
+  not answer is the person's; a box of text no rule reads about one is neither answered nor drafted
+  (`core/plan/drafts.ts`). The disclosure is version 21 (`shared/stored.ts`).
+- **A status at the company** (`core/resolver/values.ts rolesAtAskedCompany`, `core/resolver/policy.ts
+  employmentStatusValue`): the worked-before question's employers (§60's reading), each role there with its dates and
+  its `employmentType` (the profile's, `core/profile/canonicalize.ts`), choosing never, or now or before as an employee
+  or a contingent worker; the kind left to the person where a role has none and the options tell kinds apart.
+- **The other questions:** `screening.clearanceConcern` and `screening.healthcareExclusion` from the sensitive part;
+  `screening.exclusionReinstated` (`reinstatedValue`: N/A, else No, for a person never excluded); `eeo.lgbtq`
+  (`lgbtqValue`, from the orientation, transgender and gender answers); "please indicate whether you are" a citizen read
+  as the citizenship question (`STATED_STATUS_ASK`); "the country in which this role is listed" read as the posting's
+  country (`APPLIED_COUNTRY`); "What city & state do you … reside in?" as the current location (`labelRules.ts`).
+- **Tests:** `src/core/plan/screenshots-2026-12-16.test.ts`.
+
+## Advanced settings: Workday's apply method, and when the skills and job descriptions are filled (the owner, 2026-12-16; docs/SPEC-AMENDMENTS.md §64)
+
+- **The settings** (version 14, `core/types/settings.ts`): `advanced.workdayApply` (`manual` | `resume`) and
+  `advanced.fill.{workday,ultipro,oracle}.{skills,descriptions}` (`always` | `empty` | `empty-required` | `never`;
+  `fillsWhen`). `migrateSettingsV13` adds the defaults; the worker's chain parses version 13 first
+  (`background/settings.ts`, `shared/settings-stored.ts SettingsV13Schema`). The content settings carry `workdayApply`.
+  The panel draws them in `ui/page/modes.tsx AdvancedFields`; UltiPro and Oracle Cloud share one pair of lists.
+- **Workday's apply method:** `content/runtime.ts` keeps the choice (`entryChoices`, from the hello answer and
+  `settings/changed`) and hands it to `content/press.ts pressEntryChoice` and `pressEntry`, then to
+  `adapters/workday entryControl(doc, choices)`, which offers the visible "Autofill with Resume" link of the same
+  application, else Apply Manually.
+- **The fill choices, three layers:** the worker (`background/engine/service.ts choicesOf` for the run's platform,
+  `advancedFillPlatform`; `handlers.ts` and `answerer.ts` drop the skills or the descriptions under Never through
+  `core/profile/resume-summaries.ts fillChoicesProfile`, and name the choices as `fillWhen` / `fill_when`); the engine
+  (`engine/src/fill/methods/fill-when.ts`, read by the Workday, UltiPro and Oracle Cloud fillers: engine/README.md);
+  TailorIT's own fill (`background/planner.ts fillWhenOf` into `PlanInput.fillWhen`; `core/plan/frame.ts
+  advancedKept` skips a kept box with the reason `advanced-setting`, flags an empty required one).
+- **Tests:** `src/core/plan/advanced-settings-2026-12-16.test.ts`, `test/engine-fill-when.test.ts`,
+  `src/adapters/workday/engine-skills.browser.test.ts`, `src/adapters/workday/workday.browser.test.ts`,
+  `src/ui/page/advanced-settings.browser.test.tsx`, and the settings, planner and engine handler tests.
+
 ## Where the work happens
 - **The extension:** a new git repository at `F:\Develop\TailorIT-autofill`, with no remote until the owner adds one; nothing is pushed.
   - One npm package, Node 24, exact dependency versions, a committed lockfile, and Windows-first Node scripts (TailorIT's conventions).

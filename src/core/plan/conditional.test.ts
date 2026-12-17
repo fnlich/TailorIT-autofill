@@ -178,7 +178,17 @@ describe('planFrame and a follow-up', () => {
       category: null, why: 'unknown-field' as const }]]) };
     const out = planOf([sponsorship, why], { ai: both });
     expect(fieldOf(out, sponsorship).write?.value).toMatchObject({ kind: 'option', cleanLabel: 'No' });
-    expect(asks(out)).toContain(why.key);
+    // 2026-12-16 (§63, the owner: "you should answer them without AI"): what more a legal question asks for is the
+    // person's, never TailorIT's AI's.
+    expect(asks(out)).not.toContain(why.key);
+    // The work history answers whether the person works now (Yes); its follow-up waits for "yes" and is asked.
+    const employed = specOf('Are you currently employed?', 'radio', { optionLabels: ['Yes', 'No'], required: true });
+    const which = specOf('If yes, which of our products have you used at work?', 'text', { required: true });
+    const neutral: PlanAi = { verdicts: new Map(), classifications: new Map([[which.key as string, { key: which.key,
+      category: null, why: 'unknown-field' as const }]]) };
+    const next = planOf([employed, which], { ai: neutral });
+    expect(fieldOf(next, employed).write?.value).toMatchObject({ kind: 'option', cleanLabel: 'Yes' });
+    expect(asks(next)).toContain(which.key);
   });
 });
 

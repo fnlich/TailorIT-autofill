@@ -268,10 +268,10 @@ describe('the Settings view (v4 ui; 2026-12-06: switches and boxes)', () => {
     // Every other setting a box named for what it does when ticked.
     const view = root.querySelector<HTMLInputElement>('input[data-setting="view"]')!;
     expect([view.type, view.checked]).toEqual(['checkbox', true]);
-    // The groups, each under its title.
+    // The groups, each under its title (2026-12-16, docs/SPEC-AMENDMENTS.md §64: Advanced Settings after TailorIT).
     expect([...root.querySelectorAll<HTMLElement>('[data-settings-section="autofill"] [data-setting-section]')]
       .map((group) => group.dataset.settingSection))
-      .toEqual(['filling', 'panel', 'answers', 'consents', 'auto-apply', 'tailorit', 'data']);
+      .toEqual(['filling', 'panel', 'answers', 'consents', 'auto-apply', 'tailorit', 'advanced', 'data']);
     await click(root.querySelector('button[data-action="close-settings"]'));
     expect(viewOf(root)).toBe('main');
     expect(root.querySelector('li[data-field-key="a"]')).not.toBeNull();

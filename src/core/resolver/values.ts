@@ -996,6 +996,49 @@ const EXAMPLE_LIST = /\(\s*(?:ex|e\.?\s?g|eg|i\.?\s?e|ie|for\s+example|such\s+as
 const GROUP_OF = /\b(?:an?|any|the)\s+(\p{Lu}[\p{L}\p{N}&.'\u2019-]*(?:\s+\p{Lu}[\p{L}\p{N}&.'\u2019-]*)*)\s+(?:affiliat\w*|subsidiar(?:y|ies)|sister\s+compan\w*|group\s+compan\w*)\b/gu;
 /** D12: the words an example list's names are separated by, and its "etc.". */
 const LIST_SEPARATOR = /\s*(?:[,;/]|\bor\b|\band\b|&)\s*/;
+/** 2026-12-16: the words the employers a question lists after the verb are separated by ("Google, Meta or Amazon"). */
+const EMPLOYER_SEPARATOR = /\s*(?:,|\bor\b|\/)\s*/;
+/** 2026-12-16: an employer at the start of a list's part, by its own capitals ("Meta", "and the Walt Disney Company"). */
+const EMPLOYER_AT_START = /^(?:(?:and|&)\s+)?(?:[Tt]he\s+)?(\p{Lu}[\p{L}\p{N}&.'’-]*(?:\s+(?:\p{Lu}[\p{L}\p{N}&.'’-]*|&|of|and))*)/u;
+/** 2026-12-16: the posting's company's own group, asked of in its words ("HJF or any of our subsidiaries or
+ *  affiliates", "our affiliated companies"). */
+const OUR_GROUP = /\bour\s+(?:\w+\s+){0,2}?(?:subsidiar(?:y|ies)|affiliat\w*|sister\s+compan\w*|parent\s+compan\w*|divisions?|brands?)\b/i;
+
+/** An employer's name as a question writes it, without a possessive's "'s" and a trailing "of", "and" or "&". */
+function employerName(written: string): string {
+  return written.replace(/['’]s$/, '').replace(/\s+(?:of|and|&)$/, '').trim();
+}
+
+/**
+ * 2026-12-16 (the owner, of Regions' Workday question "Have you previously worked for Regions or any of its
+ * affiliates?": "this should be answered without AI. AI will be used for only matching for 1st applier"): the
+ * employers a question names, as namedEmployer reads them but without its refusals: one, or several it lists after the
+ * verb ("worked for Google, Meta or Amazon"), with its group ("Regions or any of its affiliates") or not, and the
+ * company of a group it names by its own capitals ("any Amazon subsidiary"). Never an article or a pronoun ("a
+ * government agency", "any of our competitors"). `group`: it asks of a company's subsidiaries, affiliates or the like.
+ */
+function employersAsked(question: string): NamedCompanies {
+  const names: string[] = [];
+  const found = NAMED_EMPLOYER.exec(question);
+  const first = found === null ? '' : employerName(found[1]!);
+  if (found !== null && !NOT_A_NAME.test(first.split(/\s+/)[0]!)) {
+    names.push(first);
+    // The others it lists right after the first, each by its own capitals, up to the first part that names none.
+    const parts = found[2]!.split(EMPLOYER_SEPARATOR);
+    if (parts.length > 1 && parts[0]!.trim() === '') {
+      for (const part of parts.slice(1)) {
+        if (part.trim() === '') continue;
+        const next = EMPLOYER_AT_START.exec(part.trim());
+        if (next === null || NOT_A_NAME.test(next[1]!.split(/\s+/)[0]!)) break;
+        names.push(employerName(next[1]!));
+      }
+    }
+  }
+  names.push(...[...question.matchAll(GROUP_OF)].map((match) => match[1]!));
+  const unique = names.filter((name, at) => companyKey(name) !== ''
+    && names.findIndex((other) => companyKey(other) === companyKey(name)) === at);
+  return { names: unique, group: RELATED_COMPANIES.test(question) };
+}
 
 /** What a question names besides the posting's company (companiesNamed). */
 export interface NamedCompanies {
@@ -1057,10 +1100,11 @@ function namedEmployer(question: string): string | null {
 /**
  * "Have you worked here before?" (rule screening.previously-employed): yes when an employer of the profile's is the
  * company the posting names (the lookup's company, compared by companyKey), else no. Only for a question that names
- * that company or points at it (namesPostingCompany): "Have you ever worked for a government agency?" or "at a
- * competitor of ours?" asks something else, which the AI answers, marked (the Phase E review, M3). Without the posting's
- * company it has no value. A deterministic rule over the profile's own entries (VALUE_TRANSFORM); it names no path,
- * since a profile with no employer answers no.
+ * that company or points at it (namesPostingCompany), or names another employer (WD-17, D12; 2026-12-16 a group in
+ * words alone and several). "Have you ever worked for a government agency?" or "at a competitor of ours?" asks
+ * something else, which the Phase E review (M3) left to the AI; since 2026-12-16 it is the person's (categories.ts
+ * WORK_HISTORY_CATEGORIES). Without the posting's company and an employer named it has no value. A deterministic rule
+ * over the profile's own entries (VALUE_TRANSFORM); it names no path, since a profile with no employer answers no.
  */
 export function previouslyEmployedValue(profile: Profile, postingCompany: string | undefined,
   question: string): ValueResult {
@@ -1068,9 +1112,26 @@ export function previouslyEmployedValue(profile: Profile, postingCompany: string
   // one that asks of kin at all (labelRules KIN_NAMED: "Do you have any relatives or close friends employed here?",
   // named so by TailorIT's AI), whose employment the person's own is no answer to.
   if (ALSO_ANOTHER.test(question) || KIN_NAMED.test(normalize(question, 'label').key)) return none('unknown-field', false);
-  const company = postingCompany === undefined ? '' : companyKey(postingCompany);
+  const at = rolesAtAskedCompany(profile, postingCompany, question);
+  if (at === null) return none('unknown-field', false);
   // s2 core-gh (s2-horacemann-certify-open question_20182378004): employed there now asks of the current entries only.
   const now = EMPLOYED_NOW.test(normalize(question, 'label').key);
+  const worked = at.roles.some((entry) => !now || entry.current);
+  const flagged = at.group ? !worked : at.another;
+  return value({ origin: { provenance: 'rule', ruleId: 'screening.previously-employed' }, confidence: VALUE_TRANSFORM,
+    choice: { intended: { kind: 'boolean', value: worked }, domain: 'polarity' }, check: worked,
+    ...(flagged ? { flag: 'filled-low-confidence' as const } : {}) });
+}
+
+/**
+ * The person's roles at the company a question asks about (previouslyEmployedValue; 2026-12-16, docs/SPEC-AMENDMENTS.md
+ * §63, and the status at it: policy.ts employmentStatusValue), or null where it names no employer and points at none.
+ * `group`: a company asked with its affiliates and their examples; `another`: a named employer that is not the
+ * posting's.
+ */
+export function rolesAtAskedCompany(profile: Profile, postingCompany: string | undefined, question: string):
+  { roles: ExperienceEntry[]; group: boolean; another: boolean } | null {
+  const company = postingCompany === undefined ? '' : companyKey(postingCompany);
   // jr6 RULES R3 (JV-13's neighbours: Twitch's "Are you a current employee with Amazon or any Amazon subsidiary (outside
   // of Twitch)?", fixtures/greenhouse/twitch-job; GitHub's "… at Microsoft or a Microsoft subsidiary other than
   // GitHub?", fixtures/icims/githubinc-candidate-questions.frame-1): a company the question sets aside is not the one it
@@ -1083,27 +1144,29 @@ export function previouslyEmployedValue(profile: Profile, postingCompany: string
   const named = companiesNamed(question);
   if (named.group) {
     const posting = company !== '' && namesPostingCompany(asked, company);
-    const there = profile.experience.some((entry) => (!now || entry.current)
-      && ((posting && companyKey(entry.company) === company)
-        || named.names.some((name) => sameCompany(entry.company, name))));
-    return value({ origin: { provenance: 'rule', ruleId: 'screening.previously-employed' }, confidence: VALUE_TRANSFORM,
-      choice: { intended: { kind: 'boolean', value: there }, domain: 'polarity' }, check: there,
-      ...(there ? {} : { flag: 'filled-low-confidence' as const }) });
+    return { group: true, another: false, roles: profile.experience.filter((entry) =>
+      (posting && companyKey(entry.company) === company) || named.names.some((name) => sameCompany(entry.company, name))) };
   }
-  if (company === '' || !namesPostingCompany(asked, company)) {
-    // jr6 RULES (WD-17: "Have you previously worked for KPMG?" on Genworth's form): another employer the question
-    // names is answered from the profile's entries too, Yes only for an entry of that employer, flagged for review.
-    const other = namedEmployer(asked);
-    const key = other === null ? '' : companyKey(other);
-    if (key === '') return none('unknown-field', false);
-    const there = profile.experience.some((entry) => (!now || entry.current) && companyKey(entry.company) === key);
-    return value({ origin: { provenance: 'rule', ruleId: 'screening.previously-employed' }, confidence: VALUE_TRANSFORM,
-      choice: { intended: { kind: 'boolean', value: there }, domain: 'polarity' }, check: there,
-      flag: 'filled-low-confidence' });
-  }
-  const worked = profile.experience.some((entry) => (!now || entry.current) && companyKey(entry.company) === company);
-  return value({ origin: { provenance: 'rule', ruleId: 'screening.previously-employed' }, confidence: VALUE_TRANSFORM,
-    choice: { intended: { kind: 'boolean', value: worked }, domain: 'polarity' }, check: worked });
+  // jr6 RULES (WD-17: "Have you previously worked for KPMG?" on Genworth's form): another employer the question names is
+  // answered from the profile's entries too, Yes only for an entry of that employer, flagged for review. 2026-12-16
+  // (the owner, of Regions' Workday question "Have you previously worked for Regions or any of its affiliates?": "this
+  // should be answered without AI. AI will be used for only matching for 1st applier"): every employer the question
+  // names (employersAsked): one with its group in words alone, whose entries count with its group's ("Regions Bank" for
+  // "Regions", as D12's do), and several ("Google, Meta or Amazon"). A named employer whose name begins the posting's,
+  // or the posting's its ("Regions" for "Regions Financial Corporation"), or that names it (its initials: "RTS"), is
+  // the posting's, unflagged. One that names no employer and points at none ("a government agency", "a competitor of
+  // ours") has no value, and is left for the person (categories.ts WORK_HISTORY_CATEGORIES: never TailorIT's AI's).
+  const employers = employersAsked(asked);
+  const postings = (name: string) => company !== ''
+    && (sameCompany(postingCompany!, name) || sameCompany(name, postingCompany!) || namesPostingCompany(name, company));
+  const posting = company !== '' && (namesPostingCompany(asked, company) || OUR_GROUP.test(asked)
+    || employers.names.some(postings));
+  if (!posting && employers.names.length === 0) return null;
+  const of = (entry: string, name: string) => (employers.group ? sameCompany(entry, name)
+    : companyKey(entry) === companyKey(name));
+  return { group: false, another: employers.names.some((name) => !postings(name)),
+    roles: profile.experience.filter((entry) => (posting && companyKey(entry.company) === company)
+      || employers.names.some((name) => of(entry.company, name))) };
 }
 
 /** The value of an education field: its entry's school, degree, field, minor, dates or GPA. */

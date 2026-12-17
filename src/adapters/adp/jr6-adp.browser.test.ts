@@ -1008,14 +1008,16 @@ describe('jr6 P2 ADP-7, ADP-9, adp-new-2, ADP-19: the employer-1 Questions step 
     expect(optionOf(read.write('question_currency_type_8'))).toMatch(/\( GBP \)$/);
   });
 
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI ... AI will be used for only
+  // matching"): the `all` scope asked the Yes/No ones until then; no legal question is asked of TailorIT's AI now.
   it.each(['questions', 'jr6-questions-filled'])('%s, ADP-9: the golden profile leaves the clearance questions to the '
-    + 'person (the `all` scope asks the Yes/No ones)', async (name) => {
+    + 'person, asking the AI none of them', async (name) => {
     const ran = await planned(name, { lists: { question_2: CLEARANCE_TYPES } });
     expect(ran.row(REQUIREMENT)).toMatchObject({ category: 'workAuth.status', reason: 'legal-not-in-profile' });
     expect(ran.row(CLEARANCE)).toMatchObject({ category: 'workAuth.clearance', reason: 'legal-not-in-profile' });
     expect(ran.row(ELIGIBLE)).toMatchObject({ category: 'workAuth.clearance', reason: 'legal-not-in-profile' });
     for (const label of [REQUIREMENT, CLEARANCE, ELIGIBLE]) expect(ran.write(label), label).toBeUndefined();
-    expect([ran.asked(REQUIREMENT), ran.asked(ELIGIBLE)]).toEqual(['all', 'all']);
+    expect([ran.asked(REQUIREMENT), ran.asked(CLEARANCE), ran.asked(ELIGIBLE)]).toEqual([null, null, null]);
   });
 
   it.each(['questions', 'jr6-questions-filled'])('%s, ADP-9: no clearance held chooses the none type (the list built '
@@ -1028,11 +1030,13 @@ describe('jr6 P2 ADP-7, ADP-9, adp-new-2, ADP-19: the employer-1 Questions step 
     expect(ran.write(ELIGIBLE)).toBeUndefined();
   });
 
-  it('adp-new-2: the government-agency question is government service, asked in the `all` scope, Yes from the '
+  // 2026-12-16 (§63): asked in the `all` scope until then; the person's now where the profile holds no answer.
+  it('adp-new-2: the government-agency question is government service, never asked of the AI, Yes from the '
     + 'profile’s government answer', async () => {
     const ran = await planned('questions');
     expect(ran.row(AGENCY)).toMatchObject({ category: 'screening.governmentService', reason: 'legal-not-in-profile' });
-    expect(ran.asked(AGENCY)).toBe('all');
+    expect(ran.asked(AGENCY)).toBeNull();
+    expect(ran.write(AGENCY)).toBeUndefined();
     removeFixtures(document);
     const served = await planned('questions', { profile: withScreening({ governmentService: { kind: 'value',
       value: { military: false, government: true } } }) });

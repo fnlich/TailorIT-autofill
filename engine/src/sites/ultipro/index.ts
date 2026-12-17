@@ -1,6 +1,6 @@
 import { createSequentialSectionResultReporter } from "../../fill/methods/section-results";
 import { resolveAutofillCountry } from "../../fill/shared/autofill-country";
-import { findValueInRecord, createSectionResultReporter } from "../../fill/methods/answer";
+import { findValueInRecord, createSectionResultReporter, descriptionPlan } from "../../fill/methods/answer";
 import { CancelledError, SkippedError } from "../../fill/methods/cancellation";
 import { BaseFiller } from "../base-filler";
 import { FIELD_TYPE } from "../../constants/core-enums";
@@ -421,7 +421,18 @@ export class Ultipro extends BaseFiller {
       if (!rule) continue;
       fieldRules.push(rule);
       focusContext?.focusLabels.push(rule.label);
-      const value = getValueForEduExpField(rule.label, entry, {
+      // TailorIT (2026-12-16, §64): a job's description as the person's Advanced settings say (answer.ts
+      // descriptionPlan): left as it is, or what the row held kept.
+      const described = focusContext?.type === "employment" ? descriptionPlan(rule, entry) : {
+        skip: false,
+        record: entry
+      };
+      if (described.skip) {
+        if (row) recordReporter?.updateField(row, rule.label, undefined, "skipped");
+        recordReporter?.emit();
+        continue;
+      }
+      const value = getValueForEduExpField(rule.label, described.record, {
         $input: rule.$input
       });
       try {

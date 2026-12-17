@@ -50,6 +50,9 @@ export const SEARCH_BOX_INPUT_CSS = 'input[data-automation-id="searchBox"], inpu
 export const ACTIVE_LIST_SEARCH_BOX_CSS = '[data-automation-id="activeListContainer"] input[data-automation-id="searchBox"], [data-automation-id="activeListContainer"] input[placeholder="Search"]';
 // sites/myworkday/operations (in fillSkills)
 export const MAX_SKILL_COUNT = 39;
+// TailorIT (2026-12-16, engine/README.md "Changes since v4.0"): the most pills fillSkills removes in one sweep
+// (removeWorkdaySkillsNotIn), so a list Workday keeps drawing again can never hold it.
+export const MAX_SKILL_REMOVAL_COUNT = 100;
 // sites/myworkday/resume-upload
 export const ATTACHMENTS_FILE_UPLOAD_SELECTOR = '[data-automation-id="attachments-FileUpload"]';
 export const FILE_UPLOAD_ITEM_SELECTOR = '[data-automation-id="file-upload-item"]';

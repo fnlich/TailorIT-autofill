@@ -490,7 +490,7 @@ describe('jr6 P2 JZ-6 (RULES item 21): JazzHR’s Race/Ethnicity list takes the 
 describe('jr6 P2 JZ-7 (RULES item 29): JazzHR’s citizenship / employment eligibility select', () => {
   it.each([['nucleussecurity-form', nucleusHtml], ['panoptimization-form', panoptHtml]] as const)(
     '%s: a U.S. citizen gets “I am a U.S. Citizen/Permanent Resident”, asked either way; the golden profile, which '
-    + 'states no status, the `all` scope', async (_name, html) => {
+    + 'states no status, the person (2026-12-16, §63: the `all` scope until then)', async (_name, html) => {
       const page = await captured(html);
       // The label contract (RULES' handoff edit 12): the select keeps its options' own words, the countries read there.
       const options = page.fieldOf(CITIZEN).options;
@@ -502,9 +502,11 @@ describe('jr6 P2 JZ-7 (RULES item 29): JazzHR’s citizenship / employment eligi
         row: { reason: 'ok', needsUserAction: false } };
       expect(page.plan(CITIZEN, withStatus('citizen'))).toMatchObject(citizen);
       expect(page.plan(CITIZEN, withStatus('permanent-resident')).answer).toBe('I am a U.S. Citizen/Permanent Resident');
-      // No status in the golden profile: asked of the AI in the `all` scope, never "the country is unknown".
+      // No status in the golden profile: the person's, never "the country is unknown". 2026-12-16
+      // (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI"): asked of no AI (the `all` scope
+      // until then).
       expect(page.plan(CITIZEN)).toMatchObject({ answer: undefined,
-        row: { status: 'flagged', reason: 'legal-not-in-profile' }, scopes: ['all'] });
+        row: { status: 'flagged', reason: 'legal-not-in-profile' }, scopes: [] });
       removeFixtures(document);
       const relabelled = await captured(html, relabel('resumator-citizen-value',
         'What is your U.S. citizenship / employment eligibility?'));

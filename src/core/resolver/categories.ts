@@ -51,6 +51,10 @@ export const CATEGORY_CLASS: Readonly<Record<FieldCategory, PolicyClass>> = {
   // 2026-12-16: fired or asked to resign; a conflict of interest. Not AI-opened (AI_OPENED_CATEGORIES): left for the
   // person where the profile holds no answer, as the owner's rule of the day has profile info.
   'screening.terminated': 'legal', 'screening.conflictOfInterest': 'legal',
+  // 2026-12-16 (§63): a background that may affect a clearance or Public Trust; an exclusion from a federal health care
+  // program and a reinstatement after one; belonging to the LGBTQIA+ community (a self-identification).
+  'screening.clearanceConcern': 'legal', 'screening.healthcareExclusion': 'legal',
+  'screening.exclusionReinstated': 'legal', 'eeo.lgbtq': 'eeo',
   'education.summary': 'profile',
   // s2 core-gh end
   // s2 core-wd
@@ -105,6 +109,12 @@ export const CATEGORY_CLASS: Readonly<Record<FieldCategory, PolicyClass>> = {
   'screening.currentlyEmployed': 'profile', 'screening.previouslyApplied': 'profile',
   // 2026-12-15: a job entry's street address, the profile's (no AI answers it).
   'experience.address': 'profile',
+  // 2026-12-16 (the owner's export-control screenshot, docs/SPEC-AMENDMENTS.md §61): a citizen or resident of a
+  // sanctioned country, the person's own, from the sensitive part. Not AI-opened (AI_OPENED_CATEGORIES): left for the
+  // person where the profile does not settle it, under every AI setting.
+  'workAuth.sanctionedCountry': 'legal',
+  // 2026-12-16 (§62): consent wording, decided by the profile's answer first; never an AI's.
+  'consent.agreement': 'consent',
   unknown: 'unknown',
 };
 
@@ -224,6 +234,9 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'screening.restrictiveAgreement': YES_NO, 'screening.governmentService': YES_NO, 'screening.relatives': YES_NO,
   'screening.essentialFunctions': YES_NO, 'skills.certifications': [...PROSE, ...YES_NO],
   'screening.terminated': YES_NO, 'screening.conflictOfInterest': YES_NO,
+  // 2026-12-16 (§63).
+  'screening.clearanceConcern': YES_NO, 'screening.healthcareExclusion': YES_NO, 'screening.exclusionReinstated': YES_NO,
+  'eeo.lgbtq': EEO,
   'preferences.relocationPlaces': [...PROSE, 'checkbox-group', 'multiselect'], 'education.summary': PROSE,
   // s2 core-gh end
   // s2 core-wd: a suffix typed or chosen from a list (Workday's Suffix); an extension typed; "I have a preferred name"
@@ -295,6 +308,10 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'screening.currentlyEmployed': YES_NO_TEXT, 'screening.previouslyApplied': YES_NO_TEXT,
   // 2026-12-15: a street address typed in a line, or a box of text.
   'experience.address': PROSE,
+  // 2026-12-16: yes or no; a box of text takes "Yes" or "No" as the other legal questions do (policy.ts handOffValue).
+  'workAuth.sanctionedCountry': YES_NO,
+  // 2026-12-16 (§62): a box, or a question asked as a choice (Yes and No, or an option that agrees).
+  'consent.agreement': ['checkbox', 'radio', 'select', 'combobox'],
   unknown: ANY,
 };
 
@@ -389,33 +406,22 @@ export const USER_ONLY_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCat
 
 /**
  * The closed categories TailorIT's AI may answer when the profile holds no value for them, while the person lets it
- * (settings.modes.ai 'all', the default: the owner's decision of 2026-11-01, docs/SPEC-AMENDMENTS.md §11): work
- * authorization, sponsorship (now, in the future, or both), a work status, a visa type, a clearance, being 18 or over,
- * criminal history, the expected pay and its currency, and attention checks. Never a self-identification (EEO)
- * question, pronouns, a consent, a contact detail or an identity number. The answer is TailorIT's `all` scope (an
- * "AI guess" unless a fact settles it); the person's own sensitive answers never reach the AI.
+ * (settings.modes.ai 'all', the default: the owner's decision of 2026-11-01, docs/SPEC-AMENDMENTS.md §11): the expected
+ * pay and its currency, and attention checks. Since 2026-12-16 (§63) no legal or screening question: work
+ * authorization, sponsorship, a work status, a visa type, a clearance, being 18 or over and criminal history were
+ * here, and are the profile's alone now, else the person's. Never a self-identification (EEO) question, pronouns, a
+ * consent, a contact detail or an identity number. The answer is TailorIT's `all` scope (an "AI guess" unless a fact
+ * settles it); the person's own sensitive answers never reach the AI.
  */
-export const AI_OPENED_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['workAuth.authorized',
-  'workAuth.sponsorship', 'workAuth.sponsorshipNow', 'workAuth.sponsorshipFuture', 'workAuth.status',
-  'workAuth.visaType', 'workAuth.clearance', 'screening.over18', 'screening.criminalHistory', 'salary.expected',
+export const AI_OPENED_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['salary.expected',
   'salary.currency', 'attentionCheck',
-  // s2 core-gh: U.S. government or military service, which the AI answered before it had a category of its own ("Have
-  // you ever worked for the US government?"), where the profile holds no answer.
-  'screening.governmentService',
-  // jr6 RULES (jobvite-new-1, the owner's "absolutely all"): the other yes/no screening questions of snapshot round 2
-  // (Sikich's "Are you currently subject to a non-compete, non-solicitation or any other restrictive employment
-  // agreement?"), where the profile holds no answer; marked "AI guess" unless a fact settles it. jr6 fix (revD-01):
-  // never the essential functions, which ask about a disability or the accommodation it needs (a self-identification's
-  // topic: the profile's explicit answer only, else the person's).
-  'screening.restrictiveAgreement', 'screening.relatives',
-  // jr6 RULES R2 (WD-30): OPT or CPT, where the entry does not settle it.
-  'workAuth.opt',
-  // jr6 RULES R3 (WD-29): military training, where the service and veteran answers do not settle it.
-  // 2026-12-16 (the owner: "profile info like each role on work experience, employment details on each role, reason
-  // for leaving, ... inputs should be filled from profile info(not AI). If these value is empty, you should leave them
-  // for the user(don't make it)"): whether an employee referred the person, whether an employer may be contacted and
-  // why the person left a role (opened here on 2026-12-11) are the profile's alone (PROFILE_INFO_CATEGORIES).
-  'screening.militaryTraining']);
+  // 2026-12-16 (§63, the owner, of a United States citizen, work authorization, sponsorship and Public Trust question
+  // among others: "you should answer them without AI ... AI will be used for only matching"): no legal or screening
+  // question is TailorIT's AI's guess any more: work authorization, sponsorship (now, in the future, or both), a work
+  // status, a visa type, a clearance, being 18 or over, criminal history, government or military service, a
+  // restrictive agreement, relatives at the company, OPT and military training (opened here since 2026-11-01, §11, and
+  // jr6) are the profile's alone, else the person's.
+]);
 
 /**
  * jr6 fix (revD-04): the AI-opened categories no résumé or posting can settle (a contract the person may be bound by,
@@ -494,6 +500,18 @@ export const PROFILE_INFO_CATEGORIES: ReadonlySet<FieldCategory> = new Set<Field
   'experience.website', 'experience.phone', 'experience.address', 'experience.supervisorName',
   'experience.supervisorTitle', 'experience.supervisorPhone', 'experience.supervisorEmail', 'experience.mayContact',
   'experience.reasonForLeaving']);
+
+/**
+ * 2026-12-16 (the owner, of Regions' Workday question "Have you previously worked for Regions or any of its
+ * affiliates?": "this should be answered without AI. AI will be used for only matching for 1st applier";
+ * docs/SPEC-AMENDMENTS.md §60): the questions the profile's work history alone answers, by the rule that reads the
+ * employers they name (resolver/values.ts previouslyEmployedValue). Where it gives no answer (a spouse asked of too,
+ * an employer by its kind: "a government agency"), the field is left for the person: no answer of TailorIT's AI
+ * (plan/answers.ts answerableGap) and none TailorIT prepared for the job (resolver/submitted.ts findDraftAnswer; the
+ * Guard, guard/provenance.ts). The person's own answers (saved, or given on an application before) still apply.
+ */
+export const WORK_HISTORY_CATEGORIES: ReadonlySet<FieldCategory> = new Set<FieldCategory>([
+  'screening.previouslyEmployed']);
 
 /**
  * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on

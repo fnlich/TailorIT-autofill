@@ -100,7 +100,7 @@ function askOf(plan: PlanOutput, key: FieldSpec['key']): 'classify' | 'answer' |
 /** A step planned as the run plans it: set back to before its answers, each closed dropdown read with its assumed list
  *  (a "Select One" row first, never chosen, as Workday draws it), scanned again, then planFrame with the golden
  *  profile, DEFAULT_SETTINGS and the posting's company. */
-async function stepPlan(item: Case) {
+async function stepPlan(item: Case, profile = goldenProfile()) {
   const { doc } = await loadFixture(document, item.html, SNAPSHOT_VIEWPORT);
   unanswer(doc);
   const root = workdayAdapter.detect(doc)!.formRoot;
@@ -113,7 +113,7 @@ async function stepPlan(item: Case) {
   }
   const specs = scan(root, workdayAdapter, { platform: 'workday', widgetReadings: readings }).fields.map(toFieldSpec);
   const kinds = workdayAdapter.repeatables!(root).map((section) => section.kind);
-  const plan = planFrame({ specs, canaries: [], profile: goldenProfile(), sensitiveState: 'loaded', savedAnswers: [],
+  const plan = planFrame({ specs, canaries: [], profile, sensitiveState: 'loaded', savedAnswers: [],
     settings: DEFAULT_SETTINGS, vocab: testVocab(), dryRun: false, now: NOW,
     posting: { company: COMPANY[item.folder], location: 'Austin, TX, USA' },
     ...(kinds.length > 0 ? { repeatables: kinds.map((kind) => ({ kind, entries: null })) } : {}) });
@@ -213,7 +213,20 @@ describe('jr7 WORKDAY-7 P2: RULES-7’s Workday items on the steps they were fou
       expect(step.write(question), String(question)).toBeUndefined();
       expect(step.ask(question), String(question)).toBeNull();
     }
-    expect(step.row(Q.aiTranscripts)).toMatchObject({ category: 'consent.aiAttestation' });
+    // 2026-12-16 (§62, the owner: "profile info will include: I understand ... - AI transcript for the interview ..."):
+    // WD7-08 asks the person to agree to AI notes of their interviews (aiInterview); with no answer it stays theirs.
+    expect(step.row(Q.aiTranscripts)).toMatchObject({ category: 'consent.agreement' });
+  });
+
+  it('unity’s Application Questions: WD7-08 from the profile’s answer to AI notes of interviews, Yes or No, never the AI’s (§62)',
+    async () => {
+    const golden = goldenProfile();
+    for (const [aiInterview, chosen] of [[true, 'Yes'], [false, 'No']] as const) {
+      const step = await stepPlan(byName('jr7-workday3-application-questions-filled'),
+        { ...golden, preferences: { ...golden.preferences, agreements: { aiInterview } } });
+      expect(optionOf(step.write(Q.aiTranscripts)), chosen).toBe(chosen);
+      expect(step.ask(Q.aiTranscripts), chosen).toBeNull();
+    }
   });
 });
 

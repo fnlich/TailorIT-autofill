@@ -244,13 +244,19 @@ describe('J7-GH-1: a question that names Zip', () => {
 
 describe('EFA-10: Eightfold’s self-identification and acknowledgement labels', () => {
   it('hands the citizen-or-resident-of-listed-countries question to the person (owner Q7-3, default theirs)', () => {
-    for (const label of ['Please indicate whether you are either a citizen or resident of any of the following countries: '
-      + 'Cuba, Iran, North Korea, Syria or Crimea Region of Ukraine.', 'For the purpose of determining if an export control '
-      + 'license may be required, are you currently a citizen or permanent resident of any of the following '
-      + 'countries/regions? If you are not, please select "Not Applicable."']) {
-      expect(read({ label, kind: 'radio', options: YES_NO }), label).toMatchObject({ category: 'workAuth.status',
-        rule: 'label.nationality', needsUser: 'nationality' });
-    }
+    // The places are its options (WD7-07): the person's, as before.
+    const label = 'For the purpose of determining if an export control license may be required, are you currently a '
+      + 'citizen or permanent resident of any of the following countries/regions? If you are not, please select "Not '
+      + 'Applicable."';
+    expect(read({ label, kind: 'radio', options: YES_NO })).toMatchObject({ category: 'workAuth.status',
+      rule: 'label.nationality', needsUser: 'nationality' });
+    // 2026-12-16 (the owner's export-control screenshot: "You should answer without AI even if user profile include
+    // these country work authorization", docs/SPEC-AMENDMENTS.md §61, superseding Q7-3 for a yes or no): one that
+    // names the sanctioned places is its own question, the profile's alone.
+    const named = 'Please indicate whether you are either a citizen or resident of any of the following countries: '
+      + 'Cuba, Iran, North Korea, Syria or Crimea Region of Ukraine.';
+    expect(read({ label: named, kind: 'radio', options: YES_NO })).toMatchObject({
+      category: 'workAuth.sanctionedCountry', rule: 'label.sanctioned-country', needsUser: null });
     // A citizenship asked as which country stays the person's citizenships (decision 11).
     expect(read({ label: 'Country of citizenship', kind: 'select', options: ['United States', 'Canada'] }).category)
       .toBe('workAuth.citizenship');

@@ -38,13 +38,19 @@
  * link that opens the settings page at what fixes it. AutoFields draws those rows alone, for the options page's card
  * (`#settings-modes`), where Auto can be chosen. And (settings version 13, the owner's D1) "Keep within the job's
  * posted salary range", beside the AI answer settings.
+ * 2026-12-16 (settings version 14, docs/SPEC-AMENDMENTS.md §64; the owner: "user can set on extension advanced settings:
+ * 1. workday - workday apply method: manually, autofill on workday - when skills input is filled ... - when each job
+ * description is filled ... 2. ultipro/oraclecloud - ..."): AdvancedFields, the Advanced Settings group after TailorIT:
+ * how a Workday application starts (Apply Manually / Autofill with Resume), then for Workday, and for UltiPro and Oracle
+ * Cloud together as the owner listed them, when the skills box and each job's description are filled (Always / Only
+ * when empty / Only when empty and required / Never). The two UltiPro-and-Oracle lists set both platforms' choices.
  */
 import { useId, useState, type ReactNode } from 'react';
 import { useOnPage } from '../panel/on-page';
 import { CONSENT_CATEGORIES } from '../../core/enums';
 import {
-  MODE_CHOICES, QUEUE_LIMITS, type Modes, type PanelPlace, type PanelView, type QueueAutofill, type QueueSettings,
-  type Settings,
+  FILL_WHEN_CHOICES, MODE_CHOICES, QUEUE_LIMITS, WORKDAY_APPLY_CHOICES, type FillWhen, type Modes, type PanelPlace,
+  type PanelView, type PlatformFillChoices, type QueueAutofill, type QueueSettings, type Settings, type WorkdayApply,
 } from '../../core/types/settings';
 import type { AuthStatus } from '../../messaging/schemas';
 import { COPY } from '../../shared/copy';
@@ -293,10 +299,51 @@ export function ModesFields({ settings, disabled, onChange, signIn, stored, extr
         {box('keepAnswers', 'on', 'off')}
         {extras.tailorit}
       </SettingGroup>
+      <AdvancedFields settings={settings} disabled={disabled} onChange={onChange} />
       {extras.data !== undefined && (
         <SettingGroup title={ROWS.groups.data} name="data">{extras.data}</SettingGroup>
       )}
     </div>
+  );
+}
+
+/** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the Advanced settings' words. */
+const ADVANCED = ROWS.advanced;
+
+/** The fill choices as a list's, in their order. */
+const FILL_WHEN_LIST = FILL_WHEN_CHOICES.map((choice) => [choice, ADVANCED.when[choice]] as const);
+
+/**
+ * 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, the owner's two groups: "1. workday - workday apply method ... - when skills
+ * input is filled ... - when each job description is filled ...; 2. ultipro/oraclecloud - when skills input ... - when
+ * each job description ..."): how a Workday application starts, and when TailorIT Autofill fills the skills box and
+ * each job's description there, then on UltiPro and Oracle Cloud together (the rows of that group set both).
+ */
+function AdvancedFields({ settings, disabled, onChange }: { settings: Settings; disabled: boolean;
+  onChange(next: Settings): void }) {
+  const { advanced } = settings;
+  const setFill = (platforms: ReadonlyArray<keyof Settings['advanced']['fill']>, part: keyof PlatformFillChoices,
+    when: FillWhen) => {
+    const fill = { ...advanced.fill };
+    for (const platform of platforms) fill[platform] = { ...fill[platform], [part]: when };
+    onChange({ ...settings, advanced: { ...advanced, fill } });
+  };
+  const rows = (platforms: ReadonlyArray<keyof Settings['advanced']['fill']>, label: string, setting: string) => (
+    (['skills', 'descriptions'] as const).map((part) => (
+      <SettingSelect key={part} setting={`advanced.${setting}.${part}`} name={ADVANCED[part].name(label)}
+        help={ADVANCED[part].help} value={advanced.fill[platforms[0]!][part]} choices={FILL_WHEN_LIST}
+        disabled={disabled} onChange={(when) => setFill(platforms, part, when as FillWhen)} />
+    ))
+  );
+  return (
+    <SettingGroup title={ROWS.groups.advanced} name="advanced">
+      <SettingSelect setting="advanced.workdayApply" name={ADVANCED.workdayApply.name} help={ADVANCED.workdayApply.help}
+        value={advanced.workdayApply} choices={WORKDAY_APPLY_CHOICES.map((choice) => [choice, ADVANCED.workdayApply[choice]] as const)}
+        disabled={disabled}
+        onChange={(choice) => onChange({ ...settings, advanced: { ...advanced, workdayApply: choice as WorkdayApply } })} />
+      {rows(['workday'], ADVANCED.platforms.workday, 'workday')}
+      {rows(['ultipro', 'oracle'], ADVANCED.platforms.ultiproOracle, 'ultiproOracle')}
+    </SettingGroup>
   );
 }
 

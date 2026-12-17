@@ -31,7 +31,7 @@ import { TIEBREAK_LABEL_MAX } from '../confidence';
 import { PROVENANCES } from '../enums';
 import {
   AI_OPENED_CATEGORIES, ANSWERABLE_PROFILE_CATEGORIES, policyClassOf, PROFILE_INFO_CATEGORIES, RESUME_ONLY_CATEGORIES,
-  USER_ONLY_CATEGORIES, VISA_NOT_APPLICABLE,
+  USER_ONLY_CATEGORIES, VISA_NOT_APPLICABLE, WORK_HISTORY_CATEGORIES,
 } from '../resolver/categories';
 import { normalizeLabel } from '../text/normalize';
 import { sha256Hex } from '../text/sha256';
@@ -77,7 +77,9 @@ const PREAPPROVABLE: readonly FieldCategory[] = ['consent.privacy', 'consent.ter
 /** 2026-12-13: the consents the person's own profile choice decides (policy.ts consentValue), which a box may name
  *  beside the kinds above; with no choice made, the Consents setting approves them as it approved the kinds the same
  *  words were read as before (consent.preapproved). */
-const PROFILE_CHOSEN: readonly FieldCategory[] = ['consent.whatsapp', 'consent.otherJobs'];
+const PROFILE_CHOSEN: readonly FieldCategory[] = ['consent.whatsapp', 'consent.otherJobs',
+  // 2026-12-16 (§62): checks and agreements, whose box with no answer said keeps the reading it had before them.
+  'consent.agreement'];
 const OPEN_FOR_FOLLOW_UP: readonly PolicyClass[] = ['profile', 'free-text', 'unknown'];
 /** 2026-12-14: the only texts rule conditional.not-applicable-text types (frame.ts notApplicableTextOf). */
 const FOLLOW_UP_NOT_APPLICABLE: readonly string[] = ['N/A', 'Not applicable'];
@@ -122,6 +124,15 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   'screening.previously-employed': (category) => category === 'screening.previouslyEmployed',
   // 2026-12-15 (the owner's COCC report): working anywhere now, from the experience entries.
   'screening.employed-now': (category) => category === 'screening.currentlyEmployed',
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §61): a citizen or resident of a sanctioned country, its own category's only.
+  'legal.sanctioned-country': (category) => category === 'workAuth.sanctionedCountry',
+  // 2026-12-16 (§62): what the date of birth gives an age question the age rule reads (labelRules label.age).
+  'legal.birth-date': (category) => category === 'screening.over18',
+  // 2026-12-16 (§63): a reinstatement from the exclusion answer; belonging to the LGBTQIA+ community from the orientation,
+  // transgender and gender answers; a status at a company from the work history.
+  'legal.exclusion-reinstated': (category) => category === 'screening.exclusionReinstated',
+  'eeo.lgbtq': (category) => category === 'eeo.lgbtq',
+  'screening.employment-status': (category) => category === 'screening.previouslyEmployed',
   // s2 core-gh: the N/A an instruction asks for, in a profile category the profile holds no value for (decision 8); a
   // link's handle (decision 9); the portfolio for a website and a Yes or No typed for a legal question (decision 11);
   // the Hispanic or Latino option of a race list, and a self-identification answer the list does not offer, declined
@@ -204,7 +215,9 @@ const YES_NO_LEGAL: readonly FieldCategory[] = ['workAuth.authorized', 'workAuth
   'screening.over18', 'screening.relatives', 'screening.restrictiveAgreement', 'screening.governmentService',
   'screening.essentialFunctions', 'workAuth.clearance',
   // 2026-12-16: fired or asked to resign; a conflict of interest.
-  'screening.terminated', 'screening.conflictOfInterest'];
+  'screening.terminated', 'screening.conflictOfInterest',
+  // 2026-12-16 (§63): a background that may affect a clearance; an exclusion and a reinstatement after one.
+  'screening.clearanceConcern', 'screening.healthcareExclusion', 'screening.exclusionReinstated'];
 const COMPOSED: readonly FieldCategory[] = ['address.full', 'preferences.relocationPlaces', 'skills.certifications',
   'education.summary',
   // 2026-12-11: the references written out.
@@ -381,7 +394,7 @@ const CLASS_RULES: Readonly<Record<PolicyClass, readonly RuleId[] | 'any'>> = {
   'free-text': ['other.free-text', 'conditional.not-applicable', 'conditional.not-applicable-text', 'guard.revert'],
   file: [],
   // jr6 RULES (JV-6): a follow-up's one "Not Applicable".
-  unknown: ['other.free-text', 'screening.previously-employed', 'conditional.not-applicable',
+  unknown: ['other.free-text', 'screening.previously-employed', 'screening.employment-status', 'conditional.not-applicable',
     'conditional.not-applicable-text', 'guard.revert'],
 };
 
@@ -459,6 +472,12 @@ export function checkCategoryPolicy(origin: ValueOrigin, category: FieldCategory
   // a second check behind resolver/submitted.ts findDraftAnswer. Its live answer matches a value the profile holds
   // (plan/answers.ts), which this check, seeing the category alone, cannot tell from one it does not.
   if (origin.provenance === 'prebuilt' && PROFILE_INFO_CATEGORIES.has(category)) return fail('policy-violation');
+  // 2026-12-16 (the owner: "this should be answered without AI"; categories.ts WORK_HISTORY_CATEGORIES): nor whether
+  // the person worked for a company before, which no AI answer and no prepared one gives, a second check behind
+  // plan/answers.ts answerableGap and resolver/submitted.ts findDraftAnswer.
+  if ((origin.provenance === 'llm-answer' || origin.provenance === 'prebuilt') && WORK_HISTORY_CATEGORIES.has(category)) {
+    return fail('policy-violation');
+  }
   if (origin.provenance === 'rule') {
     const rules = CLASS_RULES[policy];
     if (rules !== 'any' && !rules.includes(origin.ruleId)) return fail('policy-violation');

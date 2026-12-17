@@ -59,25 +59,25 @@ describe('answer requests', () => {
     expect(batches.flatMap((batch) => batch.items.map((item) => item.key))).toEqual([items[4]!.key]);
   });
 
-  it('sends the `all` scope\'s items in batches of their own, screened by their topics (the owner\'s decision of 2026-11-01)', () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI ... AI will be used for only
+  // matching"): pay and an attention check alone; a legal or criminal-history question is withheld as well.
+  it('sends the `all` scope\'s items in batches of their own, screened by their topics (the owner\'s decision of 2026-11-01, §63)', () => {
     const all = (item: AnswerItem): AnswerItem => ({ ...item, scope: 'all' });
     const items = [
-      all(choice(1, ['Yes', 'No'], 'Will you now or in the future require visa sponsorship?')),
       all({ ...text(2), question: u('What are your salary expectations?'), hint: u('Enter a number only') }),
-      all(choice(3, ['Yes', 'No'], 'Have you ever been convicted of a felony?')),
       all(choice(4, ['Red', 'Purple'], 'Attention check: select PURPLE.')),
-      all(choice(5, ['Yes', 'No', 'Prefer not to say'], 'Do you hold an active TS/SCI clearance?')),
       choice(6),
     ];
     const { batches, withheld } = answerBatches(items, CONTEXT, [], vocab);
     expect(withheld).toEqual([]);
     expect(batches.map((batch) => [batch.body.scope, batch.items.map((item) => item.key)])).toEqual([
-      ['standard', [items[5]!.key]], ['all', items.slice(0, 5).map((item) => item.key)]]);
+      ['standard', [items[2]!.key]], ['all', items.slice(0, 2).map((item) => item.key)]]);
     for (const batch of batches) expect(AutofillAnswerRequestSchema.safeParse(batch.body).success).toBe(true);
     // The two scopes' batches are named apart.
     expect(new Set(batches.map(batchHash)).size).toBe(2);
     // Never in the `all` scope either: a self-identification topic or an EEO answer, an identity number, another
     // person, an "I did not use AI" attestation, and a decline beside no open topic; nor anything without the vocabulary.
+    // 2026-12-16 (§63): nor a work authorization, a criminal history or a clearance.
     const never = [
       all(choice(11, ['Yes', 'No'], 'Are you a protected veteran?')),
       all(choice(12, ['Woman', 'Man'], 'Which applies to you?')),
@@ -86,6 +86,9 @@ describe('answer requests', () => {
       all(choice(15, ['Yes', 'No'], 'I certify that I did not use AI to write this application')),
       all(choice(16, ['Platform', 'Prefer not to say'], 'Which team would you join?')),
       all(choice(17, ['Yes', 'No'], 'Do you consent to a background check?')),
+      all(choice(18, ['Yes', 'No'], 'Will you now or in the future require visa sponsorship?')),
+      all(choice(19, ['Yes', 'No'], 'Have you ever been convicted of a felony?')),
+      all(choice(20, ['Yes', 'No', 'Prefer not to say'], 'Do you hold an active TS/SCI clearance?')),
     ];
     const screened = answerBatches(never, CONTEXT, [], vocab);
     expect(screened.batches).toEqual([]);

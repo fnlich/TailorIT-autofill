@@ -179,7 +179,8 @@ const LABELS: Array<[string, FieldKind, FieldCategory, number, string, Partial<F
   ['Join our talent community', 'checkbox', 'consent.marketing', 0.97, 'label.consent-marketing'],
   ['Keep my application on file for future openings', 'checkbox', 'consent.dataRetention', 0.97,
     'label.consent-retention'],
-  ['I authorize a background check', 'checkbox', 'consent.backgroundCheck', 0.97, 'label.consent-background'],
+  // 2026-12-16 (§62): a check the person agrees to is the profile's answer to it (below: as before where none is given).
+  ['I authorize a background check', 'checkbox', 'consent.agreement', 0.97, 'label.agreement'],
   ['I acknowledge', 'checkbox', 'consent.other', 0.97, 'label.consent-generic'],
 ];
 
@@ -187,6 +188,11 @@ describe('classifyByRules: real-world labels (§8.3)', () => {
   it.each(LABELS)('%j (%s) is %s at %s by %s', (label, kind, category, confidence, rule, extra) => {
     expect(classifyByRules(field(label, kind, extra))).toMatchObject({ category, confidence,
       classifiedBy: 'label-rule', rule, reason: 'ok', matchedOn: 'label' });
+  });
+
+  it('reads a check the person agrees to as before agreements, for a profile with no answer to it (§62)', () => {
+    expect(classifyByRules(field('I authorize a background check', 'checkbox'), { noAgreements: true }))
+      .toMatchObject({ category: 'consent.backgroundCheck', confidence: 0.97, rule: 'label.consent-background' });
   });
 
   it.each<[string, FieldKind, Partial<FieldSpec>?]>([

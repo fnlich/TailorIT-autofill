@@ -44,7 +44,7 @@
 import type { AutofillProfile, AutofillResumeChoice, AutofillSensitive, SensitiveAnswer } from '../../contract/tailorit';
 import { GENDERS, PROFICIENCIES, RACES, WORK_STATUSES, type Gender, type Race, type WorkStatus } from '../enums';
 import {
-  ASIAN_SUBGROUPS, CLEARANCE_LEVELS, CONTACT_METHODS, EMPLOYMENT_TYPES, NAME_PREFIXES, PHONE_DEVICE_TYPES,
+  AGREEMENT_KINDS, ASIAN_SUBGROUPS, CLEARANCE_LEVELS, CONTACT_METHODS, EMPLOYMENT_TYPES, NAME_PREFIXES, PHONE_DEVICE_TYPES,
   REFERRAL_CATEGORIES, SEXUAL_ORIENTATIONS, WEEKDAYS, WORK_SHIFTS, type AsianSubgroup, type EducationEntry,
   type ExperienceEntry, type Explicit, type PhoneNumber, type PlaceRef, type Profile, type Reference, type Salary,
   type SensitiveState, type SexualOrientation, type StartDate, type Supervisor, type WorkAuthorization, type YearMonth,
@@ -214,7 +214,7 @@ function experienceOf(entry: AutofillProfile['experience'][number], index: numbe
  *  2026-12-15: and the role's street address (the owner: "When each roles on work experience ask for address, city,
  *  state, They should be fetched from profile info"), likewise. */
 function employerDetailsOf(entry: Partial<Pick<AutofillProfile['experience'][number], 'website' | 'phone'
-  | 'supervisor' | 'mayContact' | 'reasonForLeaving' | 'address'>>): Partial<ExperienceEntry> {
+  | 'supervisor' | 'mayContact' | 'reasonForLeaving' | 'address' | 'employmentType'>>): Partial<ExperienceEntry> {
   const website = (entry.website ?? '').trim();
   const phone = tidy(entry.phone ?? '');
   const given = entry.supervisor;
@@ -232,6 +232,9 @@ function employerDetailsOf(entry: Partial<Pick<AutofillProfile['experience'][num
     ...(typeof entry.mayContact === 'boolean' ? { mayContact: entry.mayContact } : {}),
     ...(reason !== '' ? { reasonForLeaving: reason } : {}),
     ...(address !== '' ? { address } : {}),
+    // 2026-12-16: the role's employment type, one the list knows.
+    ...(entry.employmentType != null && inList(EMPLOYMENT_TYPES, entry.employmentType)
+      ? { employmentType: entry.employmentType } : {}),
   };
 }
 
@@ -338,6 +341,11 @@ function screeningOf(legal: AutofillSensitive['legal'], issues: Issues, vocab: V
     : explicit(legal.terminated, 'screening.terminated', issues, bool);
   const conflictOfInterest = legal.conflictOfInterest === undefined ? undefined
     : explicit(legal.conflictOfInterest, 'screening.conflictOfInterest', issues, bool);
+  // 2026-12-16: a background that may affect a clearance or Public Trust; a federal health care program exclusion.
+  const clearanceConcern = legal.clearanceConcern === undefined ? undefined
+    : explicit(legal.clearanceConcern, 'screening.clearanceConcern', issues, bool);
+  const healthcareExclusion = legal.healthcareExclusion === undefined ? undefined
+    : explicit(legal.healthcareExclusion, 'screening.healthcareExclusion', issues, bool);
   const governmentService = legal.governmentService === undefined ? undefined
     : explicit(legal.governmentService, 'screening.governmentService', issues, (value) => ({
       military: value.military,
@@ -366,6 +374,8 @@ function screeningOf(legal: AutofillSensitive['legal'], issues: Issues, vocab: V
     ...(restrictiveAgreement ? { restrictiveAgreement } : {}),
     ...(terminated ? { terminated } : {}),
     ...(conflictOfInterest ? { conflictOfInterest } : {}),
+    ...(clearanceConcern ? { clearanceConcern } : {}),
+    ...(healthcareExclusion ? { healthcareExclusion } : {}),
     ...(governmentService ? { governmentService } : {}),
     ...(relativesAt ? { relativesAt } : {}),
     ...(essentialFunctions ? { essentialFunctions } : {}),
@@ -471,6 +481,21 @@ function altPhoneOf(text: string, address: string | undefined, issues: Issues): 
 }
 
 /** 2026-12-13: a yes or no the person chose (true, false); undefined when not said, or (with an issue) unknown. */
+/** 2026-12-16: a date of birth ("1990-04-12") as its day, or null for one that names no day of the calendar. */
+function birthDateOf(value: string): Ymd | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (match === null) return null;
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const day = new Date(Date.UTC(y, m - 1, d));
+  return day.getUTCFullYear() === y && day.getUTCMonth() === m - 1 && day.getUTCDate() === d ? { y, m, d } : null;
+}
+
+/** 2026-12-16: a person's age in whole years on `on`, born on `birth`: a birthday on 29 February counts from 1 March in
+ *  a year without one. */
+export function ageOn(birth: Ymd, on: Ymd): number {
+  return on.y - birth.y - (on.m < birth.m || (on.m === birth.m && on.d < birth.d) ? 1 : 0);
+}
+
 function yesNoOf(value: string | null | undefined, path: string, issues: Issues): boolean | undefined {
   if (value === null || value === undefined) return undefined;
   if (value === 'yes' || value === 'no') return value === 'yes';
@@ -580,8 +605,15 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
   // 2026-12-15: how "Have you applied to us before?" is answered; an older copy (no such key) as not set.
   const previouslyApplied = preferences.previouslyApplied === 'no' || preferences.previouslyApplied === 'leave'
     ? preferences.previouslyApplied : undefined;
-  const over18 = sensitive ? explicit(sensitive.legal.atLeast18, 'screening.over18', issues, (value: boolean) => value)
-    : undefined;
+  // 2026-12-16 (the owner: "Profile will include birthday ... So `Are you 18 or older?` question will be useless
+  // anymore"): the date of birth (absent in a copy older than it, read as not provided); where it is a date, the
+  // 18-or-older answer is the age it gives today, whatever was saved beside it.
+  const birthDate = sensitive?.legal.birthDate === undefined ? undefined
+    : explicit(sensitive.legal.birthDate, 'screening.birthDate', issues, birthDateOf);
+  const saidOver18 = sensitive ? explicit(sensitive.legal.atLeast18, 'screening.over18', issues,
+    (value: boolean) => value) : undefined;
+  const over18: Explicit<boolean> | undefined = birthDate?.kind === 'value'
+    ? { kind: 'value', value: ageOn(birthDate.value, now) >= 18 } : saidOver18;
   // Version 2: an older copy of the sensitive part has no criminal record, which reads as not provided.
   const criminalRecord = sensitive?.legal.criminalRecord === undefined ? undefined
     : explicit(sensitive.legal.criminalRecord, 'screening.criminalRecord', issues, (value: boolean) => value);
@@ -598,6 +630,12 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
     driversLicense: yesNoOf(preferences.driversLicense, 'preferences.driversLicense', issues),
     transportation: yesNoOf(preferences.transportation, 'preferences.transportation', issues),
   };
+  // 2026-12-16: the checks and agreements, each said one alone; a copy older than them has none.
+  const agreements: Partial<Record<(typeof AGREEMENT_KINDS)[number], boolean>> = {};
+  for (const kind of AGREEMENT_KINDS) {
+    const said = yesNoOf(preferences.agreements?.[kind], `preferences.agreements.${kind}`, issues);
+    if (said !== undefined) agreements[kind] = said;
+  }
   const wireMethod = preferences.contactMethod ?? null;
   if (wireMethod !== null && !inList(CONTACT_METHODS, wireMethod)) {
     issues.add('preferences.contactMethod', 'value-unknown');
@@ -636,7 +674,8 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
     },
     workAuthorization: sensitive ? workAuthorizationOf(sensitive.workAuthorization, issues) : [],
     eeo: sensitive ? eeoOf(sensitive.eeo, issues) : {},
-    screening: { ...(over18 ? { over18 } : {}), ...(criminalRecord ? { criminalRecord } : {}),
+    screening: { ...(over18 ? { over18 } : {}), ...(birthDate ? { birthDate } : {}),
+      ...(criminalRecord ? { criminalRecord } : {}),
       ...(sensitive ? screeningOf(sensitive.legal, issues, vocab) : {}) },
     education: profile.education.map((entry, index) => educationOf(entry, index, issues, vocab, now)),
     experience: profile.experience.map((entry, index) => experienceOf(entry, index, issues, vocab)),
@@ -659,6 +698,7 @@ export function canonicalizeProfile(profile: AutofillProfile, sensitive: Autofil
       ...(shifts.length > 0 ? { shifts } : {}),
       ...(hoursPerWeek !== undefined ? { hoursPerWeek } : {}),
       ...(officeDays !== undefined ? { officeDays } : {}),
+      ...(Object.keys(agreements).length > 0 ? { agreements } : {}),
     },
     ...(certifications.length > 0 ? { certifications } : {}),
     ...(references.length > 0 ? { references } : {}),

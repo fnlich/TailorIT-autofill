@@ -120,6 +120,15 @@ function isStreetAddressMismatch(targetAddress, candidateAddress) {
   const matchesWithoutSuffix = !parsedTarget.streetWithoutSuffix && parsedTarget.street === parsedCandidate.streetWithoutSuffix;
   return !!(!parsedTarget.street || parsedTarget.number && parsedTarget.number !== parsedCandidate.number || parsedTarget.unit && parsedTarget.unit !== parsedCandidate.unit || parsedTarget.street !== parsedCandidate.street && !matchesWithoutSuffix);
 }
+// 2026-12-16 (TailorIT, engine/README.md "Changes since v4.0"): whether `candidateAddress` is the street address
+// `targetAddress` is, read as ADP's suggestions are (isStreetAddressMismatch: the house's number, the street with its
+// suffix and directions in either form), and naming the same unit or none: Paylocity's address suggestions
+// (paylocity/address-client-search.ts matchesPaylocityAddressCandidate), where one naming a unit the person's address
+// lacks would write that unit in their Address Line 2.
+export function isSameStreetAddress(targetAddress, candidateAddress) {
+  if (isStreetAddressMismatch(targetAddress, candidateAddress)) return false;
+  return (parseStreetAddress(targetAddress).unit ?? "") === (parseStreetAddress(candidateAddress).unit ?? "");
+}
 function isPostalCodeMismatch(postalCode, otherPostalCode, country) {
   const normalizedPostalCode = postalCode.replace(/[\s-]/g, "").toUpperCase();
   const normalizedOtherPostalCode = otherPostalCode.replace(/[\s-]/g, "").toUpperCase();

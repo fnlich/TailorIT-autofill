@@ -494,11 +494,15 @@ describe('19 (JV-17): a question asked only of a place’s residents', () => {
     });
 });
 
-describe('20 (jobvite-new-1): a restrictive agreement asked as a fact goes to the `all` scope’s AI', () => {
+// 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI"): the profile's answer, else
+// the person's; never the `all` scope's AI's any more.
+describe('20 (jobvite-new-1): a restrictive agreement asked as a fact is the profile’s answer or the person’s', () => {
   const spec = specOf('Are you currently subject to a non-compete, non-solicitation or any other restrictive '
     + 'employment agreement?', 'radio', { optionLabels: ['Yes', 'No'], required: true });
-  it('is asked in the all scope, never the standard one, and the profile’s own answer comes first', () => {
-    expect(planOf([spec]).ask?.answers?.map((item) => item.scope)).toEqual(['all']);
+  it('is never asked, in either scope, and the profile’s own answer is written', () => {
+    expect(planOf([spec]).ask?.answers ?? []).toEqual([]);
+    expect(fieldOf(planOf([spec]), spec).row).toMatchObject({ category: 'screening.restrictiveAgreement',
+      reason: 'legal-not-in-profile', needsUserAction: true });
     expect(planOf([spec], { settings: settingsWith({ modes: { ...DEFAULT_SETTINGS.modes, ai: 'profile' } }) })
       .ask?.answers ?? []).toEqual([]);
     const answered = { ...golden, screening: { ...golden.screening,
@@ -506,20 +510,19 @@ describe('20 (jobvite-new-1): a restrictive agreement asked as a fact goes to th
     expect(written(planned([spec], spec, { profile: answered }).write)).toBe('No');
   });
 
-  // jr6 fix (revD-04): no résumé settles a contract the person may be bound by: TailorIT's answer is a guess, shown so
-  // and counted by the auto-apply agent's legal-guess rule, whatever basis it came with.
-  it('writes the AI’s answer as an "AI guess" whatever its basis, a legal guess', () => {
+  // jr6 fix (revD-04): no résumé settles a contract the person may be bound by. 2026-12-16 (§63): an AI answer for it,
+  // whatever its basis, is never written (the Guard's category policy).
+  it('never writes an AI’s answer, whatever its basis', () => {
     for (const basis of ANSWER_BASES) {
       const verdict: AnswerVerdict = { key: spec.key, kind: 'choice', optionSetHash: spec.optionSetHash, index: 1,
         labelHash: sha256Hex('No'), basis, taskId: 'c3e5a7b9-2d4f-4b6c-8e0a-1f3b5d7e9a20' };
       const { write, row } = fieldOf(planOf([spec], { ai: { verdicts: new Map(), classifications: new Map(),
         answers: new Map([[spec.key, verdict]]) } }), spec);
-      expect(write, basis).toMatchObject({ value: { kind: 'option', cleanLabel: 'No' },
-        origin: { provenance: 'llm-pick' } });
-      expect(row, basis).toMatchObject({ category: 'screening.restrictiveAgreement', status: 'verified',
-        reason: 'ai-guess', needsUserAction: false });
-      // The orchestrator's legal-guess fact (content/orchestrator.ts submitFacts) reads the row so.
-      expect(row.reason === 'ai-guess' && policyClassOf(row.category) === 'legal', basis).toBe(true);
+      expect(write, basis).toBeUndefined();
+      expect(row, basis).toMatchObject({ category: 'screening.restrictiveAgreement', status: 'flagged',
+        needsUserAction: true });
+      expect(row.reason, basis).not.toBe('ai-guess');
+      expect(policyClassOf(row.category), basis).toBe('legal');
     }
   });
 

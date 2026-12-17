@@ -52,7 +52,7 @@
  */
 import { applicationOf } from '../../adapters';
 import type { Platform } from '../../core/enums';
-import type { AiForbiddenMode } from '../../core/types/settings';
+import { advancedFillPlatform, type AiForbiddenMode, type PlatformFillChoices } from '../../core/types/settings';
 import { runProfileOf, type ResumeFacts } from '../../core/profile/resume-summaries';
 import type { Profile } from '../../core/types/profile';
 import { sha256Hex } from '../../core/text/sha256';
@@ -160,6 +160,10 @@ export interface EngineServiceDeps {
   /** 2026-12-10 (the audit's review, B-4): the token keeper's generation (auth.ts): a run's lookup carried to the fill
    *  adopted after it only while the token it was read with holds. Absent: one token throughout. */
   generation?(): number;
+  /** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the person's Advanced settings for a platform (Settings.advanced.fill,
+   *  by advancedFillPlatform), as they are now: what a filler is told and given of the skills and each job's
+   *  description. Absent: none, everything as before. */
+  fillChoices?(platform: Platform): Promise<PlatformFillChoices | null>;
 }
 
 export interface EngineService {
@@ -417,6 +421,13 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
     const facts = resume === null || deps.resumeFacts === undefined ? null
       : await deps.resumeFacts(runId, resume.id).catch(() => null);
     return { resume, facts };
+  }
+
+  /** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the person's Advanced settings for a platform (when the skills box and
+   *  each job's description are filled), null for a platform with none, or where the worker gave none. */
+  async function choicesOf(platform: Platform): Promise<PlatformFillChoices | null> {
+    if (deps.fillChoices === undefined || advancedFillPlatform(platform) === null) return null;
+    return deps.fillChoices(platform).catch(() => null);
   }
 
   /** 2026-12-16 (review): the run's profile with the skills and role descriptions of its resume as it is now
@@ -680,12 +691,16 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
       const entry = runOfTab(from);
       return entry === null ? null : (await resumeNow(entry.info.answer.runId, entry.from.url)).facts;
     },
+    // 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the person's Advanced settings for the frame's platform.
+    fillChoicesOf: (from) => choicesOf(platformOfUrl(from.url) ?? 'site'),
     answerRules: async (run: AnswerRun, rules) => {
       // 2026-12-15: the skills and role descriptions of the run's resume as it is now (a Change mid-run followed).
       // 2026-12-16 (review): and as it is once the planner answered (profileNow): a Change during the wait.
       await followResume(run);
+      // 2026-12-16 (§64): and the person's Advanced settings for its platform, as they are now.
+      const fillChoices = await choicesOf(run.platform);
       return answerRules({ planner: deps.planner, countryName: deps.countryName, timers: deps.timers, now: deps.now,
-        profileNow: () => followResume(run) }, run, rules);
+        profileNow: () => followResume(run), fillChoices }, run, rules);
     },
   });
 

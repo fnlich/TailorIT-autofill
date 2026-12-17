@@ -67,10 +67,11 @@ describe('36 (WD-12): the age of majority is the over-18 answer', () => {
 describe('37 (WD-14): an agreement in place that would limit the role is a restrictive agreement', () => {
   const spec = specOf('Do you have an agreement in place with a current or former employer that would prevent or limit '
     + 'your ability to do this role at Genworth?', 'radio', { optionLabels: YES_NO, required: true });
-  it('answers the profile’s No, and asks the `all` scope where the profile says nothing', () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63): where the profile says nothing, the person's (the `all` scope's before).
+  it('answers the profile’s No, and leaves it to the person where the profile says nothing', () => {
     expect(written(planned([spec], spec, { profile: screening({ restrictiveAgreement: { kind: 'value',
       value: false } }) }).write)).toBe('No');
-    expect(scopes([spec])).toEqual(['all']);
+    expect(scopes([spec])).toEqual([]);
   });
 });
 
@@ -131,12 +132,27 @@ describe('40 (WD-17): a contractor at the company, and another company the quest
     expect(fieldOf(out, spec).write).toBeUndefined();
     expect(out.ask?.answers ?? []).toEqual([]);
   });
-  it('leaves a company with its subsidiaries, and several companies, to the AI', () => {
-    for (const label of ['Have you previously been employed by HJF or any of our subsidiaries or affiliates?',
-      'Have you worked for Google, Meta or Amazon?']) {
-      const spec = specOf(label, 'radio', { optionLabels: YES_NO });
-      expect(planned([spec], spec, { posting: { company: 'Acme' } }).write, label).toBeUndefined();
+  // 2026-12-16 (the owner: "this should be answered without AI. AI will be used for only matching for 1st applier"):
+  // a company with its subsidiaries, and several companies, are the work history's too, no longer the AI's.
+  it('answers a company with its subsidiaries, and several companies, from the employers, flagged for review', () => {
+    const group = specOf('Have you previously been employed by HJF or any of our subsidiaries or affiliates?', 'radio',
+      { optionLabels: YES_NO });
+    const several = specOf('Have you ever worked for Google, Meta or Amazon?', 'radio', { optionLabels: YES_NO });
+    const posting = { company: 'Acme' };
+    for (const spec of [group, several]) {
+      const out = planOf([spec], { posting });
+      expect(fieldOf(out, spec), spec.label).toMatchObject({ write: { value: { cleanLabel: 'No' },
+        origin: { provenance: 'rule', ruleId: 'screening.previously-employed' } }, row: { reason: 'filled-low-confidence' } });
+      expect(out.ask?.answers ?? [], spec.label).toEqual([]);
     }
+    // HJF's group ("HJF Medical Research International" for HJF), and "our" the posting's company itself.
+    expect(written(planned([group], group, { posting, profile: workedAt('HJF Medical Research International') }).write))
+      .toBe('Yes');
+    expect(written(planned([group], group, { posting, profile: workedAt('Acme, Inc.') }).write)).toBe('Yes');
+    // Each company it lists, by its own name: never another whose name only begins with one.
+    expect(written(planned([several], several, { posting, profile: workedAt('Meta') }).write)).toBe('Yes');
+    expect(written(planned([several], several, { posting, profile: workedAt('Amazon, Inc.') }).write)).toBe('Yes');
+    expect(written(planned([several], several, { posting, profile: workedAt('Google Fiber') }).write)).toBe('No');
   });
 });
 
@@ -148,10 +164,11 @@ describe('41 (WD-29): military training related to the position', () => {
       value: { military: false, government: false } } }) }).write).toMatchObject({ value: { cleanLabel: 'No' },
       origin: { provenance: 'profile', path: 'screening.governmentService', transform: 'legal.military-training' } });
   });
-  it('leaves a veteran’s, and the golden profile’s (no service answer), to the `all` scope', () => {
+  // 2026-12-16 (§63): to the person (the `all` scope's before).
+  it('leaves a veteran’s, and the golden profile’s (no service answer), to the person', () => {
     expect(planned([spec], spec, { profile: screening({ governmentService: { kind: 'value',
       value: { military: true, government: false } } }) }).write).toBeUndefined();
-    expect(scopes([spec])).toEqual(['all']);
+    expect(scopes([spec])).toEqual([]);
   });
 });
 

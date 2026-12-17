@@ -23,7 +23,8 @@ const CHOSEN_CONTENT = { panel: 'side', view: 'minimized', modes: { next: CHOSEN
   offerToSaveAnswers: false,
   // jr6: no job-site password saved in this browser.
   typeSignIn: false,
-  preapprovedConsent: CHOSEN.preapprovedConsent }; // jr7 AUTO-7 (ENGINE-7 E2's edit 1)
+  preapprovedConsent: CHOSEN.preapprovedConsent, // jr7 AUTO-7 (ENGINE-7 E2's edit 1)
+  workdayApply: CHOSEN.advanced.workdayApply }; // 2026-12-16 (§64)
 /** v5 p1-shell: CHOSEN as versions 1 to 7 stored it, Chrome's side panel; and where every version 8 migration puts
  *  the panel, the page (the owner, 2026-11-08: the Jobright-like sidebar for everyone). */
 const OLD_PANEL = { panel: 'side' as const };
@@ -33,8 +34,10 @@ const ON_PAGE = { panel: 'page' as const, view: 'expanded' as const };
 // v1.5 QX: nor the queue settings (version 11); and (2026-12-06) with the anonymous counters' opt-in every version
 // before 12 held, on; 2026-12-09: no version before 13 held the salary choice.
 const OPTED_IN = { telemetry: { optIn: true } };
-/** 2026-12-09: CHOSEN as version 12 stored it, before the salary choice. */
-const { salary: _salary, ...CHOSEN_V12_FIELDS } = CHOSEN;
+/** 2026-12-09: CHOSEN as version 12 stored it, before the salary choice (and 2026-12-16's Advanced settings). */
+const { salary: _salary, advanced: _advancedV12, ...CHOSEN_V12_FIELDS } = CHOSEN;
+/** 2026-12-16: CHOSEN as version 13 stored it, before the Advanced settings. */
+const { advanced: _advanced, ...CHOSEN_V13_FIELDS } = CHOSEN;
 const { ui: _ui, queue: _queue, ...CHOSEN_V9_FIELDS } = CHOSEN_V12_FIELDS;
 const CHOSEN_V9 = { ...CHOSEN_V9_FIELDS, ...OPTED_IN };
 /** v1.5 QX: CHOSEN as version 10 stored it, before the queue settings. */
@@ -169,7 +172,7 @@ describe('settings', () => {
     const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': chosen }) });
     expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: {
       // v5 p1-shell: version 7's 'in-page' (the small card) is the sidebar on the page (version 8).
-      version: 13, panel: 'page', view: 'expanded',
+      version: 14, panel: 'page', view: 'expanded',
       // Auto-advance became the Next mode; version 3's `all` answers took their default (All), and act only while
       // answers are on; the other modes take theirs.
       modes: { ...DEFAULT_SETTINGS.modes, next: 'auto' },
@@ -186,6 +189,8 @@ describe('settings', () => {
       queue: { durationSec: 8, accelerationSec: 0.5, autofillOnOpen: 'auto', maxOpenTabs: 5 },
       // 2026-12-09: version 13's salary choice, off.
       salary: { withinPostedRange: false },
+      // 2026-12-16: version 14's Advanced settings at their defaults.
+      advanced: DEFAULT_SETTINGS.advanced,
     } } });
   });
 
@@ -234,7 +239,7 @@ describe('settings', () => {
     const oldest = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1':
       { ...v4, modes: older } }) });
     expect(await oldest.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toMatchObject({ ok: true,
-      data: { settings: { version: 13, modes: { recordOwn: 'on', resumeOnPage: 'keep', keepAnswers: 'on' } } } });
+      data: { settings: { version: 14, modes: { recordOwn: 'on', resumeOnPage: 'keep', keepAnswers: 'on' } } } });
   });
 
   it('migrates version 5 settings to version 9’s (v4, D6): "Ask me each time" Profile only, the draft confirmation gone, and stores them', async () => {
@@ -344,7 +349,7 @@ describe('settings', () => {
     }
     // A version 10 value saved as it is: refused (the queue is version 11's).
     expect(await worker.deliver({ v: 1, type: 'settings/save', settings: { ...CHOSEN_V10_FIELDS, salary: CHOSEN.salary,
-      version: 13 } }, OPTIONS)).toEqual({ ok: false, error: 'bad_message' });
+      advanced: CHOSEN.advanced, version: 14 } }, OPTIONS)).toEqual({ ok: false, error: 'bad_message' });
     // The content settings never carry it: the worker opens the tabs and starts their fills.
     expect('queue' in contentSettingsOf(CHOSEN)).toBe(false);
   });
@@ -390,6 +395,35 @@ describe('settings', () => {
     expect('salary' in contentSettingsOf(within)).toBe(false);
     // A save from the sidebar may turn it on or off: it lets the extension act no more on its own.
     expect(DEFAULT_SETTINGS.salary.withinPostedRange).toBe(false);
+  });
+
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, the owner's Advanced settings).
+  it('migrates version 13 settings to version 14’s: every choice kept, the Advanced settings at their defaults, and stores them; saves them; refuses a version 14 value without them or with a choice it does not know; tells frames the Workday apply method alone', async () => {
+    const v13 = { ...CHOSEN_V13_FIELDS, version: 13, salary: { withinPostedRange: true } };
+    const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': v13 }) });
+    const expected = { ...CHOSEN, salary: { withinPostedRange: true }, advanced: DEFAULT_SETTINGS.advanced };
+    expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: expected } });
+    expect(await fakeBrowser.storage.local.get('settings:v1')).toEqual({ 'settings:v1': expected });
+    const chosen: Settings = { ...CHOSEN, advanced: { workdayApply: 'resume', fill: {
+      workday: { skills: 'empty', descriptions: 'never' }, ultipro: { skills: 'empty-required', descriptions: 'empty' },
+      oracle: { skills: 'empty-required', descriptions: 'empty' } } } };
+    expect(await worker.deliver({ v: 1, type: 'settings/save', settings: chosen }, OPTIONS)).toEqual({ ok: true,
+      data: { settings: chosen } });
+    expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: chosen } });
+    for (const settings of [{ ...CHOSEN_V13_FIELDS, version: 14 }, { ...CHOSEN, advanced: {} },
+      { ...CHOSEN, advanced: { ...chosen.advanced, workdayApply: 'linkedin' } },
+      { ...CHOSEN, advanced: { ...chosen.advanced, fill: { ...chosen.advanced.fill, workday: { skills: 'sometimes',
+        descriptions: 'never' } } } },
+      { ...CHOSEN, advanced: { ...chosen.advanced, fill: { ...chosen.advanced.fill, icims: chosen.advanced.fill.oracle } } },
+      { ...v13 }]) {
+      expect(await worker.deliver({ v: 1, type: 'settings/save', settings }, OPTIONS))
+        .toEqual({ ok: false, error: 'bad_message' });
+    }
+    // A frame is told how Workday's application starts, never the fill choices (the worker and the engine read them).
+    const content = contentSettingsOf(chosen);
+    expect(content.workdayApply).toBe('resume');
+    expect('advanced' in content).toBe(false);
+    expect(contentSettingsOf(CHOSEN).workdayApply).toBe('manual');
   });
 
   // 2026-12-09 (the owner's D8: "Every hold of Auto becomes visible (why Submit or Sign-in act as Manual, and how to fix

@@ -25,12 +25,13 @@ import { FIELD_CATEGORIES, type FieldCategory, type PolicyClass } from '../types
 import type { Classifier } from '../types/match';
 import { normalize, normalizeLabel } from '../text/normalize';
 import type { Vocab } from '../vocab/types';
+import { AGREEMENT_KINDS, type AgreementKind } from '../types/profile';
 import { autocompleteRule } from './autocomplete';
 import { ABOUT_OTHERS_CATEGORIES, kindAllowed, policyClassOf } from './categories';
 import { FOLD_MAX_CODE_POINTS } from '../text/fold';
 import {
-  affirmativeOption, asksNameTypedAsSignature, attestsNoAiUse, consentChoiceHit, entryOf, legacyConsentKinds,
-  matchLabelRules, nationalIdHit, noAiStatementHit, referenceField,
+  affirmativeOption, agreementKindsIn, asksNameTypedAsSignature, attestsNoAiUse, bindsMoreThanAgreements,
+  consentChoiceHit, entryOf, legacyConsentKinds, matchLabelRules, nationalIdHit, noAiStatementHit, referenceField,
   sectionKindOf, textsNameMore,
   unlabelledTextarea, unrecognisedField, withDescriptionConsent, type LabelContext, type LabelRuleHit,
   type NeedsUserCause,
@@ -266,6 +267,10 @@ function labelRuleVote(spec: FieldSpec, label: string, context: LabelContext): R
     && !STREET_HINT.test(spec.label.toLowerCase()) && PLACE_HINT.test(description) && !STREET_HINT.test(description)
     && kindAllowed('location.current', spec.kind)) {
     return labelVote({ ...onLabel, category: 'location.current' }, 'label');
+  }
+  // 2026-12-16 (§62): checks and agreements whose help text binds the person to more are read as before them.
+  if (onLabel?.category === 'consent.agreement' && bindsMoreThanAgreements(description, spec.kind)) {
+    return labelRuleVote(spec, label, { ...context, noAgreements: true });
   }
   if (onLabel !== null) return labelVote(withDescriptionConsent(onLabel, description, spec.kind), 'label');
   if (description === '') return null;
@@ -563,11 +568,13 @@ export function typedNameAsSignature(spec: FieldSpec): RuleClassification | null
  * Otherwise null: the resolver then tries saved answers and LLM classification. A rule that decides `unknown` ("Resume"
  * on a text field) is a classification, not a miss, so it is returned as such.
  */
-export function classifyByRules(spec: FieldSpec): RuleClassification | null {
+export function classifyByRules(spec: FieldSpec, options: { noAgreements?: true } = {}): RuleClassification | null {
   const normalized = normalize(spec.label, 'label');
   const label = ruleText(normalized.key);
   const context: LabelContext = { qualifiers: normalized.qualifiers.map((q) => q.tokens.join(' ')).join(' '),
     rawLabel: spec.label };
+  // 2026-12-16 (§62): read as before the checks-and-agreements rule (policy.ts agreementValue's reading before).
+  if (options.noAgreements === true) context.noAgreements = true;
   if (spec.section.block !== undefined) context.block = spec.section.block;
   // jr6 RULES (ICIMS-09, O7): a job's or a school's own block.
   const entry = entryOf(spec.section);
@@ -725,6 +732,14 @@ function opensToConsentChoice(spec: FieldSpec, rules: RuleClassification | null,
 export function legacyConsentKindsOf(spec: FieldSpec): FieldCategory[] {
   return legacyConsentKinds(ruleText(normalize(spec.label, 'label').key),
     ruleText(normalizeLabel(withoutFileTypes(spec.description))), spec.kind);
+}
+
+/** 2026-12-16 (§62): the checks and agreements a field's label and help text name, read as the label rules read them
+ *  (labelRules agreementKindsIn), each once in AGREEMENT_KINDS order. */
+export function agreementKindsOf(spec: FieldSpec): AgreementKind[] {
+  const named = new Set([...agreementKindsIn(ruleText(normalize(spec.label, 'label').key)),
+    ...agreementKindsIn(ruleText(normalizeLabel(withoutFileTypes(spec.description))))]);
+  return AGREEMENT_KINDS.filter((agreement) => named.has(agreement));
 }
 
 /**

@@ -120,10 +120,15 @@ export const DISCLOSURE_KEY = 'disclosure';
  *  experience where known, and whether "Keep within the job's posted salary range" is on; the extension then keeps the
  *  figure within the posted or the target range, and without the AI answers the profile's minimum the same way; the
  *  summary's AI line and a new summary line, the submitted answers' sentence and the AI paragraph's never-list say
- *  so). Raise it whenever the disclosure's substance changes; copy.test.ts pins each version's words
- *  (DISCLOSURE_HASHES). Since 20 each feature waits for the version that first told it (DISCLOSURE_FEATURES), not for
- *  the newest. */
-export const DISCLOSURE_VERSION = 20;
+ *  so); 21, 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI ... AI will be used
+ *  for only matching"): the AI paragraph's sentence on what the AI answers mode All guesses names attention checks
+ *  alone, and a new one says questions about work authorization, sponsorship, a visa, citizenship, a clearance,
+ *  government service, military training, age, criminal history, a non-compete, relatives, a health care program
+ *  exclusion or working for the company before are answered from the profile alone, or left for the person: less is
+ *  sent, so no feature waits for it. Raise it whenever the disclosure's substance changes; copy.test.ts pins each
+ *  version's words (DISCLOSURE_HASHES). Since 20 each feature waits for the version that first told it
+ *  (DISCLOSURE_FEATURES), not for the newest. */
+export const DISCLOSURE_VERSION = 21;
 export const DisclosureRecordSchema = z.strictObject({ version: z.number().int().positive() });
 
 /** 2026-12-09 (the owner's D1b: "DISCLOSURE_VERSION becomes 20, gated per feature: Submit and Sign-in holds keep

@@ -163,6 +163,84 @@ export type NamePrefix = (typeof NAME_PREFIXES)[number];
 
 /** 2026-12-13: a yes or no the person answers once for every form (null where it may be: not said). */
 export const YES_NO = ['yes', 'no'] as const;
+
+/**
+ * 2026-12-16 (the owner: "profile info will include: I understand (or consent - you should choose suitable expression
+ * for all): AI analyze my resume, AI transcript for the interview, ..., Drug test, FingerPrint, ... All things. If these
+ * types of question is encountered, it will be answered without AI. AI will be used for only matching"): the checks
+ * and agreements an application asks the person to consent to or acknowledge. Each is answered from the profile alone
+ * ('yes' consents or agrees, 'no' does not); null is not said, which leaves such a question to the extension's Consent
+ * boxes setting for a box and to the person for a question.
+ */
+export const AGREEMENT_KINDS = [
+  /** AI reviewing, screening or scoring the person's resume and application. */
+  'aiScreening',
+  /** AI note-taking, transcripts or summaries of the person's interviews. */
+  'aiInterview',
+  /** The person's interviews recorded (audio or video). */
+  'interviewRecording',
+  'backgroundCheck',
+  /** A drug test or drug screening. */
+  'drugTest',
+  'fingerprinting',
+  'creditCheck',
+  /** A driving record (MVR) check. */
+  'drivingRecord',
+  /** A pre-employment medical exam or physical. */
+  'medicalExam',
+  /** Complying with a vaccination requirement. */
+  'vaccination',
+  /** The person's references contacted. */
+  'referenceCheck',
+  /** An assessment, a skills test or a personality test. */
+  'assessment',
+  /** A confidentiality or non-disclosure agreement signed. */
+  'confidentiality',
+  /** A polygraph examination taken. */
+  'polygraph',
+  /** The employer's use of E-Verify acknowledged. */
+  'eVerify',
+] as const;
+export type AgreementKind = (typeof AGREEMENT_KINDS)[number];
+
+const agreement = z.enum(YES_NO).nullable().default(null);
+/** 2026-12-16: the person's answer to each check and agreement (AGREEMENT_KINDS). */
+export const AutofillAgreementsSchema = z.object({
+  aiScreening: agreement,
+  aiInterview: agreement,
+  interviewRecording: agreement,
+  backgroundCheck: agreement,
+  drugTest: agreement,
+  fingerprinting: agreement,
+  creditCheck: agreement,
+  drivingRecord: agreement,
+  medicalExam: agreement,
+  vaccination: agreement,
+  referenceCheck: agreement,
+  assessment: agreement,
+  confidentiality: agreement,
+  polygraph: agreement,
+  eVerify: agreement,
+});
+export type AutofillAgreements = z.infer<typeof AutofillAgreementsSchema>;
+/** Every agreement not said. */
+export const EMPTY_AUTOFILL_AGREEMENTS: AutofillAgreements = {
+  aiScreening: null,
+  aiInterview: null,
+  interviewRecording: null,
+  backgroundCheck: null,
+  drugTest: null,
+  fingerprinting: null,
+  creditCheck: null,
+  drivingRecord: null,
+  medicalExam: null,
+  vaccination: null,
+  referenceCheck: null,
+  assessment: null,
+  confidentiality: null,
+  polygraph: null,
+  eVerify: null,
+};
 export type YesNo = (typeof YES_NO)[number];
 
 /** 2026-12-13: how the person prefers to be contacted ("Preferred method of contact"): email, a phone call, a text
@@ -265,17 +343,23 @@ export const AutofillExperienceSchema = z.object({
    *  street address for this role ("6830 Coal Creek Pkwy SE"), its city, region and country in `location`; '' when not
    *  said. */
   address: textOf(200).default(''),
+  /** 2026-12-16 (the owner, of "Are you currently or have you ever been an employee, temporary worker, or contingent
+   *  worker at Akamai Technologies?": "you should answer them without AI. If new sample question is needed on profile
+   *  info, add"): the kind of work this role was (EMPLOYMENT_TYPES: an employee's full-time or part-time work, or
+   *  contract, temporary or seasonal work); null when not said. */
+  employmentType: z.enum(EMPLOYMENT_TYPES).nullable().default(null),
 });
 export type AutofillExperience = z.infer<typeof AutofillExperienceSchema>;
 
-/** 2026-12-11: a role's employer details. 2026-12-15: and its street address. */
+/** 2026-12-11: a role's employer details. 2026-12-15: and its street address. 2026-12-16: and its employment type. */
 export type AutofillEmployerDetails = Pick<AutofillExperience, 'website' | 'phone' | 'supervisor' | 'mayContact' |
-  'reasonForLeaving' | 'address'>;
+  'reasonForLeaving' | 'address' | 'employmentType'>;
 
 /** 2026-12-11: a role's employer details when nothing is known of them, as the schema's defaults give them (a role read
  *  off a resume, which names none). */
 export function blankEmployerDetails(): AutofillEmployerDetails {
-  return { website: '', phone: '', supervisor: noSupervisor(), mayContact: null, reasonForLeaving: '', address: '' };
+  return { website: '', phone: '', supervisor: noSupervisor(), mayContact: null, reasonForLeaving: '', address: '',
+    employmentType: null };
 }
 
 export const AutofillProfileSchema = z.object({
@@ -408,6 +492,8 @@ export const AutofillProfileSchema = z.object({
     driversLicense: z.enum(YES_NO).nullable().default(null),
     /** Has reliable transportation to work; null when not said. */
     transportation: z.enum(YES_NO).nullable().default(null),
+    /** 2026-12-16: the checks and agreements (AGREEMENT_KINDS); each null when not said. */
+    agreements: AutofillAgreementsSchema.default(() => ({ ...EMPTY_AUTOFILL_AGREEMENTS })),
   }),
   /** Snapshot round 2: the person's certifications, at most twenty. */
   certifications: z.array(AutofillCertificationSchema).max(20).default([]),
@@ -501,6 +587,40 @@ export type PolygraphKind = (typeof POLYGRAPH_KINDS)[number];
 /** An answer the sensitive part gained after its first version: absent in what is sent reads as not provided. */
 const notProvided = () => ({ state: 'not_provided' as const });
 
+/** 2026-12-16: whether "YYYY-MM-DD" names a day the calendar has (no 31 April, no 29 February in 2025). */
+function isCalendarDay(date: string): boolean {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const day = new Date(Date.UTC(y, m - 1, d));
+  return day.getUTCFullYear() === y && day.getUTCMonth() === m - 1 && day.getUTCDate() === d;
+}
+
+/** Today as "YYYY-MM-DD", in UTC. */
+function todayUtc(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** 2026-12-16: a date of birth: a real calendar day from 1900 on, not after today. */
+const BirthDateSchema = CalendarDateSchema.refine(isCalendarDay, 'Enter a real date')
+  .refine((date) => date >= '1900-01-01', 'Enter a year from 1900 on')
+  .refine((date) => date <= todayUtc(), 'A date of birth cannot be in the future');
+
+/** 2026-12-16: a person's age in whole years on `on` ("YYYY-MM-DD"), born on `birthDate`: a birthday on 29 February
+ *  counts from 1 March in a year without one. */
+export function ageOn(birthDate: string, on: string): number {
+  const [by, bm, bd] = birthDate.split('-').map(Number) as [number, number, number];
+  const [y, m, d] = on.split('-').map(Number) as [number, number, number];
+  return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
+}
+
+/** 2026-12-16: the 18-or-older answer the date of birth gives on `on` (today by default), or the saved answer where
+ *  there is no date: GET /profile/sensitive serves it so (the field's own note). */
+export function atLeast18Of(
+  legal: Pick<AutofillSensitive['legal'], 'atLeast18' | 'birthDate'>,
+  on: string = todayUtc(),
+): AutofillSensitive['legal']['atLeast18'] {
+  return legal.birthDate.state === 'value' ? { state: 'value', value: ageOn(legal.birthDate.value, on) >= 18 } : legal.atLeast18;
+}
+
 /** A year a service ended, or null while it goes on. */
 const ServiceEndSchema = z.number().int().min(1940).max(2100).nullable();
 
@@ -551,7 +671,19 @@ export const AutofillSensitiveSchema = z.object({
     transgender: sensitive(z.boolean()).default(notProvided),
   }),
   legal: z.object({
+    /**
+     * "Are you 18 or older?" 2026-12-16: no longer asked on the Profile, which asks the date of birth instead
+     * (`birthDate`); GET /profile/sensitive answers it from that date where the person gave one (atLeast18Of), so an
+     * extension that reads only this answer still has it. An answer saved before stays for one without a date.
+     */
     atLeast18: sensitive(z.boolean()),
+    /**
+     * 2026-12-16 (the owner: "Profile will include birthday (this is used for age-relevant question like `Are you 18 or
+     * older?`? or age range in EEO, ...) So `Are you 18 or older?` question will be useless anymore"): the date of
+     * birth, a real calendar date from 1900 on and not in the future. Never sent to an AI; optional in what is sent like
+     * `criminalRecord`.
+     */
+    birthDate: sensitive(BirthDateSchema).default(notProvided),
     /**
      * "Have you ever been convicted of a crime?" (version 2): true, yes; false, no. Matched to a form's question by
      * its polarity alone, never guessed and never sent to Claude. Optional in what is sent (an older extension's
@@ -577,6 +709,20 @@ export const AutofillSensitiveSchema = z.object({
      * or appear to affect— your work at (company)?"): true, yes; false, no; the same way.
      */
     conflictOfInterest: sensitive(z.boolean()).default(notProvided),
+    /**
+     * 2026-12-16 (the owner, of "Is there anything in your background that you believe may affect your ability to
+     * successfully obtain and maintain a U.S. Government Public Trust determination?": "you should answer them without
+     * AI. If new sample question is needed on profile info, add"): true, something in the person's background may affect
+     * a security clearance or a Public Trust determination; false, nothing; the same way.
+     */
+    clearanceConcern: sensitive(z.boolean()).default(notProvided),
+    /**
+     * 2026-12-16 (the owner, of "Are you excluded, debarred or suspended from, or otherwise ineligible to participate in
+     * any Federal health care program?" and "Have you been reinstated after any period of exclusion, ...?"): true, the
+     * person is excluded, debarred or suspended from, or ineligible for, a federal health care program (Medicare,
+     * Medicaid); false, not; the same way.
+     */
+    healthcareExclusion: sensitive(z.boolean()).default(notProvided),
     /** U.S. armed forces and U.S. federal, state or local government service: whether the person served, and the
      *  year it ended (null while it goes on), for "within the last five years". */
     governmentService: sensitive(
@@ -813,8 +959,9 @@ export type AutofillSeed = z.infer<typeof AutofillSeedSchema>;
 
 /**
  * GET /api/autofill/resumes/:id/facts (Settings or a token, resumes:read): what one of the account's resumes says of the
- * person's roles and skills, read as "Fill from my resume" reads them (a built resume as it prints; an upload from the
- * AI's reading TailorIT already keeps, else nothing), never the account's or the preferences'. The extension fills a
+ * person's roles and skills, read as "Fill from my resume" reads them (a built resume as it prints; an upload's roles
+ * from the AI's reading TailorIT already keeps, else none, and its skills from its text, 2026-12-16), never the
+ * account's or the preferences'. The extension fills a
  * form's role summaries from the resume it attaches for that job.
  * 2026-12-15 (the owner: "For autofill, It won't use Skills and description on each role on work experience on
  * profiles. They will be fetched from resume."): the only source of a form's skills and role summaries (the profile's
@@ -827,10 +974,12 @@ export const AutofillResumeFactsSchema = z.object({
   resumeId: z.string(),
   /** Each role's `description` is its summary (its description, then its bullets one per line); no employer details. */
   experience: z.array(AutofillExperienceSchema).max(30),
-  /** 2026-12-15: every skill the resume names: the technical ones (grouped ones among them), then each role's own, then
-   *  the soft ones; each once (case aside), a longer one cut at a word's end within 80 characters. */
+  /** 2026-12-15: the skills the resume names; 2026-12-16 (the owner: "you should use only skills in resume", "so you
+   *  don't need to use AI to extract skills"), its Skills and Soft Skills sections' alone, never a role's own: the
+   *  technical ones (grouped ones among them), then the soft ones; an uploaded file's read from its text, never by the
+   *  AI. Each once (case aside), a longer one cut at a word's end within 80 characters. */
   skills: z.array(textOf(80)).max(200),
-  /** The roles and skills are the AI's reading of an uploaded file: worth checking. */
+  /** The roles are the AI's reading of an uploaded file: worth checking (never its skills, since 2026-12-16). */
   fromAi: z.boolean(),
 });
 export type AutofillResumeFacts = z.infer<typeof AutofillResumeFactsSchema>;
@@ -884,6 +1033,7 @@ export const EMPTY_AUTOFILL_PROFILE: AutofillProfile = {
     officeDays: null,
     driversLicense: null,
     transportation: null,
+    agreements: { ...EMPTY_AUTOFILL_AGREEMENTS },
   },
   certifications: [],
   references: [],
@@ -908,10 +1058,13 @@ export const EMPTY_AUTOFILL_SENSITIVE: AutofillSensitive = {
   },
   legal: {
     atLeast18: { state: 'not_provided' },
+    birthDate: { state: 'not_provided' },
     criminalRecord: { state: 'not_provided' },
     restrictiveAgreement: { state: 'not_provided' },
     terminated: { state: 'not_provided' },
     conflictOfInterest: { state: 'not_provided' },
+    clearanceConcern: { state: 'not_provided' },
+    healthcareExclusion: { state: 'not_provided' },
     governmentService: { state: 'not_provided' },
     relativesAt: { state: 'not_provided' },
     essentialFunctions: { state: 'not_provided' },

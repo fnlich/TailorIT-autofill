@@ -7,7 +7,7 @@ import { filterRulesByLabel } from "../fill/methods/rules";
 import { sendHttpStatusMessage, bindSubmitButton } from "../fill/methods/track";
 import { formatAnswer } from "./paylocity/answer";
 import { isPaylocitySalaryEndpoint, getPaylocitySalaryAmount } from "./salary-numeric";
-import { waitPageClean, fillCountry, preclickAddButtons, expandFormFromProfile, blurPage, getPaylocityCoverLetterStatus, fillSearchBoxInputField, fillListboxButtonField, isPaylocityPersonalAddressInput, fillPaylocityPersonalAddressField, PAYLOCITY_PERSONAL_ADDRESS_SETTLE_DELAY_MS, fillListboxSelectButtonField, fillPaylocityEducationGraduationDate, fillPaylocityEducationDegreeObtained, fillAvailableToStartField, fillPaylocityDateField, orderPaylocityPersonalAddressRules, isPaylocityPersonalAddressRule, waitForPaylocityPersonalAddressQuiet, expandForm, uploadResume, fillSkills, fillPaylocitySmsConsentDefault, reconcilePaylocityPersonalAddress, isPaylocityPersonalStateControlId, fillPaylocityPersonalStateField, getPaylocityPersonalLocationProgress, hasPaylocityCoverLetterSlot, uploadCoverLetter, hasUploadedPaylocityCoverLetter, submitHandler, createPaylocitySingleFlight } from "./paylocity/operations";
+import { waitPageClean, fillCountry, preclickAddButtons, expandFormFromProfile, blurPage, getPaylocityCoverLetterStatus, fillSearchBoxInputField, fillListboxButtonField, isPaylocityPersonalAddressInput, fillPaylocityPersonalAddressField, PAYLOCITY_PERSONAL_ADDRESS_SETTLE_DELAY_MS, fillListboxSelectButtonField, fillPaylocityEducationGraduationDate, fillPaylocityEducationDegreeObtained, fillAvailableToStartField, fillPaylocityDateField, orderPaylocityPersonalAddressRules, isPaylocityPersonalAddressRule, waitForPaylocityPersonalAddressQuiet, expandForm, uploadResume, fillSkills, fillPaylocitySmsConsentDefault, reconcilePaylocityPersonalAddress, clearPaylocityStrayAddressLine2, isPaylocityPersonalStateControlId, fillPaylocityPersonalStateField, getPaylocityPersonalLocationProgress, hasPaylocityCoverLetterSlot, uploadCoverLetter, hasUploadedPaylocityCoverLetter, submitHandler, createPaylocitySingleFlight } from "./paylocity/operations";
 import { getRules, getEduRules, getExpRules, getPaylocitySmsConsentRule, hasPaylocitySmsConsentSelection, getSubmitButtonText, getFormSnapshot } from "./paylocity/rules";
 import { FIELD_TYPE } from "../constants/core-enums";
 import { setSectionResultFocusRules } from "../core/dom";
@@ -243,7 +243,15 @@ export class Paylocity extends BaseFiller {
     const nonSkillRules = rules.filter(rule => normalizeLabel(rule.label) !== "skills");
     const addressRules = orderPaylocityPersonalAddressRules(nonSkillRules.filter(isPaylocityPersonalAddressRule));
     const otherRules = nonSkillRules.filter(rule => !isPaylocityPersonalAddressRule(rule));
-    for (const addressRule of (await super.fillRegularFields(otherRules), addressRules)) {
+    await super.fillRegularFields(otherRules);
+    // 2026-12-16 (TailorIT, engine/README.md "Changes since v4.0"): before the address is written, an Address Line 2 that
+    // holds only the person's home place, with no second line in the profile, is emptied
+    // (paylocity/operations.ts clearPaylocityStrayAddressLine2).
+    if (addressRules.length > 0) await clearPaylocityStrayAddressLine2({
+      ...this.answer.regular,
+      Country: this.personalAddressCountry
+    });
+    for (const addressRule of addressRules) {
       await super.fillRegularFields([addressRule]);
       const input = addressRule.$input;
       const controlId = input?.id || input?.querySelector("input")?.id;

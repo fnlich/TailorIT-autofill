@@ -1118,6 +1118,20 @@ export function isWorkdayRuleRequired({
 }) {
   return hasAbbreviationMarker || rawLabelText.includes("*") || isWorkdaySelfIdentifyLabel(label) || hasRequiredControl;
 }
+/** TailorIT (2026-12-16, §64): whether a form field (div[data-automation-id^="formField-"]) is required, as its rule
+ *  reads it (extractSectionRule's isRequired). */
+export function isWorkdaySectionRequired(section): boolean {
+  const labelElement = getOrderedNodesSafe(".//label | .//legend", section)[0];
+  const rawLabelText = labelElement?.textContent?.trim() || "";
+  const requiredAbbr = getFirstOrderedNodeSafe(ruleExtraction.requiredAbbrXp(), section);
+  const requiredControl = getFirstOrderedNodeSafe(ruleExtraction.requiredControlXp(), section);
+  return isWorkdayRuleRequired({
+    rawLabelText,
+    label: cleanLabelText(rawLabelText),
+    hasAbbreviationMarker: requiredAbbr?.textContent?.trim() === "*",
+    hasRequiredControl: !!requiredControl
+  });
+}
 async function extractSectionRule(section) {
   const labelElements = getOrderedNodes(".//label | .//legend", section);
   if (labelElements.length === 0) {

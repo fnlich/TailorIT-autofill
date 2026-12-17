@@ -70,7 +70,8 @@ import { none, NOTE_REASONS, SHAPE_OF_KIND, value, type Candidate, type Choice, 
 import { policyClassOf } from './categories';
 import { NORMALIZED_CLOSED_CATEGORIES, screenForClassify, type LlmClassification } from './classify';
 import {
-  classifyByRules, consentChoice, consentChoiceOption, legacyConsentKindsOf, textsNameMoreOf, type RuleClassification,
+  agreementKindsOf, classifyByRules, consentChoice, consentChoiceOption, legacyConsentKindsOf, textsNameMoreOf,
+  type RuleClassification,
 } from './classifyRules';
 import { dateIso, dateText, type DateParts } from './format';
 import {
@@ -78,7 +79,8 @@ import {
 } from './labelRules';
 import type { PayContext } from './pay';
 import {
-  consentChoiceOf, consentValue, countriesNamed, eeoDeclineBoxValue, eeoDeclineDefault, eeoValue, handOffValue, inCountryValue,
+  agreementValue, consentChoiceOf, consentValue, countriesNamed, eeoDeclineBoxValue, eeoDeclineDefault, eeoValue,
+  employmentStatusValue, handOffValue, inCountryValue,
   inListedRegionValue, legalValue, policyResidenceValue, residesInValue, sensitiveGate, signatureDateValue,
   type LegalContext,
 } from './policy';
@@ -330,8 +332,12 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
  *  contract's "<base label> month/day/year"), and the last word outside the label's brackets (U-02: UltiPro's "From
  *  Year (YYYY)"). */
 export function datePartOf(label: string): 'month' | 'day' | 'year' | null {
-  const last = label.replace(/\([^()]*\)/g, ' ').trim().toLowerCase().split(/\s+/).at(-1);
-  return last === 'month' || last === 'day' || last === 'year' ? last : null;
+  const read = label.replace(/\([^()]*\)/g, ' ').trim().toLowerCase();
+  const last = read.split(/\s+/).at(-1);
+  if (last === 'month' || last === 'day' || last === 'year') return last;
+  // 2026-12-16 (§62): a date of birth's part named before it ("Year of birth", "What is your month of birth?").
+  const ofBirth = /\b(month|day|year)\s+of\s+birth\W*$/.exec(read)?.[1];
+  return ofBirth === 'month' || ofBirth === 'day' || ofBirth === 'year' ? ofBirth : null;
 }
 
 /** jr6 RULES (ICIMS-10): the day an option's label names ("1", "01", "1st"), or null. */
@@ -573,6 +579,19 @@ function valueOf(category: FieldCategory, rules: RuleClassification, spec: Field
     case 'consent':
       // jr6 RULES (JV-1, JZ-15, workday-new-1): today beside a signature, on the signature's terms.
       if (category === 'consent.signatureDate') return signatureDateValue(spec, settings, now);
+      // 2026-12-16 (§62): checks and agreements, from the profile's answer to each; otherwise as the field was read
+      // before them: a consent as before, anything else the person's.
+      if (category === 'consent.agreement') {
+        return agreementValue(agreementKindsOf(spec), profile, { required: spec.required,
+          choice: consentChoiceOption(spec, vocab), list: LIST_KINDS.has(spec.kind) }, () => {
+          // An AI's use read before as an "I did not use AI" attestation is the person's too.
+          const before = classifyByRules(spec, { noAgreements: true });
+          return before?.category !== undefined && before.needsUser === undefined
+            && policyClassOf(before.category) === 'consent' && before.category !== 'consent.agreement'
+            && before.category !== 'consent.aiAttestation' && !(before.consentKinds ?? []).includes('consent.aiAttestation')
+            ? valueOf(before.category, before, spec, ctx) : none('consent-requires-user', true, true);
+        });
+      }
       return consentValue(category, rules.consentKinds, profile, settings,
         { required: spec.required, aiFree: ctx.aiFree === true, choice: consentChoiceOption(spec, vocab),
           list: LIST_KINDS.has(spec.kind),
@@ -588,7 +607,9 @@ function valueOf(category: FieldCategory, rules: RuleClassification, spec: Field
             ? { legacy: legacyConsentKindsOf(spec) } : {}),
           // 2026-12-14 (the final review): a text-message consent that names more than texts about the application.
           ...((rules.consentKinds ?? [category]).includes('consent.sms') && textsNameMoreOf(spec)
-            ? { textsBeyond: true as const } : {}) });
+            ? { textsBeyond: true as const } : {}),
+          // 2026-12-16 (§62): the checks and agreements it names besides.
+          ...(agreementKindsOf(spec).length > 0 ? { agreements: agreementKindsOf(spec) } : {}) });
     case 'attention':
       return none('attention-check', true, true);
     case 'free-text':
@@ -598,8 +619,11 @@ function valueOf(category: FieldCategory, rules: RuleClassification, spec: Field
       }
       return none('free-text-requires-user', true, true);
     case 'unknown':
+      // 2026-12-16 (§63): a list of statuses at the company ("I am currently an employee at …", "I have never worked
+      // for …") from the work history and each role's employment type, before the yes or no.
       return category === 'screening.previouslyEmployed'
-        ? previouslyEmployedValue(profile, ctx.postingCompany, `${spec.label} ${spec.description}`)
+        ? employmentStatusValue(spec, profile, ctx.postingCompany, vocab)
+          ?? previouslyEmployedValue(profile, ctx.postingCompany, `${spec.label} ${spec.description}`)
         : none('unknown-field', false);
     default:
       // jr6 RULES (JV-9, JV-17): a choice read from the list's own words and the profile's address.

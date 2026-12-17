@@ -1,6 +1,6 @@
 /*
  * The settings versions an install may still hold in storage.local, read only by the worker to migrate them
- * (background/settings.ts; core/types/settings.ts migrateSettings, migrateSettingsV2 to migrateSettingsV12). Apart from
+ * (background/settings.ts; core/types/settings.ts migrateSettings, migrateSettingsV2 to migrateSettingsV13). Apart from
  * ./settings.ts, which content scripts import, so these never reach the content script's
  * bundle (the behaviour review of 2026-11-06: its size budget, scripts/check-build.mjs).
  */
@@ -8,12 +8,27 @@ import { z } from 'zod';
 import {
   PANEL_PLACES, PANEL_VIEWS, type SettingsV1, type SettingsV2, type SettingsV3, type SettingsV4, type SettingsV5,
   type SettingsV6, type SettingsV7, type SettingsV8, type SettingsV9, type SettingsV10, type SettingsV11,
-  type SettingsV12,
+  type SettingsV12, type SettingsV13,
 } from '../core/types/settings';
 import {
   Consents, Interpretations, Llm as LlmV6, LlmV5 as Llm, ModesSchema, ModesV4Schema, ModesV6Schema, ModesV8Schema,
-  QueueSettingsSchema, UiChoicesSchema,
+  QueueSettingsSchema, SalaryChoicesSchema, UiChoicesSchema,
 } from './settings';
+
+/** Version 13's stored settings (before version 14's Advanced settings, 2026-12-16), read only to migrate them. */
+export const SettingsV13Schema = z.strictObject({
+  version: z.literal(13),
+  panel: z.enum(PANEL_PLACES),
+  view: z.enum(PANEL_VIEWS),
+  modes: ModesSchema,
+  preapprovedConsent: Consents,
+  llm: LlmV6,
+  offerToSaveAnswers: z.boolean(),
+  interpretations: Interpretations,
+  ui: UiChoicesSchema,
+  queue: QueueSettingsSchema,
+  salary: SalaryChoicesSchema,
+}) satisfies z.ZodType<SettingsV13>;
 
 /** Version 12's stored settings (before version 13's salary choice, 2026-12-09), read only to migrate them. */
 export const SettingsV12Schema = z.strictObject({

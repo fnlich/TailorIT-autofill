@@ -1,5 +1,6 @@
 import dayjs from "dayjs";
 import { hasUnselectedPaylocityAddressSearch, fillPaylocityAddressWithClientSearch } from "./address-search-dom";
+import { getPaylocityAddressParts, isPaylocityHomePlaceText } from "./address-client-search";
 import { fillDefaultInputField } from "../../fill/crawler/utils/input";
 import { resolveAutofillCountry } from "../../fill/shared/autofill-country";
 import { isMatched, fetchPdfAsBlob, fetchCoverLetterPdfAsBlob } from "../../fill/methods/answer";
@@ -367,6 +368,37 @@ export async function fillPaylocityPersonalAddressField(input, value, options: R
     return isCommitted;
   }
   return await (options.resolveAddress ?? fillPaylocityAddressWithClientSearch)(liveInput, trimmedValue, options.record ?? {});
+}
+// 2026-12-16 (TailorIT, engine/README.md "Changes since v4.0"; the owner, on Paylocity's personal address with "Austin,
+// TX" in Address Line 2: "my profile has Address1, and Address2 is empty. But as you can see the screenshot. it is not
+// exactly filled ... Fix it"): an Address Line 2 that holds nothing but the person's home place (its city, state,
+// postal code or country: address-client-search.ts isPaylocityHomePlaceText), left by Paylocity's reading of the résumé
+// or an application before, is emptied when the profile holds no second line (the worker answered none: `record` has no
+// Address Line 2). Its words are no second line of any address, and the filler, which writes only what the profile
+// holds, left them: the address read "<city>, <state>" twice. Any other text in it ("Unit 9") is the person's and kept.
+// True when it was emptied.
+export async function clearPaylocityStrayAddressLine2(record, options: Record<string, any> = {}) {
+  const parts = getPaylocityAddressParts("", record);
+  if (parts.line2) return false;
+  const input = (options.findLiveInput ?? findLiveAddressInput)("public-site-address-address-2");
+  if (!input || input.disabled || input.readOnly || !isPaylocityHomePlaceText(input.value, parts)) return false;
+  const previousValue = input.value;
+  input.focus();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "");
+  input._valueTracker?.setValue?.(previousValue);
+  input.dispatchEvent(new Event("input", {
+    bubbles: true
+  }));
+  input.dispatchEvent(new Event("change", {
+    bubbles: true
+  }));
+  input.blur();
+  await (options.wait ?? delay)(PAYLOCITY_PERSONAL_ADDRESS_SETTLE_DELAY_MS);
+  const emptied = (options.findLiveInput ?? findLiveAddressInput)("public-site-address-address-2")?.value === "";
+  console.info("[Paylocity][PersonalAddress] stray Address Line 2", {
+    emptied
+  });
+  return emptied;
 }
 function findSectionByLabel(matchLabel) {
   const labels = Array.from(document.querySelectorAll("label"));

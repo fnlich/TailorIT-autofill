@@ -24,7 +24,9 @@ import { classifyField } from '../../core/resolver/resolve';
 import { assignOrdinals, baseKey, fieldKey, labelSlug, OPTION_SET_NONE, optionSetHash } from '../../core/text/keys';
 import type { FieldKey, FieldSpec } from '../../core/types/field';
 import type { FieldCategory, WriteValue } from '../../core/types/intent';
+import { fillChoicesProfile } from '../../core/profile/resume-summaries';
 import type { ExperienceEntry, Profile } from '../../core/types/profile';
+import type { PlatformFillChoices } from '../../core/types/settings';
 import { FieldSpecSchema, type ContentMessage } from '../../messaging/schemas';
 import type { Answer } from '../../messaging/envelope';
 import { log } from '../../shared/log';
@@ -72,6 +74,12 @@ export interface AnswererDeps {
    *  the wait gives them the new resume's, as the re-plan's answers are. Absent: the run's profile as the request
    *  began. */
   profileNow?(): Promise<Profile>;
+  /** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the person's Advanced settings for the page's platform (when the skills
+   *  box and each job's description are filled), read as this getGptResults began. The answer carries them
+   *  (`fill_when`: the filler reads each box before it writes it, engine/src/fill/methods/fill-when.ts), and its
+   *  profile_data and the parts of a row the planner left drop what is left to the person (fillChoicesProfile). Absent,
+   *  or null: a platform with no such setting, everything as before. */
+  fillChoices?: PlatformFillChoices | null;
 }
 
 /** The run a frame's fill belongs to (service.ts), and its count of passes so far. */
@@ -621,7 +629,8 @@ async function planEntries(deps: AnswererDeps, run: AnswerRun, entries: readonly
 
 /** The answer to one getGptResults: `{ fill_data_list, profile_data }`, the reference backend's `result`. */
 export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: readonly EngineRule[]):
-  Promise<{ fill_data_list: Array<{ name: string; value: unknown }>; profile_data: Record<string, unknown> }> {
+  Promise<{ fill_data_list: Array<{ name: string; value: unknown }>; profile_data: Record<string, unknown>;
+    fill_when?: PlatformFillChoices }> {
   const { profile } = run;
   const values = new Map<FieldKey, unknown>();
   const categories = new Map<string, string>();
@@ -704,6 +713,9 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
 
   const fillDataList: Array<{ name: string; value: unknown }> = [];
   for (const [rule, value] of presets) fillDataList.push({ name: text(rule.label), value });
+  // 2026-12-16 (§64): no skills, or no role's description, where the person's Advanced settings leave them to them.
+  const choices = deps.fillChoices ?? null;
+  current = fillChoicesProfile(current, choices);
   const profileData = baseProfileData(current, deps.countryName);
   const education = profileData.Education as Array<Record<string, unknown>>;
   const employment = profileData.Employment as Array<Record<string, unknown>>;
@@ -741,5 +753,6 @@ export async function answerRules(deps: AnswererDeps, run: AnswerRun, rules: rea
     if (record !== undefined) putKey(record, text(entry.rule.label), value);
   }
   log('engine.answered', { rules: rules.length, values: fillDataList.length });
-  return { fill_data_list: fillDataList, profile_data: profileData };
+  return { fill_data_list: fillDataList, profile_data: profileData,
+    ...(choices === null ? {} : { fill_when: { skills: choices.skills, descriptions: choices.descriptions } }) };
 }

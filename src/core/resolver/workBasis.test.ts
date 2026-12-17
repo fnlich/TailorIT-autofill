@@ -168,28 +168,27 @@ describe('the BeyondTrust question planned', () => {
     expect(out.ask?.answers).toBeUndefined();
   });
 
-  it('asks the all scope with every option the form shows when the profile does not settle it', () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI"): the person's, never the
+  // `all` scope's AI's any more.
+  it('leaves it to the person when the profile does not settle it', () => {
     const out = planOf([RIGHT_TO_WORK], { posting: POSTING });
     expect(out.writes).toEqual([]);
-    expect(out.ask?.answers).toEqual([expect.objectContaining({ key: RIGHT_TO_WORK.key, scope: 'all',
-      shape: 'choice', question: LABEL, options: BEYONDTRUST.map((label, index) => ({ index, label,
-        labelHash: sha256Hex(label) })) })]);
-    // Nothing of the person's answers is in what is asked.
-    expect(JSON.stringify(out.ask)).not.toMatch(/citizen|"value"|authorized/i);
+    expect(out.ask?.answers ?? []).toEqual([]);
+    expect(fieldOf(out, RIGHT_TO_WORK).row).toMatchObject({ status: 'flagged', needsUserAction: true });
   });
 
-  it('writes the AI’s pick, marked, unless it states what the person’s own answers deny', () => {
+  // 2026-12-16 (§63): an AI's pick for it, should one come, is never written.
+  it('never writes an AI’s pick', () => {
     const verdict = (index: number): AnswerVerdict => ({ key: RIGHT_TO_WORK.key, kind: 'choice',
       optionSetHash: RIGHT_TO_WORK.optionSetHash, index, labelHash: sha256Hex(BEYONDTRUST[index]!), basis: 'guess',
       taskId: TASK });
     const answered = (index: number) => planOf([RIGHT_TO_WORK], { posting: POSTING,
       ai: { verdicts: new Map(), classifications: new Map(), answers: new Map([[RIGHT_TO_WORK.key, verdict(index)]]) } });
-    expect(fieldOf(answered(0), RIGHT_TO_WORK)).toMatchObject({ write: { value: { kind: 'option', index: 0 },
-      origin: { provenance: 'llm-pick' } }, row: { status: 'verified', reason: 'ai-guess' } });
-    expect(fieldOf(answered(1), RIGHT_TO_WORK).row).toMatchObject({ status: 'verified', reason: 'ai-guess' });
-    // The golden profile needs no sponsorship now or later: the AI's sponsorship pick is refused.
-    expect(fieldOf(answered(2), RIGHT_TO_WORK)).toMatchObject({ write: undefined,
-      row: { status: 'flagged', reason: 'llm-pick-rejected' } });
+    for (const index of [0, 1, 2]) {
+      const { write, row } = fieldOf(answered(index), RIGHT_TO_WORK);
+      expect(write, `${index}`).toBeUndefined();
+      expect(row, `${index}`).toMatchObject({ status: 'flagged', needsUserAction: true });
+    }
   });
 
   it('checks an AI pick against every explicit answer of the entry', () => {

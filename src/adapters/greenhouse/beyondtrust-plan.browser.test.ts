@@ -92,12 +92,15 @@ describe('the live BeyondTrust form planned', () => {
       .toMatchObject({ value: { kind: 'check' }, origin: { provenance: 'rule', ruleId: 'consent.required' } });
   });
 
-  it('asks the all scope about the right to work, with all three sentences, when the profile does not settle it', async () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI ... AI will be used for only
+  // matching"): the all scope was asked, with all three sentences, until then.
+  it('leaves the right to work to the person, asking the AI nothing, when the profile does not settle it', async () => {
     const read = await specsOf(true);
     const out = plan(read, goldenProfile());
     const key = read.find((spec) => spec.idAttr === RIGHT_TO_WORK)!.key;
     expect(out.writes.some((write) => write.key === key)).toBe(false);
-    expect(out.ask?.answers?.find((item) => item.key === key)).toMatchObject({ scope: 'all', shape: 'choice',
-      options: [{ index: 0 }, { index: 1 }, { index: 2 }] });
+    expect(out.ask?.answers?.find((item) => item.key === key)).toBeUndefined();
+    expect(out.results.find((row) => row.key === key)).toMatchObject({ category: 'workAuth.authorized',
+      status: 'flagged', needsUserAction: true });
   });
 });

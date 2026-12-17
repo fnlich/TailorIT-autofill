@@ -58,6 +58,14 @@
  * expected-salary answer (TailorIT's AI's, or the extension's own without it) is kept within the job's posted range
  * when the job posts one; off, within the profile's target range. Every version 12 value takes it off
  * (migrateSettingsV12).
+ * Version 14 (2026-12-16, docs/SPEC-AMENDMENTS.md §64, the owner: "user can set on extension advanced settings: 1.
+ * workday - workday apply method: manually, autofill on workday - when skills input is filled by tailorit autofill:
+ * always(if exists, refilled), if empty, if empty and only required, leave - when each job description is filled ...
+ * 2. ultipro/oraclecloud ..."): `advanced`, the panel's Advanced settings: how Workday's application starts (Apply
+ * Manually, or Workday's own Autofill with Resume) and, for Workday, UltiPro and Oracle Cloud each, when TailorIT
+ * Autofill fills the skills box and each job's description: always (what the box holds replaced), only when empty, only
+ * when empty and required, or never. Every version 13 value takes the defaults, which keep what came before (Apply
+ * Manually; always) (migrateSettingsV13).
  */
 import type { ConsentCategory } from '../enums';
 
@@ -108,8 +116,9 @@ export interface Modes {
    *  Jobright), or only those the form requires and the kinds the person pre-approved ('required'). An "I did not use
    *  AI" statement is ticked only when the run used no AI, in either. */
   consents: (typeof MODE_CHOICES.consents)[number];
-  /** With the AI's answers on, also the legal, pay and attention-check questions the profile does not answer ('all',
-   *  version 3's llm.answerAll), or those from the profile only ('profile'). */
+  /** With the AI's answers on, also the pay and attention-check questions the profile does not answer ('all',
+   *  version 3's llm.answerAll), or those from the profile only ('profile'). 2026-12-16 (docs/SPEC-AMENDMENTS.md §63):
+   *  never a legal one, the profile's answer or the person's in either. */
   ai: (typeof MODE_CHOICES.ai)[number];
   /** Version 5: a résumé the page already shows in a résumé field (Adapter.uploadHeld) is kept, flagged prefill-kept
    *  ('keep'), or the person's chosen résumé is uploaded into that field anyway ('upload'), through the page's own file
@@ -166,8 +175,9 @@ export type PanelPlace = (typeof PANEL_PLACES)[number];
 /** Versions 1 to 7's places: the browser's side panel, or the small in-page review card. */
 export type PanelPlaceV7 = 'side' | 'in-page';
 
-/** The settings' version now (2026-12-09: the salary choice; 12, 2026-12-06: the anonymous counters' switch gone). */
-export const SETTINGS_VERSION = 13;
+/** The settings' version now (2026-12-16: the Advanced settings; 13, 2026-12-09: the salary choice; 12, 2026-12-06: the
+ *  anonymous counters' switch gone). */
+export const SETTINGS_VERSION = 14;
 
 // v1.5 QX
 /** "Autofill when a queued tab opens" (version 11): the tab's form fills by itself, as the side panel's Autofill would
@@ -227,6 +237,65 @@ export interface SalaryChoices {
 export const DEFAULT_SALARY: SalaryChoices = { withinPostedRange: false };
 // ── end 2026-12-09 ──
 
+// ── 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, version 14) ──
+/** How Workday's application starts once Apply is pressed: its "Apply Manually" ('manual', the default, as before), or
+ *  its "Autofill with Resume" ('resume'), where Workday reads the uploaded resume into the form first. */
+export const WORKDAY_APPLY_CHOICES = ['manual', 'resume'] as const;
+export type WorkdayApply = (typeof WORKDAY_APPLY_CHOICES)[number];
+
+/** When TailorIT Autofill fills a box: 'always' (what it holds is replaced: "always(if exists, refilled)", the default,
+ *  as before), 'empty' (only when it holds nothing), 'empty-required' (only when it holds nothing and the form requires
+ *  it), or 'never' ("leave": the box is the person's). */
+export const FILL_WHEN_CHOICES = ['always', 'empty', 'empty-required', 'never'] as const;
+export type FillWhen = (typeof FILL_WHEN_CHOICES)[number];
+
+/** What a platform's skills box and each job's description take (FillWhen). */
+export interface PlatformFillChoices {
+  skills: FillWhen;
+  descriptions: FillWhen;
+}
+
+/** The platforms whose skills and job descriptions the Advanced settings govern. */
+export const ADVANCED_FILL_PLATFORMS = ['workday', 'ultipro', 'oracle'] as const;
+export type AdvancedFillPlatform = (typeof ADVANCED_FILL_PLATFORMS)[number];
+
+/** The panel's Advanced settings (version 14). */
+export interface AdvancedChoices {
+  workdayApply: WorkdayApply;
+  fill: Record<AdvancedFillPlatform, PlatformFillChoices>;
+}
+
+/** The Advanced settings' defaults (version 14): what came before them. */
+export const DEFAULT_ADVANCED: AdvancedChoices = {
+  workdayApply: 'manual',
+  fill: {
+    workday: { skills: 'always', descriptions: 'always' },
+    ultipro: { skills: 'always', descriptions: 'always' },
+    oracle: { skills: 'always', descriptions: 'always' },
+  },
+};
+
+/** A copy of `advanced`, nothing shared with it. */
+export function copyAdvanced(advanced: AdvancedChoices): AdvancedChoices {
+  return { workdayApply: advanced.workdayApply, fill: { workday: { ...advanced.fill.workday },
+    ultipro: { ...advanced.fill.ultipro }, oracle: { ...advanced.fill.oracle } } };
+}
+
+/** The Advanced settings' platform for a run's platform ('oraclecloud' is Oracle Cloud's), or null for another. */
+export function advancedFillPlatform(platform: string | undefined): AdvancedFillPlatform | null {
+  if (platform === 'workday' || platform === 'ultipro') return platform;
+  return platform === 'oracle' || platform === 'oraclecloud' ? 'oracle' : null;
+}
+
+/** Whether TailorIT Autofill fills a box `when` says, the box holding text now (`filled`) and the form requiring it or
+ *  not (`required`). */
+export function fillsWhen(when: FillWhen, filled: boolean, required: boolean): boolean {
+  if (when === 'always') return true;
+  if (when === 'never' || filled) return false;
+  return when === 'empty' || required;
+}
+// ── end 2026-12-16 ──
+
 export interface Settings {
   version: typeof SETTINGS_VERSION;
   /** Where the panel shows (version 8): the sidebar on the page (the default) or Chrome's side panel. */
@@ -267,6 +336,8 @@ export interface Settings {
   queue: QueueSettings;
   /** 2026-12-09 (version 13): how an expected-salary answer is bounded (SalaryChoices). */
   salary: SalaryChoices;
+  /** 2026-12-16 (version 14): the panel's Advanced settings (AdvancedChoices). */
+  advanced: AdvancedChoices;
 }
 
 /** The consents pre-approved by default (version 2): marketing and SMS stay off under Consents: Required only; an AI
@@ -291,7 +362,7 @@ export const DEFAULT_MODES: Modes = {
 export const DEFAULT_UI: UiChoices = { skipUploadEditConfirm: false };
 
 export const DEFAULT_SETTINGS: Settings = {
-  version: 13,
+  version: 14,
   panel: 'page',
   view: 'expanded',
   modes: { ...DEFAULT_MODES, agentSkip: { ...DEFAULT_MODES.agentSkip } },
@@ -302,6 +373,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ui: { ...DEFAULT_UI },
   queue: { ...DEFAULT_QUEUE }, // v1.5 QX
   salary: { ...DEFAULT_SALARY }, // 2026-12-09 (version 13)
+  advanced: copyAdvanced(DEFAULT_ADVANCED), // 2026-12-16 (version 14)
 };
 
 /** Versions 2 to 5's AI switches: the draft confirmation, and "Ask me each time" among what a posting that forbids AI
@@ -316,8 +388,13 @@ export interface LlmV5 {
   whenForbidden: AiForbiddenModeV5;
 }
 
+/** Version 13's settings, as an install stored them before the Advanced settings (version 14, 2026-12-16). */
+export interface SettingsV13 extends Omit<Settings, 'version' | 'advanced'> {
+  version: 13;
+}
+
 /** Version 12's settings, as an install stored them before the salary choice (version 13, 2026-12-09). */
-export interface SettingsV12 extends Omit<Settings, 'version' | 'salary'> {
+export interface SettingsV12 extends Omit<SettingsV13, 'version' | 'salary'> {
   version: 12;
 }
 
@@ -401,13 +478,24 @@ export interface SettingsV2 extends Omit<SettingsV3, 'version' | 'llm'> {
 }
 
 /**
- * Version 12's settings as version 13's (2026-12-09, the owner's D1): every choice is kept, and "Keep within the job's
- * posted salary range" takes its default, off.
+ * Version 13's settings as version 14's (2026-12-16, docs/SPEC-AMENDMENTS.md §64): every choice is kept, and the
+ * Advanced settings take their defaults, which keep what came before (Workday's Apply Manually; skills and job
+ * descriptions always filled).
+ */
+export function migrateSettingsV13(old: SettingsV13): Settings {
+  return { ...old, version: 14, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
+    preapprovedConsent: [...old.preapprovedConsent], llm: { ...old.llm }, interpretations: { ...old.interpretations },
+    ui: { ...old.ui }, queue: { ...old.queue }, salary: { ...old.salary }, advanced: copyAdvanced(DEFAULT_ADVANCED) };
+}
+
+/**
+ * Version 12's settings as version 14's, through version 13 (2026-12-09, the owner's D1): every choice is kept, and
+ * "Keep within the job's posted salary range" takes its default, off.
  */
 export function migrateSettingsV12(old: SettingsV12): Settings {
-  return { ...old, version: 13, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
+  return migrateSettingsV13({ ...old, version: 13, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
     preapprovedConsent: [...old.preapprovedConsent], llm: { ...old.llm }, interpretations: { ...old.interpretations },
-    ui: { ...old.ui }, queue: { ...old.queue }, salary: { ...DEFAULT_SALARY } };
+    ui: { ...old.ui }, queue: { ...old.queue }, salary: { ...DEFAULT_SALARY } });
 }
 
 /**

@@ -64,7 +64,9 @@ import { newScanCache, type ScanCache } from '../../dom/scan-cache';
 import { isUserVisible } from '../../dom/visibility';
 import { genericAdapter } from '../generic';
 import { successSignsOf, type SuccessRule } from '../success';
-import type { AccountErrorKind, Adapter, PagePasswordClass, PagePasswordRules, SignInForm, SignInWall } from '../types';
+import type {
+  AccountErrorKind, Adapter, EntryChoices, PagePasswordClass, PagePasswordRules, SignInForm, SignInWall,
+} from '../types';
 import {
   accountErrors, dateFor, descriptionFor, fieldAlerts, isBusy, isFinalStep, labelFirst, labelFor, labelSuffix,
   neverPressedOnSteps, nextButton, repeatables, requiredFor, sections, stepReady, stepSignature, submitButton,
@@ -145,8 +147,13 @@ function hereOf(doc: Document) {
 /**
  * The agent's entry (module header): while the choice shows, its Apply Manually; otherwise the posting's Apply. Each a
  * link a person can see whose address opens this posting's application (Apply Manually) or its choice (Apply).
+ * 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, the owner: "workday apply method: manually, autofill on workday"): with the
+ * Advanced settings' Autofill with Resume (choices.workdayApply 'resume'), the choice's Autofill with Resume
+ * (.../apply/autofillWithResume, the same application: url.ts), where Workday reads the uploaded resume into the form
+ * before its steps (the resume step is the run's, as when the person chose it: application.ts); its Apply Manually
+ * where the tenant offers no Autofill with Resume.
  */
-function entryControl(doc: Document): HTMLElement | null {
+function entryControl(doc: Document, choices?: EntryChoices): HTMLElement | null {
   const here = hereOf(doc);
   const same = (link: Element, page: 'posting' | 'application') => {
     const target = linkOf(link, doc);
@@ -154,6 +161,13 @@ function entryControl(doc: Document): HTMLElement | null {
   };
   const choice = choiceOf(doc);
   if (choice !== null) {
+    // 2026-12-16 (§64): fixtures/workday/workday-apply-choice.html's <a href=".../apply/autofillWithResume"
+    // role="button" data-automation-id="autofillWithResume">Autofill with Resume</a>.
+    if (choices?.workdayApply === 'resume') {
+      const resume = shown(Array.from(choice.querySelectorAll<HTMLElement>(
+        'a[data-automation-id="autofillWithResume"][href]')));
+      if (resume !== null && same(resume, 'application')) return resume;
+    }
     // <a href=".../apply/applyManually" role="button" data-automation-id="applyManually">Apply Manually</a>
     const manual = shown(Array.from(choice.querySelectorAll<HTMLElement>(
       'a[data-automation-id="applyManually"][href]')));

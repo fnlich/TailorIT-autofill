@@ -39,6 +39,10 @@ const CURRENCY: Readonly<Record<string, string>> = { '$': 'USD', '€': 'EUR', '
 const BETWEEN = /^\s*(?:-|–|—|to|and|through)\s*$/;
 const AT_LEAST_AFTER = /^\s*(?:\+|or more|or above|and above|and up|plus|or higher|or greater)/;
 const AT_MOST_AFTER = /^\s*(?:or less|or fewer|or below|or under)/;
+/** 2026-12-16 (§62): an age bracket's open end, its years named or not ("40 years or older", "65 and over", "17 and
+ *  under"); only these, so a bracket of years of experience reads as it did. */
+const AGE_AT_LEAST_AFTER = /^\s*(?:years?\s+)?(?:of\s+age\s+)?(?:or|and)\s+(?:older|over|above)\b/;
+const AGE_AT_MOST_AFTER = /^\s*(?:years?\s+)?(?:of\s+age\s+)?(?:or|and)\s+(?:younger|under|below)\b/;
 const MORE_THAN_BEFORE = /(?:more than|over|greater than|above)\s*$/;
 const AT_LEAST_BEFORE = /(?:at least|minimum(?: of)?|min\.?)\s*$/;
 const LESS_THAN_BEFORE = /(?:less than|under|below|fewer than)\s*$/;
@@ -74,12 +78,12 @@ export function parseRange(label: string): NumericRange | null {
   const value = amount(first[2]!, first[3]);
   const before = text.slice(0, first.index);
   const after = text.slice(firstEnd);
-  if (AT_LEAST_AFTER.test(after) || AT_LEAST_BEFORE.test(before)) {
+  if (AT_LEAST_AFTER.test(after) || AT_LEAST_BEFORE.test(before) || AGE_AT_LEAST_AFTER.test(after)) {
     return { lo: value, hi: Infinity, loOpen: false, hiOpen: true, currency, unit };
   }
   if (MORE_THAN_BEFORE.test(before)) return { lo: value, hi: Infinity, loOpen: true, hiOpen: true, currency, unit };
   if (LESS_THAN_BEFORE.test(before)) return { lo: -Infinity, hi: value, loOpen: true, hiOpen: true, currency, unit };
-  if (AT_MOST_BEFORE.test(before) || AT_MOST_AFTER.test(after)) {
+  if (AT_MOST_BEFORE.test(before) || AT_MOST_AFTER.test(after) || AGE_AT_MOST_AFTER.test(after)) {
     return { lo: -Infinity, hi: value, loOpen: true, hiOpen: false, currency, unit };
   }
   return { lo: value, hi: value, loOpen: false, hiOpen: false, currency, unit };

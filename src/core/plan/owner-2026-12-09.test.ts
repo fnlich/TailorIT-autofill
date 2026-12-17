@@ -51,7 +51,9 @@ describe('D12: Infor’s three Pinpoint questions (infor.pinpointhq.com)', () =>
     idAttr: 'q3' });
   const specs = inOrder([relatives, nonCompete, worked]);
 
-  it('the golden profile (no screening answers): the facts go to the AI, the work history answers the third', () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63): the facts the profile holds no answer to are the person's (the `all`
+  // scope's AI's before).
+  it('the golden profile (no screening answers): the facts are the person’s, the work history answers the third', () => {
     for (const posting of [undefined, { company: 'Infor' }]) {
       const output = planOf(specs, posting === undefined ? {} : { posting });
       expect(fieldOf(output, relatives).row).toMatchObject({ category: 'screening.relatives',
@@ -61,8 +63,7 @@ describe('D12: Infor’s three Pinpoint questions (infor.pinpointhq.com)', () =>
       expect(fieldOf(output, worked)).toMatchObject({ write: { value: { cleanLabel: 'No' },
         origin: { provenance: 'rule', ruleId: 'screening.previously-employed' } },
       row: { category: 'screening.previouslyEmployed', reason: 'filled-low-confidence', needsUserAction: false } });
-      expect(output.ask?.answers?.map((item) => [item.key, item.scope])).toEqual([[relatives.key, 'all'],
-        [nonCompete.key, 'all']]);
+      expect(output.ask?.answers ?? []).toEqual([]);
     }
     // AI answers of the profile only: nothing is asked.
     const profileOnly = settingsWith({ modes: { ...DEFAULT_SETTINGS.modes, ai: 'profile' } });
@@ -128,11 +129,13 @@ describe('D12: Infor’s three Pinpoint questions (infor.pinpointhq.com)', () =>
       startDate: { y: 2020, m: 1 } }, ...golden.experience.map((entry) => ({ ...entry, current: false }))] };
     expect(written(planned([microsoft], microsoft, { posting: { company: 'GitHub' }, profile: atLinkedIn }).write))
       .toBe('Yes');
-    // No list of its own: a group alone, or several companies, stays the AI's (jr6 RULES).
+    // No list of its own: a group alone, or several companies, stayed the AI's (jr6 RULES) until 2026-12-16 (the owner:
+    // "this should be answered without AI"): the work history's now, a No flagged for review.
     for (const label of ['Have you previously been employed by HJF or any of our subsidiaries or affiliates?',
-      'Have you worked for Google, Meta or Amazon?']) {
+      'Have you ever worked for Google, Meta or Amazon?']) {
       const spec = specOf(label, 'radio', { optionLabels: YES_NO });
-      expect(planned([spec], spec, { posting: { company: 'Acme' } }).write, label).toBeUndefined();
+      expect(planned([spec], spec, { posting: { company: 'Acme' } }), label).toMatchObject({
+        write: { value: { cleanLabel: 'No' } }, row: { reason: 'filled-low-confidence' } });
     }
     // A relative's question that names one company is answered from the companies where a relative works.
     const relative = specOf('Are you related to anyone currently employed at OneStream?', 'combobox',

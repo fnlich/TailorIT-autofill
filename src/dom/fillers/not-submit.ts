@@ -51,7 +51,7 @@
  * refused control) are for elements, and a list's option is none of those (listOption: it holds no button, link or
  * input). A refused option is not sent: its click, on the events' path, goes through assertNotSubmit as before.
  */
-import type { Adapter, ChainStepFacts, SignInWall, UploadPrompt } from '../../adapters/types'; // jr6 SHELL-B: ChainStepFacts
+import type { Adapter, ChainStepFacts, EntryChoices, SignInWall, UploadPrompt } from '../../adapters/types'; // jr6 SHELL-B: ChainStepFacts
 import { secondStepControl } from '../../adapters/second-step'; // jr6 apply F2
 import { pageChallenged, vendorFramesShown } from '../pause-detect';
 import { flatContains } from '../scan-cache';
@@ -178,11 +178,12 @@ function pressableNow(el: HTMLElement): boolean {
  * tab or window), or, given the frame's own `address`, a link to another origin. The door then answers why, so the
  * entry says it to the person instead of pressing it ('download', 'new-tab', 'elsewhere').
  */
-export function clickAdapterEntry(adapter: Adapter, doc: Document, address?: URL):
+export function clickAdapterEntry(adapter: Adapter, doc: Document, address?: URL, choices?: EntryChoices):
   HTMLElement | EntryDoorRefusal | null { // jr6 apply F2
   let control: HTMLElement | null = null;
   try {
-    control = adapter.entryControl?.(doc) ?? null;
+    // 2026-12-16 (§64): the person's Advanced settings the entry follows (Workday's apply method).
+    control = adapter.entryControl?.(doc, choices) ?? null;
   } catch {
     return null;
   }

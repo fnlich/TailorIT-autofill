@@ -32,7 +32,8 @@ const CONTENT_SETTINGS = { panel: DEFAULT_SETTINGS.panel, view: DEFAULT_SETTINGS
   offerToSaveAnswers: DEFAULT_SETTINGS.offerToSaveAnswers,
   // jr6: no job-site password saved in this browser: nothing is typed at a sign-in.
   typeSignIn: false,
-  preapprovedConsent: [...DEFAULT_SETTINGS.preapprovedConsent] }; // jr7 AUTO-7 (ENGINE-7 E2's edit 1)
+  preapprovedConsent: [...DEFAULT_SETTINGS.preapprovedConsent], // jr7 AUTO-7 (ENGINE-7 E2's edit 1)
+  workdayApply: DEFAULT_SETTINGS.advanced.workdayApply }; // 2026-12-16 (§64): how Workday's application starts
 const withPosting = (postingText: string) => ({ json: { ...goldens.lookup, job: { ...goldens.lookup.job, postingText } } });
 
 describe('run/begin', () => {

@@ -1,17 +1,18 @@
 /*
  * The settings schema and where they are kept. The worker reads and writes them; content scripts receive the part
- * they need with run/begin and never touch storage. Version 13 (2026-12-09: the salary choice, `salary`; version 12,
- * 2026-12-06: the anonymous counters' opt-in gone; version 11, v1.5 QX: the sequential auto-apply's `queue`) is stored
- * under the same key; a version 1 to 12 value read there is migrated (core/types/settings.ts migrateSettings,
- * migrateSettingsV2 to migrateSettingsV12) and stored again.
+ * they need with run/begin and never touch storage. Version 14 (2026-12-16: the Advanced settings, `advanced`; version
+ * 13, 2026-12-09: the salary choice, `salary`; version 12, 2026-12-06: the anonymous counters' opt-in gone; version 11,
+ * v1.5 QX: the sequential auto-apply's `queue`) is stored under the same key; a version 1 to 13 value read there is
+ * migrated (core/types/settings.ts migrateSettings, migrateSettingsV2 to migrateSettingsV13) and stored again.
  * The older versions' schemas, which only the worker reads, are in ./settings-stored.ts (the behaviour review of
  * 2026-11-06: kept out of the content script's bundle, and its budget).
  */
 import { z } from 'zod';
 import { CONSENT_CATEGORIES } from '../core/enums';
 import {
-  AI_FORBIDDEN_MODES, AI_FORBIDDEN_MODES_V5, MODE_CHOICES, NO_MATCH_MODES, NOTIFICATION_TIMES, PANEL_PLACES, PANEL_VIEWS,
-  QUEUE_AUTOFILL_CHOICES, QUEUE_LIMITS, type QueueSettings, type SalaryChoices, type Settings,
+  AI_FORBIDDEN_MODES, AI_FORBIDDEN_MODES_V5, FILL_WHEN_CHOICES, MODE_CHOICES, NO_MATCH_MODES, NOTIFICATION_TIMES,
+  PANEL_PLACES, PANEL_VIEWS, QUEUE_AUTOFILL_CHOICES, QUEUE_LIMITS, WORKDAY_APPLY_CHOICES, type AdvancedChoices,
+  type QueueSettings, type SalaryChoices, type Settings,
 } from '../core/types/settings';
 
 export const SETTINGS_KEY = 'settings:v1';
@@ -75,8 +76,15 @@ export const QueueSettingsSchema = z.strictObject({
 /** Version 13 (2026-12-09, the owner's D1): "Keep within the job's posted salary range". */
 export const SalaryChoicesSchema = z.strictObject({ withinPostedRange: z.boolean() }) satisfies z.ZodType<SalaryChoices>;
 
+/** Version 14 (2026-12-16, docs/SPEC-AMENDMENTS.md §64): the panel's Advanced settings. */
+const PlatformFillSchema = z.strictObject({ skills: z.enum(FILL_WHEN_CHOICES), descriptions: z.enum(FILL_WHEN_CHOICES) });
+export const AdvancedChoicesSchema = z.strictObject({
+  workdayApply: z.enum(WORKDAY_APPLY_CHOICES),
+  fill: z.strictObject({ workday: PlatformFillSchema, ultipro: PlatformFillSchema, oracle: PlatformFillSchema }),
+}) satisfies z.ZodType<AdvancedChoices>;
+
 export const SettingsSchema = z.strictObject({
-  version: z.literal(13),
+  version: z.literal(14),
   panel: z.enum(PANEL_PLACES),
   view: z.enum(PANEL_VIEWS),
   modes: ModesSchema,
@@ -87,6 +95,7 @@ export const SettingsSchema = z.strictObject({
   ui: UiChoicesSchema, // v1.5 X
   queue: QueueSettingsSchema, // v1.5 QX
   salary: SalaryChoicesSchema, // 2026-12-09 (version 13)
+  advanced: AdvancedChoicesSchema, // 2026-12-16 (version 14)
 }) satisfies z.ZodType<Settings>;
 
 /** The modes a content script acts on (v3 Phase 3 review): Next, and whether a new step fills as it appears; since v3
@@ -125,5 +134,8 @@ export const ContentSettingsSchema = SettingsSchema.pick({ panel: true, llm: tru
     // 2026-12-10 (the owner's D8): Sign-in chosen Auto (or the tab's Sign up & Autofill grant) acting as Manual, and why
     // (SIGN_IN_HOLD_REASONS): a run that leaves a sign-in or the form's account section to the person says so, in its
     // report's notices and the page's toast. Absent: nothing held (a message without it, an older worker's, reads none).
-    signInHeld: z.array(z.enum(SIGN_IN_HOLD_REASONS)).max(SIGN_IN_HOLD_REASONS.length).optional() });
+    signInHeld: z.array(z.enum(SIGN_IN_HOLD_REASONS)).max(SIGN_IN_HOLD_REASONS.length).optional(),
+    // 2026-12-16 (§64): how Workday's application starts once Apply is pressed (the Advanced settings). A message
+    // without it (a test's, an older worker's) reads Apply Manually, as before.
+    workdayApply: z.enum(WORKDAY_APPLY_CHOICES).default('manual') });
 export type ContentSettings = z.infer<typeof ContentSettingsSchema>;

@@ -3,6 +3,8 @@
 import { isExactChoiceMatch } from "../../fill/methods/choice-match";
 import { resolveAutofillCountry } from "../../fill/shared/autofill-country";
 import { fetchPdfAsBlob } from "../../fill/methods/answer";
+import { fillChoicesNow, fillsWhen } from "../../fill/methods/fill-when";
+import { isSameSkill } from "../../fill/methods/same-skill";
 import { uploadFiles } from "../../fill/methods/dom";
 import { waitForCondition } from "../../fill/methods/observer";
 import { FIELD_TYPE } from "../../constants/core-enums";
@@ -593,15 +595,54 @@ export async function uploadResume(resume, updateProgress, updateFilledProgress)
     initialSavedRowsSignature
   });
 }
+/**
+ * TailorIT (2026-12-16, docs/SPEC-AMENDMENTS.md §64; fill-when.ts): whether the Skills panel is written now, under the
+ * person's Advanced settings: by whether it lists a skill already (its read view's or its editor's selected items,
+ * fixtures/ultipro/jr7-ultipro1-apply-10.html's <div data-automation="selected-item">) and whether its heading marks it
+ * required.
+ */
+function skillsPanelWritable(skillsSection): boolean {
+  const when = fillChoicesNow().skills;
+  if (when === "always") return true;
+  const holds = skillsSection.querySelector('[data-automation="selected-item"]') !== null;
+  const heading = skillsSection.querySelector(".panel-heading");
+  const required = heading !== null && (/\*/.test(heading.querySelector(".panel-title")?.textContent ?? "") || heading.querySelector('.required, [aria-required="true"]') !== null);
+  return fillsWhen(when, holds, required);
+}
+
+/** TailorIT (2026-12-16, §64: "always(if exists, refilled)"): in the open editor, each listed skill that is none of the
+ *  resume's (same-skill.ts) removed by its own remove button (jr7-ultipro1-apply-10.html's <button
+ *  data-automation="remove-button">), so the panel ends with the resume's skills alone, as Workday's box does. */
+async function removeSkillsNotIn(skillsSection, keep) {
+  for (let pass = 0; pass < 100; pass += 1) {
+    const stray = Array.from<Element>(skillsSection.querySelectorAll('div[data-automation="selected-item"]')).find(item => {
+      const name = item.querySelector('strong[data-automation="skill-label"]')?.textContent ?? "";
+      return name.trim() !== "" && !keep.some(skill => isSameSkill(name, skill));
+    });
+    const remove = stray?.querySelector<HTMLButtonElement>('button[data-automation="remove-button"]') ?? null;
+    if (!remove) return;
+    remove.click();
+    await delay(100);
+    if (stray.isConnected) return;
+  }
+}
+
 export async function fillSkills(skills, markFilled) {
   const requestedSkills = skills.map(skill => String(skill ?? "").trim()).filter(trimmedSkill => trimmedSkill.length > 0);
   if (!requestedSkills.length) return false;
   const skillsSection = document.querySelector("#CandidateSkills");
   if (!skillsSection) return false;
+  if (!skillsPanelWritable(skillsSection)) {
+    console.info("[Ultipro][Skills] left as the Advanced settings say", {
+      when: fillChoicesNow().skills
+    });
+    return false;
+  }
   const editButton = skillsSection.querySelector<HTMLButtonElement>('button[data-automation="primary-action-button"]');
   if (!editButton) return false;
   editButton.click();
   await delay(300);
+  if (fillChoicesNow().skills === "always") await removeSkillsNotIn(skillsSection, requestedSkills);
   const getCommittedSkills = () => new Set(Array.from(skillsSection.querySelectorAll('div[data-automation="selected-item"] strong[data-automation="skill-label"]')).map(skillLabel => skillLabel.textContent?.trim().toLowerCase() || "").filter(Boolean));
   let committedSkills = getCommittedSkills();
   const skillInput = skillsSection.querySelector("input[type='text'][aria-label='Skills']");

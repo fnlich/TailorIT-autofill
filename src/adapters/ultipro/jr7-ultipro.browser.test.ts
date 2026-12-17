@@ -511,9 +511,9 @@ describe('jr7 UP7-13 (jr6 REVC-5, asserted): the start date on both blank applic
 
 describe('jr7 P2: UP7-08 and UP7-11 (RULES-7) on both blank applications, with the golden profile', () => {
   /** The scan and the plan of a blank application, as a run plans its one page (DEFAULT_SETTINGS: AI on 'all'). */
-  async function planned(name: string): Promise<{ result: ScanResult; plan: PlanOutput }> {
+  async function planned(name: string, profile = goldenProfile()): Promise<{ result: ScanResult; plan: PlanOutput }> {
     const result = scanOf(await open(name));
-    const plan = planFrame({ specs: result.fields.map(toFieldSpec), canaries: [], profile: goldenProfile(),
+    const plan = planFrame({ specs: result.fields.map(toFieldSpec), canaries: [], profile,
       sensitiveState: 'loaded', savedAnswers: [], settings: DEFAULT_SETTINGS, vocab: testVocab(), dryRun: false, now: NOW,
       posting: { company: 'Example Employer', location: 'Remote, US' },
       repeatables: [{ kind: 'experience', entries: null }, { kind: 'education', entries: null }] });
@@ -537,12 +537,13 @@ describe('jr7 P2: UP7-08 and UP7-11 (RULES-7) on both blank applications, with t
     expect([eligible.field.required, eligible.row.category, eligible.chosen]).toEqual([true, 'workAuth.authorized', 'Yes']);
     const truthful = question(page, /truthful, complete, and accurate/i);
     expect([truthful.field.required, truthful.chosen]).toEqual([true, 'I Confirm']);
-    // A legal fact the profile does not hold (owner question Q7-5): no write from the profile; with AI on 'all' (the
-    // default, SPEC-AMENDMENTS §11) TailorIT's AI is asked, its answer marked an AI guess (labelRules.ts GUESS_ONLY).
+    // A legal fact the profile does not hold (owner question Q7-5): no write from the profile. With AI on 'all' (the
+    // default, SPEC-AMENDMENTS §11) TailorIT's AI was asked until 2026-12-16; since then (§63, the owner: "you should
+    // answer them without AI") it is the person's.
     const restrictive = question(page, /restrictive covenant/i);
     expect([restrictive.field.kind, restrictive.row.category, restrictive.row.reason, restrictive.write])
       .toEqual(['textarea', 'screening.restrictiveAgreement', 'legal-not-in-profile', undefined]);
-    expect(restrictive.asked).toBe(true);
+    expect([restrictive.asked, restrictive.row.needsUserAction]).toEqual([false, true]);
   }, 60_000);
 
   it('jr7-ultipro2-apply-1: the restrictive agreement and the screening willingness are left for the person (Q7-5)',
@@ -551,9 +552,28 @@ describe('jr7 P2: UP7-08 and UP7-11 (RULES-7) on both blank applications, with t
     const bound = question(page, /bound to any Employment/i);
     expect([bound.row.category, bound.row.reason, bound.write, bound.row.needsUserAction])
       .toEqual(['screening.restrictiveAgreement', 'legal-not-in-profile', undefined, true]);
+    // 2026-12-16 (§62, the owner: "profile info will include: I understand ... - Drug test - FingerPrint .... If these
+    // types of question is encountered, it will be answered without AI"): the process's drug screen, background check,
+    // reference checks and skill assessment are checks the person agrees to or not; with no answer to them the question
+    // stays theirs, never the AI's.
     const screening = question(page, /drug screen|background check/i);
-    expect([screening.row.reason, screening.write, screening.row.needsUserAction])
-      .toEqual(['llm-disabled-for-category', undefined, true]);
+    expect([screening.row.category, screening.row.reason, screening.write, screening.row.needsUserAction,
+      screening.asked]).toEqual(['consent.agreement', 'consent-requires-user', undefined, true, false]);
+  }, 60_000);
+
+  it('jr7-ultipro2-apply-1: the screening willingness from the profile’s checks and agreements, Yes or No (§62)',
+    async () => {
+    const golden = goldenProfile();
+    const agreed = { backgroundCheck: true, drugTest: true, referenceCheck: true, assessment: true };
+    // The page's own options (its typo too).
+    const yes = 'Yes, I am willing to participate in this process.';
+    const no = 'No, I am not willing to particiate in this process.';
+    for (const [agreements, chosen] of [[agreed, yes], [{ ...agreed, drugTest: false }, no]] as const) {
+      const page = await planned('jr7-ultipro2-apply-1',
+        { ...golden, preferences: { ...golden.preferences, agreements } });
+      const screening = question(page, /drug screen|background check/i);
+      expect([screening.chosen, screening.asked], chosen).toEqual([chosen, false]);
+    }
   }, 60_000);
 
   // RULES-7's R2 fix (matcher/degree.ts NO_FIELD) chose "Bachelor's level degree" among its own five options; among

@@ -14,7 +14,7 @@ import type { RunRecord } from '../shared/stored';
 import { unfilledByRun } from '../shared/report';
 import type { AiBatch, AiTasks } from './ai-tasks';
 import type { LetterDeps } from './cover-letters';
-import { createPlanner, keepWithinPostedOf, postingOf, type PlannerDeps } from './planner';
+import { createPlanner, fillWhenOf, keepWithinPostedOf, postingOf, type PlannerDeps } from './planner';
 import type { ProfileCache, ProfileResult } from './profile-cache';
 import type { RunMemo, RunRegistry } from './runs';
 import type { SettingsStore } from './settings';
@@ -512,6 +512,22 @@ describe('plan/poll', () => {
     const worker = await startTestWorker({ token: tokenRecord() });
     expect(await worker.deliver({ v: 1, type: 'plan/poll', runId: 'B'.repeat(22), keys: [] }, contentSender()))
       .toEqual({ ok: false, error: 'expired' });
+  });
+});
+
+// 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the person's Advanced settings, by the run's platform.
+describe('the Advanced settings a plan reads (2026-12-16)', () => {
+  const chosen: Settings = { ...DEFAULT_SETTINGS, advanced: { workdayApply: 'manual', fill: {
+    workday: { skills: 'empty', descriptions: 'never' }, ultipro: { skills: 'always', descriptions: 'empty-required' },
+    oracle: { skills: 'always', descriptions: 'always' } } } };
+
+  it('hands the plan the choices for Workday, UltiPro and Oracle Cloud alone, and none where both are Always', () => {
+    expect(fillWhenOf(chosen, 'workday')).toEqual({ fillWhen: { skills: 'empty', descriptions: 'never' } });
+    expect(fillWhenOf(chosen, 'ultipro')).toEqual({ fillWhen: { skills: 'always', descriptions: 'empty-required' } });
+    expect(fillWhenOf(chosen, 'oracle')).toEqual({});
+    for (const platform of ['greenhouse', 'icims', 'site'] as const) expect(fillWhenOf(chosen, platform)).toEqual({});
+    expect(fillWhenOf(DEFAULT_SETTINGS, 'workday')).toEqual({});
+    expect(fillWhenOf({ ...DEFAULT_SETTINGS, advanced: undefined } as unknown as Settings, 'workday')).toEqual({});
   });
 });
 

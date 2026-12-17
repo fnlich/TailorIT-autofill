@@ -30,6 +30,7 @@ import { LABEL_RULE_CONFIDENCE } from '../confidence';
 import type { FieldKind } from '../enums';
 import { normalize } from '../text/normalize';
 import type { FieldCategory, PolicyClass } from '../types/intent';
+import { AGREEMENT_KINDS, type AgreementKind } from '../types/profile';
 import { kindAllowed, policyClassOf, USER_ONLY_CATEGORIES } from './categories';
 
 /** How sure a label rule is: strong 0.97, normal 0.92, weak 0.75 (LABEL_RULE_CONFIDENCE). */
@@ -88,6 +89,9 @@ export interface LabelContext {
   yesNoOptions?: true;
   /** jr7 RULES-7 R2 (DF7-11): the field is required. */
   required?: true;
+  /** 2026-12-16 (§62): read without the checks-and-agreements rule (agreementHit): how the field was read before it,
+   *  which a box whose answer the profile does not settle keeps, or one whose help text binds the person to more. */
+  noAgreements?: true;
 }
 
 /** One label rule. `^…$` in a pattern means the whole label must match. */
@@ -276,7 +280,9 @@ export const LABEL_RULES: ReadonlyArray<LabelRule> = [
   { id: 'label.region', re: /^(?:state|province|region|state\s+province|state\s+region)$/, category: 'address.region', strength: 'strong' },
   { id: 'label.postal', re: /\bzip\b|postal|post\s?code/, category: 'address.postalCode', strength: 'strong' },
   { id: 'label.country', re: /^country(?:\s+of\s+residence)?$/, category: 'address.country', strength: 'strong' },
-  { id: 'label.location', re: /^(?:current\s+)?location$|where\s+are\s+you\s+(?:currently\s+)?(?:located|based)|^city\s+state$/, category: 'location.current', strength: 'normal' },
+  // 2026-12-16 (§63, the owner's "What city & state do you currently and permanently reside in?"): the city (and state)
+  // the person lives in, asked so.
+  { id: 'label.location', re: /^(?:current\s+)?location$|where\s+are\s+you\s+(?:currently\s+)?(?:located|based)|^city\s+state$|^(?:in\s+)?(?:what|which)\s+city(?:\s+(?:and\s+)?(?:state|province|region))?\s+(?:do|are)\s+you\s+(?:currently\s+)?(?:(?:and\s+)?permanently\s+)?(?:reside|live|located|based)(?:\s+in)?$|^where\s+do\s+you\s+(?:currently\s+)?(?:(?:and\s+)?permanently\s+)?(?:reside|live)$/, category: 'location.current', strength: 'normal' },
   { id: 'label.linkedin', re: /linked\s?in/, category: 'links.linkedin', strength: 'strong' },
   { id: 'label.github', re: /git\s?hub/, category: 'links.github', strength: 'strong' },
   { id: 'label.portfolio', re: /\bportfolio\b/, category: 'links.portfolio', strength: 'normal' },
@@ -294,6 +300,10 @@ export const LABEL_RULES: ReadonlyArray<LabelRule> = [
   { id: 'label.gender', re: /^gender(?:\s+identity)?$|^sex$|what\s+is\s+your\s+gender/, category: 'eeo.gender', strength: 'strong' },
   { id: 'label.veteran', re: /\bveteran\b|military\s+service/, category: 'eeo.veteran', strength: 'strong' },
   { id: 'label.disability', re: /\bdisabilit(?:y|ies)\b/, category: 'eeo.disability', strength: 'strong' },
+  // 2026-12-16 (§63, the owner's "Do you belong to the LGBTQIA+ community?"): the person's own belonging to it, from the
+  // orientation, transgender and gender answers (policy.ts lgbtqValue); never experience with it ("Do you have
+  // experience supporting LGBTQ+ youth?"), which stays the person's.
+  { id: 'label.lgbtq', re: /\b(?:belong(?:s|ing)?\s+to|members?\s+of|part\s+of|identify\s+(?:as|with)|consider\s+(?:yourself|myself)|are\s+you|i\s+am|im)\s+(?:\w+\s+){0,4}?lgbt\w*|^(?:\w+\s+){0,2}?lgbt\w*(?:\s+(?:community|status|identity|self\s+identification|membership|member))*$/, category: 'eeo.lgbtq', strength: 'strong' },
   { id: 'label.orientation', re: /sexual\s+orientation/, category: 'eeo.sexualOrientation', strength: 'strong' },
   { id: 'label.transgender', re: /\btransgender\b/, category: 'eeo.transgender', strength: 'strong' },
   { id: 'label.highest-level', re: /highest\s+(?:level\s+of\s+)?(?:education|degree)/, category: 'education.highestLevel', strength: 'strong' },
@@ -317,7 +327,9 @@ export const LABEL_RULES: ReadonlyArray<LabelRule> = [
   { id: 'label.travel', re: /\btravel\b/, category: 'preferences.travel', strength: 'weak' },
   { id: 'label.referral-source', re: /how\s+did\s+you\s+(?:hear|find|learn)|where\s+did\s+you\s+(?:hear|find|see)|source\s+of\s+(?:your\s+)?application|referral\s+source/, category: 'referral.source', strength: 'strong' },
   { id: 'label.referrer', re: /referr(?:ed|er)s?\s+(?:by|name)|who\s+referred\s+you/, category: 'referral.referrerName', strength: 'normal' },
-  { id: 'label.previously-employed', re: /(?:previously|ever)\s+(?:been\s+)?(?:worked|employed)\s+(?:for|at|by)|former\s+employee/, category: 'screening.previouslyEmployed', strength: 'normal' },
+  // 2026-12-16 (§63, the owner's "Are you currently or have you ever been an employee, temporary worker, or contingent
+  // worker at Akamai Technologies?"): ever (or now) an employee, a contractor or a contingent worker there too.
+  { id: 'label.previously-employed', re: /(?:previously|ever)\s+(?:been\s+)?(?:worked|employed)\s+(?:for|at|by)|former\s+employee|\b(?:ever|previously)\s+been\s+(?:an?\s+)?(?:employee|contractor|consultant|intern|(?:temporary|contingent|contract|seasonal)\s+(?:worker|employee))\b/, category: 'screening.previouslyEmployed', strength: 'normal' },
   { id: 'label.language', re: /^languages?\b|languages?\s+(?:spoken|you\s+speak)/, category: 'languages.language', strength: 'normal' },
   { id: 'label.proficiency', re: /proficiency|fluency/, category: 'languages.proficiency', strength: 'normal' },
   { id: 'label.skills', re: /\bskills\b|technologies|tools\s+you\s+(?:use|know)/, category: 'skills.list', strength: 'weak' },
@@ -1009,6 +1021,40 @@ export function asksFiredOrConflict(spec: { label: string; description: string }
     return (FIRED_ASKED.test(words) && !TERMINATED_NOT.test(words) && !firedByYou) || CONFLICT_ASKED.test(words);
   });
 }
+/** 2026-12-16 (§63): the words of a question the profile answers since the owner's screenshots of the evening, wider
+ *  than the rules that answer them (CLEARANCE_CONCERN, HEALTHCARE_EXCLUSION, EXCLUSION_REINSTATED, label.lgbtq, the
+ *  status at a company): an exclusion, debarment or suspension from, or ineligibility for, a health care program,
+ *  Medicare or Medicaid; a reinstatement after one; a clearance, a Public Trust or a suitability determination asked
+ *  with the person's background or their ability to obtain or keep one; the LGBTQ community; being, now or before, an
+ *  employee, a contractor, or a contingent or temporary worker of a company. Normalized words. */
+const SCREENING_OF_PROFILE = /\b(?:excluded|debarred|suspended|ineligible|exclusion|debarment)\b(?:\s+\w+){0,14}?\s+(?:health\s*care|medicare|medicaid)\b|\b(?:medicare|medicaid|health\s*care\s+programs?)\b(?:\s+\w+){0,10}?\s+(?:excluded|debarred|suspended|ineligible|exclusion|debarment)\b|\breinstated\b|\b(?:clearance|public\s+trust|suitability)\b(?:\s+\w+){0,20}?\s+(?:background|history|past|affect\w*|obtain\w*|maintain\w*|eligib\w*)\b|\b(?:background|history|past|affect\w*|obtain\w*|maintain\w*)\b(?:\s+\w+){0,20}?\s+(?:clearance|public\s+trust|suitability)\b|\blgbt\w*|\b(?:currently|ever|previously|formerly|now)\s+(?:\w+\s+){0,6}?(?:employees?|contractors?|consultants?|interns?|(?:contingent|temporary|temp|contract|seasonal|agency)\s+(?:workers?|employees?|staff))\s+(?:at|of|for|with|by)\b/;
+
+/**
+ * 2026-12-16 (§63, the owner: "you should answer them without AI ... AI will be used for only matching"): whether a
+ * field's own words (its label or its description) ask a question the profile answers (asksFiredOrConflict,
+ * SCREENING_OF_PROFILE). A wording the rules miss, and a box that only asks for more about one, is the person's: never
+ * TailorIT's AI's answer or draft (plan/drafts.ts closedQuestion, closesOpenAnswer, inClosedContext).
+ */
+export function asksScreeningOfProfile(spec: { label: string; description: string }): boolean {
+  return asksFiredOrConflict(spec)
+    || [spec.label, spec.description].some((text) => SCREENING_OF_PROFILE.test(normalize(text, 'label').key));
+}
+
+/** 2026-12-16 (§63, the owner's "Is there anything in your background that you believe may affect your ability to
+ *  successfully obtain and maintain a U.S. Government Public Trust determination?"): something in the person's
+ *  background (their history, their past) that may affect a security clearance, a Public Trust or a suitability
+ *  determination, or a reason they could not obtain or hold one. Normalized words. */
+const CLEARANCE_CONCERN = /\b(?:anything|something|any\s+(?:issues?|reasons?|concerns?|circumstances?|information))\s+in\s+your\s+(?:personal\s+|financial\s+|criminal\s+)?(?:background|history|past)\b(?:\s+\w+){0,20}?\s+(?:clearance|public\s+trust|suitability)\b|\bany\s+reasons?\s+(?:why\s+)?you\s+(?:would|could|might|may)\s+not\s+(?:be\s+able\s+to\s+)?(?:obtain|be\s+granted|receive|get|hold|maintain|pass)\b(?:\s+\w+){0,6}?\s+(?:clearance|public\s+trust|suitability)\b/;
+/** 2026-12-16 (§63, the owner's "Are you excluded, debarred or suspended from, or otherwise ineligible to participate
+ *  in any Federal health care program?"): an exclusion, debarment or suspension from, or an ineligibility for, a
+ *  federal (or federally funded) health care program, Medicare or Medicaid, or the OIG's exclusion list. Never one
+ *  that also names federal contracts or procurement (EXCLUSION_NOT_HEALTHCARE), which the profile's answer does not
+ *  cover. Normalized words. */
+const HEALTHCARE_EXCLUSION = /\b(?:excluded|debarred|suspended|sanctioned|ineligible)\b(?:\s+\w+){0,14}?\s+(?:federal(?:ly\s+funded)?|state|government)\s+health\s*care\s+programs?\b|\b(?:medicare|medicaid)\b(?:\s+\w+){0,10}?\s+(?:excluded|debarred|suspended|sanctioned|exclusion)\b|\b(?:excluded|debarred|suspended|sanctioned|exclusion)\b(?:\s+\w+){0,10}?\s+(?:medicare|medicaid)\b|\boig\b(?:\s+\w+){0,6}?\s+exclusions?\b/;
+const EXCLUSION_NOT_HEALTHCARE = /\b(?:procurement|nonprocurement|contracts?|contracting|contractor|sam\s+gov)\b/;
+/** 2026-12-16 (§63, the owner's "Have you been reinstated after any period of exclusion, debarment, suspension or
+ *  ineligibility?"): a reinstatement after an exclusion, debarment, suspension or ineligibility. */
+const EXCLUSION_REINSTATED = /\breinstated\b(?:\s+\w+){0,6}?\s+(?:exclusions?|debarments?|suspensions?|ineligibility)\b/;
 /** The person's certifications (s2-ahead-0 "Do you hold any industry related certifications?"); never "I certify". */
 const CERTIFICATIONS = /\b(?:any|your|list|hold|have)\s+(?:(?:industry(?:\s+related)?|professional|relevant|technical|other)\s+)?certifications?\b|^(?:(?:professional|industry|relevant|technical)\s+)?certifications?(?:\s+(?:held|obtained|earned))?$/;
 /** Where the person would relocate or work from (s2-ahead-0 "If so, where would you be open to relocating?",
@@ -1052,6 +1098,13 @@ const S2_RULES: ReadonlyArray<{ id: string; re: RegExp; category: FieldCategory;
   { id: 'label.terminated', re: TERMINATED, unless: TERMINATED_NOT, category: 'screening.terminated', strength: 'strong' },
   { id: 'label.conflict-of-interest', re: CONFLICT_OF_INTEREST, category: 'screening.conflictOfInterest',
     strength: 'strong' },
+  // 2026-12-16 (§63, the owner: "you should answer them without AI. If new sample question is needed on profile info,
+  // add"), before a clearance's own rule (label.clearance) reads the first.
+  { id: 'label.clearance-concern', re: CLEARANCE_CONCERN, category: 'screening.clearanceConcern', strength: 'strong' },
+  { id: 'label.healthcare-exclusion', re: HEALTHCARE_EXCLUSION, unless: EXCLUSION_NOT_HEALTHCARE,
+    category: 'screening.healthcareExclusion', strength: 'strong' },
+  { id: 'label.exclusion-reinstated', re: EXCLUSION_REINSTATED, category: 'screening.exclusionReinstated',
+    strength: 'strong' },
   { id: 'label.certifications', re: CERTIFICATIONS, category: 'skills.certifications', strength: 'normal' },
   { id: 'label.relocation-places', re: RELOCATION_PLACES, category: 'preferences.relocationPlaces', strength: 'normal' },
   { id: 'label.education-summary', re: EDUCATION_SUMMARY, category: 'education.summary', strength: 'normal' },
@@ -1062,6 +1115,38 @@ const S2_LATE_RULES: typeof S2_RULES = [
 ];
 const RESTRICTIVE_RULE = { id: 'label.restrictive-agreement', strength: 'strong' } as const;
 const CITIZENSHIP_RULE = { id: 'label.citizenship-country', strength: 'normal' } as const;
+
+/** 2026-12-16 (docs/SPEC-AMENDMENTS.md §61): whether the person ties to a sanctioned place: a citizenship, a residence
+ *  or a nationality ("national or resident of", "nationality"). Normalized words. */
+const SANCTIONED_TIE = /\bcitizen\w*|\bresiden(?:t|ts|ce|cy)\b|\bnationals?\s+(?:of|or)\b|\bnationalit(?:y|ies)\b/;
+/** Asked of the person as a yes or no, or stated by them ("are you", "do you", "is your", "whether you", "I am"). */
+const SANCTIONED_ASKS = /\b(?:are|do|have)\s+you\b|\bis\s+your\b|\bwhether\s+(?:or\s+not\s+)?you\b|\bi\s+(?:am|m)\b/;
+/** About sanctions or an embargo in general (OFAC: the Treasury's Office of Foreign Assets Control). */
+const SANCTIONS_ASKED = /\bembargo\w*|\bsanction\w*|\bofac\b|\boffice\s+of\s+foreign\s+assets\s+control\b/;
+/** A sanctioned place by name, two of which make a list of them (policy.ts SANCTIONED_NAMES reads the rest). */
+const SANCTIONED_PLACES = /\bcuba\b|\biran\b|\bnorth\s+korea\b|\bdprk\b|\bsyria\b|\bsudan\b|\bcrimea\w*|\bsevastopol\b|\bdonetsk\b|\blu[hg]ansk\b/g;
+/** The United States status export control asks about ("Are you a U.S. citizen, as required by U.S. export control and
+ *  sanctions laws?", "a U.S. person", "a protected individual"), which the person's US status answers. */
+const US_STATUS_ASKED = /\b(?:u\s*s|united\s+states|american)\s+(?:citizen\w*|nationals?|persons?|permanent\s+residen\w*|lawful\s+permanent|green\s+card)\b|\b(?:citizen|residen)\w*\s+of\s+the\s+(?:u\s*s|united\s+states)\b|\bprotected\s+(?:individual|person)s?\b/;
+const SANCTIONED_RULE = { id: 'label.sanctioned-country', strength: 'strong' } as const;
+
+/**
+ * 2026-12-16 (the owner's export-control screenshot, Oracle's "This position may require access to or disclosure of
+ * technologies or materials controlled by relevant United States laws and regulations including the Export
+ * Administration Regulations (EAR). Are you a citizen or permanent resident of any country or region subject to an
+ * embargo/sanctions order from the United States Office of Foreign Assets Control (OFAC) (including Cuba, Iran, North
+ * Korea, Sudan, Syria or Crimea)?": "You should answer without AI even if user profile include these country work
+ * authorization"): whether a label (its parentheticals too) asks the person, as a yes or no, whether they are a
+ * citizen, national or resident of a sanctioned place: one about sanctions or an embargo in general, or a list that
+ * names two sanctioned places at least (Eightfold's twilio "Please indicate whether you are either a citizen or
+ * resident of any of the following countries: Cuba, Iran, North Korea, Syria or Crimea Region of Ukraine.", which owner
+ * Q7-3 had left the person's). Never the United States status asked under export control (US_STATUS_ASKED), the
+ * person's US status's (policy.ts workStatusValue). Answered from the profile alone (policy.ts sanctionedCountryValue).
+ */
+export function asksSanctionedPlace(text: string): boolean {
+  if (!SANCTIONED_TIE.test(text) || !SANCTIONED_ASKS.test(text) || US_STATUS_ASKED.test(text)) return false;
+  return SANCTIONS_ASKED.test(text) || (text.match(SANCTIONED_PLACES) ?? []).length >= 2;
+}
 const CHECK_CONSENT_RULE = { id: 'label.consent-check', strength: 'strong' } as const;
 
 // s2 core-gh end
@@ -1743,7 +1828,10 @@ export const PRE_RULES: ReadonlyArray<PreRule> = [
   { id: 'label.nationality', re: /\bcitizens?\s+(?:or|and|and\s+or)\s+(?:a\s+)?(?:permanent\s+)?residents?\s+of\s+any\s+of\s+the\s+(?:following|listed|below|these)\b|\bresidents?\s+(?:or|and)\s+(?:a\s+)?citizens?\s+of\s+any\s+of\s+the\s+(?:following|listed|below|these)\b|\bnationalit(?:y|ies)\b|\bnational\s+origin\b|\bcountr(?:y|ies)\s+of\s+(?:citizenship|nationality|birth|origin)\b|\bcountr(?:y|ies)\b(?:\s+\w+){0,6}?\s+citizen\w*|\bcitizen\w*(?:\s+\w+){0,4}?\s+countr(?:y|ies)\b|\bpassport\s+(?:country|nationality)\b|\bplace\s+of\s+birth\b|\bbirth\s*place\b/,
     readsQualifiers: true, category: 'workAuth.status', strength: 'normal', needsUser: 'nationality' },
   // An age, a date of birth, or an age line other than 18 ("under 18" inverts the over-18 answer; 21 is another line).
-  { id: 'label.age', re: /^(?:what\s+is\s+)?(?:your\s+)?(?:current\s+)?age(?:\s+(?:range|group|bracket|in\s+years))?$|\bdate\s+of\s+birth\b|\bbirth\s*date\b|\bbirthday\b|\bdob\b|\bhow\s+old\s+are\s+you\b|\byear\s+of\s+birth\b|\bbirth\s+year\b|\byour\s+age\b|\b(?:under|younger\s+than|below)\s+(?:the\s+age\s+of\s+)?(?:18|eighteen|21|twenty\s+one)\b|\b(?:21|twenty\s+one)\s+(?:years\s+)?(?:of\s+age\s+)?(?:old\s+)?(?:or|and)\s+(?:older|over|above)\b|\b(?:over|at\s+least|older\s+than)\s+(?:the\s+age\s+of\s+)?(?:21|twenty\s+one)\b/,
+  { id: 'label.age', re: /^(?:what\s+is\s+)?(?:your\s+)?(?:current\s+)?age(?:\s+(?:range|group|bracket|in\s+years))?$|\bdate\s+of\s+birth\b|\bbirth\s*date\b|\bbirthday\b|\bdob\b|\bhow\s+old\s+are\s+you\b|\byear\s+of\s+birth\b|\bbirth\s+year\b|\b(?:month|day)\s+of\s+birth\b|\bbirth\s*month\b|\byour\s+age\b|^(?:which|what)\s+age\s+(?:range|group|bracket)\b|\b(?:under|younger\s+than|below)\s+(?:the\s+age\s+of\s+)?(?:18|eighteen|21|twenty\s+one)\b|\b(?:21|twenty\s+one)\s+(?:years\s+)?(?:of\s+age\s+)?(?:old\s+)?(?:or|and)\s+(?:older|over|above)\b|\b(?:over|at\s+least|older\s+than)\s+(?:the\s+age\s+of\s+)?(?:21|twenty\s+one)\b|\b(?:under|younger\s+than|below|over|above|at\s+least|older\s+than)\s+(?:the\s+age\s+of\s+(?!18\b)\d{1,2}\b|(?!18\b)\d{1,2}\s+years?\s+(?:of\s+age|old)\b)|\b(?!18\b)\d{1,2}\s+years?\s+(?:(?:of\s+age|old)\s+(?:or|and)\s+(?:older|over|above|younger|under|below)|(?:or|and)\s+(?:older|younger))\b|\b(?:age|are\s+you|i\s+am|im)\s+(?!18\b)\d{1,2}\s+(?:or|and)\s+(?:older|over|above)\b/,
+    // 2026-12-16 (§62): and an age line of another age than 18 ("Are you at least 16 years old?", "Are you 40 years of
+    // age or older?", "I am under the age of 16"), which the date of birth answers (policy.ts birthDateValue); one of
+    // 18 is the over-18 question's, as before.
     // 2026-12-15: never an 18th birthday reached ("Have you reached your 18th birthday?"), the over-18 question.
     unless: BIRTHDAY_18, readsQualifiers: true, category: 'screening.over18', strength: 'normal', needsUser: 'age' },
 ];
@@ -2146,7 +2234,7 @@ const AVAILABLE_DAYS = /^(?:which|what)\s+days?\s+(?:of\s+the\s+week\s+)?(?:are\
 const EMPLOYMENT_TYPE_WORD = String.raw`(?:full\s+time|part\s+time|temporary|temp|seasonal|contract|contractor|freelance|per\s+diem|internship|intern|permanent)`;
 /** The kinds of work the person wants ("Desired Type of Employment", "What kind of work are you looking for?", "Are you
  *  looking for full-time work?", "Are you interested in being considered for a temporary assignment?"). */
-const EMPLOYMENT_TYPE = new RegExp(String.raw`^(?:(?:your|the)\s+)?(?:desired|preferred|sought)\s+(?:type\s+of\s+|kind\s+of\s+)?(?:employment|position|job|work)(?:\s+type)?$|^(?:employment|job|position|work)\s+type(?:\s+(?:desired|preferred|sought))?$|^(?:what|which)\s+(?:kinds?|types?)\s+of\s+(?:work|employment|positions?|jobs?|roles?|opportunit\w*)\s+(?:are\s+you|would\s+you\s+be|do\s+you)\s+(?:looking\s+for|interested\s+in|seeking|want|prefer)\b|\b(?:are|would)\s+you\s+(?:be\s+)?(?:looking\s+for|seeking|interested\s+in|open\s+to|available\s+for)\s+(?:an?\s+)?${EMPLOYMENT_TYPE_WORD}\b|\bconsidered\s+for\s+(?:an?\s+)?${EMPLOYMENT_TYPE_WORD}\s+(?:assignments?|positions?|roles?|work|jobs?|employment|opportunit\w*)\b`);
+const EMPLOYMENT_TYPE = new RegExp(String.raw`^(?:type|kind)s?\s+of\s+(?:employment|position|job|work)(?:\s+(?:desired|preferred|sought|wanted))?$|^(?:(?:your|the)\s+)?(?:desired|preferred|sought)\s+(?:type\s+of\s+|kind\s+of\s+)?(?:employment|position|job|work)(?:\s+type)?$|^(?:employment|job|position|work)\s+type(?:\s+(?:desired|preferred|sought))?$|^(?:what|which)\s+(?:kinds?|types?)\s+of\s+(?:work|employment|positions?|jobs?|roles?|opportunit\w*)\s+(?:are\s+you|would\s+you\s+be|do\s+you)\s+(?:looking\s+for|interested\s+in|seeking|want|prefer)\b|\b(?:are|would)\s+you\s+(?:be\s+)?(?:looking\s+for|seeking|interested\s+in|open\s+to|available\s+for)\s+(?:an?\s+)?${EMPLOYMENT_TYPE_WORD}\b|\bconsidered\s+for\s+(?:an?\s+)?${EMPLOYMENT_TYPE_WORD}\s+(?:assignments?|positions?|roles?|work|jobs?|employment|opportunit\w*)\b`);
 /** A driver's license held ("Do you have a valid driver's license?", "Valid driver's license"), never its number,
  *  state or class, nor a license named in another question ("… which requires a valid driver's license, are you at
  *  least 18 …?"). */
@@ -2605,6 +2693,99 @@ const criminalClaim = (text: string) => {
   return CRIMINAL_RULE.re.test(claims) || CRIMINAL_WIDE.test(claims);
 };
 
+// ── 2026-12-16 (§62): the checks and agreements an application asks the person to consent to ──
+
+/** 2026-12-16 (the owner: "profile info will include: I understand (or consent ...): AI analyze my resume, AI transcript
+ *  for the interview, ..., Drug test, FingerPrint, ... All things"): an AI the employer uses, as consent wording names
+ *  it (AI_TERM, or an automated decision tool, machine learning, an algorithm). */
+const EMPLOYER_AI = String.raw`(?:${AI_TERM}|automated\s+(?:decision\w*|employment\s+decision\s+tools?|tools?|systems?|technolog\w*|screening)|machine\s+learning|algorithm\w*)`;
+/** What AI does with the application, and what it does with it to. */
+const AI_REVIEWS = String.raw`(?:review|screen|evaluat|assess|analy[sz]|scor|rank|process|sort|filter|match)\w*`;
+const APPLICATION = String.raw`(?:resumes?|applications?|candidac\w*|qualifications?|cvs?|submissions?|applicants?|candidates?)`;
+const AI_NOTES = String.raw`(?:note\s*tak\w*|notetak\w*|transcri\w*|summar\w*)`;
+/** Each check or agreement by its words, as normalizeLabel writes them (no hyphens, no apostrophes). */
+const AGREEMENT_WORDS: Readonly<Record<AgreementKind, RegExp>> = {
+  aiScreening: new RegExp(String.raw`\b${EMPLOYER_AI}\b(?:\s+\w+){0,8}?\s+${AI_REVIEWS}\b(?:\s+\w+){0,4}?\s+${APPLICATION}\b|\b${AI_REVIEWS}\b(?:\s+\w+){0,4}?\s+${APPLICATION}\b(?:\s+\w+){0,6}?\s+(?:with|using|by|through|via)\s+(?:\w+\s+){0,2}?${EMPLOYER_AI}\b`),
+  aiInterview: new RegExp(String.raw`\b${EMPLOYER_AI}\b(?:\s+\w+){0,6}?\s+${AI_NOTES}\b(?:\s+\w+){0,6}?\s+interviews?\b|\binterviews?\b(?:\s+\w+){0,8}?\s+${EMPLOYER_AI}\s+(?:\w+\s+){0,2}?${AI_NOTES}\b|\b${EMPLOYER_AI}\s+${AI_NOTES}\b`),
+  interviewRecording: /\brecord\w*(?:\s+\w+){0,4}?\s+(?:video\s+)?interviews?\b|\binterviews?\b(?:\s+\w+){0,4}?\s+(?:be\s+|being\s+)?recorded\b|\binterview\s+recordings?\b/,
+  backgroundCheck: /\bbackground\s+(?:checks?|checking|screen\w*|investigations?|verifications?|reports?)\b|\bconsumer\s+(?:investigative\s+)?reports?\b/,
+  drugTest: /\b(?:drug|substance(?:\s+abuse)?|alcohol)\s+(?:(?:and|or)\s+(?:alcohol|drug)\s+)?(?:tests?|testing|screens?|screening)\b|\burinalysis\b/,
+  fingerprinting: /\bfingerprint\w*/,
+  creditCheck: /\bcredit\s+(?:checks?|reports?|history|screen\w*|inquir\w*)\b/,
+  drivingRecord: /\b(?:motor\s+vehicle|driving|driver)\s+(?:records?|reports?|history|abstracts?)\b|\bmvr\b/,
+  medicalExam: /\b(?:medical|physical)\s+(?:exam\w*|evaluations?|assessments?|screen\w*)\b|\bpre\s?employment\s+physicals?\b|\bphysical\s+abilit\w*\s+tests?\b/,
+  vaccination: /\bvaccin\w*|\bimmuni[sz]ation\w*/,
+  referenceCheck: /\breferences?\s+checks?\b|\b(?:contact\w*|call\w*|check\w*|reach\w*\s+out\s+to)\s+(?:\w+\s+){0,2}?(?:professional\s+)?references\b/,
+  assessment: /\b(?:skills?|aptitude|personality|cognitive|technical|behavioral|behavioural|psychometric|online|pre\s?employment)\s+(?:assessments?|tests?|testing|evaluations?|exams?)\b|(?<!\b(?:medical|physical|self|risk)\s)\bassessments?\b/,
+  confidentiality: /\bconfidentiality\s+(?:and\s+\w+\s+)?agreements?\b|\bnon\s?disclosure\s+agreements?\b|\bnda\b/,
+  polygraph: /\bpolygraph\w*|\blie\s+detector\b/,
+  eVerify: /\be\s?verify\b/,
+};
+const AGREEMENT_SPANS: readonly RegExp[] = AGREEMENT_KINDS.map((agreement) =>
+  new RegExp(String.raw`\S*(?:${AGREEMENT_WORDS[agreement].source})\S*`, 'g'));
+/** An ask to take one on: consent, agreement, acknowledgement, willingness ("Are you willing to submit to", "May we
+ *  contact"). Never "pass" ("Can you pass a drug test?" asks no consent). */
+const AGREEMENT_ASK = /\b(?:consent\w*|agree\w*|authori[sz]\w*|acknowledg\w*|understand|accept\w*|permission|permit|allow|willing\w*|submit\w*\s+to|undergo\w*|comply|participat\w*|sign|take|complete|release)\b|\b(?:may|can)\s+we\b/;
+/** A question or a statement of fact about one, now or before, which a consent never answers ("Have you ever failed a
+ *  drug test?", "Are you vaccinated?", "Do you have a clearance with a polygraph?", "I have passed a background
+ *  check"). */
+const AGREEMENT_FACT = /\b(?:have|had|did|were)\s+you\b|\bhas\s+(?:your|the)\b|\bare\s+you\s+(?:currently\s+|now\s+|fully\s+)?(?:vaccinated|immuni[sz]ed|bound|subject|a\s+party|enrolled|registered)\b|\bdo\s+you\s+(?:currently\s+)?(?:have|hold|possess)\b|\bi\s+have\s+(?:\w+\s+)?(?:passed|failed|been|had|taken|signed|completed|received)\b|\bi\s+(?:am|m)\s+(?:currently\s+|fully\s+)?(?:vaccinated|immuni[sz]ed|bound|subject)\b/;
+/** Wording that refuses or withholds the consent, which only the person ticks or answers. */
+const AGREEMENT_REFUSED = /\b(?:do\s+not|dont|does\s+not|doesnt|will\s+not|wont|unwilling|refuse\w*|decline\w*)\b|\bnot\s+(?:consent|agree|willing|authori[sz]e|acknowledge)\w*/;
+/** The kinds whose field asks it as a box or as a choice among options. */
+const AGREEMENT_FIELD_KINDS: ReadonlySet<FieldKind> = new Set<FieldKind>(['checkbox', 'radio', 'select', 'combobox']);
+const AGREEMENT_RULE = { id: 'label.agreement', strength: 'strong' } as const;
+
+/** 2026-12-16 (§62): the checks and agreements normalized `text` names, in AGREEMENT_KINDS order. */
+export function agreementKindsIn(text: string): AgreementKind[] {
+  return AGREEMENT_KINDS.filter((agreement) => AGREEMENT_WORDS[agreement].test(text));
+}
+
+/** 2026-12-16 (§62): whether a field's normalized help text is consent wording that binds the person to more than
+ *  checks and agreements ("By checking this box you also agree to binding arbitration"): the field is then read as
+ *  before them. */
+export function bindsMoreThanAgreements(description: string, kind: FieldKind): boolean {
+  return description !== '' && consentEntries(description, kind).length > 0 && !namesOnlyAgreements(description, kind);
+}
+
+/** 2026-12-16 (§62): `text` with every check's and agreement's words blanked. */
+function withoutAgreements(text: string): string {
+  return blanked(text, AGREEMENT_SPANS).replace(/\s+/g, ' ').trim();
+}
+
+/** 2026-12-16 (§62): whether normalized consent wording binds the person to nothing but checks and agreements: no other
+ *  consent kind (the privacy policy, terms), no binding commitment or opt-out, no clause or joined object of its own. */
+export function namesOnlyAgreements(text: string, kind?: FieldKind): boolean {
+  const rest = withoutAgreements(text);
+  if (SPECIFIC_CONSENT_RULES.some((rule) => refinedMatch(rule, rest, undefined, kind) === 'match')) return false;
+  if (BINDING_COMMITMENT.test(rest) || OPT_OUT.test(text)) return false;
+  const spans = [...KIND_SPANS, ...AGREEMENT_SPANS];
+  return !consentClauses(text).map((clause) => (clause.startsWith('i ') ? clause : `i ${clause}`))
+    .some((clause) => namesUnrecognisedObject(clause, spans));
+}
+
+/**
+ * 2026-12-16 (the owner: "If these types of question is encountered, it will be answered without AI (like previous
+ * one). AI will be used for only matching"; docs/SPEC-AMENDMENTS.md §62): a box or a question that asks the person's
+ * consent, agreement or acknowledgement to checks and agreements alone (agreementKindsIn), answered from the profile's
+ * answer to each (policy.ts agreementValue). Never a question of fact (AGREEMENT_FACT), a refusal, an "I did not use AI"
+ * attestation (the employer's AI reviewing the application is not how it was made), a box that also agrees to more
+ * (namesOnlyAgreements), or one whose other words ask another question ("Are you 18 and willing to submit to a drug
+ * test?"): those are read as before.
+ */
+function agreementHit(text: string, section: SectionKind, kind: FieldKind, context: LabelContext): LabelRuleHit | null {
+  if (context.noAgreements === true || !AGREEMENT_FIELD_KINDS.has(kind) || agreementKindsIn(text).length === 0) {
+    return null;
+  }
+  const asks = AGREEMENT_ASK.test(text) || (kind === 'checkbox' && CONSENT_ASK.test(text));
+  if (!asks || AGREEMENT_FACT.test(text) || AGREEMENT_REFUSED.test(text) || attestationFor(kind).test(text)
+    || !namesOnlyAgreements(text, kind)) return null;
+  const rest = withoutAgreements(text);
+  const other = rest === '' ? null : matchLabelRules(rest, section, kind, { ...context, noAgreements: true });
+  if (other !== null && policyClassOf(other.category) !== 'consent' && other.category !== 'unknown') return null;
+  return hitOf(AGREEMENT_RULE, 'consent.agreement');
+}
+
 /**
  * The first label rule that matches `text` (a normalized label, or a normalized label and description) and whose
  * category the field's kind can hold, or null, with the review's refinements (see the header): PRE_RULES first; on a
@@ -2640,6 +2821,18 @@ export function matchLabelRules(text: string, section: SectionKind, kind: FieldK
     && kindAllowed('workAuth.citizenship', kind)) {
     return hitOf(CITIZENSHIP_RULE, 'workAuth.citizenship');
   }
+  // 2026-12-16 (the owner's export-control screenshot, docs/SPEC-AMENDMENTS.md §61): a citizen or resident of a
+  // sanctioned place, before the pre-rule that hands a nationality of listed countries over: the profile's answer
+  // (policy.ts sanctionedCountryValue), never an AI's; a box of text takes its "Yes" or "No" as the other legal
+  // questions do (policy.ts handOffValue).
+  if (asksSanctionedPlace(withQualifiers)) {
+    const hit = hitOf(SANCTIONED_RULE, 'workAuth.sanctionedCountry');
+    return kindAllowed('workAuth.sanctionedCountry', kind) ? hit : { ...hit, needsUser: 'kind-mismatch' };
+  }
+  // 2026-12-16 (§62): consent to checks and agreements alone, before any rule that reads their words as something
+  // else (a polygraph as a clearance, an NDA as a sensitive topic, AI as how the application was made).
+  const agreement = agreementHit(text, section, kind, context);
+  if (agreement !== null) return agreement;
   for (const rule of PRE_RULES) {
     // 2026-12-12 (review, round 3): a rule that reads both, the question sentence alone (the questions, from the
     // label's last question sentence on).

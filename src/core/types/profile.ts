@@ -94,6 +94,9 @@ export interface ExperienceEntry {
    *  from profile info"): the employer's street address for this role ("6830 Coal Creek Pkwy SE"), its city, region and
    *  country in `location`; absent when not given. */
   address?: string;
+  /** 2026-12-16 (the owner, of "Are you currently or have you ever been an employee, temporary worker, or contingent
+   *  worker at Akamai Technologies?"): the kind of work the role was (EMPLOYMENT_TYPES); absent when not said. */
+  employmentType?: AutofillEmploymentType;
 }
 
 /** 2026-12-11: a role's supervisor ("Supervisor's Name", "Supervisor Phone"). */
@@ -168,6 +171,13 @@ export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as con
 export type AutofillWeekday = (typeof WEEKDAYS)[number];
 export const WORK_SHIFTS = ['day', 'evening', 'night', 'rotating'] as const;
 export type WorkShift = (typeof WORK_SHIFTS)[number];
+/** 2026-12-16 (the owner: "profile info will include: I understand (or consent ...): AI analyze my resume, AI transcript
+ *  for the interview, ..., Drug test, FingerPrint, ... All things"): the checks and agreements an application asks the
+ *  person to consent to or acknowledge, TailorIT's AGREEMENT_KINDS. */
+export const AGREEMENT_KINDS = ['aiScreening', 'aiInterview', 'interviewRecording', 'backgroundCheck', 'drugTest',
+  'fingerprinting', 'creditCheck', 'drivingRecord', 'medicalExam', 'vaccination', 'referenceCheck', 'assessment',
+  'confidentiality', 'polygraph', 'eVerify'] as const;
+export type AgreementKind = (typeof AGREEMENT_KINDS)[number];
 
 /** A phone number as the profile holds it: as written, its digits, and its calling code and country when known. */
 export interface PhoneNumber {
@@ -248,12 +258,22 @@ export interface Profile {
      *  affect, or appear to affect, the person's work at the company. */
     terminated?: Explicit<boolean>;
     conflictOfInterest?: Explicit<boolean>;
+    /** 2026-12-16 (the owner: "you should answer them without AI. If new sample question is needed on profile info,
+     *  add"), the same way: something in the background that may affect a security clearance or a Public Trust
+     *  determination; an exclusion, debarment or suspension from a federal health care program. */
+    clearanceConcern?: Explicit<boolean>;
+    healthcareExclusion?: Explicit<boolean>;
     governmentService?: Explicit<{ military: boolean; militaryEndYear?: number; government: boolean;
       governmentEndYear?: number }>;
     relativesAt?: Explicit<string[]>;
     essentialFunctions?: Explicit<boolean>;
     clearance?: Explicit<{ level: ClearanceLevel; active?: boolean; polygraph?: 'none' | 'ci' | 'full-scope' }>;
     citizenships?: Explicit<string[]>;
+    /** 2026-12-16 (the owner: "Profile will include birthday (this is used for age-relevant question like `Are you 18
+     *  or older?`? or age range in EEO, ...)"): the date of birth, from the sensitive part, never sent to an AI: a date
+     *  of birth, a year of birth, an age, an age range and any age line are answered from it (policy.ts
+     *  birthDateValue), and `over18` is the age it gives on the run's day. */
+    birthDate?: Explicit<Ymd>;
   };
   education: EducationEntry[];
   experience: ExperienceEntry[];
@@ -288,6 +308,10 @@ export interface Profile {
     overtime?: boolean;
     driversLicense?: boolean;
     transportation?: boolean;
+    /** 2026-12-16 (the owner: "If these types of question is encountered, it will be answered without AI. AI will be
+     *  used for only matching"): the person's yes (true) or no (false) to each check and agreement; a kind not said is
+     *  absent, where its box keeps the reading it had before (policy.ts agreementValue) and its question is theirs. */
+    agreements?: Partial<Record<AgreementKind, boolean>>;
     /** 2026-12-13: how the person prefers to be contacted; absent when not said. */
     contactMethod?: ContactMethod;
     /** 2026-12-13: the kinds of work the person wants (in EMPLOYMENT_TYPES order), the days (in WEEKDAYS order) and

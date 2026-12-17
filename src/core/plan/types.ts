@@ -15,7 +15,7 @@ import type { FillResult, PlannedWrite, ReasonCode } from '../types/fill';
 import type { Profile, SensitiveState, Ymd } from '../types/profile';
 import type { SavedAnswer } from '../types/saved';
 import type { SubmittedAnswer } from '../types/submitted';
-import type { Settings } from '../types/settings';
+import type { PlatformFillChoices, Settings } from '../types/settings';
 import type { Vocab } from '../vocab/types';
 import type { AnswerItem, AnswerVerdict } from './answers';
 import type { DraftItem, DraftVerdict } from './drafts';
@@ -112,6 +112,15 @@ export interface PlanInput {
    * the run's letter, as under "Always".
    */
   lettersOnlyWhenRequired?: boolean;
+  /**
+   * 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, the owner: "when skills input is filled by tailorit autofill: always(if
+   * exists, refilled), if empty, if empty and only required, leave - when each job description is filled ..."): the
+   * person's Advanced settings for the run's platform (Workday, UltiPro, Oracle Cloud): a skills box (skills.list) and
+   * each job's description box (experience.description) are written only as they say (frame.ts advancedKept): what a
+   * box holds is kept unless 'always', and an empty one is left for the person under 'never', or under
+   * 'empty-required' where the form leaves it optional. Absent: every box as before ('always').
+   */
+  fillWhen?: PlatformFillChoices;
 }
 
 /** Why a cover-letter upload has no letter (Phase G), as its row says: TailorIT could not write one, or the person's own

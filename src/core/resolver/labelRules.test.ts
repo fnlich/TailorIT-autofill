@@ -30,15 +30,16 @@ describe('LABEL_RULES (§8.3)', () => {
   it('are the design’s, verbatim and in its order', () => {
     const lines = designRuleLines();
     const source = readFileSync(new URL('./labelRules.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n').split('\n');
-    expect(lines.length).toBe(76);
+    expect(lines.length).toBe(77);
     for (const line of lines) expect(source, line).toContain(line);
     const ids = lines.flatMap((line) => /\{ id: '([^']+)'/.exec(line)?.[1] ?? []);
     expect(LABEL_RULES.map((rule) => rule.id)).toEqual(ids);
   });
 
-  it('has 75 rules with distinct ids, known strengths and known categories', () => {
-    expect(LABEL_RULES.length).toBe(75);
-    expect(new Set(LABEL_RULES.map((rule) => rule.id)).size).toBe(75);
+  // 2026-12-16 (§63): and label.lgbtq.
+  it('has 76 rules with distinct ids, known strengths and known categories', () => {
+    expect(LABEL_RULES.length).toBe(76);
+    expect(new Set(LABEL_RULES.map((rule) => rule.id)).size).toBe(76);
     for (const rule of LABEL_RULES) {
       expect(RULE_STRENGTHS, rule.id).toContain(rule.strength);
       expect(rule.re.flags, rule.id).toBe('');
@@ -84,6 +85,7 @@ const RULE_EXAMPLES: Array<[string, string, FieldKind, SectionKind, FieldCategor
   ['label.gender', 'What is your gender?', 'select', 'other', 'eeo.gender'],
   ['label.veteran', 'Protected veteran status', 'select', 'other', 'eeo.veteran'],
   ['label.disability', 'Do you have a disability?', 'radio', 'other', 'eeo.disability'],
+  ['label.lgbtq', 'Do you belong to the LGBTQIA+ community?', 'radio', 'other', 'eeo.lgbtq'],
   ['label.orientation', 'Sexual orientation', 'select', 'other', 'eeo.sexualOrientation'],
   ['label.transgender', 'Do you identify as transgender?', 'radio', 'other', 'eeo.transgender'],
   ['label.highest-level', 'Highest degree', 'select', 'other', 'education.highestLevel'],
@@ -127,7 +129,9 @@ const RULE_EXAMPLES: Array<[string, string, FieldKind, SectionKind, FieldCategor
     'consent.dataRetention'],
   ['label.consent-marketing', 'Subscribe to our newsletter', 'checkbox', 'other', 'consent.marketing'],
   ['label.consent-sms', 'Receive texts about my application', 'checkbox', 'other', 'consent.sms'],
-  ['label.consent-background', 'Background check authorization', 'checkbox', 'other', 'consent.backgroundCheck'],
+  // 2026-12-16 (§62): a box that asks consent to a background check alone is the profile's answer to it
+  // (label.agreement, below); a box that only names one is still this rule's.
+  ['label.consent-background', 'Background check', 'checkbox', 'other', 'consent.backgroundCheck'],
   ['label.consent-signature', 'Signature', 'text', 'other', 'consent.signature'],
   ['label.consent-generic', 'I acknowledge', 'checkbox', 'other', 'consent.other'],
 ];
@@ -651,11 +655,17 @@ describe('unrecognised consent', () => {
     ['I confirm that the information I have provided is correct', 'checkbox'],
     ['I declare that the information is complete and correct', 'checkbox'],
     ['I have read and understood the above', 'checkbox'],
-    ['By checking this box, I give permission to contact my references', 'checkbox'],
     ['By submitting you agree that we may share your data', 'checkbox'],
   ])('%j (%s) is consent.other, which nothing ticks', (label, kind) => {
     expect(labelHit(label, kind)).toMatchObject({ rule: 'label.consent-generic', category: 'consent.other',
       consentKinds: ['consent.other'] });
+  });
+
+  it('reads permission to contact references as a check the profile answers, as before where it gives none (§62)', () => {
+    const label = 'By checking this box, I give permission to contact my references';
+    expect(labelHit(label, 'checkbox')).toMatchObject({ rule: 'label.agreement', category: 'consent.agreement' });
+    expect(matchLabelRules(normalize(label, 'label').key, 'other', 'checkbox', { noAgreements: true }))
+      .toMatchObject({ rule: 'label.consent-generic', category: 'consent.other', consentKinds: ['consent.other'] });
   });
 
   it.each<[string, FieldCategory[]]>([
@@ -705,7 +715,6 @@ describe('consent covers every object the box binds the person to', () => {
     // Commas read as spaces, so a named binding commitment counts wherever it stands.
     ['I agree to the privacy policy, arbitration agreement', ['consent.other', 'consent.privacy']],
     ['Arbitration agreement and privacy policy: I agree', ['consent.other', 'consent.privacy']],
-    ['I consent to a background check and to drug testing', ['consent.other', 'consent.backgroundCheck']],
     ['I agree to receive text messages and phone calls', ['consent.other', 'consent.sms']],
     ['I agree to the privacy policy and that my data may be shared with partners',
       ['consent.other', 'consent.privacy']],
@@ -714,6 +723,14 @@ describe('consent covers every object the box binds the person to', () => {
       ['consent.other', 'consent.dataRetention', 'consent.otherJobs']],
   ])('%j (checkbox) is %j: nothing pre-approved covers the extra object', (label, consentKinds) => {
     expect(labelHit(label, 'checkbox')).toMatchObject({ category: consentKinds[0], consentKinds });
+  });
+
+  it('reads a box of checks alone as the profile\'s answers to them, and as before where it gives none (§62)', () => {
+    const key = normalize('I consent to a background check and to drug testing', 'label').key;
+    expect(matchLabelRules(key, 'other', 'checkbox')).toMatchObject({ rule: 'label.agreement',
+      category: 'consent.agreement' });
+    expect(matchLabelRules(key, 'other', 'checkbox', { noAgreements: true })).toMatchObject({
+      category: 'consent.other', consentKinds: ['consent.other', 'consent.backgroundCheck'] });
   });
 
   it.each<[string, FieldCategory[]]>([
@@ -785,8 +802,10 @@ describe('self-identification questions', () => {
     ['Is your gender identity the same as the sex you were assigned at birth?', 'radio', 'eeo.transgender'],
     ['Sex assigned at birth', 'select', 'eeo.transgender'],
     ['Do you identify as cisgender?', 'radio', 'eeo.transgender'],
-    ['I consider myself a member of the LGBTQ+ community. (optional)', 'combobox', 'eeo.sexualOrientation'],
-    ['Do you identify as LGBTQ+?', 'radio', 'eeo.sexualOrientation'],
+    // 2026-12-16 (§63): belonging to the LGBTQ+ community, read from the orientation, transgender and gender answers.
+    ['I consider myself a member of the LGBTQ+ community. (optional)', 'combobox', 'eeo.lgbtq'],
+    ['Do you identify as LGBTQ+?', 'radio', 'eeo.lgbtq'],
+    ['Do you belong to the LGBTQIA+ community?', 'radio', 'eeo.lgbtq'],
     ['What is your race?', 'select', 'eeo.race'],
     ['Please select your race', 'select', 'eeo.race'],
     ['Which race do you identify with?', 'select', 'eeo.race'],
@@ -1057,9 +1076,15 @@ describe('an "I did not use AI" statement (the Phase E review, M5)', () => {
     for (const text of ['i acknowledge the privacy notice including that ai tools may be used to review my application',
       'i consent to acme using ai to screen applications', 'i understand that ai may assist recruiters']) {
       expect(attestsNoAiUse(text), text).toBe(false);
+    }
+    for (const text of ['i acknowledge the privacy notice including that ai tools may be used to review my application',
+      'i understand that ai may assist recruiters']) {
       // Still an AI attestation to the consent policy, which nothing ticks.
       expect(labelHit(text, 'checkbox')?.consentKinds, text).toContain('consent.aiAttestation');
     }
+    // 2026-12-16 (§62): the employer's AI screening applications alone is the profile's answer to it.
+    expect(labelHit('i consent to acme using ai to screen applications', 'checkbox'))
+      .toMatchObject({ rule: 'label.agreement', category: 'consent.agreement' });
   });
 
   // The core pass of 2026-11-06: Dropzone's AI policy on Greenhouse (the owner's snapshot of 2026-11-06) denies AI in two

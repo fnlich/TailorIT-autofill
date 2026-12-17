@@ -117,10 +117,13 @@ describe('Eightfold (jr7 JDEF-7 P2): the shared outcomes on the application', ()
     expect(page.row(page.one('Voluntary Self-Identification of Gender')).category).toBe('eeo.gender');
     expect(page.row(page.one('Voluntary Self-Identification of Sexual Orientation')).category)
       .toBe('eeo.sexualOrientation');
-    // Q7-3 (the owner's default): the citizen-or-resident-of-listed-countries question is the person's, never written.
+    // Q7-3 (the owner's default), 2026-12-16 (§61, the owner: "You should answer without AI even if user profile include
+    // these country work authorization"): the citizen-or-resident-of-listed-countries question is answered from the
+    // profile's citizenships, statuses and address alone; the golden profile states none, so it is left for the person.
     const listed = page.one('Please indicate whether you are either a citizen or resident');
-    expect(classifyByRules(listed)).toMatchObject({ asks: 'workAuth.status', rule: 'label.nationality',
-      needsUser: 'nationality' });
+    expect(classifyByRules(listed)).toMatchObject({ category: 'workAuth.sanctionedCountry',
+      rule: 'label.sanctioned-country' });
+    expect(classifyByRules(listed)?.needsUser).toBeUndefined();
     expect(page.write(listed)).toBeUndefined();
     expect(page.row(listed)).toMatchObject({ wrote: false, needsUserAction: true });
     // The Acknowledge boxes, by their legends (the adapter's descriptionFor): privacy, then the AI attestation.

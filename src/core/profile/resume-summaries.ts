@@ -32,6 +32,7 @@
  * case, accents or punctuation, a few safe abbreviations read whole ("Sr." is "Senior", "II" is "2"). Pure.
  */
 import type { ExperienceEntry, Profile, YearMonth } from '../types/profile';
+import type { PlatformFillChoices } from '../types/settings';
 
 /** What a run takes from a resume's role (the contract's AutofillExperience, read from the resume). */
 export interface ResumeRole {
@@ -290,4 +291,23 @@ export function runProfileOf(profile: Profile, facts: ResumeFacts | null | undef
     return summary === '' ? rest : { ...rest, description: summary };
   });
   return { ...profile, experience, skills: skillsOf(facts?.skills ?? []) };
+}
+
+/**
+ * 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, the owner's Advanced settings: when the skills box and each job description
+ * are filled, "leave" among them): the profile as an autofill engine's filler is given it (its autofill information,
+ * each answer's profile_data and the parts of a job's row the planner left), under the person's choices for the page's
+ * platform: no skills where the skills box is left to the person ('never'), no role's description where each job's
+ * description is. `choices` null (a platform with no such setting): the profile as it is. A new profile where anything
+ * is dropped; the one given is unchanged.
+ */
+export function fillChoicesProfile(profile: Profile, choices: PlatformFillChoices | null): Profile {
+  const skills = choices?.skills === 'never';
+  const descriptions = choices?.descriptions === 'never';
+  if (!skills && !descriptions) return profile;
+  return {
+    ...profile,
+    ...(skills ? { skills: [] } : {}),
+    ...(descriptions ? { experience: profile.experience.map(({ description: _dropped, ...entry }) => entry) } : {}),
+  };
 }

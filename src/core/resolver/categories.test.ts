@@ -19,6 +19,8 @@ const DESIGN_CLASS: Array<[PolicyClass, (category: FieldCategory) => boolean]> =
     || ['screening.restrictiveAgreement', 'screening.governmentService', 'screening.relatives',
       // 2026-12-16: fired or asked to resign, a conflict of interest (docs/SPEC-AMENDMENTS.md §56).
       'screening.terminated', 'screening.conflictOfInterest',
+      // 2026-12-16 (§63): a clearance concern, a health care program exclusion, and a reinstatement after one.
+      'screening.clearanceConcern', 'screening.healthcareExclusion', 'screening.exclusionReinstated',
       'screening.essentialFunctions',
       // jr6 RULES R3 (WD-29): military training, from the service and veteran answers.
       'screening.militaryTraining'].includes(c)],
@@ -95,9 +97,12 @@ describe('CATEGORY_KINDS (§8.2)', () => {
 
   it('allows a consent only on a box or a radio, a signature only as text', () => {
     for (const category of FIELD_CATEGORIES.filter((c) => c.startsWith('consent.') && c !== 'consent.signature'
-      && c !== 'consent.signatureDate')) {
+      && c !== 'consent.signatureDate' && c !== 'consent.agreement')) {
       expect(CATEGORY_KINDS[category], category).toEqual(['checkbox', 'radio']);
     }
+    // 2026-12-16 (§62): a check or agreement is asked as a Yes or No list too ("Are you willing to undergo a background
+    // check?" in a dropdown), answered from the profile's answer to it.
+    expect(CATEGORY_KINDS['consent.agreement']).toEqual(['checkbox', 'radio', 'select', 'combobox']);
     // jr6 RULES (JV-1, JZ-15, workday-new-1): a signature's date is typed or set in a date control; jr6 fix (RULES-R11):
     // or chosen part by part (iCIMS's IForm dates).
     expect(CATEGORY_KINDS['consent.signatureDate']).toEqual(['text', 'date', 'select', 'combobox']);
@@ -220,26 +225,28 @@ describe('USER_ONLY_CATEGORIES', () => {
 
 // jr6 fix (revD-04): the `all` scope's categories are pinned, so any widening is a deliberate change of this list.
 describe('AI_OPENED_CATEGORIES and GUESS_ONLY_CATEGORIES', () => {
-  it('opens exactly the owner’s legal, pay and attention-check questions and jr6’s screening questions', () => {
+  it('opens exactly the owner’s pay and attention-check questions', () => {
     // 2026-12-11 (the owner: "make all answer ... If user set it (guess all/leave all)") opened whether an employer may
     // be contacted, why the person left a job and whether an employee referred them; 2026-12-16 (the owner: "profile
     // info ... inputs should be filled from profile info(not AI)") closed them again: PROFILE_INFO_CATEGORIES.
-    expect([...AI_OPENED_CATEGORIES].sort()).toEqual(['attentionCheck', 'salary.currency', 'salary.expected',
-      'screening.criminalHistory', 'screening.governmentService', 'screening.militaryTraining', 'screening.over18',
-      'screening.relatives', 'screening.restrictiveAgreement', 'workAuth.authorized', 'workAuth.clearance',
-      'workAuth.opt', 'workAuth.sponsorship', 'workAuth.sponsorshipFuture', 'workAuth.sponsorshipNow',
-      'workAuth.status', 'workAuth.visaType']);
+    // 2026-12-16 (§63, the owner: "you should answer them without AI ... AI will be used for only matching"): and every
+    // legal and screening question, the profile's answer or the person's.
+    expect([...AI_OPENED_CATEGORIES].sort()).toEqual(['attentionCheck', 'salary.currency', 'salary.expected']);
+    for (const category of FIELD_CATEGORIES) {
+      if (policyClassOf(category) === 'legal') expect(AI_OPENED_CATEGORIES.has(category), category).toBe(false);
+    }
     for (const category of PROFILE_INFO_CATEGORIES) expect(AI_OPENED_CATEGORIES.has(category), category).toBe(false);
     // jr6 fix (revD-01): never a self-identification's topic (a disability, the accommodation it needs).
     expect(AI_OPENED_CATEGORIES.has('screening.essentialFunctions')).toBe(false);
     for (const category of AI_OPENED_CATEGORIES) expect(policyClassOf(category), category).not.toBe('eeo');
   });
 
-  it('always marks as a guess the opened questions no résumé can settle', () => {
+  // 2026-12-16 (§63): none is opened any more; an AI answer of one, should another path ever give it, is still a guess.
+  it('always marks as a guess the questions no résumé can settle', () => {
     expect([...GUESS_ONLY_CATEGORIES].sort()).toEqual(['screening.militaryTraining', 'screening.relatives',
       'screening.restrictiveAgreement']);
     for (const category of GUESS_ONLY_CATEGORIES) {
-      expect(AI_OPENED_CATEGORIES.has(category), category).toBe(true);
+      expect(AI_OPENED_CATEGORIES.has(category), category).toBe(false);
       expect(policyClassOf(category), category).toBe('legal');
     }
   });

@@ -77,9 +77,10 @@ describe('27 (JV-7): NinjaOne’s type of work authorization is the status, by i
     expect(planned([spec], spec, { profile: withAuth([settled()], citizenships(['US'])) }).write).toMatchObject({
       value: { cleanLabel: 'US Citizen' }, origin: { path: 'screening.citizenships' } });
   });
-  it('asks the `all` scope’s AI for the golden profile, which states no status, and never picks a visa by its type', () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63): the person's, never the `all` scope's AI's any more.
+  it('leaves the golden profile, which states no status, to the person, and never picks a visa by its type', () => {
     expect(planned([spec], spec).row).toMatchObject({ status: 'flagged', reason: 'legal-not-in-profile' });
-    expect(allAsked([spec])).toBe(1);
+    expect(allAsked([spec])).toBe(0);
     const visa = planned([spec], spec, { profile: withAuth([entry('US', { authorized: yes, sponsorshipNow: yes,
       sponsorshipFuture: yes, status: 'work-visa' })]) });
     expect(visa).toMatchObject({ write: undefined, row: { reason: 'legal-not-in-profile' } });
@@ -112,9 +113,10 @@ describe('28 (JV-11): VHL’s status sentences, by the country the options name'
     expect(written(visa({ authorized: no }).write)).toBe('Non-citizen seeking work authorization');
     expect(visa({ authorized: yes })).toMatchObject({ write: undefined, row: { reason: 'legal-not-in-profile' } });
   });
-  it('leaves the golden profile’s unsettled status to the `all` scope, never work-auth-country-unknown', () => {
+  // 2026-12-16 (§63): the person's, never the `all` scope's AI's any more.
+  it('leaves the golden profile’s unsettled status to the person, never work-auth-country-unknown', () => {
     expect(planned([spec], spec).row).toMatchObject({ status: 'flagged', reason: 'legal-not-in-profile' });
-    expect(allAsked([spec])).toBe(1);
+    expect(allAsked([spec])).toBe(0);
   });
 });
 
@@ -208,9 +210,10 @@ describe('32 (SR-12): Xplor’s right-to-work statements', () => {
     expect(pick(withAuth([entry('US', { authorized: no, sponsorshipNow: no, sponsorshipFuture: no })])))
       .toBe(XPLOR_RIGHTS[4]);
   });
-  it('leaves the golden profile, which states no status, to the `all` scope', () => {
+  // 2026-12-16 (§63): the person's, never the `all` scope's AI's any more.
+  it('leaves the golden profile, which states no status, to the person', () => {
     expect(planned([spec], spec).row).toMatchObject({ status: 'flagged', reason: 'legal-not-in-profile' });
-    expect(allAsked([spec])).toBe(1);
+    expect(allAsked([spec])).toBe(0);
   });
   it('refuses an AI pick of no right to work for an authorized person', () => {
     const legal = { settings: DEFAULT_SETTINGS };

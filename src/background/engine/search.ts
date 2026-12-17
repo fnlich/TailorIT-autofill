@@ -9,7 +9,8 @@
  *   on which every filler keeps the person's own words (its fallback in the reference too).
  * - resolveAutofillClientSearchStep: the round-trip protocol (api/autofill-client-search.js) where the filler types a
  *   search the worker names (REQUEST_SEARCH), reports what the list showed, and the worker picks (SELECT_OPTIONS) or
- *   names a shorter search, at most MAX_SEARCHES, never one twice, then RETURN_EMPTY. A list still loading is read
+ *   names a shorter search, at most MAX_SEARCHES, never one twice and none longer than the filler types, an address
+ *   by its street and city first (clientSearchTerms, 2026-12-16), then RETURN_EMPTY. A list still loading is read
  *   again first (RETRYABLE_FAILURE with CLIENT_SEARCH_PENDING, as the reference's backend answered).
  */
 import type { Timers } from '../timers';
@@ -265,6 +266,31 @@ function chooseOption(answer: string, options: readonly string[], fieldType: str
   return /degree|qualification/i.test(fieldType) ? bestDegree(answer, options) : bestOption(answer, options);
 }
 
+/** The longest search a filler types, as its first request names it (`max_query_length`), or none. */
+function maxLengthOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? Math.min(value, 512) : undefined;
+}
+
+/**
+ * The searches a client search types, longest first. 2026-12-16 (the owner, on Paylocity's Address Line 1 left empty,
+ * with the reference's own run beside it, "<street>, <city>" typed and the address chosen from the list: "You can refer
+ * this image and refer-source code"): an address the filler names by its street and city (`address`,
+ * engine/src/sites/address-client-search.ts) is searched as "<street>, <city>", then by its street alone, as the
+ * reference's backend searched it (a list of addresses is searched from the street's start, never with the country);
+ * any other answer by its searchTerms. None is longer than the filler types (`max_query_length`): the filler ends the
+ * search on such a one, nothing typed (Paylocity's 40 characters, where the whole address with its state, postal code
+ * and country was searched first before, and nothing ever chosen).
+ */
+export function clientSearchTerms(answer: string, fieldType: string, address?: unknown, maxLength?: unknown): string[] {
+  const limit = maxLengthOf(maxLength);
+  const parts = address !== null && typeof address === 'object' ? address as Record<string, unknown> : {};
+  const street = text(parts.street).replace(/\s+/g, ' ');
+  const city = text(parts.city).replace(/\s+/g, ' ');
+  const terms = street === '' ? searchTerms(answer, fieldType)
+    : [...new Set([city === '' ? '' : `${street}, ${city}`, street])].filter((term) => term !== '');
+  return terms.filter((term) => limit === undefined || term.length <= limit).slice(0, MAX_SEARCHES);
+}
+
 interface ClientSession {
   answer: string;
   fieldType: string;
@@ -313,7 +339,8 @@ export function createClientSearch(now: () => number, newId: () => string) {
         if (answer === '') return { action: 'RETURN_EMPTY' };
         const id = newId();
         const fieldType = text(body.field_type);
-        const session: ClientSession = { answer, fieldType, terms: searchTerms(answer, fieldType), next: 0, round: 0,
+        const session: ClientSession = { answer, fieldType,
+          terms: clientSearchTerms(answer, fieldType, body.address, body.max_query_length), next: 0, round: 0,
           started: now() };
         sessions.set(id, session);
         return nextSearch(id, session);

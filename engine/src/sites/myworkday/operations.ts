@@ -12,6 +12,7 @@ import { isMatched } from "../../fill/methods/answer";
 import { normalizeRadioCheckText, getRadioCheckText } from "../../fill/methods/checkbox-label";
 import { fillInputTextField, triggerEvents } from "../../fill/methods/dom";
 import { waitForCondition } from "../../fill/methods/observer";
+import { isSameSkill, pickSameSkillOption } from "../../fill/methods/same-skill";
 import { sendAutofillAnswerPairEvent } from "../autofill-answer-pair-tracking";
 import { getEducationTraceRunIdFromRecords, EDUCATION_TRACE_KEY } from "../education-item-trace";
 import { MYWORKDAY_EDUCATION_SNAPSHOT_INDEX_KEY, alignMyWorkdayEducationAnswerPairTrackingData } from "./snapshot-alignment";
@@ -23,10 +24,11 @@ import { delay } from "./delay";
 import getTargetOrTimeout from "../../utils/get-target-or-timeout";
 import { experienceSections, fiberBridge, checkboxControl, checkboxOptions, pageShell, placeholders, searchFields, searchDropdown, answerFormatting, listboxDropdown, pageText, submitTracking, fieldLabels } from "./rules-contract";
 import { getWorkdayDatePartsForField, hasWorkdayDateRequiredError } from "./date-parts";
-import { isWorkdayInputSelected, isWorkdaySelfIdentifyLabel, isWorkdaySelfIdentifyInputSelected, getRules, myExperienceEmploymentSectionXpath, educationGroupXpath, employmentGroupXpath, getFormSnapshot } from "./rules";
+import { isWorkdayInputSelected, isWorkdaySelfIdentifyLabel, isWorkdaySelfIdentifyInputSelected, getRules, myExperienceEmploymentSectionXpath, educationGroupXpath, employmentGroupXpath, getFormSnapshot, getExpRules, isWorkdaySectionRequired } from "./rules";
+import { boxText, fillChoicesNow, fillsWhen, holdDescriptions, isRoleDescriptionLabel } from "../../fill/methods/fill-when";
 export { getWorkdayResumeUploadInput, hasWorkdayResumeUploadInput, uploadResume } from "./resume-upload";
 import { WORKDAY_NAVIGATION_BUTTON_SELECTOR } from "../../constants/navigation";
-import { LOWERCASE_ARIA_LABELLEDBY_XPATH, WORKDAY_TEXT_REQUEST_EVENT, WORKDAY_TEXT_RESPONSE_EVENT, WORKDAY_SELECT_REQUEST_EVENT, WORKDAY_SELECT_RESPONSE_EVENT, WORKDAY_DATE_REQUEST_EVENT, WORKDAY_DATE_RESPONSE_EVENT, WORKDAY_CHECKBOX_REQUEST_EVENT, WORKDAY_CHECKBOX_RESPONSE_EVENT, PROMPT_OPTION_CLICK_TARGET_CSS, OPERATIONS_ACTIVE_LISTBOX_CONTAINER_CSS, SEARCH_BOX_INPUT_CSS, ACTIVE_LIST_SEARCH_BOX_CSS, BOOLEAN_ANSWER_MAP, FORM_FIELD_SELECTOR, MAX_SKILL_COUNT } from "../../constants/sites/myworkday";
+import { LOWERCASE_ARIA_LABELLEDBY_XPATH, WORKDAY_TEXT_REQUEST_EVENT, WORKDAY_TEXT_RESPONSE_EVENT, WORKDAY_SELECT_REQUEST_EVENT, WORKDAY_SELECT_RESPONSE_EVENT, WORKDAY_DATE_REQUEST_EVENT, WORKDAY_DATE_RESPONSE_EVENT, WORKDAY_CHECKBOX_REQUEST_EVENT, WORKDAY_CHECKBOX_RESPONSE_EVENT, PROMPT_OPTION_CLICK_TARGET_CSS, OPERATIONS_ACTIVE_LISTBOX_CONTAINER_CSS, SEARCH_BOX_INPUT_CSS, ACTIVE_LIST_SEARCH_BOX_CSS, BOOLEAN_ANSWER_MAP, FORM_FIELD_SELECTOR, MAX_SKILL_COUNT, MAX_SKILL_REMOVAL_COUNT } from "../../constants/sites/myworkday";
 function buildEducationSectionPredicateXp() {
   const labelledByLower = LOWERCASE_ARIA_LABELLEDBY_XPATH;
   const sectionPredicates = [...experienceSections.educationSectionAutomationIds().map(automationId => `@data-automation-id="${automationId}"`), ...experienceSections.educationSectionLabelledByKeywords().map(keyword => `(contains(${labelledByLower}, "${keyword}") and substring(${labelledByLower}, string-length(${labelledByLower}) - string-length("-section") + 1) = "-section")`), ...experienceSections.educationSectionLabelledByIds().map(labelledById => `${labelledByLower}="${labelledById}"`)];
@@ -575,12 +577,11 @@ function hasSelectedValue(root, value) {
     return selectedKey === valueKey || isRepetitionOf(selectedKey, valueKey);
   });
 }
+// TailorIT (2026-12-16, engine/README.md "Changes since v4.0"): a pill is a skill when it is that skill
+// (fill/methods/same-skill.ts isSameSkill: "Python (Suggested)" and "Python (Programming Language)" are Python), never one
+// that only contains it.
 function includesSkillValue(selectedValues, value) {
-  const valueKey = toSymbolCompactKey(value);
-  return !!valueKey && selectedValues.some(selectedValue => {
-    const selectedKey = toSymbolCompactKey(selectedValue);
-    return selectedKey === valueKey || isRepetitionOf(selectedKey, valueKey);
-  });
+  return !!String(value ?? "").trim() && selectedValues.some(selectedValue => isSameSkill(selectedValue, value));
 }
 export function getWorkdaySkillsFillSummary(requestedSkills, selectedSkills, matchedOptions = []) {
   const normalizedRequested = (requestedSkills ?? []).map(skill => String(skill ?? "").trim()).filter(Boolean);
@@ -972,7 +973,10 @@ export async function fillSearchBoxInputField(input, values, isMulti = false, {
     const noMatchStableRetry = isEducationField ? searchDropdown.educationNoMatchStableRetry() : isSkillsField ? searchDropdown.skillsOptionMaxRetry() + 1 : searchDropdown.defaultNoMatchStableRetry();
     const maxSearchOptionRetry = isSkillsField ? searchDropdown.skillsOptionMaxRetry() : searchDropdown.slowOptionMaxRetry();
     let selectedDuringSearch = false;
-    const findMatchingOption = (candidateOptions, matchOptions: Record<string, any> = {}) => findBestWorkdaySearchOption(value + "", candidateOptions, {
+    // TailorIT (2026-12-16, engine/README.md "Changes since v4.0"; the owner: "you should use only skills in resume"): a
+    // skill's result is the resume's skill itself (pickSameSkillOption), never one containing it ("SQL" is not
+    // "Microsoft SQL Server") or near it.
+    const findMatchingOption = (candidateOptions, matchOptions: Record<string, any> = {}) => isSkillsField ? pickSameSkillOption(value + "", candidateOptions.filter(option => !isNoItemsOption(option))) : findBestWorkdaySearchOption(value + "", candidateOptions, {
       strict: matchOptions.strict ?? useStrictMatch,
       allowFuzzy: !disallowFuzzy,
       allowFirstCandidateFallback: false,
@@ -1357,6 +1361,74 @@ function isListboxValueCommitted(button, values, initialText, option) {
 async function isListboxValueStablyCommitted(button, values, initialText, option?) {
   return !!isListboxValueCommitted(button, values, initialText, option) && (await delay(listboxDropdown.stableCommitWaitMs()), isListboxValueCommitted(button, values, initialText, option));
 }
+/** A Workday skill pill's name: its prompt option's label, else its text. */
+function workdayPillName(pill) {
+  const option = pill?.querySelector?.('[data-automation-id="promptOption"]');
+  return option?.getAttribute?.("data-automation-label") || option?.textContent || pill?.textContent || "";
+}
+/**
+ * TailorIT (2026-12-16, engine/README.md "Changes since v4.0"; the owner: "Currently there is some skills that is not
+ * mentioned on skills on my resume on workday", "you should use only skills in resume"): removes every pill of the
+ * skills box `searchInput` searches that is none of `keep` (isSameSkill), one at a time, reading the pills again after
+ * each, as Workday draws its list again on a removal (the reference clicked the delete marks it had read once, and those
+ * of a list drawn again were no longer the page's, so Workday's own suggestions stayed); it stops when none is left, at
+ * one that does not go, or after MAX_SKILL_REMOVAL_COUNT. How many it removed. Exported for its test
+ * (src/adapters/workday/engine-skills.browser.test.ts).
+ */
+export async function removeWorkdaySkillsNotIn(searchInput, keep) {
+  const stray = () => getOrderedNodesSafe(searchDropdown.selectedItemsXp(), getSearchFieldRoot(searchInput)).filter(pill => !keep.some(skill => isSameSkill(workdayPillName(pill), skill)));
+  let removed = 0;
+  for (let left = stray(); left.length > 0 && removed < MAX_SKILL_REMOVAL_COUNT; left = stray()) {
+    const control = left[0].querySelector('[data-automation-id="DELETE_charm"]') ?? left[0].querySelector(searchDropdown.selectedItemRemoveControlsCss());
+    if (!control) break;
+    triggerEvents(control, ["mousedown", "mouseup", "click"]);
+    const gone = await waitForCondition(() => stray().length < left.length, {
+      timeout: searchDropdown.clearWaitTimeoutMs(),
+      interval: searchDropdown.pollIntervalMs(),
+      observeTarget: getSearchFieldRoot(searchInput) ?? undefined
+    });
+    if (!gone) break;
+    removed += 1;
+    await delay(searchDropdown.removeClickDelayMs());
+  }
+  return removed;
+}
+/**
+ * TailorIT (2026-12-16, docs/SPEC-AMENDMENTS.md §64; fill-when.ts): whether the skills box takes skills now, under the
+ * person's Advanced settings: by whether it shows a chosen skill already (a pill: getSelectedItemTexts) and whether its
+ * form field is required (isWorkdaySectionRequired). No box: none taken.
+ */
+export function workdaySkillsWritable(): boolean {
+  const when = fillChoicesNow().skills;
+  if (when === "always") return true;
+  const searchInput = getFirstOrderedNode('//*[@data-automation-id="skillsSection" or @data-automation-id="formField-skills" or contains(@id, "skills")]//input[@placeholder="Search"]') as HTMLInputElement | null;
+  if (!searchInput) return false;
+  const holds = getSelectedItemTexts(getSearchFieldRoot(searchInput)).length > 0;
+  const section = searchInput.closest('[data-automation-id^="formField-"]');
+  return fillsWhen(when, holds, section !== null && isWorkdaySectionRequired(section));
+}
+
+/** TailorIT (2026-12-16, §64): each job row's title, company and description as the page shows them, read before
+ *  preclickAddButtons deletes the rows to add them again (fill-when.ts holdDescriptions), so a description the person
+ *  or Workday's résumé parse wrote is kept under "if empty", "if empty and only required" and "leave". Nothing is read
+ *  under "always" (the rows' descriptions are the resume's again, as before). */
+async function holdEmploymentDescriptions() {
+  if (fillChoicesNow().descriptions === "always") {
+    holdDescriptions([]);
+    return;
+  }
+  const rows = [];
+  for (const rule of await getExpRules()) {
+    const children = Array.isArray(rule?.children) ? rule.children : [];
+    const read = test => boxText(children.find(child => test(String(child?.label ?? "").trim()))?.$input);
+    rows.push({
+      title: read(label => /^(?:job\s+)?title$/i.test(label)),
+      company: read(label => /^company(?:\s+name)?$/i.test(label)),
+      description: read(isRoleDescriptionLabel)
+    });
+  }
+  holdDescriptions(rows);
+}
 export async function fillSkills(skills) {
   const skillsToFill = (skills ?? []).slice(0, MAX_SKILL_COUNT);
   if (skillsToFill.length === 0) return false;
@@ -1364,17 +1436,15 @@ export async function fillSkills(skills) {
   blurByClickingMainContent();
   const searchInput = getFirstOrderedNode('//*[@data-automation-id="skillsSection" or @data-automation-id="formField-skills" or contains(@id, "skills")]//input[@placeholder="Search"]');
   if (!searchInput) return false;
-  const deleteButtons = document.querySelectorAll("#Skills-section ~ div li div[data-automation-id=DELETE_charm]");
-  if (deleteButtons.length > 0) {
-    for (const deleteButton of Array.from(deleteButtons)) {
-      await delay(100);
-      triggerEvents(deleteButton, ["mousedown", "mouseup", "click"]);
-    }
-    await delay(150);
-  }
+  // TailorIT (2026-12-16): the box ends with the resume's skills alone. A pill that is one of them is kept (none is
+  // removed to be added again); any other is removed before the search (removeWorkdaySkillsNotIn) and again after it,
+  // for a suggestion Workday drew late or a result its search committed by itself.
+  const resumeSkills = (skills ?? []).map(skill => String(skill ?? "").trim()).filter(Boolean);
+  await removeWorkdaySkillsNotIn(searchInput, resumeSkills);
   const skillSelections = await fillSearchBoxInputField(searchInput, skillsToFill, true);
   await delay(100);
   blurByClickingMainContent();
+  await removeWorkdaySkillsNotIn(searchInput, [...resumeSkills, ...skillSelections.map(selection => selection.optionText)]);
   const summary = getWorkdaySkillsFillSummary(skillsToFill, getSelectedItemTexts(getSearchFieldRoot(searchInput)), skillSelections);
   console.info(`[MyWorkday][autofill-debug] skills:summary ${JSON.stringify(summary)}`);
   return summary.missingSkills.length === 0;
@@ -1382,6 +1452,7 @@ export async function fillSkills(skills) {
 export async function preclickAddButtons() {
   const myExperiencePage = getFirstOrderedNodeSafe('//div[@data-automation-id="applyFlowMyExpPage"]');
   if (myExperiencePage) {
+    await holdEmploymentDescriptions(); // TailorIT (2026-12-16, §64)
     await deleteEmploymentEntries();
     if (countEmploymentGroups() === 0) {
       await addEmploymentEntry();

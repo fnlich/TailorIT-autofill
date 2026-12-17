@@ -771,9 +771,10 @@ describe('jr6 WD-14, WD-15 and WD-17 on Genworth’s Application Questions (RULE
       expect(step.row(AGREEMENT)).toMatchObject({ category: 'screening.restrictiveAgreement',
         reason: 'legal-not-in-profile' });
       expect(step.write(AGREEMENT)).toBeUndefined();
-      // A restrictive agreement the profile leaves open is asked of the AI under the default AI scope, all (RULES
-      // item 20).
-      expect(step.ask(AGREEMENT)).toBe('answer');
+      // A restrictive agreement the profile leaves open was asked of the AI under the default AI scope, all (RULES
+      // item 20), until 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI"): the person's now.
+      expect(step.ask(AGREEMENT)).toBeNull();
+      expect(step.row(AGREEMENT)).toMatchObject({ needsUserAction: true });
       expect(step.row(RELATIONSHIP)).toMatchObject({ category: 'screening.relatives', reason: 'legal-not-in-profile' });
       expect(step.write(RELATIONSHIP)).toBeUndefined();
       // Its "(Relatives include spouse, …)" names other people: never sent to an AI (RULES' open issue 12).
@@ -852,8 +853,9 @@ describe('jr6 WD-17, WD-29 and WD-30 on AEP’s Application Questions 2 of 2 (RU
     const MILITARY = 'Do you have military training or a military certification related to this position?';
     const RELATIVES = 'Do you have relatives employed by American Electric Power?';
 
+    // Military training and relatives were asked of the AI (the all scope) until 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI").
     it('golden: a contractor at AEP is the posting company’s own question: No; OPT: No (the posting’s country, '
-      + 'flagged); military training asked of the AI (the all scope)', async () => {
+      + 'flagged); military training and relatives left for the person', async () => {
       const step = await stepPlan(aepAq2, 'American Electric Power');
       expect(step.row(CONTRACTOR)).toMatchObject({ category: 'screening.previouslyEmployed', needsUserAction: false });
       expect(optionOf(step.write(CONTRACTOR))).toBe('No');
@@ -864,10 +866,10 @@ describe('jr6 WD-17, WD-29 and WD-30 on AEP’s Application Questions 2 of 2 (RU
       expect(step.row(MILITARY)).toMatchObject({ category: 'screening.militaryTraining',
         reason: 'legal-not-in-profile' });
       expect(step.write(MILITARY)).toBeUndefined();
-      expect(step.ask(MILITARY)).toBe('answer');
-      // RULES item 20 (its moved row): relatives the profile leaves open are asked in the all scope.
+      expect(step.ask(MILITARY)).toBeNull();
+      // RULES item 20 (its moved row): relatives the profile leaves open, asked in the all scope until then.
       expect(step.row(RELATIVES)).toMatchObject({ category: 'screening.relatives', reason: 'legal-not-in-profile' });
-      expect(step.ask(RELATIVES)).toBe('answer');
+      expect(step.ask(RELATIVES)).toBeNull();
     });
 
     it('with the screening answers (no military service, not a veteran): military training No', async () => {
@@ -880,14 +882,15 @@ describe('jr6 WD-17, WD-29 and WD-30 on AEP’s Application Questions 2 of 2 (RU
     });
   });
 
-describe('jr6 RULES item 20 on Workday (its moved row): a restrictive covenant asked in the all scope', () => {
-  it('web-application-questions: asked of the AI while the profile leaves it open; with the screening answers, No '
-    + '(assumed list)', async () => {
+// The covenant was asked in the all scope until 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI").
+describe('jr6 RULES item 20 on Workday (its moved row): a restrictive covenant, the profile\'s or the person\'s', () => {
+  it('web-application-questions: the person\'s while the profile leaves it open, never the AI\'s; with the screening '
+    + 'answers, No (assumed list)', async () => {
     const COVENANTS = /^Are you subject to any restrictive covenants from prior employment/;
     const golden = await stepPlan(webAq, 'Newfold Digital');
     expect(golden.row(COVENANTS)).toMatchObject({ category: 'screening.restrictiveAgreement',
       reason: 'legal-not-in-profile' });
-    expect(golden.ask(COVENANTS)).toBe('answer');
+    expect(golden.ask(COVENANTS)).toBeNull();
     removeFixtures(document);
     const answered = await stepPlan(webAq, 'Newfold Digital', { profile: screened() });
     expect(optionOf(answered.write(COVENANTS))).toBe('No');

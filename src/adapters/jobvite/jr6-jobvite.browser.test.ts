@@ -703,10 +703,11 @@ describe('jr6 JOBVITE P2 on VHL\'s step 1 (jr6-vhl-step1): JV-4, JV-11, JV-12, J
       'Non-citizen allowed to work for any employer', 'Non-citizen allowed to work for current employer',
       'Non-citizen seeking work authorization', 'Canadian Citizen/Permanent Resident']);
     expect(classifyByRules(status)).toMatchObject({ category: 'workAuth.status', rule: 'label.citizenship' });
-    // The golden profile states no status: the `all` scope's AI, never work-auth-country-unknown.
+    // The golden profile states no status: the person's, never work-auth-country-unknown. 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI"): asked of no AI
+    // (the `all` scope's AI until then).
     expect(plan.row(status)).toMatchObject({ category: 'workAuth.status', status: 'flagged',
       reason: 'legal-not-in-profile' });
-    expect(plan.asked(status)).toEqual(['answers:all']);
+    expect(plan.asked(status)).toEqual([]);
     const statusFor = async (profile: Profile) => {
       const variant = await planOf(vhlStep1Html, VHL_COMPANY, { profile });
       const field = variant.one('Citizen/Employment Status');
@@ -867,7 +868,8 @@ describe('jr6 JOBVITE P2 on Sikich\'s step 3 (jr6-sikich-step3, -filled): jobvit
   };
   const answeredNo = (): Profile => ({ ...golden, screening: { ...golden.screening, restrictiveAgreement: no } });
 
-  it('jobvite-new-1: the non-compete question is a restrictive agreement, asked of the AI in the `all` scope only',
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI"): asked of no AI (asked in the `all` scope until then).
+  it('jobvite-new-1: the non-compete question is a restrictive agreement, never asked of the AI',
     async () => {
       const plan = await planOf(sikichStep3Html, SIKICH_COMPANY);
       const nonCompete = plan.one(NON_COMPETE);
@@ -875,8 +877,8 @@ describe('jr6 JOBVITE P2 on Sikich\'s step 3 (jr6-sikich-step3, -filled): jobvit
         rule: 'label.restrictive-agreement' });
       expect(plan.row(nonCompete)).toMatchObject({ category: 'screening.restrictiveAgreement',
         reason: 'legal-not-in-profile' });
-      expect(plan.asked(nonCompete)).toEqual(['answers:all']);
-      // The AI answers mode "Profile only": not asked.
+      expect(plan.asked(nonCompete)).toEqual([]);
+      // The AI answers mode "Profile only": not asked either.
       const profileOnly = await planOf(sikichStep3Html, SIKICH_COMPANY, { settings: { ...DEFAULT_SETTINGS,
         modes: { ...DEFAULT_SETTINGS.modes, ai: 'profile' } } });
       expect(profileOnly.asked(profileOnly.one(NON_COMPETE))).toEqual([]);
@@ -962,14 +964,15 @@ describe('jr6 JOBVITE P2 on NinjaOne\'s pages: JV-9, JV-14, JV-7, JV-8, JV-13, J
       expect(plan.row(last)).toMatchObject({ category: 'identity.preferredLastName', status: 'verified' });
     });
 
-  it('JV-7 (ninjaone-step3): "What is your US Work Authorization type?" is the status: the AI\'s for the golden '
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI"): asked of no AI (the AI's for the golden profile until then).
+  it('JV-7 (ninjaone-step3): "What is your US Work Authorization type?" is the status: the person\'s for the golden '
     + 'profile, the status\'s own option when the profile states it', async () => {
     const plan = await planOf(ninjaStep3Html, NINJA_COMPANY);
     const type = plan.one('What is your US Work Authorization type?');
     expect(classifyByRules(type)).toMatchObject({ category: 'workAuth.status', rule: 'label.work-auth-status' });
     expect(plan.row(type)).toMatchObject({ category: 'workAuth.status', status: 'flagged',
       reason: 'legal-not-in-profile' });
-    expect(plan.asked(type)).toEqual(['answers:all']);
+    expect(plan.asked(type)).toEqual([]);
     const typeFor = async (profile: Profile) => {
       const variant = await planOf(ninjaStep3Html, NINJA_COMPANY, { profile });
       return variant.write(variant.one('What is your US Work Authorization type?'));

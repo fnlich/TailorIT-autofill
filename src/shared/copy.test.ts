@@ -42,6 +42,7 @@ const DISCLOSURE_HASHES: readonly { version: number; sha256: string }[] = [
   { version: 18, sha256: 'e4fb9eea14177cbdf3c8297a87ef37080343f1f2a67636d7b6e89e50732e47f8' }, // v3.9.1 (TailorIT's v391 AUTO: the automatic job adds)
   { version: 19, sha256: 'e44f8690268661301bc4280611b7c05a1c3421f47a7c3c567aeac974f632cc24' }, // v392 FIX-EXT2 (DX2: the posting a careers page shows from its job board)
   { version: 20, sha256: 'a2b5878369294d176416e4ff68abb16d574bb3096f672cfefaea45082eb5974a' }, // 2026-12-09 (the owner's D1b: what a pay question gives TailorIT's AI)
+  { version: 21, sha256: 'b8bec7172e7ee791544a564313e92508e5e5f26222725d3660004785d06d68a8' }, // 2026-12-16 (§63: legal questions from the profile alone, never the AI's guess)
 ];
 
 /** The disclosure's words as DISCLOSURE_HASHES pins them: the paragraphs every page shows (v3.0 X1-EXT: copy.ts's with
@@ -74,6 +75,24 @@ const V20_SWAPS: ReadonlyArray<readonly [string, string]> = [
 
 /** The paragraphs as version 19 read them: version 20's pay sentences put back as they were. */
 const asV19 = (paragraphs: readonly string[]) => paragraphs.map((paragraph) => V20_SWAPS.reduce((text, [now, was]) =>
+  text.replace(now, was), paragraph));
+
+/** 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI ... AI will be used for only
+ *  matching"): version 21's sentences on the AI answers mode, beside the words of 20 they took the place of. */
+const V21_SWAPS: ReadonlyArray<readonly [string, string]> = [
+  ["Unless you choose Profile only for AI answers under Modes, attention checks your profile does not answer get the "
+    + "AI's best guess too, from the question and its options alone. Questions about work authorization, sponsorship, "
+    + 'a visa, citizenship, a clearance, government service, military training, age, criminal history, a non-compete, '
+    + 'relatives, a health care program exclusion or working for the company before are answered from your profile '
+    + 'alone, or left for you.',
+  'Unless you choose Profile only for AI answers under Modes, questions about work authorization, sponsorship, a visa, '
+    + 'a clearance, government service, military training, age, criminal history, a non-compete or relatives that your '
+    + "profile does not answer, and attention checks, get the AI's best guess too, from the question and its options "
+    + 'alone.'],
+];
+
+/** The paragraphs as version 20 read them: version 21's sentences put back as they were. */
+const asV20 = (paragraphs: readonly string[]) => paragraphs.map((paragraph) => V21_SWAPS.reduce((text, [now, was]) =>
   text.replace(now, was), paragraph));
 
 /** Every string a COPY tree holds (a function's own source too, for the words it builds). */
@@ -284,6 +303,10 @@ describe('the copy', () => {
       // 2026-12-15: Work Experience's "?" (each role's description and the skills come from the job's chosen resume).
       'profile.experience': COPY.profile.experienceHelp,
       'queue.start.auto': COPY.queue.startHelp('auto', 'auto'), 'queue.start.manual': COPY.queue.startHelp('manual', 'manual'),
+      // 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the Advanced settings' "?"s.
+      'advanced.workdayApply': COPY.settingsView.advanced.workdayApply.help,
+      'advanced.skills': COPY.settingsView.advanced.skills.help,
+      'advanced.descriptions': COPY.settingsView.advanced.descriptions.help,
     })) add(name, text);
     for (const [name, text] of Object.entries(tips)) {
       expect(text.length, `${name}: ${text}`).toBeLessThanOrEqual(140);
@@ -323,8 +346,9 @@ describe('the copy', () => {
       + "career sites on), it sends that posting's address on its board in the same way, as soon as the page shows it, "
       + "never the careers page's own.";
     expect(V391_COPY.disclosure.split(clause)).toHaveLength(2);
-    // 2026-12-09: from 19's words (asV19: version 20 rewrote its pay sentences, never this line).
-    const v18 = asV19(DISCLOSURE_PARAGRAPHS).map((paragraph) => (paragraph === V391_COPY.disclosure
+    // 2026-12-09: from 19's words (asV19: version 20 rewrote its pay sentences, never this line; 2026-12-16, asV20:
+    // version 21 its sentences on the AI answers mode).
+    const v18 = asV19(asV20(DISCLOSURE_PARAGRAPHS)).map((paragraph) => (paragraph === V391_COPY.disclosure
       ? paragraph.replace(clause, '.') : paragraph));
     const { consentLine } = COPY.options.connection;
     expect(createHash('sha256').update(JSON.stringify([...v18, consentLine])).digest('hex'))
@@ -338,19 +362,37 @@ describe('the copy', () => {
   // expects gives TailorIT's AI (the target range, experience and job level, the posting's pay and required years, the
   // setting), the range the extension keeps the figure in, and the answer without the AI; current pay stays empty.
   it('keeps every word of disclosure 19 in 20 but its pay sentences, which say what a pay question gives the AI', () => {
-    // Each of V20_SWAPS' version 20 words stands once in the notice.
-    const notice = DISCLOSURE_PARAGRAPHS.join('\n');
+    // Each of V20_SWAPS' version 20 words stands once in version 20's notice (2026-12-16: asV20, version 21 its words).
+    const v20 = asV20(DISCLOSURE_PARAGRAPHS);
+    const notice = v20.join('\n');
     for (const [now] of V20_SWAPS) expect(notice.split(now), now.slice(0, 60)).toHaveLength(2);
     expect(notice).toContain(PAY_SENTENCES_V20.trim());
     const { consentLine } = COPY.options.connection;
-    expect(createHash('sha256').update(JSON.stringify([...asV19(DISCLOSURE_PARAGRAPHS), consentLine])).digest('hex'))
+    expect(createHash('sha256').update(JSON.stringify([...asV19(v20), consentLine])).digest('hex'))
       .toBe(DISCLOSURE_HASHES.find((row) => row.version === 19)!.sha256);
     // The summary says it too, and no line says pay answers never go.
     const { summary } = COPY.options.connection;
     expect(summary).toContain("For a pay question, its AI also gets your target pay range, your experience and the job's "
       + 'posted pay.');
     expect(summary.join(' ')).not.toMatch(/\bpay and consent answers never go\b/);
-    expect(DISCLOSURE_HASHES.at(-1)!.version).toBe(20);
+    expect(DISCLOSURE_HASHES.find((row) => row.version === 20)).toBeDefined();
+  });
+
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI ... AI will be used for only
+  // matching"): version 21 is 20 with its sentence on the AI answers mode rewritten, every other word of 20 kept: put
+  // 20's words back and the paragraphs hash to 20's row again. The new words name attention checks alone as what All
+  // guesses, and the legal questions as the profile's answer or the person's. Less is sent: no feature waits for it.
+  it('keeps every word of disclosure 20 in 21 but its sentence on the AI answers mode, which no longer guesses legal questions', () => {
+    const notice = DISCLOSURE_PARAGRAPHS.join('\n');
+    for (const [now, was] of V21_SWAPS) {
+      expect(notice.split(now), now.slice(0, 60)).toHaveLength(2);
+      expect(notice, was.slice(0, 60)).not.toContain(was);
+    }
+    const { consentLine } = COPY.options.connection;
+    expect(createHash('sha256').update(JSON.stringify([...asV20(DISCLOSURE_PARAGRAPHS), consentLine])).digest('hex'))
+      .toBe(DISCLOSURE_HASHES.find((row) => row.version === 20)!.sha256);
+    expect(DISCLOSURE_HASHES.at(-1)!.version).toBe(21);
+    expect(Math.max(...Object.values(DISCLOSURE_FEATURES))).toBe(20);
   });
 
   // 2026-12-09 (the owner's D1b: "DISCLOSURE_VERSION becomes 20, gated per feature: Submit and Sign-in holds keep
@@ -434,9 +476,10 @@ describe('the copy', () => {
   // relatives and military training where the profile does not answer, each always marked an AI guess
   // (GUESS_ONLY_CATEGORIES); a job's essential functions never go to the AI, so the help never names them.
   // v3.2 EXT (E5): in one short sentence; the full notice names the topics.
-  it('says what AI answers: All guesses, never the essential functions', () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63): pay and attention checks, never a legal question.
+  it('says what AI answers: All guesses pay and attention checks, never legal questions nor the essential functions', () => {
     const { help } = COPY.options.modes.ai;
-    for (const words of ['All lets the AI guess', 'legal', 'pay', 'attention-check', 'your profile skips',
+    for (const words of ['All lets the AI guess', 'never legal', 'pay', 'attention-check', 'your profile skips',
       'Profile only leaves them empty']) expect(help).toContain(words);
     expect(help).not.toMatch(/essential function/i);
     expect(help).toMatch(SENTENCE);

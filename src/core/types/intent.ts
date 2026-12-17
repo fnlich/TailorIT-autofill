@@ -46,6 +46,11 @@ export const FIELD_CATEGORIES = [
   // 2026-12-16 (the owner: "Profile should include following so that can answer for this kind of questions"): ever
   // fired or asked to resign; a conflict of interest or outside activity; both from the sensitive part.
   'screening.terminated', 'screening.conflictOfInterest',
+  // 2026-12-16 (the owner: "you should answer them without AI. If new sample question is needed on profile info,
+  // add"): a background that may affect a clearance or Public Trust; an exclusion from a federal health care program,
+  // and a reinstatement after one; all from the sensitive part. Belonging to the LGBTQIA+ community, from the sexual
+  // orientation, transgender and gender answers.
+  'screening.clearanceConcern', 'screening.healthcareExclusion', 'screening.exclusionReinstated', 'eeo.lgbtq',
   // s2 core-wd: Workday's My Information (the wd study §5): a name's suffix, the phone's extension, and whether the
   // person goes by a preferred name ("I have a preferred name").
   'identity.suffix', 'contact.phoneExtension', 'identity.hasPreferredName',
@@ -113,6 +118,17 @@ export const FIELD_CATEGORIES = [
   // from profile info. If user profile doesn't include them, you should leave them for user"): a job entry's street
   // address (an iCIMS role's "Address"), the role's own, never the home address.
   'experience.address',
+  // 2026-12-16 (the owner's export-control screenshot: "You should answer without AI even if user profile include these
+  // country work authorization"): whether the person is a citizen or resident of a country or region under a United
+  // States embargo or sanctions (OFAC: Cuba, Iran, North Korea, Syria, Crimea), from the profile alone
+  // (docs/SPEC-AMENDMENTS.md §61).
+  'workAuth.sanctionedCountry',
+  // 2026-12-16 (the owner: "profile info will include: I understand (or consent ...): AI analyze my resume, AI transcript
+  // for the interview, ..., Drug test, FingerPrint, ... If these types of question is encountered, it will be answered
+  // without AI"): a box or a question that asks only the person's consent, agreement or acknowledgement to checks and
+  // agreements (a drug test, fingerprinting, AI reviewing the application...), from the profile's answer to each
+  // (docs/SPEC-AMENDMENTS.md §62).
+  'consent.agreement',
   'unknown',
 ] as const;
 export type FieldCategory = (typeof FIELD_CATEGORIES)[number];
@@ -199,6 +215,16 @@ export const RULE_IDS = ['name.split', 'phone.format', 'date.format', 'location.
   // 2026-12-15 (the owner's COCC report): Yes or No to "Are you employed now?" from whether an experience entry is a
   // current role (values.ts currentlyEmployedValue).
   'screening.employed-now',
+  // 2026-12-16 (the owner's export-control screenshot, docs/SPEC-AMENDMENTS.md §61): Yes or No to being a citizen or
+  // resident of a sanctioned country, from the citizenships, the work-authorization statuses and the address
+  // (policy.ts sanctionedCountryValue).
+  'legal.sanctioned-country',
+  // 2026-12-16: an age, a date or year of birth, an age range or an age line, from the profile's date of birth (§62).
+  'legal.birth-date',
+  // 2026-12-16 (§63): a reinstatement after an exclusion, from the exclusion answer; belonging to the LGBTQIA+
+  // community, from the orientation, transgender and gender answers; an employee's or a contingent worker's status at
+  // a company, now or before, from the work history and each role's employment type.
+  'legal.exclusion-reinstated', 'eeo.lgbtq', 'screening.employment-status',
 ] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 

@@ -131,14 +131,19 @@ describe('the questions asked (answerItemOf)', () => {
     }
   });
 
-  it('asks a legal, criminal-history, pay or attention-check question the profile leaves open with the `all` scope, and none without it (the owner’s decision of 2026-11-01)', () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI ... AI will be used for only
+  // matching"): the legal and criminal-history questions the owner's decision of 2026-11-01 opened are closed again.
+  it('asks a pay or attention-check question the profile leaves open with the `all` scope, and none without it; never a legal or criminal-history one (§63)', () => {
     const opened: FieldSpec[] = [
+      specOf('What are your salary expectations?', 'text'),
+      specOf('Attention check: select PURPLE.', 'radio', { optionLabels: ['Red', 'Purple'] }),
+    ];
+    const closed: FieldSpec[] = [
       specOf('Are you authorized to work in the United States?', 'radio', { optionLabels: ['Yes', 'No'] }),
       specOf('Will you now or in the future require visa sponsorship?', 'radio', { optionLabels: ['Yes', 'No'] }),
       specOf('Have you ever been convicted of a felony?', 'radio', { optionLabels: ['Yes', 'No'] }),
       specOf('Do you hold an active security clearance?', 'radio', { optionLabels: ['Yes', 'No'] }),
-      specOf('What are your salary expectations?', 'text'),
-      specOf('Attention check: select PURPLE.', 'radio', { optionLabels: ['Red', 'Purple'] }),
+      specOf('Do you require sponsorship?', 'radio', { optionLabels: ['Yes', 'No', 'Prefer not to say'] }),
     ];
     // A profile with no sensitive part: none of them is answered by it.
     const profile = goldenProfile({ sensitive: false });
@@ -147,17 +152,16 @@ describe('the questions asked (answerItemOf)', () => {
       expect(planOf([spec], { profile, settings: STANDARD_ONLY }).ask?.answers ?? [], spec.label).toEqual([]);
       expect(planOf([spec], { profile, settings: NO_ANSWERS }).ask?.answers ?? [], spec.label).toEqual([]);
     }
-    // While this browser may not read the sensitive part, the person may hold an answer there: never guessed over (a
-    // clearance, which neither part holds, is still asked).
-    for (const spec of [opened[0]!, opened[1]!, opened[2]!, opened[4]!]) {
-      expect(planOf([spec], { profile, sensitiveState: 'not-shared' }).ask?.answers ?? [], spec.label).toEqual([]);
+    for (const spec of closed) {
+      const out = planOf([spec], { profile });
+      expect(out.ask?.answers ?? [], spec.label).toEqual([]);
+      expect(fieldOf(out, spec).row, spec.label).toMatchObject({ status: 'flagged', needsUserAction: true });
     }
+    // While this browser may not read the sensitive part, the person may hold an answer there: never guessed over.
+    expect(planOf([opened[0]!], { profile, sensitiveState: 'not-shared' }).ask?.answers ?? []).toEqual([]);
     // Only the question's own text and options: no profile value.
     const asked = planOf(opened, { profile });
     expect(JSON.stringify(asked.ask?.answers)).not.toMatch(/Alex|Rivera|Quillfeather|citizen|permanent/i);
-    // A decline option stands beside a legal question; a profile-only run asks none of them.
-    const decline = specOf('Do you require sponsorship?', 'radio', { optionLabels: ['Yes', 'No', 'Prefer not to say'] });
-    expect(scopes(planOf([decline], { profile }))).toEqual([[decline.key, 'all']]);
     const off = planOf([opened[0]!], { profile, noAi: true });
     expect(off.ask).toBeUndefined();
     expect(off.results[0]).toMatchObject({ status: 'flagged', reason: 'ai-off-for-posting' });
@@ -251,14 +255,14 @@ describe('the questions asked (answerItemOf)', () => {
         }
       }
     }
-    // A clearance only in the `all` scope (the owner's decision of 2026-11-01), as work authorization.
+    // A clearance, as work authorization, never (§63; the owner's decision of 2026-11-01 opened it to the `all` scope).
     const clearances = ['Do you hold an active TS/SCI?', 'Have you held a Top Secret clearance?',
       'Are you a U.S. person as defined by ITAR?'].map((label) => specOf(label, 'radio', { optionLabels: ['Yes', 'No'] }));
     for (const spec of [...clearances, specOf('What clearance level do you hold?', 'text')]) {
       const unknown = new Map([[spec.key as string, { key: spec.key, category: null, why: 'unknown-field' as const }]]);
       const ai = { verdicts: new Map(), classifications: unknown };
       expect(planOf([spec], { settings: STANDARD_ONLY, ai }).ask?.answers ?? [], spec.label).toEqual([]);
-      expect(scopes(planOf([spec], { ai })), spec.label).toEqual([[spec.key, 'all']]);
+      expect(planOf([spec], { ai }).ask?.answers ?? [], spec.label).toEqual([]);
     }
     // A count is no identifier, and "address" as a verb names no postal address: those are asked.
     for (const label of ['Number of years of experience with Go', 'How would you address a conflict on your team?']) {
@@ -315,7 +319,9 @@ describe('the questions asked (answerItemOf)', () => {
     expect(planOf([genderRead]).ask?.answers ?? []).toEqual([]);
   });
 
-  it('asks a follow-up box that belongs to a criminal-history question only in the `all` scope (E2)', () => {
+  // 2026-12-16 (§63): neither the criminal-history question nor the box that belongs to it, in either scope (E2 asked
+  // both in the `all` scope).
+  it('never asks a criminal-history question or a follow-up box that belongs to one (E2, §63)', () => {
     const felony = specOf('Have you ever been convicted of a felony?', 'radio', { optionLabels: ['Yes', 'No'],
       section: { id: 'background' } });
     const details = specOf('Please provide details', 'text', { section: { id: 'background' },
@@ -324,8 +330,8 @@ describe('the questions asked (answerItemOf)', () => {
     const ai = { verdicts: new Map(), classifications: new Map([[details.key as string, { key: details.key,
       category: null, why: 'unknown-field' as const }]]) };
     expect(planOf(inOrder([felony, details]), { settings: STANDARD_ONLY, ai }).ask?.answers ?? []).toEqual([]);
-    expect(scopes(planOf(inOrder([felony, details]), { profile: goldenProfile({ sensitive: false }), ai })))
-      .toEqual([[felony.key, 'all'], [details.key, 'all']]);
+    expect(planOf(inOrder([felony, details]), { profile: goldenProfile({ sensitive: false }), ai }).ask?.answers ?? [])
+      .toEqual([]);
     // One under a self-identification question is never asked.
     const veteran = specOf('Are you a protected veteran?', 'radio', { optionLabels: ['Yes', 'No'],
       section: { id: 'background' } });
@@ -691,8 +697,11 @@ describe('deterministic answers the profile holds (the owner’s amendments)', (
     expect(at('Quillfeather Labs, Inc.')).toMatchObject({ write: { value: { index: 0 },
       origin: { provenance: 'rule', ruleId: 'screening.previously-employed' } }, row: { status: 'verified' } });
     expect(at('Northwind')).toMatchObject({ write: { value: { index: 1 } }, row: { status: 'verified' } });
-    // No company known: the AI answers it.
-    expect(planOf([before]).ask?.answers?.map((item) => item.key)).toEqual([before.key]);
+    // No company known: left for the person, never the AI (2026-12-16, the owner: "this should be answered without
+    // AI. AI will be used for only matching for 1st applier").
+    const unknown = planOf([before]);
+    expect(fieldOf(unknown, before).write).toBeUndefined();
+    expect(unknown.ask?.answers ?? []).toEqual([]);
     // Named, or pointed at with "here", "us" or "former employee": the rule.
     for (const label of ['Have you ever worked for Quillfeather Labs?', 'Have you worked here before?',
       'Have you ever been employed by us?', 'Are you a former employee?']) {
@@ -702,7 +711,9 @@ describe('deterministic answers the profile holds (the owner’s amendments)', (
     }
   });
 
-  it('never answers another employer’s question with the rule: the AI answers it, marked (M3)', () => {
+  // 2026-12-16 (the owner: "this should be answered without AI. AI will be used for only matching for 1st applier"):
+  // an employer by its kind, which the Phase E review (M3) left to the AI, is the person's now.
+  it('never answers another employer’s question by its kind, with the rule (M3) or with the AI', () => {
     for (const label of ['Have you ever worked for a government agency?', 'Have you ever been employed by a competitor of ours?',
       'Have you previously worked at a startup?', 'Have you ever worked for the US government?']) {
       const spec = specOf(label, 'radio', { optionLabels: ['Yes', 'No'] });
@@ -710,9 +721,19 @@ describe('deterministic answers the profile holds (the owner’s amendments)', (
       expect(fieldOf(out, spec).write, label).toBeUndefined();
       // jr6 RULES (workday-new-2): employment by a competitor (a vendor, a supplier, a customer, a subcontractor, an
       // outside business) is no question of employment by the company, so no rule classifies it: the AI classifies it
-      // first, then answers it.
-      const asked = label.includes('competitor') ? out.ask?.classify : out.ask?.answers;
-      expect(asked?.map((item) => item.key), label).toEqual([spec.key]);
+      // first, as before; the US government is government service's, the AI's as before. The others are the work
+      // history's, which names no such employer: left for the person. 2026-12-16 (§63): the US government's, with no
+      // government answer in the profile, the person's too.
+      if (label.includes('competitor')) {
+        expect(out.ask?.classify?.map((item) => item.key), label).toEqual([spec.key]);
+      } else if (label.includes('US government')) {
+        expect(out.ask?.answers ?? [], label).toEqual([]);
+        expect(fieldOf(out, spec).row, label).toMatchObject({ category: 'screening.governmentService',
+          reason: 'legal-not-in-profile' });
+      } else {
+        expect(fieldOf(out, spec).row?.category, label).toBe('screening.previouslyEmployed');
+        expect(out.ask?.answers ?? [], label).toEqual([]);
+      }
     }
   });
 
@@ -755,16 +776,17 @@ describe('the extension’s own sensitive terms (TailorIT’s server-only ones, 
     specOf('Your TFN', 'text'),
   ];
 
-  it('never classifies, answers, drafts or offers Edit with AI on a question that names one, but the `all` scope answers the open ones', () => {
+  it('never classifies, answers, drafts or offers Edit with AI on a question that names one, but the `all` scope answers the pay ones', () => {
     for (const spec of OWN) {
       expect(planOf([spec], { settings: STANDARD_ONLY }).ask, spec.label).toBeUndefined();
       const unknown = new Map([[spec.key as string, { key: spec.key, category: null, why: 'unknown-field' as const }]]);
       expect(planOf([spec], { settings: STANDARD_ONLY, ai: { verdicts: new Map(), classifications: unknown } }).ask,
         spec.label).toBeUndefined();
-      // Never classified; the `all` scope asks the criminal-history and pay ones, never an identity number.
+      // Never classified; the `all` scope asks the pay ones, never an identity number, nor (§63) a criminal history.
       const all = planOf([spec]);
       expect(all.ask?.classify ?? [], spec.label).toEqual([]);
-      expect(scopes(all), spec.label).toEqual(/SIN|TFN|Insurance/i.test(spec.label) ? [] : [[spec.key, 'all']]);
+      expect(scopes(all), spec.label).toEqual(/SIN|TFN|Insurance|probation/i.test(spec.label) ? []
+        : [[spec.key, 'all']]);
     }
     const pending = specOf('Tell us about any pending charges', 'textarea');
     expect(planOf([pending]).ask).toBeUndefined();
@@ -784,18 +806,20 @@ describe('the extension’s own sensitive terms (TailorIT’s server-only ones, 
     expect(fieldOf(out, charged)).toMatchObject({ write: { value: { index: 1 },
       origin: { provenance: 'profile', path: 'screening.criminalRecord' } } });
     expect(out.ask).toBeUndefined();
-    // A charge the answer does not settle (M4): the `all` scope's AI answers it (only its words and options sent).
+    // A charge the answer does not settle (M4): the person's (§63: never the `all` scope's AI any more).
     const arrested = specOf('Have you ever been charged with a crime?', 'radio', { optionLabels: ['Yes', 'No'] });
-    const left = planOf([arrested], { profile: record, settings: STANDARD_ONLY });
-    expect(fieldOf(left, arrested)).toMatchObject({ write: undefined, row: { status: 'flagged',
-      reason: 'criminal-not-covered' } });
-    expect(left.ask).toBeUndefined();
-    expect(scopes(planOf([arrested], { profile: record }))).toEqual([[arrested.key, 'all']]);
-    // No answer in TailorIT: the `all` scope's AI answers it; without it, it is left for the person.
-    const none = planOf([charged], { settings: STANDARD_ONLY });
-    expect(fieldOf(none, charged)).toMatchObject({ write: undefined, row: { reason: 'legal-not-in-profile' } });
-    expect(none.ask).toBeUndefined();
-    expect(scopes(planOf([charged]))).toEqual([[charged.key, 'all']]);
+    for (const settings of [STANDARD_ONLY, DEFAULT_SETTINGS]) {
+      const left = planOf([arrested], { profile: record, settings });
+      expect(fieldOf(left, arrested)).toMatchObject({ write: undefined, row: { status: 'flagged',
+        reason: 'criminal-not-covered' } });
+      expect(left.ask).toBeUndefined();
+    }
+    // No answer in TailorIT: left for the person, in either scope (§63).
+    for (const settings of [STANDARD_ONLY, DEFAULT_SETTINGS]) {
+      const none = planOf([charged], { settings });
+      expect(fieldOf(none, charged)).toMatchObject({ write: undefined, row: { reason: 'legal-not-in-profile' } });
+      expect(none.ask).toBeUndefined();
+    }
     // 2026-12-13: a declined answer is held (the owner's rule of 2026-12-12): theirs for every criminal-history
     // question, a decline option of the form's own or not, never the `all` scope's guess.
     const declined: Profile = { ...golden, screening: { ...golden.screening, criminalRecord: { kind: 'decline' } } };

@@ -24,7 +24,7 @@ import signInExpect from '../../../fixtures/workday/workday-sign-in.expect.json'
 import signInHtml from '../../../fixtures/workday/workday-sign-in.html?raw';
 import snapExpect from '../../../fixtures/workday/snap-sign-in.expect.json';
 import snapHtml from '../../../fixtures/workday/snap-sign-in.html?raw';
-import { pressEntry } from '../../content/press';
+import { pressEntry, pressEntryChoice } from '../../content/press';
 import { loadFixture, removeFixtures, type Fixture } from '../../dom/fixture.testkit';
 import { signInFormOf, standardSignInForm, signInRefusal } from '../../dom/sign-in-form';
 import { compareWithExpectation, readExpectation, scanCase, SNAPSHOT_VIEWPORT } from '../test/expectations.testkit';
@@ -150,6 +150,61 @@ describe("the agent's entry: Apply, then Apply Manually in the choice Workday dr
     const offersNothing = { ...workdayAdapter, entryControl: () => null };
     expect(await pressEntry(fixture.doc, [offersNothing], new AbortController().signal, 300, 300))
       .toEqual({ outcome: 'blocked', block: 'other' });
+  });
+});
+
+// 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, the owner: "workday apply method: manually, autofill on workday"): the
+// Advanced settings' Workday apply method, which the entry follows (EntryChoices.workdayApply).
+describe("the entry under the Advanced settings' Workday apply method (2026-12-16)", () => {
+  /** The choice's page, each click on a link held and named. */
+  async function choicePage() {
+    const fixture = await load(choiceHtml, POSTING);
+    const pressed: string[] = [];
+    fixture.doc.addEventListener('click', (event) => {
+      const link = (event.target as Element).closest('a');
+      if (link === null) return;
+      event.preventDefault();
+      pressed.push(link.getAttribute('data-automation-id') ?? '');
+    });
+    return { fixture, pressed };
+  }
+
+  it('offers Autofill with Resume on the choice under "Autofill with Resume", and Apply Manually otherwise', async () => {
+    const { fixture } = await choicePage();
+    expect(workdayAdapter.entryControl!(fixture.doc, { workdayApply: 'resume' })?.getAttribute('data-automation-id'))
+      .toBe('autofillWithResume');
+    for (const choices of [undefined, {}, { workdayApply: 'manual' as const }]) {
+      expect(workdayAdapter.entryControl!(fixture.doc, choices)?.getAttribute('data-automation-id')).toBe('applyManually');
+    }
+  });
+
+  it('presses Autofill with Resume through the entry door, at the choice and from the posting, and nothing else', async () => {
+    const { fixture, pressed } = await choicePage();
+    expect(pressEntryChoice(fixture.doc, workdayAdapter, undefined, { workdayApply: 'resume' })).toBe('pressed');
+    expect(pressed).toEqual(['autofillWithResume']);
+    const again = await choicePage();
+    expect(await pressEntry(again.fixture.doc, [workdayAdapter], new AbortController().signal, 500, 500, undefined,
+      { choices: { workdayApply: 'resume' } })).toEqual({ outcome: 'pressed' });
+    expect(again.pressed).toEqual(['autofillWithResume']);
+    // Its Use My Last Application and Close are never pressed, whatever is chosen.
+    expect(pressed).not.toContain('useMyLastApplication');
+  });
+
+  it('falls back to Apply Manually where the tenant offers no Autofill with Resume', async () => {
+    const { fixture, pressed } = await choicePage();
+    fixture.doc.querySelector('[data-automation-id="autofillWithResume"]')!.remove();
+    expect(workdayAdapter.entryControl!(fixture.doc, { workdayApply: 'resume' })?.getAttribute('data-automation-id'))
+      .toBe('applyManually');
+    expect(pressEntryChoice(fixture.doc, workdayAdapter, undefined, { workdayApply: 'resume' })).toBe('pressed');
+    expect(pressed).toEqual(['applyManually']);
+  });
+
+  it('never takes an Autofill with Resume whose address is no application', async () => {
+    const { fixture } = await choicePage();
+    const resume = fixture.doc.querySelector('[data-automation-id="autofillWithResume"]')!;
+    resume.setAttribute('href', resume.getAttribute('href')!.replace('/apply/autofillWithResume', ''));
+    expect(workdayAdapter.entryControl!(fixture.doc, { workdayApply: 'resume' })?.getAttribute('data-automation-id'))
+      .toBe('applyManually');
   });
 });
 

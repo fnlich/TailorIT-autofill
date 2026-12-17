@@ -177,8 +177,9 @@ describe('an EEO question with no listed word and no decline option (the Phase 4
       expect(screenForClassify(spec, vocab)).toBe('sensitive');
       expect(planOf([spec]).ask?.answers ?? []).toEqual([]);
     }
-    // Its hint names its topic, which the rules read themselves: nothing is sent.
-    expect(classifyField(byHint, vocab)).toMatchObject({ by: 'rules', rules: { asks: 'eeo.sexualOrientation' } });
+    // Its hint names its topic, which the rules read themselves: nothing is sent. 2026-12-16 (docs/SPEC-AMENDMENTS.md
+    // §63): belonging to the LGBTQ+ community, from the orientation, transgender and gender answers.
+    expect(classifyField(byHint, vocab)).toMatchObject({ by: 'rules', rules: { asks: 'eeo.lgbtq' } });
     expect(planOf([byHint]).ask?.classify ?? []).toEqual([]);
     // Its section alone names none: no category TailorIT named could be taken, so its words never go (closedPossible).
     const held = planOf([bySection]);
