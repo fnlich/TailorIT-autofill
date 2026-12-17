@@ -164,6 +164,13 @@ export function keepWithinPostedOf(settings: Settings): boolean {
   return (settings.salary as Settings['salary'] | undefined)?.withinPostedRange === true;
 }
 
+/** 2026-12-16 (docs/SPEC-AMENDMENTS.md §65): whether the person has the extension decide an expected salary from the
+ *  profile (settings version 15's salary.decidedBy 'profile'), never TailorIT's AI. Only 'profile' counts: settings
+ *  without it (a test's) have TailorIT's AI decide, as before. */
+export function salaryFromProfileOf(settings: Settings): boolean {
+  return (settings.salary as Partial<Settings['salary']> | undefined)?.decidedBy === 'profile';
+}
+
 /** 2026-12-16 (docs/SPEC-AMENDMENTS.md §64): the plan's PlanInput.fillWhen for a run on `platform`, from the person's
  *  Advanced settings; none for a platform they do not govern, or where both are 'always' (as before). Settings without
  *  them (a test's) give none. */
@@ -537,7 +544,9 @@ export function createPlanner(deps: PlannerDeps) {
     // 2026-12-09 (D1b): pay goes to TailorIT's AI only once the person accepted the notice that says so. 2026-12-10
     // (FIX-1, the privacy review's finding 6): never in an engine-own run whose posting's AI policy is unknown or forbids
     // AI under "Fill from my profile only" (RunMemo.payWithheld).
-    const payToAi = deps.runs.memo(run.runId).payWithheld !== true && await payToAiOf(deps);
+    // 2026-12-16 (§65): never where the person has the extension decide an expected salary from the profile.
+    const salaryFromProfile = salaryFromProfileOf(settings);
+    const payToAi = !salaryFromProfile && deps.runs.memo(run.runId).payWithheld !== true && await payToAiOf(deps);
     // The run's cover letter as far as it is known (Phase G): planFrame attaches it once ready.
     const letter = deps.runs.memo(run.runId).letter?.input();
     // Whether the run, or an earlier one of its application, asked TailorIT's AI anything (a task submitted, a cover
@@ -566,6 +575,8 @@ export function createPlanner(deps: PlannerDeps) {
       ...(keepWithinPostedOf(settings) ? { keepWithinPosted: true } : {}),
       // 2026-12-09 (D1, D1b): an expected salary's figure may be TailorIT's AI's, with its pay context.
       ...(payToAi ? { payToAi: true } : {}),
+      // 2026-12-16 (§65): or the extension's own from the profile, as the person chose.
+      ...(salaryFromProfile ? { salaryFromProfile: true } : {}),
       ...(aiOffFor(run, context) ? { noAi: true } : {}),
       ...(aiUsed ? { aiUsed: true } : {}),
       ...(context.rewrite === undefined ? {} : { rewrite: context.rewrite }),

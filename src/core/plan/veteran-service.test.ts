@@ -69,7 +69,6 @@ describe('a service question that asks more than service (2026-12-12)', () => {
 describe('a count that only looks like an age (2026-12-12)', () => {
   it.each([
     'Do you have at least 18 months of experience in sales?',
-    'Do you have at least 18 years of experience?',
     'Can you lift at least 18 kg?',
     'Have you worked in retail for over 18 months?',
     'Are you able to lift over 180 pounds?',
@@ -77,6 +76,14 @@ describe('a count that only looks like an age (2026-12-12)', () => {
     const { written, row } = planned(label, goldenProfile());
     expect(written).toBeNull();
     expect(row?.category).not.toBe('screening.over18');
+  });
+
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65): years of experience asked with no field named are the experience's (the
+  // golden profile's seven or so years fall short of 18), never the over-18 answer.
+  it('answers "Do you have at least 18 years of experience?" from the experience, never with the over-18 answer', () => {
+    const { written, row } = planned('Do you have at least 18 years of experience?', goldenProfile());
+    expect(written).toBe('No');
+    expect(row?.category).toBe('experience.yearsIn');
   });
 
   it.each([

@@ -14,7 +14,9 @@ import type { RunRecord } from '../shared/stored';
 import { unfilledByRun } from '../shared/report';
 import type { AiBatch, AiTasks } from './ai-tasks';
 import type { LetterDeps } from './cover-letters';
-import { createPlanner, fillWhenOf, keepWithinPostedOf, postingOf, type PlannerDeps } from './planner';
+import {
+  createPlanner, fillWhenOf, keepWithinPostedOf, postingOf, salaryFromProfileOf, type PlannerDeps,
+} from './planner';
 import type { ProfileCache, ProfileResult } from './profile-cache';
 import type { RunMemo, RunRegistry } from './runs';
 import type { SettingsStore } from './settings';
@@ -538,8 +540,21 @@ describe('the posted pay and the salary choice (D1, D6)', () => {
 
   it('reads "Keep within the job’s posted salary range" from the settings, off by default', () => {
     expect(keepWithinPostedOf(DEFAULT_SETTINGS)).toBe(false);
-    expect(keepWithinPostedOf({ ...DEFAULT_SETTINGS, salary: { withinPostedRange: true } })).toBe(true);
+    expect(keepWithinPostedOf({ ...DEFAULT_SETTINGS, salary: { ...DEFAULT_SETTINGS.salary, withinPostedRange: true } }))
+      .toBe(true);
     expect(keepWithinPostedOf({ ...DEFAULT_SETTINGS, salary: undefined } as unknown as Settings)).toBe(false);
+  });
+
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, settings version 15; the owner, of an expected salary: "user can set").
+  it('reads who decides an expected salary from the settings, TailorIT’s AI by default', () => {
+    expect(salaryFromProfileOf(DEFAULT_SETTINGS)).toBe(false);
+    expect(salaryFromProfileOf({ ...DEFAULT_SETTINGS, salary: { ...DEFAULT_SETTINGS.salary, decidedBy: 'profile' } }))
+      .toBe(true);
+    expect(salaryFromProfileOf({ ...DEFAULT_SETTINGS, salary: { ...DEFAULT_SETTINGS.salary, decidedBy: 'ai' } }))
+      .toBe(false);
+    for (const salary of [undefined, { withinPostedRange: true }]) {
+      expect(salaryFromProfileOf({ ...DEFAULT_SETTINGS, salary } as unknown as Settings)).toBe(false);
+    }
   });
 
   it('hands the plan the lookup’s pay as numbers, none for a job that posts none, and the setting only when on',
@@ -635,7 +650,7 @@ describe('the posting’s pay, years and country, and the pay gate (D1, D1b)', (
   });
 
   it('asks the AI with the pay context once the notice is accepted: profile, lookup and settings', async () => {
-    const settings = { ...DEFAULT_SETTINGS, salary: { withinPostedRange: true } };
+    const settings = { ...DEFAULT_SETTINGS, salary: { ...DEFAULT_SETTINGS.salary, withinPostedRange: true } };
     const { answer, inputs, sent, items } = await payRun({ payToAiAllowed: async () => true, settings,
       found: { pay: POSTED, requiredYears: 5, countryCode: 'US' } });
     expect(inputs[0]).toMatchObject({ payToAi: true, keepWithinPosted: true,
@@ -677,6 +692,41 @@ describe('the posting’s pay, years and country, and the pay gate (D1, D1b)', (
       expect(answer).toMatchObject({ ok: true, data: { writes: [{ key: SALARY.key }] } });
     }
   });
+
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, settings version 15's salary.decidedBy; the owner, of an expected salary:
+  // "user can set"). Undo proof: drop the early return in frame.ts (`pay && input.salaryFromProfile`) and the profile
+  // without a figure asks TailorIT's AI by the question's words.
+  it('never asks TailorIT’s AI an expected salary the person has the profile decide, notice accepted or not',
+    async () => {
+      const decided = (withinPostedRange: boolean): Settings => ({ ...DEFAULT_SETTINGS,
+        salary: { withinPostedRange, decidedBy: 'profile' } });
+      // The profile's figure, its lower end, as it is or kept within the posted range.
+      for (const [withinPostedRange, text] of [[false, '120000'], [true, '200000']] as const) {
+        const { answer, inputs, sent, items } = await payRun({ payToAiAllowed: async () => true,
+          settings: decided(withinPostedRange), found: { pay: POSTED, requiredYears: 5, countryCode: 'US' } });
+        expect(inputs[0]!.payToAi).toBeUndefined();
+        expect(inputs[0]!.salaryFromProfile).toBe(true);
+        expect(items).toEqual([]);
+        expect(sent).toEqual([]);
+        expect(answer).toMatchObject({ ok: true, data: { writes: [{ key: SALARY.key, value: { kind: 'text', text } }],
+          awaiting: [] } });
+      }
+      // None in the profile: the posted minimum where the person keeps within the posted range, else left for them.
+      const posted = await payRun({ payToAiAllowed: async () => true, profile: goldenProfile(), settings: decided(true),
+        found: { pay: POSTED } });
+      expect(posted.sent).toEqual([]);
+      expect(posted.answer).toMatchObject({ ok: true, data: { writes: [{ key: SALARY.key,
+        value: { kind: 'text', text: '200000' } }], awaiting: [] } });
+      for (const found of [{ pay: POSTED }, { pay: null }]) {
+        const left = await payRun({ payToAiAllowed: async () => true, profile: goldenProfile(), settings: decided(false),
+          found });
+        expect(left.sent).toEqual([]);
+        expect(left.answer).toMatchObject({ ok: true, data: { writes: [], awaiting: [] } });
+      }
+      // TailorIT's AI deciding (the default), the same profile without a figure is asked, as before.
+      const asked = await payRun({ payToAiAllowed: async () => true, profile: goldenProfile(), found: { pay: POSTED } });
+      expect(asked.items).toHaveLength(1);
+    });
 });
 
 // 2026-12-11 (the owner: "If Coverletter settings is just Only when the application requires it and coverletter on

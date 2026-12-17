@@ -56,12 +56,20 @@ describe('kin asked in the words of the person’s own employment or service (20
     'Do you have any relatives or household members employed here?',
     'Have you or any of your relatives ever worked for Acme?'];
 
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65): kin with friends besides at the company are the rules' relatives question
+  // now (labelRules label.kin-at-company): the person's own employment still answers nothing, and a relative at Acme
+  // gives the Yes it entails, as TailorIT's naming of it did.
+  const READ_NOW = new Set(['Do you have any relatives or close friends employed here?',
+    'Do you have any relatives or friends employed here?']);
   it('never answers them with the person’s own employment', () => {
     for (const label of employment) {
       for (const profile of [relativesAt([]), relativesAt(['Acme']), workedAt('Acme', relativesAt([]))]) {
         const spec = radio(label);
         const out = ruled(spec, profile);
-        expect(fieldOf(out, spec), label).toMatchObject({ write: undefined, row: { category: 'unknown' } });
+        const related = READ_NOW.has(label) && profile.screening.relativesAt?.kind === 'value'
+          && profile.screening.relativesAt.value.length > 0;
+        expect(fieldOf(out, spec), label).toMatchObject(related ? { write: { value: chosen('Yes') } }
+          : { write: undefined, row: { category: READ_NOW.has(label) ? 'screening.relatives' : 'unknown' } });
       }
     }
   });

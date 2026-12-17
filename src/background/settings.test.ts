@@ -38,6 +38,8 @@ const OPTED_IN = { telemetry: { optIn: true } };
 const { salary: _salary, advanced: _advancedV12, ...CHOSEN_V12_FIELDS } = CHOSEN;
 /** 2026-12-16: CHOSEN as version 13 stored it, before the Advanced settings. */
 const { advanced: _advanced, ...CHOSEN_V13_FIELDS } = CHOSEN;
+/** 2026-12-16 (§65): CHOSEN as version 14 stored it, before who decides an expected salary. */
+const { salary: _salaryV14, ...CHOSEN_V14_FIELDS } = CHOSEN;
 const { ui: _ui, queue: _queue, ...CHOSEN_V9_FIELDS } = CHOSEN_V12_FIELDS;
 const CHOSEN_V9 = { ...CHOSEN_V9_FIELDS, ...OPTED_IN };
 /** v1.5 QX: CHOSEN as version 10 stored it, before the queue settings. */
@@ -172,7 +174,7 @@ describe('settings', () => {
     const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': chosen }) });
     expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: {
       // v5 p1-shell: version 7's 'in-page' (the small card) is the sidebar on the page (version 8).
-      version: 14, panel: 'page', view: 'expanded',
+      version: 15, panel: 'page', view: 'expanded',
       // Auto-advance became the Next mode; version 3's `all` answers took their default (All), and act only while
       // answers are on; the other modes take theirs.
       modes: { ...DEFAULT_SETTINGS.modes, next: 'auto' },
@@ -187,8 +189,8 @@ describe('settings', () => {
       ui: { skipUploadEditConfirm: false },
       // v1.5 QX: version 11's queue settings at their defaults.
       queue: { durationSec: 8, accelerationSec: 0.5, autofillOnOpen: 'auto', maxOpenTabs: 5 },
-      // 2026-12-09: version 13's salary choice, off.
-      salary: { withinPostedRange: false },
+      // 2026-12-09: version 13's salary choice, off; 2026-12-16 (version 15): TailorIT's AI decides it.
+      salary: { withinPostedRange: false, decidedBy: 'ai' },
       // 2026-12-16: version 14's Advanced settings at their defaults.
       advanced: DEFAULT_SETTINGS.advanced,
     } } });
@@ -239,7 +241,7 @@ describe('settings', () => {
     const oldest = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1':
       { ...v4, modes: older } }) });
     expect(await oldest.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toMatchObject({ ok: true,
-      data: { settings: { version: 14, modes: { recordOwn: 'on', resumeOnPage: 'keep', keepAnswers: 'on' } } } });
+      data: { settings: { version: 15, modes: { recordOwn: 'on', resumeOnPage: 'keep', keepAnswers: 'on' } } } });
   });
 
   it('migrates version 5 settings to version 9’s (v4, D6): "Ask me each time" Profile only, the draft confirmation gone, and stores them', async () => {
@@ -349,7 +351,7 @@ describe('settings', () => {
     }
     // A version 10 value saved as it is: refused (the queue is version 11's).
     expect(await worker.deliver({ v: 1, type: 'settings/save', settings: { ...CHOSEN_V10_FIELDS, salary: CHOSEN.salary,
-      advanced: CHOSEN.advanced, version: 14 } }, OPTIONS)).toEqual({ ok: false, error: 'bad_message' });
+      advanced: CHOSEN.advanced, version: 15 } }, OPTIONS)).toEqual({ ok: false, error: 'bad_message' });
     // The content settings never carry it: the worker opens the tabs and starts their fills.
     expect('queue' in contentSettingsOf(CHOSEN)).toBe(false);
   });
@@ -378,14 +380,16 @@ describe('settings', () => {
   it('migrates version 12 settings to version 13’s: every choice kept, the salary choice off, and stores them; saves it on; refuses a version 13 value without it or with a choice it does not know', async () => {
     const v12 = { ...CHOSEN_V12_FIELDS, version: 12, modes: { ...CHOSEN.modes, submit: 'auto' } };
     const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': v12 }) });
-    const expected = { ...CHOSEN, modes: { ...CHOSEN.modes, submit: 'auto' }, salary: { withinPostedRange: false } };
+    // Read as version 15 (§65): TailorIT's AI decides an expected salary, as before.
+    const expected = { ...CHOSEN, modes: { ...CHOSEN.modes, submit: 'auto' }, salary: { withinPostedRange: false,
+      decidedBy: 'ai' } };
     expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: expected } });
     expect(await fakeBrowser.storage.local.get('settings:v1')).toEqual({ 'settings:v1': expected });
-    const within = { ...CHOSEN, salary: { withinPostedRange: true } };
+    const within = { ...CHOSEN, salary: { withinPostedRange: true, decidedBy: 'ai' } };
     expect(await worker.deliver({ v: 1, type: 'settings/save', settings: within }, OPTIONS)).toEqual({ ok: true,
       data: { settings: within } });
     expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: within } });
-    for (const settings of [{ ...CHOSEN_V12_FIELDS, version: 13 }, { ...CHOSEN, salary: {} },
+    for (const settings of [{ ...CHOSEN_V12_FIELDS, version: 15 }, { ...CHOSEN, salary: {} },
       { ...CHOSEN, salary: { withinPostedRange: 'yes' } }, { ...CHOSEN, salary: { withinPostedRange: true, more: 1 } },
       { ...v12 }]) {
       expect(await worker.deliver({ v: 1, type: 'settings/save', settings }, OPTIONS))
@@ -401,7 +405,9 @@ describe('settings', () => {
   it('migrates version 13 settings to version 14’s: every choice kept, the Advanced settings at their defaults, and stores them; saves them; refuses a version 14 value without them or with a choice it does not know; tells frames the Workday apply method alone', async () => {
     const v13 = { ...CHOSEN_V13_FIELDS, version: 13, salary: { withinPostedRange: true } };
     const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': v13 }) });
-    const expected = { ...CHOSEN, salary: { withinPostedRange: true }, advanced: DEFAULT_SETTINGS.advanced };
+    // Read as version 15 (§65): TailorIT's AI decides an expected salary, as before.
+    const expected = { ...CHOSEN, salary: { withinPostedRange: true, decidedBy: 'ai' },
+      advanced: DEFAULT_SETTINGS.advanced };
     expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: expected } });
     expect(await fakeBrowser.storage.local.get('settings:v1')).toEqual({ 'settings:v1': expected });
     const chosen: Settings = { ...CHOSEN, advanced: { workdayApply: 'resume', fill: {
@@ -410,7 +416,7 @@ describe('settings', () => {
     expect(await worker.deliver({ v: 1, type: 'settings/save', settings: chosen }, OPTIONS)).toEqual({ ok: true,
       data: { settings: chosen } });
     expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: chosen } });
-    for (const settings of [{ ...CHOSEN_V13_FIELDS, version: 14 }, { ...CHOSEN, advanced: {} },
+    for (const settings of [{ ...CHOSEN_V13_FIELDS, version: 15 }, { ...CHOSEN, advanced: {} },
       { ...CHOSEN, advanced: { ...chosen.advanced, workdayApply: 'linkedin' } },
       { ...CHOSEN, advanced: { ...chosen.advanced, fill: { ...chosen.advanced.fill, workday: { skills: 'sometimes',
         descriptions: 'never' } } } },
@@ -424,6 +430,26 @@ describe('settings', () => {
     expect(content.workdayApply).toBe('resume');
     expect('advanced' in content).toBe(false);
     expect(contentSettingsOf(CHOSEN).workdayApply).toBe('manual');
+  });
+
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65; the owner, of an expected salary: "user can set").
+  it('migrates version 14 settings to version 15’s: every choice kept, TailorIT’s AI deciding an expected salary, and stores them; saves the profile’s figure; refuses a version 15 value without it or with a choice it does not know', async () => {
+    const v14 = { ...CHOSEN_V14_FIELDS, version: 14, salary: { withinPostedRange: true } };
+    const worker = await startTestWorker({ before: async () => fakeBrowser.storage.local.set({ 'settings:v1': v14 }) });
+    const expected = { ...CHOSEN, salary: { withinPostedRange: true, decidedBy: 'ai' } };
+    expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: expected } });
+    expect(await fakeBrowser.storage.local.get('settings:v1')).toEqual({ 'settings:v1': expected });
+    const profile = { ...CHOSEN, salary: { withinPostedRange: false, decidedBy: 'profile' } };
+    expect(await worker.deliver({ v: 1, type: 'settings/save', settings: profile }, OPTIONS)).toEqual({ ok: true,
+      data: { settings: profile } });
+    expect(await worker.deliver({ v: 1, type: 'settings/get' }, OPTIONS)).toEqual({ ok: true, data: { settings: profile } });
+    for (const settings of [{ ...CHOSEN_V14_FIELDS, version: 15 }, { ...CHOSEN, salary: { withinPostedRange: true } },
+      { ...CHOSEN, salary: { withinPostedRange: true, decidedBy: 'recruiter' } }, { ...v14 }]) {
+      expect(await worker.deliver({ v: 1, type: 'settings/save', settings }, OPTIONS))
+        .toEqual({ ok: false, error: 'bad_message' });
+    }
+    // The content settings never carry it: the worker plans the salary answer.
+    expect('salary' in contentSettingsOf(profile)).toBe(false);
   });
 
   // 2026-12-09 (the owner's D8: "Every hold of Auto becomes visible (why Submit or Sign-in act as Manual, and how to fix

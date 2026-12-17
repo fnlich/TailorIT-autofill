@@ -47,8 +47,8 @@ import { phoneText } from './format';
 import {
   EMPLOYED_NOW, entryOf, EXPERIENCE_WITH, hoursAsked, IN_TIME_ZONE, KIN_NAMED, namePartAsked, NOT_COMPLETED,
   officeDaysAsked, OTHER_NAMES_ASKED, REFERRED_BY_EMPLOYEE, referenceField, schedulesJoined, workDoneAsked, workNotWanted,
-  X_LINK,
-  YEARS_IN,
+  COUNTRY_AND_REGION, DEGREE_HELD, LANGUAGE_NAME, LEARN_MORE, START_ASKED_TOO, X_LINK,
+  YEARS_IN, YEARS_OF,
 } from './labelRules';
 import { nameIdText } from './nameId';
 import {
@@ -259,10 +259,23 @@ function languageAsked(spec: FieldSpec, languages: Profile['languages'], blockEn
   });
   if (named.length === 1) return named[0]!;
   if (named.length > 1) return null;
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, Ashby's Cohere "What's your level of German language?"): a language the
+  // words name that the person does not list is none of theirs, never the only one they list; a name inside one of
+  // theirs ("Chinese" in "Mandarin Chinese") is that one.
+  const asked = [...words.matchAll(LANGUAGE_NAMES)].map((found) => found[0]);
+  if (asked.length > 0) {
+    const within = languages.flatMap((language, index) => {
+      const key = ` ${normalize(language.name, 'answer').key} `;
+      return asked.some((name) => key.includes(` ${name} `)) ? [index] : [];
+    });
+    return within.length === 1 ? within[0]! : null;
+  }
   const block = spec.section.block;
   if (block !== undefined) return blockEntry(spec, block, 'language', languages.length, blockEntries);
   return languages.length === 1 ? 0 : null;
 }
+/** Every language's own name the words hold (labelRules LANGUAGE_NAME). */
+const LANGUAGE_NAMES = new RegExp(LANGUAGE_NAME.source, 'g');
 
 /** A language as a choice: its vocabulary entity when its code is known, else its name. */
 function languageChoice(language: Profile['languages'][number], vocab: Vocab): Choice {
@@ -297,10 +310,17 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
       return textValue(identity.middleName, 'identity.middleName');
     case 'identity.lastName':
       return textValue(identity.lastName, 'identity.lastName');
-    case 'identity.preferredName':
+    case 'identity.preferredName': {
       // TailorIT's profile reads an empty preferred name as "the same as the first name".
-      return identity.preferredName ? textValue(identity.preferredName, 'identity.preferredName')
+      const preferred = identity.preferredName ? textValue(identity.preferredName, 'identity.preferredName')
         : textValue(identity.firstName, 'identity.firstName');
+      // 2026-12-16 (§65, "Preferred Full Name"): with the preferred last name, else the last name.
+      if (!PREFERRED_FULL.test(normalize(spec.label, 'label').key) || !preferred.ok) return preferred;
+      const last = identity.preferredLastName?.trim() || identity.lastName?.trim() || '';
+      const at = identity.preferredName ? 'identity.preferredName' : 'identity.firstName';
+      return last === '' ? preferred : value({ ...preferred.candidate, text: `${preferred.candidate.text ?? ''} ${last}`,
+        confidence: VALUE_TRANSFORM, origin: byRule('identity.preferred-full-name', at) });
+    }
     case 'identity.pronouns': {
       const pronouns = identity.pronouns;
       if (pronouns === undefined) return none('no-profile-value');
@@ -394,6 +414,15 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
         return value({ origin: fromProfile('address.country', 'location.compose'), confidence: VALUE_TRANSFORM,
           text: name, choice: { intended: intendedCountry(address.country, address.country, vocab), domain: 'country' } });
       }
+      // 2026-12-17 (the owner's screenshot: "Which country, and which state or province if applicable, do you live
+      // in?"; labelRules COUNTRY_AND_REGION): typed, the state and the country, no city ("Texas, United States").
+      if ((spec.kind === 'text' || spec.kind === 'textarea')
+        && COUNTRY_AND_REGION.test(normalize(spec.label, 'label').key)) {
+        if (address?.country === undefined) return none('no-profile-value', false);
+        const country = vocab.countries.byAlpha2(address.country)?.name ?? address.country;
+        return textValue([address.region?.name, country].filter((part) => part !== undefined && part.trim() !== '')
+          .join(', '), 'address', VALUE_TRANSFORM, 'location.compose');
+      }
       if (address?.city === undefined) return none('no-profile-value', false);
       return placeValue({ ...address, text: placeText(address, vocab) }, 'address', VALUE_TRANSFORM, 'location.compose');
     }
@@ -407,6 +436,10 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
       // s2 core-gh (decision 11): no website, the portfolio (never GitHub or LinkedIn).
       if ((links.website?.trim() ?? '') === '' && (links.portfolio?.trim() ?? '') !== '') {
         return textValue(links.portfolio, 'links.portfolio', VALUE_TRANSFORM, 'links.website-from-portfolio');
+      }
+      // 2026-12-16 (§65, "Where can we learn more about you?": labelRules LEARN_MORE): neither, the LinkedIn profile.
+      if ((links.website?.trim() ?? '') === '' && LEARN_MORE.test(normalize(spec.label, 'label').key)) {
+        return textValue(links.linkedin, 'links.linkedin', VALUE_TRANSFORM, 'links.website-from-linkedin');
       }
       return textValue(links.website, 'links.website');
     // s2 core-gh (decision 9): X and Telegram, the link or its handle as the box asks.
@@ -516,7 +549,14 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
     }
     case 'availability.noticePeriod': {
       const start = profile.preferences.startDate;
-      if (start === undefined || start.kind === 'date') return none('no-profile-value', false);
+      if (start === undefined) return none('no-profile-value', false);
+      // 2026-12-16 (§65, "What is your notice period or earliest availability?"): a start date answers the start asked
+      // with the notice period.
+      if (start.kind === 'date') {
+        return START_ASKED_TOO.test(normalize(spec.label, 'label').key)
+          ? value({ origin: fromProfile('preferences.startDate'), confidence: VALUE_EXPLICIT, date: start.date })
+          : none('no-profile-value', false);
+      }
       const weeks = start.kind === 'immediately' ? 0 : start.weeks;
       return value({ origin: fromProfile('preferences.startDate'), confidence: VALUE_EXPLICIT,
         text: weeks === 1 ? '1 week' : `${weeks} weeks`,
@@ -525,6 +565,13 @@ export function profileValue(category: FieldCategory, ctx: ValueContext): ValueR
     case 'preferences.relocation': {
       const relocation = profile.preferences.relocation;
       if (relocation === undefined || relocation.kind === 'decline') return none('no-profile-value', false);
+      // 2026-12-16 (§65): typed in a box of text, its "No", or its "Yes" with the places the person would move to.
+      if (spec.kind === 'text' || spec.kind === 'textarea') {
+        const places = (profile.preferences.relocationPlaces ?? []).map((place) => place.trim())
+          .filter((place) => place !== '');
+        return value({ origin: fromProfile('preferences.relocation'), confidence: VALUE_EXPLICIT,
+          text: !relocation.value ? 'No' : places.length === 0 ? 'Yes' : `Yes (${places.join('; ')})` });
+      }
       return value({ origin: fromProfile('preferences.relocation'), confidence: VALUE_EXPLICIT,
         choice: { intended: { kind: 'boolean', value: relocation.value }, domain: 'polarity' }, check: relocation.value });
     }
@@ -769,8 +816,11 @@ function composedValue(category: FieldCategory, ctx: ValueContext): ValueResult 
     }
     case 'skills.certifications': {
       // s2 core-gh review (C4): the generic question takes them all; one about certifications in a field ("in cloud
-      // computing", "related to project management") only those whose names hold its words. None matching, or none
-      // stored, is no profile answer: the AI may answer it (ANSWERABLE_PROFILE_CATEGORIES), as before this round.
+      // computing", "related to project management") only those whose names hold its words. 2026-12-17 (the owner's
+      // screenshot: "Do you currently hold, or have you ever held, a professional license or certification?", "They
+      // should be answered without AI. AI will be used for only matching"): none stored is left for the person
+      // (categories.ts PROFILE_INFO_CATEGORIES); certifications whose names hold none of the field's words are a match
+      // TailorIT's AI may still make (no-match, plan/answers.ts MATCH_GAPS).
       const names = (profile.certifications ?? []).map((certification) => certification.name.trim())
         .filter((name) => name !== '');
       const topic = certificationTopic(`${spec.label} ${spec.description}`);
@@ -778,7 +828,8 @@ function composedValue(category: FieldCategory, ctx: ValueContext): ValueResult 
         const words = new Set(normalize(name, 'label').tokens);
         return topic.every((word) => words.has(word));
       });
-      if (named.length === 0) return none('no-profile-value', false);
+      if (names.length === 0) return none('no-profile-value', false);
+      if (named.length === 0) return none('no-match');
       return value({ origin: byRule('compose.text', 'certifications'), confidence: VALUE_TRANSFORM, text: named.join('; '),
         choice: { intended: { kind: 'boolean', value: true }, domain: 'polarity' }, check: true });
     }
@@ -975,12 +1026,36 @@ export function namesPostingCompany(question: string, company: string): boolean 
     + String.raw`(?![\p{L}\p{N}])`, 'u').test(question));
 }
 
+/**
+ * 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, Milliman's "Are you related to any current Milliman employee or married to
+ * any current Milliman employee?"): whether a question names `name` (an employer the person listed) itself: its words
+ * (companyKey) in the question's, the first of them capitalised as the page wrote it ("Milliman", never "our target
+ * companies" for a Target), or its initials. Never by "this company" or "here", which point at the posting's, nor where
+ * the question sets it aside ("other than Milliman").
+ */
+export function namesListedCompany(text: string, name: string): boolean {
+  const words = companyKey(name).split(' ').filter((token) => token !== '');
+  if (words.length === 0) return false;
+  // A company the question sets aside ("other than Milliman") is none it asks about.
+  const question = text.replace(SET_ASIDE, ' ');
+  const tokens = normalize(question, 'label').tokens;
+  const inQuestion = tokens.some((_, at) => words.every((token, offset) => tokens[at + offset] === token));
+  if (inQuestion) {
+    const first = new RegExp(String.raw`(?<![\p{L}\p{N}])${words[0]!.replace(/[^\p{L}\p{N}]/gu, '')}(?![\p{L}\p{N}])`,
+      'giu');
+    if ([...question.matchAll(first)].some((found) => /^\p{Lu}/u.test(found[0]))) return true;
+  }
+  return initialsOf(companyKey(name)).some((initials) => new RegExp(
+    String.raw`(?<![\p{L}\p{N}])${initials.toUpperCase()}(?![\p{L}\p{N}])`, 'u').test(question));
+}
+
 /** jr6 RULES (WD-17, Workday's Genworth "Have you or your spouse previously worked for KPMG?"): a question that asks of
  *  someone else besides the person (a spouse, a partner, a relative): theirs (owner Q14), never answered by rule. */
 const ALSO_ANOTHER = /\b(?:or|and)\s+(?:your|their|his|her)\s+(?:spouse|partner|husband|wife|family|relatives?|domestic\s+partner|immediate\s+family(?:\s+members?)?)\b|\bspouse\b/i;
 /** jr6 RULES (WD-17): the employer a question names by its own capitals after the verb ("worked for KPMG", "a
- *  contractor at Acme Corp"), never an article or a pronoun ("a government agency", "any of our competitors"). */
-const NAMED_EMPLOYER = /\b(?:[Ww]orked|[Ee]mployed|[Cc]ontractor|[Cc]ontracted|[Aa]ppointed|[Ii]nterned)\s+(?:[Bb]y|[Ff]or|[Aa]t|[Ww]ith)\s+(?:[Tt]he\s+)?(\p{Lu}[\p{L}\p{N}&.'\u2019-]*(?:\s+(?:\p{Lu}[\p{L}\p{N}&.'\u2019-]*|&|of|and))*)([^?.;]*)/u;
+ *  contractor at Acme Corp"), never an article or a pronoun ("a government agency", "any of our competitors").
+ *  2026-12-16 (§65): with what the person was there between ("employed as a Full-Time Employee or Intern at GitHub"). */
+const NAMED_EMPLOYER = /\b(?:[Ww]orked|[Ee]mployed|[Cc]ontractor|[Cc]ontracted|[Aa]ppointed|[Ii]nterned)(?:\s+[Aa]s\s+[^?.;]{1,80}?)?\s+(?:[Bb]y|[Ff]or|[Aa]t|[Ww]ith)\s+(?:[Tt]he\s+)?(\p{Lu}[\p{L}\p{N}&.'\u2019-]*(?:\s+(?:\p{Lu}[\p{L}\p{N}&.'\u2019-]*|&|of|and))*)([^?.;]*)/u;
 const NOT_A_NAME = /^(?:A|An|The|Any|Our|This|That|These|Those|Your|One|Another|Other|Some|Each|Either|Neither|Us|Me)$/;
 /** jr6 RULES R3: a company a question sets aside ("outside of Twitch", "other than GitHub", "excluding …"), to the end
  *  of its clause. */
@@ -1097,6 +1172,16 @@ function namedEmployer(question: string): string | null {
   return name;
 }
 
+/** The employment types of a contingent worker's role; the others (full-time, part-time, an internship) an employee's
+ *  (2026-12-16, §63: policy.ts employmentStatusValue; §65: previouslyEmployedValue). */
+export const CONTINGENT_TYPES: ReadonlySet<string> = new Set(['contract', 'contract-to-hire', 'temporary', 'seasonal']);
+/** 2026-12-16 (§65, Microsoft's "Are you currently or have you previously worked as a contractor / external staff /
+ *  vendor (through an agency) on assignment at Microsoft?"): work asked of as a contingent worker's. */
+const ASKED_CONTINGENT = /\b(?:contractors?|consultants?|contingent|temporary\s+(?:workers?|staff|employees?)|temps?|external\s+staff|vendors?|through\s+an?\s+(?:staffing\s+)?agency|on\s+assignment|freelance\w*|seasonal)\b/;
+/** 2026-12-16 (§65, GitHub's "Have you previously been employed as a Full-Time Employee or Intern at GitHub?"): work
+ *  asked of as an employee's. */
+const ASKED_EMPLOYEE = /\b(?:full\s+time|part\s+time|regular|permanent)\s+(?:employees?|staff|basis|positions?)\b|\bas\s+an?\s+(?:\w+\s+){0,2}?(?:employee|intern)\b|\binterns?\b/;
+
 /**
  * "Have you worked here before?" (rule screening.previously-employed): yes when an employer of the profile's is the
  * company the posting names (the lookup's company, compared by companyKey), else no. Only for a question that names
@@ -1114,9 +1199,25 @@ export function previouslyEmployedValue(profile: Profile, postingCompany: string
   if (ALSO_ANOTHER.test(question) || KIN_NAMED.test(normalize(question, 'label').key)) return none('unknown-field', false);
   const at = rolesAtAskedCompany(profile, postingCompany, question);
   if (at === null) return none('unknown-field', false);
+  const words = normalize(question, 'label').key;
+  // 2026-12-16 (§65): work there asked only as a contingent worker's, or only as an employee's (ASKED_CONTINGENT,
+  // ASKED_EMPLOYEE), from each role's employment type (CONTINGENT_TYPES, as policy.ts employmentStatusValue reads it).
+  // A role there of no type given is an employee's; asked as a contingent worker's, where no role there says so and one
+  // has no type, the person's.
+  const contingent = ASKED_CONTINGENT.test(words);
+  const employee = ASKED_EMPLOYEE.test(words);
+  const ofContingent = (entry: ExperienceEntry) => entry.employmentType !== undefined
+    && CONTINGENT_TYPES.has(entry.employmentType);
+  let roles = at.roles;
+  if (contingent && !employee) {
+    roles = at.roles.filter(ofContingent);
+    if (roles.length === 0 && at.roles.some((entry) => entry.employmentType === undefined)) {
+      return none('low-confidence', true, true);
+    }
+  } else if (employee && !contingent) roles = at.roles.filter((entry) => !ofContingent(entry));
   // s2 core-gh (s2-horacemann-certify-open question_20182378004): employed there now asks of the current entries only.
-  const now = EMPLOYED_NOW.test(normalize(question, 'label').key);
-  const worked = at.roles.some((entry) => !now || entry.current);
+  const now = EMPLOYED_NOW.test(words);
+  const worked = roles.some((entry) => !now || entry.current);
   const flagged = at.group ? !worked : at.another;
   return value({ origin: { provenance: 'rule', ruleId: 'screening.previously-employed' }, confidence: VALUE_TRANSFORM,
     choice: { intended: { kind: 'boolean', value: worked }, domain: 'polarity' }, check: worked,
@@ -1184,7 +1285,8 @@ function educationValue(category: FieldCategory, ctx: ValueContext): ValueResult
         choice: { intended: intendedInstitution(institution, vocab), domain: 'institution' } });
     }
     case 'education.degree':
-      return degreeValue(entry, `${at}.degree`, vocab);
+      // 2026-12-16 (§65): or the kind of school, where the list names kinds of school (schoolKindValue).
+      return schoolKindValue(spec, entry, at) ?? degreeValue(entry, `${at}.degree`, vocab);
     case 'education.field':
     case 'education.minor': {
       const field = category === 'education.field' ? entry.degree.field : entry.minor;
@@ -1208,8 +1310,10 @@ function educationValue(category: FieldCategory, ctx: ValueContext): ValueResult
       // or a future one.
       const ended = NOT_COMPLETED.test(normalizeLabel(ctx.spec.label)) && entry.endDate !== undefined
         && entry.endDate.y * 12 + (entry.endDate.m ?? 12) < ctx.now.y * 12 + ctx.now.m;
+      // 2026-12-16 (§65): or its Yes or No (Paycom's "Currently Enrolled").
+      const enrolled = entry.inProgress && !ended;
       return value({ origin: byRule('education.current-checkbox', `${at}.inProgress`), confidence: VALUE_EXPLICIT,
-        check: entry.inProgress && !ended });
+        check: enrolled, choice: { intended: { kind: 'boolean', value: enrolled }, domain: 'polarity' } });
     }
     default:
       return none('no-profile-value', false);
@@ -1261,9 +1365,10 @@ function experienceValue(category: FieldCategory, ctx: ValueContext): ValueResul
       if (entry.current) return currentEndDate(ctx, at);
       return entry.endDate === undefined ? none('no-profile-value', false)
         : value({ origin: fromProfile(`${at}.endDate`), confidence: VALUE_EXPLICIT, date: entry.endDate });
+    // 2026-12-16 (§65): or its Yes or No (Paycom's "Current Employer").
     case 'experience.current':
       return value({ origin: byRule('experience.current-checkbox', `${at}.current`), confidence: VALUE_EXPLICIT,
-        check: entry.current });
+        check: entry.current, choice: { intended: { kind: 'boolean', value: entry.current }, domain: 'polarity' } });
     default:
       return none('no-profile-value', false);
   }
@@ -2323,6 +2428,13 @@ function questionKey(label: string): string {
   return normalize(label, 'label').key.replace(/^question\s+\d+\s+/, '');
 }
 
+/** 2026-12-16 (§65): a preferred name asked whole ("Preferred Full Name"). */
+const PREFERRED_FULL = /\bpreferred\s+full\s+name\b|\bfull\s+preferred\s+name\b/;
+
+/** 2026-12-16 (§65): what years of experience are of where no field is named ("professional", "work", "paid", "full
+ *  time", "industry", or nothing): all of the person's (yearsInValue). */
+const ALL_EXPERIENCE = /^(?:(?:total|overall|professional|work|working|paid|industry|full\s+time|employment)(?:\s+|$))*$/;
+
 /** Words a role's or a field's name is written around ("in a DevOps role", "as an engineer", "in the field of"). */
 const ROLE_FILLER = new Set(['a', 'an', 'the', 'role', 'roles', 'position', 'positions', 'capacity', 'field', 'fields',
   'of', 'or', 'and', 'similar', 'related', 'environment', 'industry', 'setting', 'professional', 'experience']);
@@ -2345,13 +2457,18 @@ function titleNames(title: string, words: readonly string[]): boolean {
  * short of N; otherwise nothing (TailorIT's AI answers it: ANSWERABLE_PROFILE_CATEGORIES).
  */
 function yearsInValue(spec: FieldSpec, profile: Profile, now: Ymd): ValueResult {
-  const found = YEARS_IN.exec(questionKey(spec.label));
+  const key = questionKey(spec.label);
+  // 2026-12-16 (§65): or what it is of named before "experience" (labelRules YEARS_OF), or nothing named.
+  const found = YEARS_IN.exec(key) ?? YEARS_OF.exec(key);
   if (found === null) return none('no-profile-value', false);
   const asked = Number(found[1]);
-  const words = found[2]!.split(' ').filter((word) => word !== '' && !ROLE_FILLER.has(word));
+  const what = found[2] ?? '';
+  const words = what.split(' ').filter((word) => word !== '' && !ROLE_FILLER.has(word));
   const total = yearsOfExperience(profile.experience, now);
   if (total === null) return none('no-profile-value', false);
-  const named = words.length === 0 ? null
+  // 2026-12-16 (§65): experience of no field ("5 years of professional experience", "of experience") is all of it.
+  const all = !YEARS_IN.test(key) && ALL_EXPERIENCE.test(what);
+  const named = all ? total : words.length === 0 ? null
     : yearsOfExperience(profile.experience.filter((entry) => titleNames(entry.title, words)), now);
   const answer = named !== null && named >= asked ? true : total < asked ? false : null;
   if (answer === null) return none('no-profile-value', false);
@@ -2441,6 +2558,66 @@ function currencyAnswer(spec: FieldSpec, code: string, origin: ValueOrigin, conf
 /** Whether a year-month is before a day's month. */
 const beforeMonth = (date: YearMonth, now: Ymd) => date.y < now.y || (date.y === now.y && (date.m ?? 12) < now.m);
 
+// ── 2026-12-16 (docs/SPEC-AMENDMENTS.md §65): a school's kind and a study's status, in an education entry's own list ──
+
+/** A list's options as written, its prompt aside, with their normalized words. */
+function listedOptions(spec: FieldSpec): Array<{ text: string; words: string }> | null {
+  if (spec.options === 'lazy') return null;
+  return spec.options.map((option) => option.label.trim()).filter((text) => text !== '' && !PROMPT.test(text))
+    .map((text) => ({ text, words: normalizeLabel(text) }));
+}
+
+/** The kinds of school a list names (Paycom's "Institution Type": High School, University, Graduate School, Other; UKG
+ *  Ready's "Type": High School, Technical/Trade School, College/University, Continuing Education, Other), the most
+ *  specific first, with the degree levels each takes. */
+const SCHOOL_KINDS: ReadonlyArray<{ re: RegExp; levels: ReadonlySet<string> }> = [
+  { re: /\bhigh\s+school\b|\bsecondary\s+school\b/, levels: new Set(['highSchool']) },
+  { re: /\bgraduate\s+school\b|\bpost\s*graduate\b/, levels: new Set(['master', 'professional', 'doctorate']) },
+  { re: /\buniversity\b|\bcollege\b/, levels: new Set(['associate', 'bachelor', 'master', 'professional', 'doctorate']) },
+];
+/** An option that names a degree: the list is the degree's, not the school's kind. */
+const DEGREE_OPTION = /\b(?:bachelors?|masters?|associates?|doctora\w*|phd|mba|diploma|degree|bs|ba|ms|ma|bsc|msc)\b/;
+
+/** The kind of school an entry's degree was earned at, as the list names it (SCHOOL_KINDS): null where the list names
+ *  two kinds of school at least and no degree, else not one. */
+function schoolKindValue(spec: FieldSpec, entry: EducationEntry, at: string): ValueResult | null {
+  const options = listedOptions(spec);
+  if (options === null || options.some((option) => DEGREE_OPTION.test(option.words))
+    || options.filter((option) => SCHOOL_KINDS.some((kind) => kind.re.test(option.words))).length < 2) return null;
+  for (const kind of SCHOOL_KINDS) {
+    if (!kind.levels.has(entry.degree.level)) continue;
+    const found = options.filter((option) => kind.re.test(option.words));
+    if (found.length > 1) return none('ambiguous-options', true);
+    if (found.length === 1) {
+      return value({ origin: byRule('education.school-kind', `${at}.degree`), confidence: VALUE_TRANSFORM,
+        choice: { intended: intendedText(found[0]!.text), domain: 'generic' } });
+    }
+  }
+  return none('no-profile-value', false);
+}
+
+/** A study's status an option names (UKG Ready's "Status": Graduated, In Process, Did Not Complete). */
+const STATUS_DONE = /\b(?:graduated|completed?|earned|awarded|conferred|finished)\b/;
+const STATUS_ONGOING = /\bin\s+(?:process|progress)\b|\b(?:currently|current|enrolled|attending|pursuing|ongoing)\b/;
+const STATUS_NOT = /\b(?:not|didnt|incomplete|withdr\w*|discontinued)\b/;
+
+/** The status of an entry's study as the list names it: in progress for an entry studied at now, done for one that
+ *  ended (as graduatedValue reads a graduation); null where the list names no status done and none in progress. */
+function studyStatusValue(spec: FieldSpec, entry: EducationEntry, at: string, now: Ymd): ValueResult | null {
+  const options = listedOptions(spec);
+  if (options === null) return null;
+  const read = options.map((option) => {
+    const not = STATUS_NOT.test(option.words);
+    return { option, done: !not && STATUS_DONE.test(option.words), ongoing: !not && STATUS_ONGOING.test(option.words) };
+  });
+  if (!read.some((item) => item.done) || !read.some((item) => item.ongoing)) return null;
+  const ended = entry.endDate !== undefined && beforeMonth(entry.endDate, now);
+  const found = entry.inProgress ? read.filter((item) => item.ongoing) : ended ? read.filter((item) => item.done) : [];
+  if (found.length !== 1) return none('no-profile-value', false);
+  return value({ origin: byRule('education.study-status', `${at}.inProgress`), confidence: VALUE_TRANSFORM,
+    choice: { intended: intendedText(found[0]!.option.text), domain: 'generic' } });
+}
+
 /**
  * ICIMS-25 (NYU's iCIMS "Did You Graduate?" in an education block, fixtures jr6-nyu-profile-parsed): yes when the
  * block's entry (else the most recent) holds a degree, is no longer in progress and ended before this month; no while it
@@ -2448,15 +2625,73 @@ const beforeMonth = (date: YearMonth, now: Ymd) => date.y < now.y || (date.y ===
  */
 function graduatedValue(ctx: ValueContext): ValueResult {
   const { spec, profile, now } = ctx;
+  // 2026-12-16 (§65): a degree of a level asked about (labelRules DEGREE_HELD).
+  const held = degreeHeldValue(spec, profile);
+  if (held !== null) return held;
   const index = entryIndex(spec, profile.education, 'education', ctx.blockEntries);
   if (index === null) return none('no-profile-value', false);
   const entry = profile.education[index]!;
+  // 2026-12-16 (§65): or the study's status, where the list names statuses (studyStatusValue).
+  const status = studyStatusValue(spec, entry, `education[${index}]`, now);
+  if (status !== null) return status;
   const degree = entry.degree.level !== 'other' || entry.degree.type !== undefined;
   const answer = entry.inProgress ? false
     : degree && entry.endDate !== undefined && beforeMonth(entry.endDate, now) ? true : null;
   if (answer === null) return none('no-profile-value', false);
   return value({ origin: byRule('education.graduated', `education[${index}]`), confidence: VALUE_TRANSFORM,
     choice: { intended: { kind: 'boolean', value: answer }, domain: 'polarity' }, check: answer });
+}
+
+/** 2026-12-16 (§65): the level a degree question asks about, by its word (labelRules DEGREE_HELD), as
+ *  DEGREE_LEVEL_RANK ranks the profile's ("graduate", "advanced" and an MBA a master's). */
+const ASKED_LEVEL: Readonly<Record<string, number>> = { associate: 2, associates: 2, bachelor: 3, bachelors: 3,
+  undergraduate: 3, master: 4, masters: 4, graduate: 4, advanced: 4, mba: 4, doctoral: 6, doctorate: 6, phd: 6,
+  'ph d': 6 };
+/** What makes a degree question a judgment the education never settles: a field "related" to the ones named, or
+ *  experience in place of the degree ("or equivalent experience"). */
+const RELATED_FIELD = /\b(?:related|similar|relevant|comparable|equivalent|applicable)\s+(?:\w+\s+)?(?:fields?|disciplines?|areas?|majors?|subjects?|degrees?|programs?)\b|\bor\s+(?:similar|related)\b/;
+const IN_PLACE_OF_DEGREE = /\bequivalent\b|\bin\s+lieu\b|\bor\s+(?:\w+\s+){0,3}?experience\b/;
+/** Words a field of study is named around ("in a field such as …"). */
+const FIELD_FILLER = new Set(['a', 'an', 'the', 'of', 'in', 'field', 'fields', 'such', 'as', 'like', 'eg', 'e', 'g',
+  'etc', 'area', 'areas', 'discipline', 'disciplines', 'major', 'majors', 'program', 'programs', 'degree', 'degrees',
+  'subject', 'subjects', 'any', 'one', 'other', 'study', 'studies', 'similar', 'related', 'relevant']);
+
+/**
+ * 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, the owner: "My goal is that almost question on job application should be
+ * answered without AI"): whether the person holds a degree of the level a question asks about ("Do you have a
+ * bachelor's degree?", "… a Master's degree or higher?"), from the completed education entries (a higher degree holds
+ * the lower), and, where it names fields ("… in Environmental Science, Engineering, Ecology, or Biology?"), one in a
+ * field it names (every word of a named field in the entry's: "Engineering" in "Computer Engineering"). No where none
+ * is held, or none in a field named (flagged); nothing where the profile holds no education, and where a "related"
+ * field or experience in place of the degree decides it (TailorIT's AI answers it: ANSWERABLE_PROFILE_CATEGORIES).
+ * Null for any other question (graduatedValue reads it as before).
+ */
+function degreeHeldValue(spec: FieldSpec, profile: Profile): ValueResult | null {
+  const found = DEGREE_HELD.exec(questionKey(spec.label));
+  if (found === null) return null;
+  const rank = ASKED_LEVEL[found[1]!];
+  if (rank === undefined || profile.education.length === 0) return none('no-profile-value', false);
+  const rest = found[2]!;
+  const judged = RELATED_FIELD.test(rest) || IN_PLACE_OF_DEGREE.test(rest);
+  // The fields named, from the label as written: normalizing it drops the commas between them.
+  const listed = /\b(?:in|of)\s+(.+)$/.test(rest)
+    ? /\bdegrees?\b[^?]*?\b(?:in|of)\s+([^?]+)/i.exec(spec.label)?.[1] ?? '' : '';
+  const named = listed.split(/\s*(?:[,;/]|\bor\b|\band\b)\s*/i)
+    .map((part) => normalizeLabel(part).split(' ').filter((word) => word !== '' && !FIELD_FILLER.has(word)))
+    .filter((words) => words.length > 0);
+  const held = profile.education.filter((entry) => !entry.inProgress && entry.degree.level !== 'other'
+    && DEGREE_LEVEL_RANK[entry.degree.level] >= rank);
+  const inField = (entry: EducationEntry) => {
+    const field = entry.degree.field;
+    if (field === undefined) return false;
+    const own = new Set(normalizeLabel([field.userText, field.name, ...field.aliases].join(' ')).split(' '));
+    return named.some((words) => words.every((word) => own.has(word)));
+  };
+  const answer = held.length > 0 && (named.length === 0 || held.some(inField));
+  if (!answer && judged) return none('no-profile-value', false);
+  return value({ origin: byRule('education.degree-held', 'education'), confidence: VALUE_TRANSFORM,
+    choice: { intended: { kind: 'boolean', value: answer }, domain: 'polarity' }, check: answer,
+    ...(answer ? {} : { flag: 'filled-low-confidence' as const }) });
 }
 
 /**

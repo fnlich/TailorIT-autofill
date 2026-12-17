@@ -59,11 +59,17 @@ export function substantive(option: PreparedOption): boolean {
  *  ("White (Not Hispanic or Latino)"). */
 const HISPANIC_CLAUSE = /^(.*\S)\s*,\s*((?:(?:not|non)[\s-]*)?(?:hispanic|latin[aoxe])(?:\s*(?:or|and|\/)\s*latin[aoxe])?)\s*\.?$/i;
 
+/** 2026-12-17 (the owner's screenshot, a veteran list "1 - Disabled Veteran" … "5 - I choose not to self-identify",
+ *  "6 - Not a Protected Veteran (I do not believe these categories apply to me)", left blank): a list's number before
+ *  an answer's words ("6 - ", "6. ", "6) "); never a number a range or an amount goes on with ("18 - 24"). */
+const LIST_NUMBER = /^\s*\d{1,2}\s*[-\u2013\u2014.):]\s+(?=\p{L})/u;
+
 /** The text of a clean label that is matched: in the country domain, without a dial code; in the race domain, a
- *  trailing Hispanic clause read as its bracket. */
+ *  trailing Hispanic clause read as its bracket; in a self-identification domain, without a list's number. */
 function matchedText(clean: string, domain: MatchDomain): string {
-  if (domain === 'eeo.race') return clean.replace(HISPANIC_CLAUSE, '$1 ($2)');
-  return domain === 'country' ? withoutDialCode(clean) : clean;
+  const text = domain.startsWith('eeo.') ? clean.replace(LIST_NUMBER, '') : clean;
+  if (domain === 'eeo.race') return text.replace(HISPANIC_CLAUSE, '$1 ($2)');
+  return domain === 'country' ? withoutDialCode(text) : text;
 }
 
 /** The ids of a list of hits, once each, in order. */

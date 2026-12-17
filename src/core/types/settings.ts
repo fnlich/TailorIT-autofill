@@ -66,6 +66,12 @@
  * Autofill fills the skills box and each job's description: always (what the box holds replaced), only when empty, only
  * when empty and required, or never. Every version 13 value takes the defaults, which keep what came before (Apply
  * Manually; always) (migrateSettingsV13).
+ * Version 15 (2026-12-16, docs/SPEC-AMENDMENTS.md §65, the owner: "My goal is that almost question on job application
+ * should be answered without AI", and of the expected salary: "user can set"): `salary.decidedBy`, who decides an
+ * expected-salary answer: TailorIT's AI ('ai', the default: the owner's D1, as before) or the extension's own rule from
+ * the profile ('profile': the profile's minimum fitted as without the AI, else the posted minimum while the person keeps
+ * within the posted range, else left for them; never asked of TailorIT's AI). Every version 14 value takes 'ai'
+ * (migrateSettingsV14).
  */
 import type { ConsentCategory } from '../enums';
 
@@ -175,9 +181,9 @@ export type PanelPlace = (typeof PANEL_PLACES)[number];
 /** Versions 1 to 7's places: the browser's side panel, or the small in-page review card. */
 export type PanelPlaceV7 = 'side' | 'in-page';
 
-/** The settings' version now (2026-12-16: the Advanced settings; 13, 2026-12-09: the salary choice; 12, 2026-12-06: the
- *  anonymous counters' switch gone). */
-export const SETTINGS_VERSION = 14;
+/** The settings' version now (15, 2026-12-16: who decides an expected salary; 14, 2026-12-16: the Advanced settings; 13,
+ *  2026-12-09: the salary choice; 12, 2026-12-06: the anonymous counters' switch gone). */
+export const SETTINGS_VERSION = 15;
 
 // v1.5 QX
 /** "Autofill when a queued tab opens" (version 11): the tab's form fills by itself, as the side panel's Autofill would
@@ -231,10 +237,19 @@ export interface UiChoices {
 export interface SalaryChoices {
   /** "Keep within the job's posted salary range": off by default. */
   withinPostedRange: boolean;
+  /** 2026-12-16 (version 15, §65): who decides an expected-salary answer: TailorIT's AI, with the pay context ('ai', the
+   *  default: D1), or the extension's rule from the profile alone ('profile': its minimum fitted by the same bounds,
+   *  else the posted minimum while keeping within the posted range, else the person's to fill). */
+  decidedBy: SalaryDecider;
 }
+/** Who decides an expected-salary answer (version 15). */
+export const SALARY_DECIDERS = ['ai', 'profile'] as const;
+export type SalaryDecider = (typeof SALARY_DECIDERS)[number];
+/** Versions 13 and 14's salary choice, before who decides it (version 15). */
+export type SalaryChoicesV14 = Omit<SalaryChoices, 'decidedBy'>;
 
-/** The salary choice's default (version 13): off. */
-export const DEFAULT_SALARY: SalaryChoices = { withinPostedRange: false };
+/** The salary choices' defaults: off (version 13); TailorIT's AI decides (version 15, as before). */
+export const DEFAULT_SALARY: SalaryChoices = { withinPostedRange: false, decidedBy: 'ai' };
 // ── end 2026-12-09 ──
 
 // ── 2026-12-16 (docs/SPEC-AMENDMENTS.md §64, version 14) ──
@@ -334,7 +349,8 @@ export interface Settings {
   ui: UiChoices;
   /** v1.5 QX (version 11): the sequential auto-apply's timer, tabs and fill. */
   queue: QueueSettings;
-  /** 2026-12-09 (version 13): how an expected-salary answer is bounded (SalaryChoices). */
+  /** 2026-12-09 (version 13): how an expected-salary answer is bounded; 2026-12-16 (version 15) and who decides it
+   *  (SalaryChoices). */
   salary: SalaryChoices;
   /** 2026-12-16 (version 14): the panel's Advanced settings (AdvancedChoices). */
   advanced: AdvancedChoices;
@@ -362,7 +378,7 @@ export const DEFAULT_MODES: Modes = {
 export const DEFAULT_UI: UiChoices = { skipUploadEditConfirm: false };
 
 export const DEFAULT_SETTINGS: Settings = {
-  version: 14,
+  version: 15,
   panel: 'page',
   view: 'expanded',
   modes: { ...DEFAULT_MODES, agentSkip: { ...DEFAULT_MODES.agentSkip } },
@@ -372,7 +388,7 @@ export const DEFAULT_SETTINGS: Settings = {
   interpretations: { postingCountryForLegal: true, twoOrMoreRaces: true, eeoDeclineByDefault: true },
   ui: { ...DEFAULT_UI },
   queue: { ...DEFAULT_QUEUE }, // v1.5 QX
-  salary: { ...DEFAULT_SALARY }, // 2026-12-09 (version 13)
+  salary: { ...DEFAULT_SALARY }, // 2026-12-09 (version 13); 2026-12-16 (version 15): decidedBy
   advanced: copyAdvanced(DEFAULT_ADVANCED), // 2026-12-16 (version 14)
 };
 
@@ -388,8 +404,14 @@ export interface LlmV5 {
   whenForbidden: AiForbiddenModeV5;
 }
 
+/** Version 14's settings, as an install stored them before who decides an expected salary (version 15, 2026-12-16). */
+export interface SettingsV14 extends Omit<Settings, 'version' | 'salary'> {
+  version: 14;
+  salary: SalaryChoicesV14;
+}
+
 /** Version 13's settings, as an install stored them before the Advanced settings (version 14, 2026-12-16). */
-export interface SettingsV13 extends Omit<Settings, 'version' | 'advanced'> {
+export interface SettingsV13 extends Omit<SettingsV14, 'version' | 'advanced'> {
   version: 13;
 }
 
@@ -478,24 +500,35 @@ export interface SettingsV2 extends Omit<SettingsV3, 'version' | 'llm'> {
 }
 
 /**
- * Version 13's settings as version 14's (2026-12-16, docs/SPEC-AMENDMENTS.md §64): every choice is kept, and the
- * Advanced settings take their defaults, which keep what came before (Workday's Apply Manually; skills and job
- * descriptions always filled).
+ * Version 14's settings as version 15's (2026-12-16, docs/SPEC-AMENDMENTS.md §65): every choice is kept, and an
+ * expected salary is decided as before, by TailorIT's AI ('ai').
  */
-export function migrateSettingsV13(old: SettingsV13): Settings {
-  return { ...old, version: 14, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
+export function migrateSettingsV14(old: SettingsV14): Settings {
+  return { ...old, version: 15, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
     preapprovedConsent: [...old.preapprovedConsent], llm: { ...old.llm }, interpretations: { ...old.interpretations },
-    ui: { ...old.ui }, queue: { ...old.queue }, salary: { ...old.salary }, advanced: copyAdvanced(DEFAULT_ADVANCED) };
+    ui: { ...old.ui }, queue: { ...old.queue }, salary: { withinPostedRange: old.salary.withinPostedRange,
+      decidedBy: DEFAULT_SALARY.decidedBy }, advanced: copyAdvanced(old.advanced) };
 }
 
 /**
- * Version 12's settings as version 14's, through version 13 (2026-12-09, the owner's D1): every choice is kept, and
+ * Version 13's settings as version 15's, through version 14 (2026-12-16, docs/SPEC-AMENDMENTS.md §64): every choice is
+ * kept, and the Advanced settings take their defaults, which keep what came before (Workday's Apply Manually; skills
+ * and job descriptions always filled).
+ */
+export function migrateSettingsV13(old: SettingsV13): Settings {
+  return migrateSettingsV14({ ...old, version: 14, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
+    preapprovedConsent: [...old.preapprovedConsent], llm: { ...old.llm }, interpretations: { ...old.interpretations },
+    ui: { ...old.ui }, queue: { ...old.queue }, salary: { ...old.salary }, advanced: copyAdvanced(DEFAULT_ADVANCED) });
+}
+
+/**
+ * Version 12's settings as version 15's, through version 13 (2026-12-09, the owner's D1): every choice is kept, and
  * "Keep within the job's posted salary range" takes its default, off.
  */
 export function migrateSettingsV12(old: SettingsV12): Settings {
   return migrateSettingsV13({ ...old, version: 13, modes: { ...old.modes, agentSkip: { ...old.modes.agentSkip } },
     preapprovedConsent: [...old.preapprovedConsent], llm: { ...old.llm }, interpretations: { ...old.interpretations },
-    ui: { ...old.ui }, queue: { ...old.queue }, salary: { ...DEFAULT_SALARY } });
+    ui: { ...old.ui }, queue: { ...old.queue }, salary: { withinPostedRange: DEFAULT_SALARY.withinPostedRange } });
 }
 
 /**

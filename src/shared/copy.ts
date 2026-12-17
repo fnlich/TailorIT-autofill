@@ -1500,6 +1500,9 @@ const OPTIONS = {
     // 2026-12-09 (the owner's D1, settings version 13): beside the AI answer settings. A draft for the owner's review.
     withinPostedRange: "Keep within the job's posted salary range",
     withinPostedRangeHelp: 'Your expected salary answer stays inside the pay range the job posts, even when your own range is lower or higher.',
+    // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, settings version 15; the owner of the expected salary: "user can set").
+    salaryByAi: "Let TailorIT's AI decide my expected salary",
+    salaryByAiHelp: "On, the AI picks the figure from your target range, your experience and the job's posted pay. Off, your profile's expected salary is used (its lower end), kept inside the posted range when that is on; with none in your profile, the answer is left for you.",
   },
   interpretations: {
     heading: 'Interpretations',

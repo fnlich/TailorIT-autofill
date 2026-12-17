@@ -85,7 +85,8 @@ describe('CATEGORY_KINDS (§8.2)', () => {
       expect(CATEGORY_KINDS[category]).toEqual(['file']);
     }
     expect(CATEGORY_KINDS['contact.email']).toEqual(['text']);
-    expect(CATEGORY_KINDS['experience.current']).toEqual(['checkbox']);
+    // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, Paycom's "Current Employer" in each job): its Yes and No too.
+    expect(CATEGORY_KINDS['experience.current']).toEqual(['select', 'radio', 'combobox', 'checkbox']);
     // jr6 RULES R3 (ICIMS-15): a signature is also a box to tick (iCIMS's IForm Signature).
     expect(CATEGORY_KINDS['consent.signature']).toEqual(['text', 'checkbox']);
   });
@@ -110,12 +111,15 @@ describe('CATEGORY_KINDS (§8.2)', () => {
 
   it('never allows typed text for a self-identification or a yes/no legal question', () => {
     const chosenOnly: FieldCategory[] = [...FIELD_CATEGORIES.filter((c) => c.startsWith('eeo.')), 'workAuth.status',
-      'screening.over18', 'screening.restrictiveAgreement', 'screening.governmentService', 'screening.relatives',
-      'screening.essentialFunctions'];
+      'screening.over18', 'screening.governmentService', 'screening.relatives', 'screening.essentialFunctions'];
     for (const category of chosenOnly) {
       expect(kindAllowed(category, 'text'), category).toBe(false);
       expect(kindAllowed(category, 'textarea'), category).toBe(false);
     }
+    // 2026-12-17 (the owner's screenshot of a non-compete asked in a box of prose, "... If yes, please explain.": "They
+    // should be answered without AI"): a restrictive agreement takes the profile's "Yes" or "No" typed too.
+    expect(kindAllowed('screening.restrictiveAgreement', 'text')).toBe(true);
+    expect(kindAllowed('screening.restrictiveAgreement', 'textarea')).toBe(true);
     // s2 core-gh (decision 11): authorization and sponsorship asked yes or no in a text box take "Yes" or "No"
     // (labelRules YES_NO_QUESTION); never a box of prose.
     for (const category of ['workAuth.authorized', 'workAuth.sponsorship', 'workAuth.sponsorshipNow',
@@ -263,13 +267,16 @@ describe('PROFILE_INFO_CATEGORIES', () => {
       'experience.supervisorName', 'experience.supervisorPhone', 'experience.supervisorTitle', 'experience.website',
       'preferences.contactMethod', 'preferences.driversLicense', 'preferences.employmentType', 'preferences.officeDays',
       'preferences.onCall', 'preferences.overtime', 'preferences.relocation', 'preferences.transportation',
-      'preferences.travel', 'preferences.workArrangement', 'referral.employeeReferred', 'referral.source']);
+      'preferences.travel', 'preferences.workArrangement', 'referral.employeeReferred', 'referral.source',
+      // 2026-12-17 (the owner: "They should be answered without AI. AI will be used for only matching"): the
+      // certifications, none stored left for the person.
+      'skills.certifications']);
     for (const category of PROFILE_INFO_CATEGORIES) expect(policyClassOf(category), category).toBe('profile');
   });
 
   it('leaves among the AI’s profile answers only the preferences, the start and the source it may match', () => {
     expect([...PROFILE_INFO_CATEGORIES].filter((category) => ANSWERABLE_PROFILE_CATEGORIES.has(category)).sort())
       .toEqual(['availability.noticePeriod', 'availability.startDate', 'preferences.relocation', 'preferences.travel',
-        'preferences.workArrangement', 'referral.source']);
+        'preferences.workArrangement', 'referral.source', 'skills.certifications']);
   });
 });

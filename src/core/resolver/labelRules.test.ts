@@ -1237,8 +1237,12 @@ describe('D12: Infor’s three Pinpoint questions', () => {
       'Do you have relatives who are presently working at Acme?']) {
       expect(labelHit(label, 'radio'), label).toMatchObject({ category: 'screening.relatives', rule: 'label.relatives' });
     }
-    // A close friend or a vendor stays unclassified (owner Q14).
-    expect(labelHit('Do you have relatives or close friends who are currently employed by Acme?', 'radio')?.category)
+    // A close friend or a vendor stays label.relatives' near miss (owner Q14); 2026-12-16 (docs/SPEC-AMENDMENTS.md §65)
+    // relatives at the company asked so are the relatives question of label.kin-at-company, whose value gives only the
+    // Yes the person's list entails.
+    expect(labelHit('Do you have relatives or close friends who are currently employed by Acme?', 'radio')).toMatchObject({
+      category: 'screening.relatives', rule: 'label.kin-at-company' });
+    expect(labelHit('Do you have any relatives or close friends who work for our competitors?', 'radio')?.category)
       .not.toBe('screening.relatives');
   });
 

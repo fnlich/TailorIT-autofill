@@ -15,7 +15,8 @@
  * anonymous counters' opt-in (migrateSettingsV11, 2026-12-06: the counters removed), the counts an install kept
  * (`telemetry:v1`) removed with it, and every version 12 value takes "Keep within the job's posted salary range" off
  * (migrateSettingsV12, 2026-12-09, the owner's D1), and every version 13 value takes the Advanced settings at their
- * defaults, Apply Manually and always (migrateSettingsV13, 2026-12-16, docs/SPEC-AMENDMENTS.md §64); each is stored
+ * defaults, Apply Manually and always (migrateSettingsV13, 2026-12-16, docs/SPEC-AMENDMENTS.md §64), and every version
+ * 14 value has TailorIT's AI decide an expected salary, as before (migrateSettingsV14, 2026-12-16, §65); each is stored
  * again.
  * Content scripts get only the part they need (panel placement, the modes, the AI switches, the offer to save answers)
  * with frame/hello and run/begin, and again with settings/changed whenever the person saves them (pushSettings: every
@@ -31,7 +32,7 @@
 import {
   DEFAULT_SETTINGS, migrateSettings, migrateSettingsV2, migrateSettingsV3, migrateSettingsV4, migrateSettingsV5,
   migrateSettingsV6, migrateSettingsV7, migrateSettingsV8, migrateSettingsV9, migrateSettingsV10, migrateSettingsV11,
-  migrateSettingsV12, migrateSettingsV13, SETTINGS_VERSION, type Settings,
+  migrateSettingsV12, migrateSettingsV13, migrateSettingsV14, SETTINGS_VERSION, type Settings,
 } from '../core/types/settings';
 import type { HoldReason } from '../messaging/page-schemas'; // 2026-12-09 (D8)
 import type { StorageArea, WorkerPlatform } from '../platform/types';
@@ -41,7 +42,7 @@ import { SETTINGS_KEY, SettingsSchema, type ContentSettings } from '../shared/se
 import {
   SettingsV1Schema, SettingsV2Schema, SettingsV3Schema, SettingsV4Schema, SettingsV5Schema, SettingsV6Schema,
   SettingsV7Schema, SettingsV8Schema, SettingsV9Schema, SettingsV10Schema, SettingsV11Schema, SettingsV12Schema,
-  SettingsV13Schema,
+  SettingsV13Schema, SettingsV14Schema,
 } from '../shared/settings-stored';
 import { frameTarget, type FrameEntry } from './frames';
 import { createKeyedQueue } from './locks';
@@ -219,6 +220,18 @@ export function createSettingsStore(local: StorageArea): SettingsStore {
       const parsed = SettingsSchema.safeParse(stored);
       if (parsed.success) {
         cached = withShippedModes(parsed.data);
+        return cached;
+      }
+      // 2026-12-16 (§65): version 14 (before who decides an expected salary).
+      const v14 = SettingsV14Schema.safeParse(stored);
+      if (v14.success) {
+        cached = migrateSettingsV14(v14.data);
+        try {
+          await local.set({ [SETTINGS_KEY]: cached });
+          log('settings.migrated', { from: 14, to: SETTINGS_VERSION });
+        } catch {
+          log('settings.migrated', { from: 14, to: SETTINGS_VERSION, stored: false });
+        }
         return cached;
       }
       // 2026-12-16 (§64): version 13 (before the Advanced settings).

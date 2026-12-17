@@ -279,9 +279,10 @@ describe('s2 core-gh review (C4): certifications', () => {
       certified)).text).toBe('AWS Certified Solutions Architect; PMP');
     expect(candidate(valueOf('skills.certifications', field('Do you hold any certifications in AWS?'), certified)).text)
       .toBe('AWS Certified Solutions Architect');
-    // None matching, or none stored: no profile answer, for the AI to answer as before this round.
+    // None its words name: no profile answer, for the AI only to match the stored ones to the field (2026-12-17, the
+    // owner: "AI will be used for only matching"); none stored: left for the person (PROFILE_INFO_CATEGORIES).
     expect(valueOf('skills.certifications', field('Do you have any certifications related to project management?'),
-      certified)).toMatchObject({ ok: false, none: { reason: 'no-profile-value' } });
+      certified)).toMatchObject({ ok: false, none: { reason: 'no-match' } });
     expect(valueOf('skills.certifications', field('Do you hold any industry related certifications?'), profile))
       .toMatchObject({ ok: false, none: { reason: 'no-profile-value' } });
     expect(ANSWERABLE_PROFILE_CATEGORIES.has('skills.certifications')).toBe(true);

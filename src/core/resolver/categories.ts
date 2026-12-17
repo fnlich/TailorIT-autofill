@@ -172,7 +172,7 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'address.line1': ['text', 'textarea', 'typeahead-remote'], 'address.line2': LINE, 'address.city': LOOKUP,
   // jr6 RULES R3 (O2: Oracle's ZIP Code, a cx-select search, fixtures/oracle/hjf-apply-section): a postal code is also
   // searched for, or chosen from a list.
-  'address.region': LOOKUP, 'address.postalCode': ['text', 'combobox', 'typeahead-remote'], 'address.country': LOOKUP,
+  'address.region': LOOKUP, 'address.postalCode': ['text', 'combobox', 'typeahead-remote'], 'address.country': [...LOOKUP, 'radio'],
   // jr6 RULES R3 (U-11: UltiPro's "Where are you currently located?" drawn as a box of prose, fixtures/ultipro/
   // application): a box of prose too, where the label is only that question (labelRules LOCATION_WHOLE).
   'location.current': [...LOOKUP, 'textarea'],
@@ -194,11 +194,13 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'eeo.gender': EEO, 'eeo.hispanicLatino': EEO, 'eeo.race': EEO, 'eeo.veteran': EEO, 'eeo.disability': EEO,
   'eeo.sexualOrientation': EEO, 'eeo.transgender': EEO,
   'education.school': LOOKUP, 'education.degree': ['text', 'select', 'radio', 'combobox', 'typeahead-remote'],
-  'education.highestLevel': ['text', ...CHOICE], 'education.field': LOOKUP, 'education.minor': LOOKUP,
+  // 2026-12-16 (§65): a list of boxes too, one of them ticked ("What is your highest level of education?").
+  'education.highestLevel': ['text', ...CHOICE, 'checkbox-group'], 'education.field': LOOKUP, 'education.minor': LOOKUP,
   'education.startDate': DATE, 'education.endDate': DATE, 'education.gpa': ['text', 'select', 'combobox'],
-  'education.current': ['checkbox'],
+  // 2026-12-16 (§65, Paycom's "Currently Enrolled" and "Current Employer" in each entry): a Yes and a No too.
+  'education.current': YES_NO,
   'experience.company': TYPED_NAME, 'experience.title': TYPED_NAME, 'experience.location': LOOKUP,
-  'experience.startDate': DATE, 'experience.endDate': DATE, 'experience.current': ['checkbox'],
+  'experience.startDate': DATE, 'experience.endDate': DATE, 'experience.current': YES_NO,
   'experience.description': PROSE, 'experience.currentCompany': TYPED_NAME, 'experience.currentTitle': TYPED_NAME,
   'experience.totalYears': ['text', ...CHOICE],
   'languages.language': [...LOOKUP, 'checkbox-group', 'multiselect'], 'languages.proficiency': CHOICE,
@@ -208,7 +210,8 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   // your notice period in weeks, if applicable?", snapshot7 workday1): a notice period in a box of prose too.
   'availability.startDate': ['text', 'textarea', 'date', ...CHOICE],
   'availability.noticePeriod': ['text', 'textarea', ...CHOICE],
-  'preferences.relocation': YES_NO, 'preferences.workArrangement': [...YES_NO, 'checkbox-group', 'multiselect'],
+  // 2026-12-16 (§65): asked as yes or no in a box of text too (labelRules label.relocation), its "No" or "Yes" typed.
+  'preferences.relocation': [...YES_NO, 'text', 'textarea'], 'preferences.workArrangement': [...YES_NO, 'checkbox-group', 'multiselect'],
   // A text box takes the profile's travel share (docs/SPEC-AMENDMENTS.md §8; the Phase E review, MINOR 6).
   'preferences.travel': [...YES_NO, 'text'],
   // s2 core-wd: Workday's "How Did You Hear About Us?" is a prompt on some tenants (verily, exelixis: the wd study §5).
@@ -231,7 +234,10 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'links.telegram': PROSE, 'address.full': PROSE,
   // 2026-12-12: a radio list of countries too ("Nationality: US / Canada / Other"), never TailorIT's AI's guess.
   'workAuth.citizenship': ['text', 'select', 'radio', 'combobox', 'typeahead-remote', 'checkbox-group', 'multiselect'],
-  'screening.restrictiveAgreement': YES_NO, 'screening.governmentService': YES_NO, 'screening.relatives': YES_NO,
+  // 2026-12-17 (the owner: "They should be answered without AI"): a restrictive agreement asked in a box of text or
+  // prose takes "Yes" or "No" (labelRules RESTRICTIVE_FACT asks it yes or no; policy.ts asTyped).
+  'screening.restrictiveAgreement': [...YES_NO, 'text', 'textarea'], 'screening.governmentService': YES_NO,
+  'screening.relatives': YES_NO,
   'screening.essentialFunctions': YES_NO, 'skills.certifications': [...PROSE, ...YES_NO],
   'screening.terminated': YES_NO, 'screening.conflictOfInterest': YES_NO,
   // 2026-12-16 (§63).
@@ -305,7 +311,8 @@ export const CATEGORY_KINDS: Readonly<Record<FieldCategory, readonly FieldKind[]
   'preferences.onCall': YES_NO_TEXT, 'preferences.overtime': YES_NO_TEXT, 'preferences.officeDays': YES_NO_TEXT,
   'preferences.driversLicense': YES_NO_TEXT, 'preferences.transportation': YES_NO_TEXT,
   // 2026-12-15: yes or no, also typed.
-  'screening.currentlyEmployed': YES_NO_TEXT, 'screening.previouslyApplied': YES_NO_TEXT,
+  // 2026-12-16 (§65): applied (or interviewed) before, in a box of prose too.
+  'screening.currentlyEmployed': YES_NO_TEXT, 'screening.previouslyApplied': [...YES_NO_TEXT, 'textarea'],
   // 2026-12-15: a street address typed in a line, or a box of text.
   'experience.address': PROSE,
   // 2026-12-16: yes or no; a box of text takes "Yes" or "No" as the other legal questions do (policy.ts handOffValue).
@@ -499,7 +506,10 @@ export const PROFILE_INFO_CATEGORIES: ReadonlySet<FieldCategory> = new Set<Field
   'preferences.driversLicense', 'preferences.transportation',
   'experience.website', 'experience.phone', 'experience.address', 'experience.supervisorName',
   'experience.supervisorTitle', 'experience.supervisorPhone', 'experience.supervisorEmail', 'experience.mayContact',
-  'experience.reasonForLeaving']);
+  'experience.reasonForLeaving',
+  // 2026-12-17 (the owner's screenshot: "Do you currently hold, or have you ever held, a professional license or
+  // certification?", "They should be answered without AI. AI will be used for only matching"): the certifications.
+  'skills.certifications']);
 
 /**
  * 2026-12-16 (the owner, of Regions' Workday question "Have you previously worked for Regions or any of its

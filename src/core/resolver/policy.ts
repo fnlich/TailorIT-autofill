@@ -56,7 +56,10 @@ import {
   YES_NO_QUESTION,
   type NeedsUserCause,
 } from './labelRules';
-import { companiesNamed, companyKey, namesPostingCompany, rolesAtAskedCompany, sameCompany } from './values';
+import {
+  companiesNamed, companyKey, CONTINGENT_TYPES, namesListedCompany, namesPostingCompany, rolesAtAskedCompany,
+  sameCompany,
+} from './values';
 import {
   basisClassAt, basisCountryOf, basisOptionAt, readBasisOptions, type BasisClass, type BasisOption, type BasisOptions,
 } from './workBasis';
@@ -898,10 +901,20 @@ function terminatedValue(spec: FieldSpec, profile: Profile, postingCompany: stri
 function conflictValue(spec: FieldSpec, profile: Profile): ValueResult {
   const answer = profile.screening.conflictOfInterest;
   const result = asTyped(legalAnswer(answer, 'screening.conflictOfInterest'), spec);
-  if (answer?.kind !== 'value' || !answer.value) return result;
   const words = normalize(`${spec.label} ${spec.description}`, 'label').key;
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, Xplor's "Do you have any personal relationships, such as friendships,
+  // family connections, … with … individuals within Xplor …?"): one that asks of family too takes the No only where the
+  // person's relatives answer says none works anywhere (screening.relativesAt: an empty list); else it is theirs.
+  if (answer?.kind === 'value' && !answer.value && KIN_WORDS.test(words)) {
+    const kin = profile.screening.relativesAt;
+    if (kin?.kind !== 'value' || kin.value.length > 0) return none('low-confidence', true, true);
+  }
+  if (answer?.kind !== 'value' || !answer.value) return result;
   return CONFLICT_OF_ONE_KIND.test(words) ? none('low-confidence', true, true) : result;
 }
+/** Family or kin, in normalized words: never "the Xplor family of companies", "our parent company" or "related to your
+ *  responsibilities". */
+const KIN_WORDS = /\b(?:family(?!\s+of\s+(?:companies|brands|businesses|products))|familial|relatives?|spouses?|siblings?|parents?(?!\s+(?:company|companies|organi[sz]ations?|corporations?|entit(?:y|ies)))|children|in\s+laws?|household|related\s+(?:by\s+(?:blood|marriage)|to\s+(?:any(?:one|body)?|someone|somebody|an?\s+(?:current\s+)?(?:employee|person|individual|member|officer|director))))\b/;
 
 // ── 2026-12-16 (docs/SPEC-AMENDMENTS.md §63): the owner's screenshots of the evening ───────────────────────────────────
 
@@ -913,8 +926,6 @@ const STATUS_BEFORE = /\b(?:previously|formerly|former|past|in\s+the\s+past|befo
 /** An option of a contingent worker's status (a contractor, a temporary, seasonal or agency worker, a consultant). */
 const STATUS_CONTINGENT = /\b(?:contingent|temporary|temp|contract(?:or|ors)?|consultants?|seasonal|agency|freelance\w*|vendors?)\b/;
 const STATUS_EMPLOYEE = /\bemployees?\b|\bemployed\b/;
-/** The employment types of a contingent worker's role; the others (full-time, part-time, an internship) an employee's. */
-const CONTINGENT_TYPES: ReadonlySet<string> = new Set(['contract', 'contract-to-hire', 'temporary', 'seasonal']);
 
 /**
  * 2026-12-16 (§63, the owner, of "Are you currently or have you ever been an employee, temporary worker, or contingent
@@ -1144,10 +1155,15 @@ function relativesValue(spec: FieldSpec, profile: Profile, postingCompany: strin
   // the kin at the company itself in words that name none, and it names no company ("the Company": companyKey '').
   const itself = besides && named.names.length === 0 && atCompany && THE_COMPANY.test(ownKey);
   const asksPosting = posting || (company !== '' && (besides ? itself : named.names.length === 0));
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, Milliman's "Are you related to any current Milliman employee …?", which
+  // companiesNamed does not read): an employer of the person's list the question names itself (namesListedCompany) is
+  // one it asks about, whatever the posting's company is called (a brand's, a staffing agency's) or if it is unknown:
+  // Yes.
+  const listedNamed = answer.value.some((name) => namesListedCompany(question, name));
   // 2026-12-12: the person named relatives, and which company the question asks about is unknown: theirs to say, never
   // TailorIT's AI's guess past the list they gave (low-confidence is no gap it answers).
-  if (!asksPosting && named.names.length === 0) return none('low-confidence', true, true);
-  const related = answer.value.some((name) => (asksPosting && companyKey(name) === company)
+  if (!asksPosting && named.names.length === 0 && !listedNamed) return none('low-confidence', true, true);
+  const related = listedNamed || answer.value.some((name) => (asksPosting && companyKey(name) === company)
     || named.names.some((other) => (named.group ? sameCompany(name, other) : companyKey(name) === companyKey(other))));
   if (besides && !related) return none('low-confidence', true, true);
   // A No read for a company the question names only as "the Company" (its affiliates too, maybe) is flagged for a look,
@@ -1531,6 +1547,16 @@ const SECOND_QUESTION = /^(?:are|is|do|does|did|have|has|will|would|can|could|sh
 const NOT_A_PART = /\bor\b(?!\s+(?:older|over|above)\b)|\b(?:nor|if|unless|otherwise|except|whether|either|but|instead|rather)\b/;
 const OTHER_PERSON = /\b(?:who|whom|whose|which|that|anyone|anybody|someone|somebody|relatives?|family|spouse|partner|child|children)\b/;
 const PART_LEAD = /^(?:(?:are|r)\s+you|do\s+you|you\s+are|i\s+am|im)\s+/;
+/** 2026-12-17 (the owner's screenshot, "This also should be answered": "Are you either a US Citizen OR a Legal
+ *  resident/Green card Holder, and able to work in the US without sponsorship?"): a part that asks the person's own
+ *  status ("a us citizen"), or its statuses joined by "or" ("either a us citizen or a legal resident green card
+ *  holder"), whose "either" and "or" choose among statuses, no alternative to the question (NOT_A_PART). A resident
+ *  named alone is no status ("a resident of Texas"). Normalized words. */
+const STATUS_NOUN = String.raw`(?:a\s|an\s)?(?:(?:u\s?s|united\sstates|american)\s)?(?:citizen|(?:(?:lawful|legal)\s(?:permanent\s)?|permanent\s)resident(?:\sgreen\scard\sholder)?|green\scard\sholder)(?:\sof\s(?:the\s)?(?:u\s?s|united\sstates))?`;
+const STATUS_PART = new RegExp(String.raw`^(?:(?:(?:are|r)\syou|you\sare|i\sam|im)\s)?(?:currently\s|now\s)?(?:either\s)?${STATUS_NOUN}(?:\s(?:or|and\sor)\s${STATUS_NOUN})*$`);
+/** 2026-12-17: the sponsorship a right's part is held without ("able to work in the us without sponsorship"), which the
+ *  question's own reading keeps (authorizationAsked: 'unrestricted'); the part's place is read before it. */
+const SPONSORSHIP_TAIL = /\s(?:without|with\sno|not\srequiring|without\s(?:requiring|needing|the\sneed\sfor))\s(?:\w+\s){0,2}?sponsorship(?:\s(?:now\s)?(?:or|and)\s(?:in\s)?(?:the\s)?future)?$/;
 /** 2026-12-12 (review, round 4): the parts joinedValue reads: the age of 18 ("at least 18 years old", "18 years of age
  *  or older", "over the age of 18") and a right to work ("legally authorized to work in the US", "have the right to
  *  work in the UK"). */
@@ -1557,7 +1583,7 @@ function joinedParts(label: string): string[] | null {
     }
     parts.push(key.slice(start).trim());
   }
-  if (parts.length < 2 || parts.some((part, at) => part === '' || NOT_A_PART.test(part)
+  if (parts.length < 2 || parts.some((part, at) => part === '' || (NOT_A_PART.test(part) && !STATUS_PART.test(part))
     || (at > 0 && SECOND_QUESTION.test(part)))) return null;
   return parts.map((part) => part.replace(PART_LEAD, ''));
 }
@@ -1579,7 +1605,9 @@ function readPart(part: string, spec: FieldSpec, profile: Profile, vocab: Vocab,
   if (OVER_18_PART.test(part)) {
     return { answer: profile.screening.over18, at: 'screening.over18', flagged: false, entry: null };
   }
-  const right = RIGHT_PART.exec(part);
+  // 2026-12-17: the person's own status (statusPart); a right held without sponsorship, read in its place.
+  if (STATUS_PART.test(part)) return statusPart(part, spec, profile, vocab, legal);
+  const right = RIGHT_PART.exec(part.replace(SPONSORSHIP_TAIL, ''));
   if (right === null) return null;
   const place = right.groups?.place;
   if (place === undefined) {
@@ -1595,6 +1623,32 @@ function readPart(part: string, spec: FieldSpec, profile: Profile, vocab: Vocab,
   const index = profile.workAuthorization.findIndex((entry) => entry.country === country);
   const entry = index < 0 ? null : profile.workAuthorization[index]!;
   return { answer: entry?.authorized, at: `workAuthorization[${index}].authorized`, flagged: false, entry };
+}
+
+/** 2026-12-17 (the owner's screenshot: "As a government contractor, our positions require either US citizenship OR
+ *  legal residence within the US (Green card Holder). Are you either a US Citizen OR a Legal resident/Green card
+ *  Holder, and able to work in the US without sponsorship?"): a status part (STATUS_PART) as statusYesNo reads a status
+ *  asked yes or no: true for a status among those it names (a citizen by the person's citizenships too, where it names
+ *  a citizen), false for any other the person states; of the one country it names, else of the one the question reads.
+ *  Unread (no answer) where the person states none. */
+function statusPart(part: string, spec: FieldSpec, profile: Profile, vocab: Vocab, legal: LegalContext): PartRead {
+  const unread: PartRead = { answer: undefined, at: '', flagged: false, entry: null };
+  const meaning = statusMeaningOf(part);
+  const asked = meaning === null ? undefined : ASKED_STATUSES[meaning];
+  const named = countriesOfStatus(part, vocab);
+  if (asked === undefined || named.length > 1) return unread;
+  let country = named[0];
+  let flagged = false;
+  if (country === undefined) {
+    const found = authorizationEntry(spec, profile, vocab, legal);
+    if ('reason' in found) return unread;
+    country = profile.workAuthorization[found.index]!.country;
+    flagged = found.fromPosting || found.located === true;
+  }
+  const person = personStatus(profile, country);
+  if (person === null || (person.derived && !asked.includes('citizen'))) return unread;
+  return { answer: person.status === 'decline' ? { kind: 'decline' }
+    : { kind: 'value', value: asked.includes(person.status) }, at: person.at, flagged, entry: null };
 }
 
 /** 2026-12-12 (review, round 5): what a joined question beside its parts asks of the right (joinedValue): a sponsorship,
@@ -1663,6 +1717,9 @@ export function legalValue(category: FieldCategory, spec: FieldSpec, profile: Pr
   // please select No.": OVER_18_RESTATES).
   if (category === 'screening.over18') {
     const held = profile.screening.over18 !== undefined;
+    // 2026-12-17: a question asked only of minors, whose list offers an adult's own option (minorsOnlyValue).
+    const adultOption = minorsOnlyOption(spec, vocab);
+    if (adultOption !== null) return minorsOnlyValue(adultOption, profile);
     if (acknowledges(spec.label) || instructs(spec, false, OVER_18_RESTATES)) return unsettled(held);
     if (joinedQuestion(spec.label)) return joinedValue(spec, profile, vocab, legal, held, 'screening.over18');
     return asTyped(legalAnswer(profile.screening.over18, 'screening.over18'), spec);
@@ -1827,8 +1884,10 @@ const JOINED_AND_EACH = new RegExp(JOINED_AND.source, 'g');
  *  of majority … and have the right to contract in your own name?"). 2026-12-15 (the owner's Greenhouse screenshot:
  *  "Do you have unlimited and unrestricted authorization to work in the United States …?", left unanswered): or between
  *  two words for how full the one right is ("unlimited and unrestricted", "full and unconditional"). Later that day
- *  (the owner's Greenhouse report, countriesAsAlternatives): or the "and" of "and/or" ("in the US and/or Canada"). */
-const AND_OF_ONE = /(?<=\b(?:trinidad|bosnia|antigua|kitts|tome|turks|vincent|britain|england)\s)and\s(?=(?:the\s)?(?:tobago|herzegovina|barbuda|nevis|principe|caicos|grenadines|northern\sireland|wales)\b)|(?<=\b(?:live|living|reside|residing|stay|remain)\s)and\s(?=work\b)|(?<=\bwork\s)and\s(?=(?:live|reside|stay|remain)\b)|(?<=\b(?:authori[sz]ed|eligible|entitled|permitted|able|allowed)\s)and\s(?=(?:legally\s)?(?:authori[sz]ed|eligible|entitled|permitted|able|allowed)\sto\b)|\band\s(?=(?:have|has|having)\s(?:the\s)?(?:legal\s)?(?:right|capacity)\sto\s(?:enter\s(?:into\s)?)?contracts?\b)|(?<=\b(?:unlimited|unrestricted|full|unconditional|permanent|indefinite)\s)and\s(?=(?:unlimited|unrestricted|full|unconditional|permanent|indefinite)\b)|\band\s(?=or\s)/g;
+ *  (the owner's Greenhouse report, countriesAsAlternatives): or the "and" of "and/or" ("in the US and/or Canada").
+ *  2026-12-16 (§65, the I-9's "documentation establishing your identity and eligibility to be legally employed"): or
+ *  the identity and the eligibility one document proves. */
+const AND_OF_ONE = /(?<=\b(?:trinidad|bosnia|antigua|kitts|tome|turks|vincent|britain|england)\s)and\s(?=(?:the\s)?(?:tobago|herzegovina|barbuda|nevis|principe|caicos|grenadines|northern\sireland|wales)\b)|(?<=\b(?:live|living|reside|residing|stay|remain)\s)and\s(?=work\b)|(?<=\bwork\s)and\s(?=(?:live|reside|stay|remain)\b)|(?<=\b(?:authori[sz]ed|eligible|entitled|permitted|able|allowed)\s)and\s(?=(?:legally\s)?(?:authori[sz]ed|eligible|entitled|permitted|able|allowed)\sto\b)|\band\s(?=(?:have|has|having)\s(?:the\s)?(?:legal\s)?(?:right|capacity)\sto\s(?:enter\s(?:into\s)?)?contracts?\b)|(?<=\b(?:unlimited|unrestricted|full|unconditional|permanent|indefinite)\s)and\s(?=(?:unlimited|unrestricted|full|unconditional|permanent|indefinite)\b)|\band\s(?=or\s)|(?<=\bidentity\s)and\s(?=(?:(?:employment|work)\s)?(?:eligibility|authori[sz]ation)\b)/g;
 
 /** 2026-12-12 (review, round 3): whether a question's words join another requirement by "and" (JOINED_AND), past an
  *  "and" that joins none (AND_OF_ONE). */
@@ -2239,6 +2298,12 @@ function withoutSponsorshipValue(spec: FieldSpec, takes: YesNoTaken, profile: Pr
   const asked = entryAsked(spec, profile, vocab, legal);
   if ('reason' in asked) return none(asked.reason);
   const { entry, at, fromPosting, located } = asked;
+  // 2026-12-17 (the owner's screenshot, "This also should be answered": "Are you either a US Citizen OR a Legal
+  // resident/Green card Holder, and able to work in the US without sponsorship?"): the person's status joined to the
+  // right held without sponsorship, answered from its parts (joinedValue, statusPart).
+  if (joinedQuestion(spec.label) && (joinedParts(spec.label)?.some((part) => STATUS_PART.test(part)) ?? false)) {
+    return settledAs(joinedValue(spec, profile, vocab, legal, entryHeld(entry), 'workAuthorization'), takes);
+  }
   const question = handOffKey(spec, [VISA_LIST, TIME_ASIDE, FORM_ASIDE, I9_ASIDE]);
   const both = question === null ? null : templateOf(question, spec.label, WITHOUT_SPONSORSHIP_ASKED, vocab);
   const later = question === null || both !== null || question.times ? null
@@ -2452,6 +2517,46 @@ function ageLineValue(spec: FieldSpec, takes: YesNoTaken, profile: Profile, voca
     takes);
 }
 
+/** 2026-12-17 (the owner's screenshot: "If you are under 18 years of age, can you provide required proof of your
+ *  eligibility to work?", its options "N/A, I am 18 years of age or older", "I am under 18 years of age and can provide
+ *  …", "… cannot provide …", left blank): a question asked only of someone under 18. Normalized words. */
+const MINORS_ONLY = /^(?:question\s+\d+\s+)?(?:if|for\s+(?:applicants|candidates|those))\s+(?:you\s+are\s+|who\s+are\s+)?(?:under|younger\s+than|below|less\s+than)\s+(?:the\s+age\s+of\s+)?(?:18|eighteen)\b/;
+/** An option that says the person is 18 or older ("N/A, I am 18 years of age or older", "I am over 18"). */
+const ADULT_OPTION = /\b(?:i\s+am|im)\s+(?:(?:at\s+least|over|older\s+than|above)\s+(?:the\s+age\s+of\s+)?(?:18|eighteen)|(?:18|eighteen)(?:\s+years(?:\s+of\s+age|\s+old)?)?\s+(?:or|and)\s+(?:older|over|above))\b/;
+/** An option that only says the question does not apply ("N/A", "Not applicable"). */
+const NOT_APPLICABLE_OPTION = /^(?:n\s?a|not\s+applicable|does\s+not\s+apply)$/;
+
+/** The one option of a list read whole that says the person is 18 or older (ADULT_OPTION), else its one bare "N/A";
+ *  null for any other list, or several such options. */
+function adultOptionOf(spec: FieldSpec, vocab: Vocab): string | null {
+  if (spec.options === 'lazy' || spec.optionsPartial === true) return null;
+  const usable = prepareOptions(spec.options, 'generic', vocab).list.filter((option) => !option.unusable);
+  const words = (clean: string) => normalize(clean, 'label').key;
+  const stated = usable.filter((option) => ADULT_OPTION.test(words(option.clean))
+    && !MINORS_ONLY_OPTION.test(words(option.clean)));
+  if (stated.length === 1) return stated[0]!.clean;
+  if (stated.length > 1) return null;
+  const bare = usable.filter((option) => NOT_APPLICABLE_OPTION.test(words(option.clean)));
+  return bare.length === 1 ? bare[0]!.clean : null;
+}
+/** An option a minor answers with ("I am under 18 …"). */
+const MINORS_ONLY_OPTION = /\b(?:i\s+am|im)\s+(?:not\s+(?:yet\s+)?(?:18|eighteen)|(?:under|younger\s+than|below|less\s+than)\s+(?:the\s+age\s+of\s+)?(?:18|eighteen))\b/;
+
+/** The adult's own option of a question asked only of minors (MINORS_ONLY, adultOptionOf), or null. */
+function minorsOnlyOption(spec: FieldSpec, vocab: Vocab): string | null {
+  return MINORS_ONLY.test(normalize(withoutLead(spec.label), 'label').key) ? adultOptionOf(spec, vocab) : null;
+}
+
+/** A question asked only of minors whose list offers an adult's own option (adultOptionOf): that option where the person
+ *  is 18 or older (legal.age-line); a minor's answer is theirs, where the profile says they are one. */
+function minorsOnlyValue(option: string, profile: Profile): ValueResult {
+  const over18 = profile.screening.over18;
+  if (over18 === undefined) return none('legal-not-in-profile');
+  if (over18.kind !== 'value' || !over18.value) return none('low-confidence', true, true);
+  return value({ origin: fromProfile('screening.over18', 'legal.age-line'), confidence: VALUE_EXPLICIT,
+    choice: { intended: intendedText(option), domain: 'generic' } });
+}
+
 /** 2026-12-12 (review C3, E1): a legal question on a kind its category does not take (labelRules: a yes or no in a box
  *  of text, a paragraph box). The person's own explicit yes or no to it is typed, "Yes" or "No" (asTyped), in a text box
  *  or a paragraph box asked as one yes or no question (isOneQuestion); their decline, a label that is no one question, or
@@ -2522,8 +2627,12 @@ export function handOffValue(cause: NeedsUserCause, category: FieldCategory, spe
       return permitValue(spec, takesYesNo(spec, vocab), profile, vocab, legal);
     case 'unclear-time':
       return unclearTimeValue(spec, takesYesNo(spec, vocab), profile, vocab, legal);
-    case 'age':
+    case 'age': {
+      // 2026-12-17: a question asked only of minors, whose list offers an adult's own option (minorsOnlyValue).
+      const adultOption = minorsOnlyOption(spec, vocab);
+      if (adultOption !== null) return minorsOnlyValue(adultOption, profile);
       return ageLineValue(spec, takesYesNo(spec, vocab), profile, vocab, legal.now);
+    }
     case 'kind-mismatch':
       return kindMismatchValue(category, spec, profile, vocab, legal);
     case 'description-only': {
@@ -2652,7 +2761,10 @@ const BEYOND_STATUS = /\bor\s(?:(?!(?:citizens?|residents?|permanent|lawful|gree
  * sanctions?"); a status asked is still its Yes.
  */
 function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPosting: boolean): ValueResult {
-  const sentence = questionSentence(withoutLead(spec.label));
+  const question = questionSentence(withoutLead(spec.label));
+  // 2026-12-17: a question that points back to the statuses named before it is read in the sentence that names them.
+  const pointsBack = THESE_STATUSES.test(normalize(question, 'label').key);
+  const sentence = pointsBack ? sentenceBefore(withoutLead(spec.label), question) : question;
   const meaning = statusMeaningOf(sentence);
   const person = personStatus(profile, country);
   const citizenships = profile.screening.citizenships;
@@ -2660,7 +2772,7 @@ function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPos
     return unsettled(person !== null || citizenships !== undefined);
   }
   const key = ownStatusKey(normalize(sentence, 'label').key);
-  const asked = ASKS_OWN_STATUS.test(key) ? ASKED_STATUSES[meaning ?? 'visa'] : undefined;
+  const asked = pointsBack || ASKS_OWN_STATUS.test(key) ? ASKED_STATUSES[meaning ?? 'visa'] : undefined;
   if (asked === undefined) return none('legal-not-in-profile');
   const beyond = BEYOND_STATUS.test(key);
   const factor = fromPosting ? POSTING_COUNTRY_FACTOR : 1;
@@ -2678,6 +2790,21 @@ function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPos
       : yesNo(false, fromProfile('screening.citizenships', transform), VALUE_TRANSFORM * factor, extra);
   }
   return none('legal-not-in-profile');
+}
+
+/** 2026-12-17 (the owner's screenshot: "This role requires US Citizenship or a Permanent Resident (Green Card) status.
+ *  Do you currently hold either of these statuses?", left blank though the profile holds the status): a question of the
+ *  person's own status that points back to the statuses named before it ("either of these statuses", "this status"),
+ *  which statusYesNo reads in the sentence before it. Never "Do you meet this requirement?" (ADP-9: ASKS_OWN_STATUS).
+ *  Normalized words. */
+const THESE_STATUSES = /^(?:do|did)\s+you\s+(?:currently\s+|now\s+|still\s+)?(?:hold|have|possess)\s+(?:(?:either|any|one|both)\s+of\s+(?:these|those|the\s+above|the\s+two)\s+status(?:es)?|(?:this|that|such\s+a|such)\s+status)$/;
+
+/** The sentence a label states right before `question` (its question sentence), as written; '' where none. A dotted
+ *  "U.S." ends no sentence. */
+function sentenceBefore(label: string, question: string): string {
+  const at = label.lastIndexOf(question.trim());
+  const before = at > 0 ? label.slice(0, at).trim() : '';
+  return before.split(/(?<=[\p{Ll}\p{N})\]][.!;:])\s+(?=\P{Ll})/u).filter((part) => part.trim() !== '').at(-1) ?? '';
 }
 
 /** 2026-12-16 (§63, the owner's "To confirm eligibility for this position, please indicate whether you are a United

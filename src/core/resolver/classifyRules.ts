@@ -31,7 +31,7 @@ import { ABOUT_OTHERS_CATEGORIES, kindAllowed, policyClassOf } from './categorie
 import { FOLD_MAX_CODE_POINTS } from '../text/fold';
 import {
   affirmativeOption, agreementKindsIn, asksNameTypedAsSignature, attestsNoAiUse, bindsMoreThanAgreements,
-  consentChoiceHit, entryOf, legacyConsentKinds, matchLabelRules, nationalIdHit, noAiStatementHit, referenceField,
+  consentChoiceHit, entryOf, legacyConsentKinds, LOCATION_WHOLE, matchLabelRules, nationalIdHit, noAiStatementHit, referenceField,
   sectionKindOf, textsNameMore,
   unlabelledTextarea, unrecognisedField, withDescriptionConsent, type LabelContext, type LabelRuleHit,
   type NeedsUserCause,
@@ -310,6 +310,12 @@ const GENERIC_TOKEN_CATEGORIES: Readonly<Record<string, readonly FieldCategory[]
   // jr6 RULES (WD-09): Workday's agreement box by its name only where its label reads as no consent kind of its own; a
   // label that does ("I agree to the privacy policy") decides.
   'name-id.accept-terms': FIELD_CATEGORIES.filter((category) => category.startsWith('consent.')),
+  // 2026-12-17 (the owner's screenshot of a "Location" box holding the street: "Location means not address1. It should
+  // be answered with city, and state(e.g. New York, NY)"): a page marks a places search street-address or
+  // address-line1 for the browser's own autofill; a label asking where the person is (label.location) decides, and
+  // the box takes the city and the state (location.current).
+  'autocomplete.street-address': ['location.current'],
+  'autocomplete.address-line1': ['location.current'],
 };
 
 /** jr6 fix (RULES-R49): a label naming a chosen or preferred first name ("Chosen First Name", "Preferred First Name"). */
@@ -440,6 +446,19 @@ const ETHNIC_ORIGIN_RULE = 'label.ethnic-origin';
 const RACE_OPTION = /\b(?:white|caucasian|asian|black|african|american\s+indian|alaska\w*|native|hawaiian|pacific|islanders?|middle\s+eastern|north\s+african|two\s+or\s+more|multi\s*racial|biracial|mixed)\b/;
 const HISPANIC_ANSWERS_RULE = 'options.hispanic-answers';
 const WORK_STATUS_OPTIONS_RULE = 'options.work-status';
+// 2026-12-16 (§65): lists their options name, which the rules read nothing certain in.
+/** UKG Ready's "Per" beside its salary, ClearCompany's "Type" beside a phone: the label alone, or with what it is of. */
+const PER_ALONE = /^(?:(?:pay|paid|salary|wage|rate)\s+)?(?:per|period|frequency|basis)$/;
+const TYPE_ALONE = /^(?:phone\s+|number\s+)?type$/;
+/** A pay period an option names ("year", "Annually", "hour", "PP": per pay period). */
+const PERIOD_OPTION = /^(?:per\s+)?(?:year|yearly|annual|annually|annum|month|monthly|week|weekly|day|daily|hour|hourly|pp|pay\s+period|bi\s*weekly|semi\s*monthly)$/;
+/** A kind of phone an option names ("Mobile", "Home", "Work", "Cell"). */
+const PHONE_KIND_OPTION = /^(?:mobile|cell|cellular|cell\s+phone|home|work|office|business|landline|other|personal|fax|pager)$/;
+const PAY_PERIOD_OPTIONS_RULE = 'options.pay-periods';
+const PHONE_KIND_OPTIONS_RULE = 'options.phone-kinds';
+const COUNTRY_OPTIONS_RULE = 'options.countries';
+/** 2026-12-16 (§65): a list of races (RACE_OPTION) under a label that says nothing (Paycom's "Make a Selection"). */
+const RACE_OPTIONS_RULE = 'options.races';
 
 /** Whether the rules' own reading of a field settles nothing certain: none, an unknown or open screening question, or
  *  one handed to the person for a sensitive topic its wording only touches. */
@@ -488,7 +507,40 @@ function optionsRule(spec: FieldSpec, label: string, rules: RuleClassification |
   if (TITLE_ALONE.test(label) && options.filter((text) => HONORIFIC.test(text)).length >= 2) {
     return classification('identity.prefix', { ...base, rule: HONORIFIC_OPTIONS_RULE });
   }
+  // 2026-12-16 (§65): "Per" over pay periods is the pay's period; "Type" over kinds of phone is the phone's (two kinds
+  // of phone at least, a mobile or a cell among them).
+  const choices = options.filter((text) => !PLACEHOLDER_OPTION.test(text));
+  if (PER_ALONE.test(label) && choices.filter((text) => PERIOD_OPTION.test(text)).length >= 2) {
+    return classification('salary.period', { ...base, rule: PAY_PERIOD_OPTIONS_RULE });
+  }
+  if (TYPE_ALONE.test(label) && entryOf(spec.section) === null
+    && choices.filter((text) => PHONE_KIND_OPTION.test(text)).length >= 2
+    && choices.some((text) => /^(?:mobile|cell|cellular|cell\s+phone)$/.test(text))) {
+    return classification('contact.phoneType', { ...base, rule: PHONE_KIND_OPTIONS_RULE });
+  }
+  // 2026-12-16 (§65, Paycom's voluntary "Make a Selection" over White, Black or African American, Native Hawaiian or
+  // Other Pacific Islander, Asian, …): a list whose options are races, three at least and half of them or more, is the
+  // race question whatever its label: the person's own answer fills it, never an AI's.
+  const races = choices.filter((text) => RACE_OPTION.test(text)).length;
+  if (spec.optionsPartial !== true && races >= 3 && races * 2 >= choices.length) {
+    return classification('eeo.race', { ...base, rule: RACE_OPTIONS_RULE });
+  }
   return null;
+}
+
+/**
+ * 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, "Where are you currently located?" over Canada, United States and Other):
+ * where the person is or will work from (labelRules LOCATION_WHOLE, WORK_FROM_COUNTRY's wording read there), asked as a
+ * list two countries of which at least are options (`isCountry`, with the vocabulary: resolve.ts classifyField), is the
+ * country they live in (address.country). Null where the rules read the field already, or its options are no countries.
+ */
+export function countryListChoice(spec: FieldSpec, rules: RuleClassification | null,
+  isCountry: (text: string) => boolean): RuleClassification | null {
+  if (rules !== null || !OPTION_RULE_KINDS.has(spec.kind) || spec.options === 'lazy') return null;
+  if (!LOCATION_WHOLE.test(ruleText(normalize(spec.label, 'label').key))) return null;
+  if (spec.options.filter((option) => isCountry(option.label)).length < 2) return null;
+  return classification('address.country', { confidence: LABEL_RULE_CONFIDENCE.normal, classifiedBy: 'label-rule',
+    rule: COUNTRY_OPTIONS_RULE, reason: 'ok', matchedOn: 'label' });
 }
 
 // jr6 RULES end
@@ -518,7 +570,13 @@ const SELF_ID_SECTION = /\bvoluntary\s+information\b|\bself\s+identification\b/;
  */
 function selfIdSignature(spec: FieldSpec, label: string, context: LabelContext): LabelRuleHit | null {
   const section = spec.section.id.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
-  if (!NAME_ALONE.test(label) || !SELF_ID_SECTION.test(section)) return null;
+  if (!SELF_ID_SECTION.test(section)) return null;
+  // 2026-12-16 (§65): the form's "Date" beside that name, alone, is the signature's date (label.signature-date).
+  if (label === 'date') {
+    const dated = matchLabelRules('signature date', sectionKindOf(spec.section.id), spec.kind, context);
+    return dated?.category === 'consent.signatureDate' ? dated : null;
+  }
+  if (!NAME_ALONE.test(label)) return null;
   const hit = matchLabelRules(`${label} signature`, sectionKindOf(spec.section.id), spec.kind, context);
   return hit?.category === 'consent.signature' ? hit : null;
 }

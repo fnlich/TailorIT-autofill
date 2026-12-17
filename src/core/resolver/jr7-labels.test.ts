@@ -176,11 +176,13 @@ describe('UP7-08: the truthful certification names the certification kind', () =
 });
 
 describe('UP7-08: a restrictive agreement asked as a fact in a box of prose', () => {
-  it('is the restrictive agreement, the person’s, never the binding waiver', () => {
+  it('is the restrictive agreement, never the binding waiver', () => {
+    // 2026-12-17 (the owner's screenshot of the same question in a box of prose: "They should be answered without
+    // AI"): the box takes the profile's "Yes" or "No" (policy.ts asTyped flags it, as it asks for an explanation).
     const textarea = read({ label: 'Are you currently subject to any non-competition, non-solicitation, or other '
       + 'restrictive covenant agreement with a current or former employer? If yes, please explain.', kind: 'textarea' });
     expect(textarea).toMatchObject({ category: 'screening.restrictiveAgreement', rule: 'label.restrictive-agreement',
-      needsUser: 'kind-mismatch' });
+      needsUser: null });
     // The radio question of the same family stays as before; an ask to agree to one stays the binding waiver.
     expect(read({ label: 'Are you currently bound to any Employment and/ or Company Agreement (non-competition, '
       + 'non-solicitation, confidentiality)?', kind: 'radio', options: YES_NO }))

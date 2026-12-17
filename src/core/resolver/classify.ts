@@ -991,6 +991,15 @@ const LONE_BOX_WORDS: Readonly<Partial<Record<ServerCategory, RegExp>>> = {
   has_preferred_name: /\bnames?\b/,
 };
 
+/** 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, the owner: "My goal is that almost question on job application should be
+ *  answered without AI"): whether TailorIT's reading of a lone box could ever be taken (judgeClassification: only where
+ *  its own label's words name what it is read as, LONE_BOX_WORDS). One whose words name none of them ("Keep me signed
+ *  in", "I do not have an entry", "Advertising Cookies") is never asked: its verdict would be dropped. */
+export function loneBoxJudgeable(label: string): boolean {
+  const words = normalizeLabel(label);
+  return Object.values(LONE_BOX_WORDS).some((re) => re.test(words));
+}
+
 /**
  * Validates a classification in code (§8.4): the category maps onto ours, the field's kind can hold it, its class lets
  * an LLM classification fill (the profile class only), and the field is not a lone checkbox and offers no decline

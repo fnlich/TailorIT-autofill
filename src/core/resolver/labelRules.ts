@@ -445,12 +445,15 @@ const PORTFOLIO_NOUN = /^(?:(?:online|personal|design|work|professional|your)\s+
 const FIELD_NOUN = /field\s+of\s+study|area\s+of\s+study|concentration|speciali[sz]ation|^(?:(?:your|primary|intended|declared|first|second|double|academic|main)\s+)*(?:majors?|discipline)(?:\s+(?:and\s+|or\s+)?(?:majors?|minors?|discipline|subject|field|area))*$/;
 const COMPANY_WORD = String.raw`(?:company|employer|organi[sz]ation)`;
 /** An employer's own label ("Current company", "Employer name", "Who is your current employer?"); not a question that
- *  mentions a company ("Have you previously worked for this company?", "How did you hear about our company?"). */
-const COMPANY_NOUN = new RegExp(String.raw`^(?:${WHEN}\s+)*${COMPANY_WORD}(?:\s+(?:or\s+|and\s+)?${COMPANY_WORD})*(?:\s+name)?$|^name\s+of\s+(?:${WHEN}\s+)*${COMPANY_WORD}$`);
+ *  mentions a company ("Have you previously worked for this company?", "How did you hear about our company?").
+ *  2026-12-16 (§65, GitHub's iCIMS "Who is your current or most recent employer?"): its time words joined by "or" or
+ *  "and" too. */
+const COMPANY_NOUN = new RegExp(String.raw`^(?:${WHEN}\s+(?:(?:or|and)\s+)?)*${COMPANY_WORD}(?:\s+(?:or\s+|and\s+)?${COMPANY_WORD})*(?:\s+name)?$|^name\s+of\s+(?:${WHEN}\s+)*${COMPANY_WORD}$`);
 const TITLE_WORD = String.raw`(?:title|position|role)`;
 /** A job title's own label ("Job title", "Current position", "Title/Position"); not "Position applied for", not a
  *  question about a role, and not "title" inside a word ("entitled"). */
-const TITLE_NOUN = new RegExp(String.raw`^(?:(?:${WHEN}|job|position|role|professional|work)\s+)*${TITLE_WORD}(?:\s+(?:or\s+|and\s+)?${TITLE_WORD})*(?:\s+(?:name|held))?$|^title\s+of\s+(?:${WHEN}\s+)*(?:position|role|job)$`);
+// 2026-12-16 (§65): its time words joined by "or" or "and" too ("Current or most recent job title").
+const TITLE_NOUN = new RegExp(String.raw`^(?:(?:${WHEN}|job|position|role|professional|work)\s+(?:(?:or|and)\s+)?)*${TITLE_WORD}(?:\s+(?:or\s+|and\s+)?${TITLE_WORD})*(?:\s+(?:name|held))?$|^title\s+of\s+(?:${WHEN}\s+)*(?:position|role|job)$`);
 /** Total experience. Years with a skill or in a role ("years of experience with Python") are another question. */
 // jr7 RULES-7 (ADP7-9, ADP's "How many years of related experience do you have?", snapshot7 adp1): related too.
 const TOTAL_YEARS = /^(?:total\s+)?(?:number\s+of\s+)?years\s+of\s+(?:total\s+|professional\s+|relevant\s+|related\s+|work\s+|working\s+|industry\s+)?experience$|how\s+many\s+(?:total\s+)?years\s+of\s+(?:total\s+|professional\s+|relevant\s+|related\s+|work\s+|working\s+|industry\s+)?experience\s+do\s+you\s+have$/;
@@ -495,19 +498,23 @@ function asksPastPay(text: string): boolean {
     || PAY_INCREASE.test(rest.replace(NOT_PAYS_RISE, ' '));
 }
 /** Expected-pay wordings §8.3's rule misses. An hourly or day rate is not among them: the value is a yearly figure. */
-const PAY_EXPECTATION = /\bpay\s+range\b|\bbase\s+pay\b|\b(?:desired|expected|target|requested)\s+(?:(?:annual|yearly|base|total)\s+)*(?:pay|compensation|salary)\b|\btotal\s+compensation\b/;
+// 2026-12-16 (§65, "Please state your OTE expectations"): on-target earnings (OTE) too.
+const PAY_EXPECTATION = /\bpay\s+range\b|\bbase\s+pay\b|\b(?:desired|expected|target|requested)\s+(?:(?:annual|yearly|base|total)\s+)*(?:pay|compensation|salary)\b|\btotal\s+compensation\b|\bote\b|\bon\s+target\s+earnings\b/;
 /** jr7 RULES-7 (ADP7-8, ADP's "What is the minimum hourly rate you would consider for this position?", snapshot7 adp1):
  *  the lowest, desired or expected hourly or daily rate asked for: the expected pay in its own period (values.ts never
  *  converts it). */
 const PAY_RATE_EXPECTATION = /\b(?:minimum|lowest|desired|expected|target|requested)\s+(?:hourly|daily)\s+(?:pay\s+)?rate\b/;
 /** Language names, for a proficiency question about a language rather than a tool ("Excel proficiency"). */
-const LANGUAGE_PROFICIENCY = /\b(?:languages?|english|spanish|french|german|italian|portuguese|dutch|polish|russian|ukrainian|turkish|arabic|hebrew|persian|farsi|hindi|urdu|bengali|punjabi|tamil|telugu|marathi|gujarati|mandarin|cantonese|chinese|japanese|korean|vietnamese|thai|indonesian|malay|tagalog|filipino|swahili|greek|swedish|norwegian|danish|finnish|czech|slovak|hungarian|romanian|bulgarian|serbian|croatian|catalan|irish|welsh|afrikaans|amharic|nepali|sign\s+language)\b|^(?:proficiency|fluency)(?:\s+level)?$|^level\s+of\s+(?:proficiency|fluency)$/;
+/** 2026-12-16 (§65): a language's own name, as LANGUAGE_PROFICIENCY reads it (values.ts languageAsked). */
+export const LANGUAGE_NAME = /\b(?:english|spanish|french|german|italian|portuguese|dutch|polish|russian|ukrainian|turkish|arabic|hebrew|persian|farsi|hindi|urdu|bengali|punjabi|tamil|telugu|marathi|gujarati|mandarin|cantonese|chinese|japanese|korean|vietnamese|thai|indonesian|malay|tagalog|filipino|swahili|greek|swedish|norwegian|danish|finnish|czech|slovak|hungarian|romanian|bulgarian|serbian|croatian|catalan|irish|welsh|afrikaans|amharic|nepali|sign\s+language)\b/;
+const LANGUAGE_PROFICIENCY = new RegExp(String.raw`\blanguages?\b|${LANGUAGE_NAME.source}|^(?:proficiency|fluency)(?:\s+level)?$|^level\s+of\s+(?:proficiency|fluency)$`);
 /** More wordings of work authorization: "entitled to work", "(legally) eligible to be employed". */
 // jr7 RULES-7 (WD7-09, Workday's aristocrat "Do you currently have the right/entitlement to work in the country where the
 // job is located?", snapshot7 workday1; UKGR-16, UKG Ready's required box "Eligible For Work in the USA", snapshot7
 // secure7.saashr): a right or an entitlement to work, and eligible for work in a place. In the refinement, never in
 // §8.3's own pattern (the design-verbatim test).
-const WORK_AUTH_WIDE = /\bentitled\s+to\s+work\b|\b(?:eligible|authori[sz]ed|permitted|entitled)\s+to\s+be\s+(?:employed|hired)\b|\beligible\s+for\s+employment\b|\bright\s+(?:(?:or|and)\s+)?entitlement\s+to\s+work\b|\bentitlement\s+to\s+work\b|\beligible\s+for\s+work\s+in\b/;
+// 2026-12-16 (§65): "eligible to be legally employed" too.
+const WORK_AUTH_WIDE = /\bentitled\s+to\s+work\b|\b(?:eligible|authori[sz]ed|permitted|entitled)\s+to\s+be\s+(?:legally\s+|lawfully\s+)?(?:employed|hired)\b|\beligible\s+for\s+employment\b|\bright\s+(?:(?:or|and)\s+)?entitlement\s+to\s+work\b|\bentitlement\s+to\s+work\b|\beligible\s+for\s+work\s+in\b/;
 /** A question about which work authorization status the applicant holds (Workable's "Work Authorization Status",
  *  "Which best describes your work authorization status?"): which status, never yes or no. 2026-12-16: an eligibility
  *  status too ("What is your work eligibility status?"). */
@@ -527,7 +534,8 @@ const WORK_AUTH_TYPE = /\bauthori[sz]ation\s+type\b|\btype\s+of\s+(?:work\s+|emp
 // ("Description of duties", "Description of your job duties"), and the two joined by a slash, which normalizes to a
 // space ("Job Duties/Responsibilities"), so the run's resume gives them and no other job's answer does. Read only in a
 // job's entry (matchLabelRules, entryFieldHit), never elsewhere.
-const EXPERIENCE_DESCRIPTION = /^(?:(?:role|job|position)\s+)?(?:summary|description)$|^(?:(?:description|summary)\s+of\s+(?:(?:your|the)\s+)?)?(?:(?:job|role|position|main|key|primary)\s+)?(?:duties|responsibilities)(?:\s+(?:(?:and|or)\s+)?(?:duties|responsibilities))?$/;
+// 2026-12-16 (§65, ClearCompany's "Description, Duties, and Responsibilities"): the description with its duties.
+const EXPERIENCE_DESCRIPTION = /^(?:(?:role|job|position)\s+)?(?:summary|description)$|^(?:(?:role|job|position)\s+)?(?:description|summary)(?:\s+(?:(?:and|or)\s+)?(?:duties|responsibilities|achievements|accomplishments))+$|^(?:(?:description|summary)\s+of\s+(?:(?:your|the)\s+)?)?(?:(?:job|role|position|main|key|primary)\s+)?(?:duties|responsibilities)(?:\s+(?:(?:and|or)\s+)?(?:duties|responsibilities))?$/;
 const EXPERIENCE_DESCRIPTION_RULE = { id: 'label.experience-description', strength: 'normal' } as const;
 const WORK_AUTH_STATUS_RULE = { id: 'label.work-auth-status', strength: 'strong' } as const;
 /** 2026-12-14 (the owner: "If you are currently on a VISA sponsorship, what type of VISA? (H-1B, J1, F1, OPT, etc.)", a
@@ -578,7 +586,9 @@ const EMPLOYER_FILING_NEED = /\b(?:require|requires|required|requiring|need|need
 // Self-identification wordings: a topic word without one ("experience supporting individuals with disabilities") is a
 // question about the job, which the person answers; it never takes their self-identification answer.
 const HISPANIC_WORD = String.raw`(?:hispanic|latin[oax]|latine|spanish)`;
-const HISPANIC_SELF = new RegExp(String.raw`^(?:(?:are|r)\s+you\s+|ethnicity\s+|i\s+am\s+|you\s+are\s+)?(?:of\s+)?(?:not\s+)?${HISPANIC_WORD}(?:\s+(?:or\s+|and\s+)?${HISPANIC_WORD})*(?:\s+(?:origin|descent|heritage|ethnicity|status|background|self\s+identification))*$|\b(?:are\s+you|i\s+am|you\s+are)\s+(?:not\s+)?(?:of\s+)?(?:hispanic|latin)|\bidentify\s+(?:yourself\s+)?as\s+(?:a\s+)?(?:hispanic|latin)|\bconsider\s+yourself\s+(?:to\s+be\s+)?(?:a\s+)?(?:hispanic|latin)`);
+// 2026-12-17 (the owner's screenshot: "Do you identify as being of Hispanic or Latino Origin?", read as a sensitive
+// topic and left blank): identifying as being of it, or considering oneself of it.
+const HISPANIC_SELF = new RegExp(String.raw`^(?:(?:are|r)\s+you\s+|ethnicity\s+|i\s+am\s+|you\s+are\s+)?(?:of\s+)?(?:not\s+)?${HISPANIC_WORD}(?:\s+(?:or\s+|and\s+)?${HISPANIC_WORD})*(?:\s+(?:origin|descent|heritage|ethnicity|status|background|self\s+identification))*$|\b(?:are\s+you|i\s+am|you\s+are)\s+(?:not\s+)?(?:of\s+)?(?:hispanic|latin)|\bidentify\s+(?:yourself\s+)?as\s+(?:being\s+)?(?:of\s+)?(?:a\s+)?(?:hispanic|latin)|\bconsider\s+yourself\s+(?:to\s+be\s+)?(?:of\s+)?(?:a\s+)?(?:hispanic|latin)`);
 // jr6 RULES (WD-08, Workday's Voluntary Disclosures: fixtures jr6-gnw-, jr6-resolvetech-, jr6-travelers-,
 // jr6-cisive- and jr6-verawholehealth-voluntary-disclosures, danafarber-voluntary-disclosures): "If you identify with
 // one or more ethnic groups please choose from the list below" names ethnic groups, not "ethnicity".
@@ -780,7 +790,9 @@ const CONSENT_WIDE = /\bi\s+(?:(?:hereby|also|further|expressly|fully)\s+)*(?:co
  *  "Check Yes or No to indicate your agreement to receive text message updates" (Ashby's SMS consent). On a radio
  *  without one, a consent topic word ("experience in marketing") is not consent. jr6 RULES (JV-14): or a company asking
  *  to text the person by its name ("Can NinjaOne text you about your application?"). */
-const CONSENT_ASK = /\bindicate\s+your\s+(?:agreement|consent)\b|\bi\s+(?:(?:hereby|also|further|expressly|fully|do)\s+)*(?:agree|consent|acknowledge|accept|understand|certify|attest|confirm|declare|authori[sz]e|give|grant|allow|have\s+read)\b|\b(?:do|would|will|can|may)\s+(?:you|we)\s+(?:\w+\s+){0,2}?(?:consent|agree|accept|acknowledge|authori[sz]e|allow|permit|opt|subscribe|receive|join|store|keep|retain|contact|share|use|send|text|email)\b|\b(?:would|do)\s+you\s+(?:like|want|wish)\s+to\b|\bopt\s+(?:in|out)\b|\bsign\s+up\b|\bsubscribe\b|\bby\s+(?:checking|ticking|clicking|selecting|submitting)\b|\b(?:can|may|could)\s+(?:\w+\s+){1,3}?(?:text|sms|message)\s+(?:you|me)\b/;
+// 2026-12-16 (§65, "Please confirm you read and understand the above."): asked to confirm having read the text above
+// (READ_CONFIRMED).
+const CONSENT_ASK = /\bindicate\s+your\s+(?:agreement|consent)\b|\b(?:please\s+)?confirm\s+(?:that\s+)?you\s+(?:have\s+)?(?:read|reviewed)(?:\s+and\s+(?:understand|understood|agree(?:\s+to)?|accept))?\s+(?:the\s+above|the\s+(?:above|following|foregoing)\s+\w+|this(?:\s+\w+)?|it)$|\bi\s+(?:(?:hereby|also|further|expressly|fully|do)\s+)*(?:agree|consent|acknowledge|accept|understand|certify|attest|confirm|declare|authori[sz]e|give|grant|allow|have\s+read)\b|\b(?:do|would|will|can|may)\s+(?:you|we)\s+(?:\w+\s+){0,2}?(?:consent|agree|accept|acknowledge|authori[sz]e|allow|permit|opt|subscribe|receive|join|store|keep|retain|contact|share|use|send|text|email)\b|\b(?:would|do)\s+you\s+(?:like|want|wish)\s+to\b|\bopt\s+(?:in|out)\b|\bsign\s+up\b|\bsubscribe\b|\bby\s+(?:checking|ticking|clicking|selecting|submitting)\b|\b(?:can|may|could)\s+(?:\w+\s+){1,3}?(?:text|sms|message)\s+(?:you|me)\b/;
 /** Where a consent clause starts: a consent verb, with its "I". */
 const CONSENT_VERB = /(?:\bi\s+(?:(?:hereby|also|further|expressly|fully|do)\s+)*)?\b(?:agree|consent|acknowledge|accept|understand|certify|attest|confirm|declare|authori[sz]e|give|grant|allow)\b/g;
 /** Words that carry no object of their own, so a clause of only these after its verb ("I acknowledge that I have read
@@ -849,7 +861,10 @@ export const X_LINK = /\bx\s+(?:formerly\s+(?:known\s+as\s+)?twitter\s+)?(?:user
 const RESIDENCE = /^where\s+do\s+you\s+(?:currently\s+|now\s+)?(?:reside|live)\b|\b(?:your\s+)?city\s+(?:and|or)\s+(?:state|province|region|country)\s+of\s+residence\b|^(?:what|which)\s+city\s+(?:are\s+you|do\s+you)\s+(?:currently\s+)?(?:located|based|live|reside)\b|\bcity\s+of\s+(?:current\s+)?residence\b/;
 /** Employed or appointed by the company before (s2-horacemann-certify-open question_20182379004 "Have you ever been
  *  employed or appointed by Horace Mann …"), with a second verb §8.3's rule misses. */
-const EMPLOYED_BEFORE = /\b(?:previously|ever)\s+(?:been\s+)?(?:worked|employed|appointed|contracted)(?:\s+or\s+(?:worked|employed|appointed|contracted))?\s+(?:for|at|by|with)\b/;
+// 2026-12-16 (§65, GitHub's "Have you previously been employed as a Full-Time Employee or Intern at GitHub?",
+// Microsoft's "… have you previously worked as a contractor / external staff / vendor (through an agency) on assignment
+// at Microsoft?"): employed or worked as something, at the company.
+const EMPLOYED_BEFORE = /\b(?:previously|ever)\s+(?:been\s+)?(?:worked|employed|appointed|contracted)(?:\s+or\s+(?:worked|employed|appointed|contracted))?(?:\s+as(?:\s+\w+){1,10}?)?\s+(?:for|at|by|with)\b/;
 /** Employed by the company now (s2-horacemann-certify-open question_20182378004 "Are you currently a Full-Time/
  *  Part-Time employee or appointee of Horace Mann Inc …?"): the previously-employed rule's value then reads the current
  *  entries only (values.ts previouslyEmployedValue). */
@@ -879,7 +894,9 @@ const RESTRICTIVE_TOPIC = /\bnon\s?compet\w*|\bnoncompet\w*|\bnon\s?solicit\w*|\
 // 2026-12-09 (D12, Infor's Pinpoint "Have you at any time signed a non-compete, non-solicitation, confidential
 // information or similar agreement with any previous employer?"): or at any time, previously or in the past
 // (ANY_TIME_BEFORE): a fact the person's own answer states, never the binding waiver an ask to sign one is.
-const RESTRICTIVE_FACT = new RegExp(String.raw`^(?:(?:are|were)\s+you\s+(?:currently\s+|now\s+|still\s+)?(?:subject|bound|party|a\s+party|under)\b|(?:have|did)\s+you\s+${ANY_TIME_BEFORE}(?:signed|entered|agreed)\b|do\s+you\s+(?:currently\s+)?have\b)`);
+// 2026-12-17 (the owner's screenshot: "Are you currently restricted from working with any employer due to a non-compete
+// or non-solicitation agreement", read as a binding waiver): or restricted, prevented or barred by one now.
+const RESTRICTIVE_FACT = new RegExp(String.raw`^(?:(?:are|were)\s+you\s+(?:currently\s+|now\s+|still\s+)?(?:subject|bound|party|a\s+party|under|restricted|prevented|prohibited|precluded|barred|limited)\b|(?:have|did)\s+you\s+${ANY_TIME_BEFORE}(?:signed|entered|agreed)\b|do\s+you\s+(?:currently\s+)?have\b)`);
 /** U.S. military or government service asked as one question (s2-onestream-related-open question_8152429009 "Are you
  *  currently or have you within the last five years served in the U.S. armed forces or been employed by any U.S.
  *  federal, state, and local government?"): a federal, state or local government, or the armed forces beside one.
@@ -899,11 +916,15 @@ const GOVERNMENT_TRADE = /\b(?:government|federal|state|public\s+sector)\s+(?:\w
 // 2026-12-09 (D12: '"relatives who are currently employed by X" is recognised'; Infor's Pinpoint "Do you have relatives
 // who are currently employed by Infor or a Koch affiliated company …?"): relatives who are (currently, presently, now)
 // employed or working, the verb after its time word too.
-const RELATIVES = /\brelated\s+to\s+(?:anyone|anybody|someone|any\s+(?:one|employee|person|current\s+employee)|an?\s+(?:current\s+)?employee)\b|\b(?:any\s+)?(?:relatives?|family\s+members?)\s+(?:who\s+(?:(?:are|is)\s+)?(?:currently\s+|presently\s+|now\s+)?(?:work|works|working|employed|(?:is|are)\s+employed)|(?:currently\s+)?(?:working|employed))\b|\b(?:familial|family|personal)\s+(?:(?:or|and)\s+(?:familial|family|personal)\s+)?relationships?\s+with\s+(?:any\s+|an?\s+)?(?:current\s+)?(?:\w+\s+){0,3}?employees?\b|\brelatives?\s+of\s+(?:an?\s+|any\s+)?(?:current\s+)?(?:\w+\s+){0,3}?employees?\b/;
+// 2026-12-16 (§65, Milliman's "Are you related to any current Milliman employee or married to any current Milliman
+// employee?"): related or married to an employee the company's name comes before.
+const RELATIVES = /\b(?:related|married)\s+to\s+(?:anyone|anybody|someone|any\s+(?:one|person)|(?:any|an?)\s+(?:current\s+)?(?:(?!(?:or|and|of|at|by|for)\b)\w+\s+){0,3}?employees?)\b|\b(?:any\s+)?(?:relatives?|family\s+members?)\s+(?:who\s+(?:(?:are|is)\s+)?(?:currently\s+|presently\s+|now\s+)?(?:work|works|working|employed|(?:is|are)\s+employed)|(?:currently\s+)?(?:working|employed))\b|\b(?:familial|family|personal)\s+(?:(?:or|and)\s+(?:familial|family|personal)\s+)?relationships?\s+with\s+(?:any\s+|an?\s+)?(?:current\s+)?(?:\w+\s+){0,3}?employees?\b|\brelatives?\s+of\s+(?:an?\s+|any\s+)?(?:current\s+)?(?:\w+\s+){0,3}?employees?\b/;
 /** jr6 RULES (WD-15): a relationship the profile's relatives never answer: a close friend's, or one with a customer, a
  *  subcontractor, a vendor or a supplier (owner Q14). 2026-12-12: any friend's ("relatives or friends"), never a
- *  "Friends of the …" employer. */
-export const RELATIVES_NOT = /\b(?:close\s+(?:personal\s+)?)?friends?\b(?!\s+of\s+the\b)|\b(?:customers?|subcontractors?|vendors?|suppliers?|clients?)\b/;
+ *  "Friends of the …" employer. 2026-12-16 (§65, Oracle's HJF "Do you have any family members, close personal
+ *  relationships, or business relationships with someone who is employed by HJF …?"): a close personal relationship
+ *  (a close friend's) and a business relationship too; "a familial or personal relationship" stays kin (WD-15). */
+export const RELATIVES_NOT = /\b(?:close\s+(?:personal\s+)?)?friends?\b(?!\s+of\s+the\b)|\bacquaintances?\b|\b(?:customers?|subcontractors?|vendors?|suppliers?|clients?)\b|\bclose\s+personal\s+relationships?\b|\bbusiness\s+relationships?\b/;
 /** 2026-12-12 (review, round 6): an employer of kin that is not the company itself (KIN_AT_COMPANY): a customer, a
  *  client, a vendor, a supplier or a subcontractor ("Acme's customers", "an Acme supplier", "one of our
  *  subcontractors"), one company of any ("a competitor", "any of its clients"), or what is the company's but not it
@@ -920,7 +941,8 @@ const KIN_WORKS = String.raw`(?:\s+(?:who|that))?(?:\s+(?:is|are))?(?:\s+(?:curr
 /** 2026-12-12 (review, round 6): a close friend beside the kin ("relatives or close friends", "a relative or close
  *  friend of yours"). 2026-12-12 (review, round 7): or a household member, in a list whose commas the words lose
  *  ("relatives, close friends, or household members"). 2026-12-12: or any friend ("relatives or friends"). */
-const KIN_FRIENDS = String.raw`(?:(?:\s+(?:or|and))?\s+(?:a\s+|any\s+)?(?:(?:close\s+)?(?:personal\s+)?friends?|household\s+members?)){0,2}(?:\s+of\s+yours)?`;
+// 2026-12-16 (§65): or an acquaintance, a friend's kind (RELATIVES_NOT).
+const KIN_FRIENDS = String.raw`(?:(?:\s+(?:or|and))?\s+(?:a\s+|any\s+)?(?:(?:close\s+)?(?:personal\s+)?friends?|acquaintances?|household\s+members?)){0,2}(?:\s+of\s+yours)?`;
 /** 2026-12-12 (review, round 6): the company's own people, now ("a Parsons employee", "any current Acme employee"),
  *  never its former ones, nor those of a customer or of one company of any ("Acme supplier employees", "an employee of
  *  a customer"). 2026-12-12 (review, round 7's check): nor those of one at the end of a list of roles ("employees,
@@ -985,7 +1007,13 @@ const TERMINATED_NOT = /\b(?:military|armed\s+forces|army|navy|air\s+force|marin
  *  conflict with the role's duties, responsibilities or obligations ("Is there anything that could create a conflict
  *  with your duties at Acme?"), or a competing interest. A relative at the company is its own question (label.relatives,
  *  tried first). */
-const CONFLICT_OF_INTEREST = /\bconflicts?\s+of\s+interests?\b|\boutside\s+(?:business\s+)?(?:activit(?:y|ies)|interests?)\b|\bconflicts?\s+with\s+(?:your|the|their)\s+(?:\w+\s+){0,2}?(?:duties|responsibilit(?:y|ies)|obligations)\b|\bcompeting\s+(?:business\s+|financial\s+)?interests?\b/;
+// 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, SmartRecruiters' Xplor: "Board Memberships: Are you involved or serve on the
+// board of directors or advisory board for any vendors, suppliers, or competitor companies …?", "Personal Relationships:
+// Do you have any personal relationships, such as friendships, family connections, or other close associations, with
+// vendors, contractors, competitors, … or conflicts of interest?", whose last words a long label loses): a seat on a
+// board of a vendor, a supplier, a competitor, a customer or a client, and any close relationship with one; questions
+// of one kind (CONFLICT_OF_ONE_KIND), which the profile's No answers.
+const CONFLICT_OF_INTEREST = /\bconflicts?\s+of\s+interests?\b|\boutside\s+(?:business\s+)?(?:activit(?:y|ies)|interests?)\b|\bconflicts?\s+with\s+(?:your|the|their)\s+(?:\w+\s+){0,2}?(?:duties|responsibilit(?:y|ies)|obligations)\b|\bcompeting\s+(?:business\s+|financial\s+)?interests?\b|\b(?:serve|serving|sit|sitting|seat|member|involved)\b(?:\s+\w+){0,6}?\s+(?:board\s+of\s+directors|advisory\s+board)\b(?:\s+\w+){0,8}?\s+(?:vendors?|suppliers?|competitors?|customers?|clients?)\b|\bany\s+(?:\w+\s+)?(?:personal|close|familial|family)\s+(?:relationships?|associations?|connections?)\b(?:\s+\w+){0,12}?\s+with\s+(?:any\s+)?(?:\w+\s+)?(?:vendors?|suppliers?|contractors?|competitors?|customers?|clients?)\b/;
 /** 2026-12-16: a conflict-of-interest question about one kind of conflict only (outside employment or consulting, a
  *  board or advisory seat, a business, financial or ownership interest, a relationship with a vendor, supplier,
  *  contractor, customer or competitor; SmartRecruiters' Xplor: "Outside Employment: Do you have any outside employment
@@ -1047,16 +1075,22 @@ export function asksScreeningOfProfile(spec: { label: string; description: strin
 const CLEARANCE_CONCERN = /\b(?:anything|something|any\s+(?:issues?|reasons?|concerns?|circumstances?|information))\s+in\s+your\s+(?:personal\s+|financial\s+|criminal\s+)?(?:background|history|past)\b(?:\s+\w+){0,20}?\s+(?:clearance|public\s+trust|suitability)\b|\bany\s+reasons?\s+(?:why\s+)?you\s+(?:would|could|might|may)\s+not\s+(?:be\s+able\s+to\s+)?(?:obtain|be\s+granted|receive|get|hold|maintain|pass)\b(?:\s+\w+){0,6}?\s+(?:clearance|public\s+trust|suitability)\b/;
 /** 2026-12-16 (§63, the owner's "Are you excluded, debarred or suspended from, or otherwise ineligible to participate
  *  in any Federal health care program?"): an exclusion, debarment or suspension from, or an ineligibility for, a
- *  federal (or federally funded) health care program, Medicare or Medicaid, or the OIG's exclusion list. Never one
- *  that also names federal contracts or procurement (EXCLUSION_NOT_HEALTHCARE), which the profile's answer does not
- *  cover. Normalized words. */
-const HEALTHCARE_EXCLUSION = /\b(?:excluded|debarred|suspended|sanctioned|ineligible)\b(?:\s+\w+){0,14}?\s+(?:federal(?:ly\s+funded)?|state|government)\s+health\s*care\s+programs?\b|\b(?:medicare|medicaid)\b(?:\s+\w+){0,10}?\s+(?:excluded|debarred|suspended|sanctioned|exclusion)\b|\b(?:excluded|debarred|suspended|sanctioned|exclusion)\b(?:\s+\w+){0,10}?\s+(?:medicare|medicaid)\b|\boig\b(?:\s+\w+){0,6}?\s+exclusions?\b/;
+ *  federal (or federally funded) health care program, Medicare or Medicaid, or the OIG's exclusion list. 2026-12-17
+ *  (the owner's screenshot: "Have you ever been sanctioned or excluded by the Office of the Inspector General for
+ *  fraud, abuse or any other reason?", sent to TailorIT's AI to be read): excluded or sanctioned by the OIG itself.
+ *  Never one that also names federal contracts or procurement (EXCLUSION_NOT_HEALTHCARE), which the profile's answer
+ *  does not cover. Normalized words. */
+const HEALTHCARE_EXCLUSION = /\b(?:excluded|debarred|suspended|sanctioned|ineligible)\b(?:\s+\w+){0,14}?\s+(?:federal(?:ly\s+funded)?|state|government)\s+health\s*care\s+programs?\b|\b(?:medicare|medicaid)\b(?:\s+\w+){0,10}?\s+(?:excluded|debarred|suspended|sanctioned|exclusion)\b|\b(?:excluded|debarred|suspended|sanctioned|exclusion)\b(?:\s+\w+){0,10}?\s+(?:medicare|medicaid)\b|\boig\b(?:\s+\w+){0,6}?\s+exclusions?\b|\b(?:excluded|debarred|suspended|sanctioned)\b(?:\s+\w+){0,4}?\s+(?:by|from)\s+(?:the\s+)?(?:(?:hhs|u\s?s)\s+)?(?:office\s+of\s+(?:the\s+)?inspector\s+general|oig)\b/;
 const EXCLUSION_NOT_HEALTHCARE = /\b(?:procurement|nonprocurement|contracts?|contracting|contractor|sam\s+gov)\b/;
 /** 2026-12-16 (§63, the owner's "Have you been reinstated after any period of exclusion, debarment, suspension or
  *  ineligibility?"): a reinstatement after an exclusion, debarment, suspension or ineligibility. */
 const EXCLUSION_REINSTATED = /\breinstated\b(?:\s+\w+){0,6}?\s+(?:exclusions?|debarments?|suspensions?|ineligibility)\b/;
-/** The person's certifications (s2-ahead-0 "Do you hold any industry related certifications?"); never "I certify". */
-const CERTIFICATIONS = /\b(?:any|your|list|hold|have)\s+(?:(?:industry(?:\s+related)?|professional|relevant|technical|other)\s+)?certifications?\b|^(?:(?:professional|industry|relevant|technical)\s+)?certifications?(?:\s+(?:held|obtained|earned))?$/;
+/** The person's certifications (s2-ahead-0 "Do you hold any industry related certifications?"); never "I certify".
+ *  2026-12-17 (the owner's screenshot: "Do you currently hold, or have you ever held, a professional license or
+ *  certification?", sent to TailorIT's AI to be read): a license asked together with a certification, either order;
+ *  never a driver's license. */
+const LICENSE = String.raw`(?<!\bdrivers?\s)licen[cs]es?`;
+const CERTIFICATIONS = new RegExp(String.raw`\b(?:any|your|list|hold|have)\s+(?:(?:industry(?:\s+related)?|professional|relevant|technical|other)\s+)?certifications?\b|^(?:(?:professional|industry|relevant|technical)\s+)?certifications?(?:\s+(?:held|obtained|earned))?$|\b(?:hold|held|have|had|possess|possessed)\b(?:\s+\w+){0,5}?\s+(?:an?\s+|any\s+)?(?:(?:professional|industry|relevant|technical|valid|active|current)\s+)?(?:${LICENSE}\s+(?:or|and|and\s+or)\s+(?:an?\s+|any\s+)?(?:(?:professional|industry|relevant|technical)\s+)?certifications?|certifications?\s+(?:or|and|and\s+or)\s+(?:an?\s+|any\s+)?(?:(?:professional|state)\s+)?${LICENSE})\b`);
 /** Where the person would relocate or work from (s2-ahead-0 "If so, where would you be open to relocating?",
  *  s2-lightning-0 "… select all locations you are able to work a hybrid schedule from"). */
 const RELOCATION_PLACES = /\bwhere\b(?:\s+\w+){0,6}?\s+relocat\w*|\brelocat\w*\s+to\s+(?:which|what)\s+(?:locations?|cities|places|countries)\b|\b(?:select|choose|which|what)\b(?:\s+\w+){0,4}?\s+locations?\b(?:\s+\w+){0,6}?\s+(?:work|relocat\w*|commute)\b/;
@@ -1067,7 +1101,12 @@ const EDUCATION_SUMMARY = /\beducation\s+attained\b|^(?:please\s+)?(?:list|provi
  *  s2-ahead-0 "Primary Residence Address"; 2026-12-14, the owner's report: "Current Legal Address", "Legal Address");
  *  "Address", "Your address", a home or street address or a line stays the street's (a form with its own city and
  *  postcode boxes asks the street there). */
-const FULL_ADDRESS = /^(?:(?:current|full|complete|primary|permanent|residence|residential|legal)\s+)+address$|^(?:current\s+)?address\s+of\s+(?:current\s+)?residence$/;
+// 2026-12-17 (the owner's screenshot: "What is your mailing address?", sent to TailorIT's AI to be read): a mailing
+// address, and one asked as a question ("What is your current address?"); where its section has its own city or
+// postcode box, the street's still (plan/frame.ts streetWhereSplit).
+const FULL_ADDRESS = /^(?:(?:what\s+is\s+)?your\s+)?(?:(?:current|full|complete|primary|permanent|residence|residential|legal|mailing)\s+)+address$|^(?:current\s+)?address\s+of\s+(?:current\s+)?residence$/;
+/** A bracket naming a part of an address other than the whole: a line continued, a second line, a unit. */
+const ADDRESS_PART_NOTE = /\b(?:cont(?:inued|d)?|line\s+(?:2|two|ii)|(?:2nd|second)\s+line|apt|apartment|suite|unit)\b/;
 /** A nationality asked by country (decision 11: "Country of Origin" is the first citizenship; s2-sandtech-salary-open
  *  question_9737048101): never a birth place or a national origin, and never a yes or no about one country. */
 const CITIZENSHIP_ASKED = /\bnationalit(?:y|ies)\b|\bcountr(?:y|ies)\s+of\s+(?:citizenship|nationality|origin)\b|\bcitizenship\s+countr(?:y|ies)\b|\bcountr(?:y|ies)\b(?:\s+\w+){0,4}?\s+citizen(?:ship)?s?\b|\bcitizen(?:ship)?s?\s+(?:\w+\s+){0,2}?countr(?:y|ies)\b|\bpassport\s+(?:country|nationality)\b/;
@@ -1082,10 +1121,12 @@ const NOT_YES_NO = new RegExp(`^(?!${YES_NO_QUESTION.source.slice(1)})`);
 
 /** The rules s2 core-gh adds, tried in order before §8.3's list, each on a kind its category takes. */
 const S2_RULES: ReadonlyArray<{ id: string; re: RegExp; category: FieldCategory; strength: RuleStrength;
-  unless?: RegExp }> = [
+  unless?: RegExp; unlessQualifiers?: RegExp }> = [
   { id: 'label.telegram', re: /\btelegram\b/, unless: /\btelegram\s+(?:number|phone)\b/, category: 'links.telegram',
     strength: 'normal' },
-  { id: 'label.full-address', re: FULL_ADDRESS, category: 'address.full', strength: 'normal' },
+  // 2026-12-17: never a whole address its bracket calls another part ("Mailing Address (continued)": the second line).
+  { id: 'label.full-address', re: FULL_ADDRESS, unlessQualifiers: ADDRESS_PART_NOTE, category: 'address.full',
+    strength: 'normal' },
   // s2 core-gh review (C5): working for a government contractor, vendor or client is no government service.
   // 2026-12-12: nor kin's service (KIN_NAMED: "Do you have any relatives employed by the federal government?").
   { id: 'label.government-service', re: GOVERNMENT_SERVICE,
@@ -1192,13 +1233,15 @@ const SCHOOL_WORD = String.raw`(?:school|schools|university|universities|college
  *  institution", "Enter school name if not in the list above"), or which one the person attended. jr6 fix
  *  (RULES-R14-SCHOOL-ONLY-TOO-NARROW): also "Select your school", "Search for your school", "Name of the school you
  *  attended" and "Highest Level School Attended", which main read as the school. */
-const SCHOOL_NOUN = new RegExp(String.raw`^(?:name\s+of\s+(?:the\s+|your\s+)?)?(?:(?:current|most\s+recent|recent|last|previous|prior|high|graduate|undergraduate|secondary|post\s+secondary|educational|education|academic|other|your|the)\s+)*${SCHOOL_WORD}(?:\s+(?:(?:or|and)\s+)?${SCHOOL_WORD})*(?:\s+(?:name|attended|of\s+study))*(?:\s+if\s+not\s+in\s+the\s+list(?:\s+above)?)?$|^(?:which|what)\s+${SCHOOL_WORD}\s+(?:did|do)\s+you\s+(?:attend|graduate\s+from|study\s+at)\b|^(?:select|choose|search\s+for|find|enter)\s+(?:your|the|a)\s+${SCHOOL_WORD}(?:\s+name)?$|^name\s+of\s+(?:the\s+)?${SCHOOL_WORD}\s+(?:you\s+)?(?:attended|graduated\s+from)$|^highest\s+(?:level\s+(?:of\s+)?)?${SCHOOL_WORD}\s+attended$`);
+const SCHOOL_NOUN = new RegExp(String.raw`^(?:name\s+of\s+(?:the\s+|your\s+)?)?(?:(?:current|most\s+recent|recent|last|previous|prior|high|graduate|undergraduate|secondary|post\s+secondary|educational|education|academic|other|your|the)\s+)*${SCHOOL_WORD}(?:\s+(?:(?:or|and)\s+)?${SCHOOL_WORD})*(?:\s+(?:name|attended|of\s+study))*(?:\s+if\s+not\s+in\s+the\s+list(?:\s+above)?)?$|^(?:which|what)\s+${SCHOOL_WORD}\s+(?:did|do)\s+you\s+(?:attend|graduate\s+from|study\s+at)\b|^(?:select|choose|search\s+for|find|enter)\s+(?:your|the|a)\s+${SCHOOL_WORD}(?:\s+name)?$|^search\s+${SCHOOL_WORD}$|^name\s+of\s+(?:the\s+)?${SCHOOL_WORD}\s+(?:you\s+)?(?:attended|graduated\s+from)$|^highest\s+(?:level\s+(?:of\s+)?)?${SCHOOL_WORD}\s+attended$`);
 /** JV-14: a company asking to text the person ("Can NinjaOne text you about your application?"), to contact them by
  *  text, or to send them texts; never "the text you entered". */
 const SMS_WIDE = /\b(?:can|may|could|will|would|to|we|us|they)\s+(?:\w+\s+){0,2}?text\s+(?:you|me)\b|\bcontact\s+(?:you|me)\s+(?:by|via|through)\s+text\b|\bsend\s+(?:you|me)\s+(?:a\s+)?texts?\b/;
 /** JV-15, JV-22, ADP-19, U-11: the name of whoever referred the person. 2026-12-13 (the survey): the referring
  *  employee's name too ("If yes, please enter the referring employee's full name"). */
-const REFERRER_WIDE = /\breferral\s+name\b|\bname\s+of\s+(?:your\s+|the\s+)?(?:referral|referrer|referring\s+(?:employee|person))\b|\bname\s+of\s+the\s+(?:employee|person)\s+who\s+referred\s+you\b|\bprovide\s+(?:their|the|his|her)\s+(?:full\s+)?name\b(?:\s+\w+){0,8}?\s+referred\b|\breferring\s+(?:employees?|persons?|team\s+members?|associates?|staff\s+members?)\s+(?:full\s+)?name\b/;
+// 2026-12-16 (§65, Greenhouse's BeyondTrust "If you were referred to BeyondTrust please enter their name below"): the
+// referral first, the name asked after it.
+const REFERRER_WIDE = /\breferred\s+(?:to|by)\b(?:\s+\w+){0,6}?\s+(?:enter|provide|list|give|type|write)\s+(?:their|the|his|her)\s+(?:full\s+)?name\b|\breferral\s+name\b|\bname\s+of\s+(?:your\s+|the\s+)?(?:referral|referrer|referring\s+(?:employee|person))\b|\bname\s+of\s+the\s+(?:employee|person)\s+who\s+referred\s+you\b|\bprovide\s+(?:their|the|his|her)\s+(?:full\s+)?name\b(?:\s+\w+){0,8}?\s+referred\b|\breferring\s+(?:employees?|persons?|team\s+members?|associates?|staff\s+members?)\s+(?:full\s+)?name\b/;
 // jr6 RULES R3 (items 49 to 61).
 /** icims-new-3 (GitHub's iCIMS profile "Preferred Last Name", fixtures/icims/githubinc-profile.frame-1): the last name
  *  the person goes by, a preferred or chosen one (NinjaOne's Jobvite "Chosen Last Name", fixtures/jobvite/ninjaone-step1).
@@ -1209,7 +1252,8 @@ const CHOSEN_FIRST_NAME = /^chosen\s+(?:first\s+)?name$/;
 /** 2026-12-13 (the survey: "Town/City", "City/Town", "City or Town"): a town or a city, asked together. */
 const TOWN_OR_CITY = /^(?:(?:your|current|home)\s+)?(?:town\s+(?:or\s+)?city|city\s+(?:or\s+)?town|(?:town|city)\s+(?:or\s+)?(?:suburb|village)|(?:suburb|village)\s+(?:or\s+)?(?:town|city))$/;
 /** ADP-4 (ADP's "State / Territory", fixtures/adp/personal): a territory, a state or a province or territory. */
-const REGION_TERRITORY = /^(?:(?:state|province)\s+(?:or\s+)?)*territory$/;
+// 2026-12-16 (§65, ClearCompany's "State or Province" over the states): a state, a province or a region joined by "or".
+const REGION_TERRITORY = /^(?:(?:state|province)\s+(?:or\s+)?)*territory$|^(?:state|province|region)\s+or\s+(?:state|province|region)$/;
 /** ADP-8 (ADP's "If an offer is presented, how soon can you start?"), WD-27 (Workday's Parsons "When could you
  *  start?"): when the person could start, asked so. */
 // jr7 RULES-7 (WD7-12, Workday's republic "If hired, when can you begin work?", snapshot7 workday2): or begin.
@@ -1233,7 +1277,7 @@ const REFERRAL_ABOUT = new RegExp([
 const REFERRAL_LIST = new RegExp(`${REFERRAL_ABOUT.source}|^referral(?:\\s+type)?$`);
 /** U-11 (UltiPro's "Where are you currently located?" as a box of prose, fixtures/ultipro/application): on a textarea,
  *  only the whole question of where the person is. */
-const LOCATION_WHOLE = /^(?:(?:what\s+is\s+)?your\s+)?(?:current\s+)?location$|^where\s+are\s+you\s+(?:currently\s+|presently\s+)?(?:located|based)(?:\s+(?:now|today|currently))?$|^where\s+do\s+you\s+(?:currently\s+)?(?:live|reside)$/;
+export const LOCATION_WHOLE = /^(?:(?:what\s+is\s+)?your\s+)?(?:current\s+)?location$|^where\s+are\s+you\s+(?:currently\s+|presently\s+)?(?:located|based)(?:\s+(?:now|today|currently))?$|^where\s+do\s+you\s+(?:currently\s+)?(?:live|reside)$/;
 // jr6 RULES end
 
 // ── jr7 RULES-7 (FIX7PLAN §6.3 R1): the refinements' own wordings, each from the owner's snapshot7 ──────────────────
@@ -1282,12 +1326,18 @@ const ELIGIBLE_TO_BEGIN = /\b(?:legally|lawfully)\s+eligible\b(?:\s+\w+){0,5}?\s
  *  (legally) work. Only the verb's form ("authorized to work") was read, so the fallback handed it to the person as a
  *  sensitive topic. */
 const AUTHORIZATION_TO_WORK = /\bauthori[sz]ation\s+to\s+(?:legally\s+|lawfully\s+)?work\b/;
+/** 2026-12-17 (the owner's screenshot: "If hired, can you provide proof of eligibility?", left as a sensitive topic):
+ *  proof of the eligibility asked of every hire (the I-9's documents), to work or for employment where it says so;
+ *  never more after it ("proof of eligibility for veterans' preference"), and never the age's (UNDER_AGE_ASKED). */
+const PROOF_OF_ELIGIBILITY = /\b(?:provide|furnish|submit|show|present|produce)\s+(?:\w+\s+){0,2}?(?:proof|evidence|documentation|documents?)\s+of\s+(?:your\s+)?(?:(?:legal|employment|work)\s+)?eligibility(?:\s+(?:to\s+(?:legally\s+)?work|for\s+employment|to\s+be\s+employed)(?:\s+in\s+(?:the\s+)?\w+(?:\s+\w+){0,2})?)?$/;
+/** 2026-12-17: a question asked only of someone under the age of 18, the age's (screening.over18). */
+const UNDER_AGE_ASKED = /\bunder\s+(?:the\s+age\s+of\s+)?(?:18|eighteen)\b|\bminors?\b/;
 /** 2026-12-16 (the owner's screenshot, an Ashby radio: "Which best describes your work eligibility?", handed to the
  *  person as a sensitive topic): eligibility to work, the noun ("work eligibility", "employment eligibility", "eligibility
  *  to work"), as authorization's (AUTHORIZATION_TO_WORK); never the employer's verification of it ("Employment
  *  Eligibility Verification", "… will verify your employment eligibility"), which asks no right of the person; nor beside
  *  a citizenship (JazzHR's "What's your citizenship / employment eligibility?", jr6 RULES JZ-7: which status). */
-const WORK_ELIGIBILITY = /(?<!\bcitizen\w*\b.*)(?:(?<!\bverif\w*\s+(?:\w+\s+){0,2})\b(?:work|employment)\s+eligibility\b(?!\s+verif)|\beligibility\s+(?:for\s+(?:employment|work)\b|to\s+(?:legally\s+|lawfully\s+)?work\b))(?!.*\bcitizen)/;
+const WORK_ELIGIBILITY = /(?<!\bcitizen\w*\b.*)(?:(?<!\bverif\w*\s+(?:\w+\s+){0,2})\b(?:work|employment)\s+eligibility\b(?!\s+verif)|\beligibility\s+(?:for\s+(?:employment|work)\b|to\s+(?:be\s+)?(?:legally\s+|lawfully\s+)?(?:work|employed|hired)\b))(?!.*\bcitizen)/;
 /** 2026-12-16 (the owner's screenshots, Regions on Workday: "Do you currently require Regions' sponsorship or need
  *  Regions' assistance to obtain or maintain authorization to work legally in the United States? …" and its "In the
  *  future, will you require …", both handed to the person): the right to work as the thing to obtain, keep or extend
@@ -1332,6 +1382,13 @@ const PRESENT_JOB = /^(?:present|current|to\s+present|until\s+present|still\s+(?
 /** DF7-11 (Dayforce's education record "Not Completed", snapshot7 dayforce1; Jobright reads `input[id*="notCompleted"]`
  *  as the education's isCurrent: cited): the school entry is not finished yet. */
 export const NOT_COMPLETED = /^(?:not\s+(?:yet\s+)?(?:completed|complete|finished)|incomplete|in\s+progress|still\s+in\s+progress)$/;
+/** 2026-12-16 (§65, Paycom's "Current Employer" in each job, a Yes and a No): whether the job is held now. */
+const CURRENT_EMPLOYER = /^(?:(?:is\s+this\s+)?(?:your\s+)?(?:current|present)\s+(?:employer|job|position|employment)|currently\s+(?:employed|working)(?:\s+here)?|(?:still\s+)?(?:employed|working)\s+here)$/;
+/** 2026-12-16 (§65): a school entry's type ("Institution Type", "Type") and its status ("Status"). */
+const SCHOOL_KIND_LABEL = /^(?:(?:institution|school|college|educational\s+institution|education)\s+)?type$|^type\s+of\s+(?:institution|school|education)$/;
+const STUDY_STATUS_LABEL = /^(?:(?:degree|education|educational|graduation|completion|enrollment|school)\s+)?status$/;
+/** 2026-12-16 (§65, Paycom's "Currently Enrolled" in each school, a Yes and a No): whether the school is attended now. */
+const ENROLLED_NOW = /^(?:(?:are\s+you\s+)?(?:currently|still)\s+(?:enrolled|attending|studying)(?:\s+here)?|(?:current|still\s+a)\s+student)$/;
 /** DF7-11 (Dayforce's employment record "Division / Dept."): an entry's department: no profile answer, and no AI's to
  *  invent. */
 const ENTRY_DEPARTMENT = /^(?:division|department|dept|business\s+unit)(?:\s+(?:or\s+|and\s+)?(?:division|department|dept))*(?:\s+name)?$/;
@@ -1365,7 +1422,8 @@ const CONTACT_ASKER = String.raw`(?:we|(?!(?:you|i)\b)[a-z0-9]+(?:\s+(?!contact\
 const MAY_CONTACT = new RegExp(String.raw`\b(?:may|can|could)\s+${CONTACT_ASKER}\s+contact\s+${CONTACT_TARGET}\b|\b(?:ok(?:ay)?|permission)\s+to\s+contact\s+${CONTACT_TARGET}\b|^(?:may\s+)?contact\s+(?:this\s+|current\s+|previous\s+)?(?:employer|supervisor|manager)$`);
 /** 2026-12-11 (Paylocity's employment row: "May We Contact for Reference?"): in a job's entry, a may-we-contact that
  *  names no one, the entry's employer. */
-const MAY_CONTACT_IN_JOB = /^(?:(?:may|can|could)\s+we\s+contact|(?:ok(?:ay)?|permission)\s+to\s+contact)(?:\s+(?:them|for\s+(?:a\s+)?references?|as\s+(?:a\s+)?references?))?$/;
+// 2026-12-16 (§65, Paycom's "Can Contact" in each job): may or can be contacted, in two words.
+const MAY_CONTACT_IN_JOB = /^(?:(?:may|can|could)\s+we\s+contact|(?:ok(?:ay)?|permission)\s+to\s+contact)(?:\s+(?:them|for\s+(?:a\s+)?references?|as\s+(?:a\s+)?references?))?$|^(?:may|can|ok(?:ay)?\s+to)\s+contact$/;
 
 /** 2026-12-11: a supervisor's field's category, by the part it asks for: a bare "Supervisor" names the supervisor only
  *  in a job's entry (`job`) or as "your", "immediate", "direct" or "reporting" supervisor. Null for any other text. */
@@ -1439,6 +1497,14 @@ function entryFieldHit(text: string, section: SectionKind, kind: FieldKind, cont
     [job && ENTRY_PHONE.test(text), 'experience.phone'],
     [job && ENTRY_WEBSITE.test(text), 'experience.website'],
     [school && kind === 'checkbox' && NOT_COMPLETED.test(text), 'education.current'],
+    // 2026-12-16 (§65, Paycom's "Current Employer" and "Currently Enrolled" in each entry, a Yes and a No): the job
+    // held now, the school attended now.
+    [job && context.yesNoOptions === true && CURRENT_EMPLOYER.test(text), 'experience.current'],
+    [school && context.yesNoOptions === true && ENROLLED_NOW.test(text), 'education.current'],
+    // 2026-12-16 (§65, Paycom's "Institution Type", UKG Ready's "Type" and "Status" in each school): the degree's (or
+    // the kind of school's, by the list: values.ts schoolKindValue) and the graduation's (or the study's status).
+    [school && SCHOOL_KIND_LABEL.test(text), 'education.degree'],
+    [school && STUDY_STATUS_LABEL.test(text), 'education.graduated'],
   ];
   const found = hits.find(([matched, category]) => matched && kindAllowed(category, kind));
   if (found !== undefined) return hitOf(ENTRY_FIELD_RULE, found[1]);
@@ -1560,6 +1626,14 @@ export function nationalIdHit(label: string, rawLabel: string, pattern: string |
 const SENSITIVE_TOPIC = { id: 'label.sensitive-topic', category: 'screening.other', strength: 'normal',
   needsUser: 'sensitive-topic' } as const;
 
+/** A pattern nothing matches. */
+const NEVER = /(?!)/;
+/** 2026-12-16 (§65, "Please confirm you read and understand the above."): asked to confirm having read what the form
+ *  shows above, the label ending with it; never a statement confirmed ("… that you must be legally authorized …"). */
+const READ_CONFIRMED = /\b(?:please\s+)?confirm\s+(?:that\s+)?you\s+(?:have\s+)?(?:read|reviewed)(?:\s+and\s+(?:understand|understood|agree(?:\s+to)?|accept))?\s+(?:the\s+above|the\s+(?:above|following|foregoing)\s+\w+|this(?:\s+\w+)?|it)$/;
+/** 2026-12-16 (§65): a label asked as yes or no, never joined to another question ("… and are you …"). */
+const YES_NO_ASKED_ALONE = /^(?!.*\b(?:and|or)\s+(?:are|do|can|will|would|have|is|did)\s+you\b)(?:are|is|am|was|were|do|does|did|have|has|had|will|would|can|could|may|might|shall|should)\b/;
+
 /** The review's refinements, by the design rule they change. */
 const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // jr6 RULES R3 (icims-new-3's neighbour): a chosen first name (CHOSEN_FIRST_NAME).
@@ -1567,15 +1641,22 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // or nicknames, by separating them with commas." took the preferred name): never names used before or other names
   // (BASIC_INFO_RULES' label.other-names reads them first in a box of text), though "Nickname or other name you go by"
   // still is.
-  'label.preferred-name': { also: new RegExp(String.raw`name\s+you(?:d|\s+would)?\s+(?:prefer|like)\s+(?:us\s+)?to\s+(?:use|call\s+you)|\bname\s+you\s+prefer\b|${CHOSEN_FIRST_NAME.source}`),
+  // 2026-12-16 (§65, "[Optional] Preferred Full Name"): the preferred full name too (values.ts: with the last name).
+  'label.preferred-name': { also: new RegExp(String.raw`name\s+you(?:d|\s+would)?\s+(?:prefer|like)\s+(?:us\s+)?to\s+(?:use|call\s+you)|\bname\s+you\s+prefer\b|\bpreferred\s+full\s+name\b|${CHOSEN_FIRST_NAME.source}`),
     unless: /\b(?:previously|formerly)\s+used\s+names?\b|\b(?:other|former|previous|prior)\s+names\b/ },
   // jr6 RULES R3 (icims-new-3): a preferred or chosen last name was the last name here; 2026-12-13 (the owner's basic
   // information) it is the person's own preferred last name (BASIC_INFO_RULES, label.preferred-last-name).
   // jr7 RULES-7 R3 (DFPC-7 P2, Paycom's required "Legal Middle Name", snapshot7 paycomonline1): a legal middle name.
   'label.middle-name': { also: /^legal\s+middle\s+(?:name|initial)$/ },
+  // 2026-12-16 (§65): the job held now and the school attended now are a lone box's here, as before; their Yes and No in
+  // an entry are entryFieldHit's (CURRENT_EMPLOYER, ENROLLED_NOW).
+  'label.current-job': { onlyFor: (kind) => (kind === 'checkbox' ? undefined : NEVER) },
+  'label.current-study': { onlyFor: (kind) => (kind === 'checkbox' ? undefined : NEVER) },
   // s2 core-wd: Workday's "Country Phone Code" (formField-countryPhoneCode, fixtures/workday/s2-exelixis-state-open), and
   // a "Phone country" alone.
-  'label.phone-country': { also: /\bcountry\s+phone\s+code\b|\bphone\s+country(?:\s+code)?\b/, unless: PHONE_WITH_CODE },
+  // 2026-12-16 (§65, "Country/Region Code" over "Albania (+355)", "United States (+1)"): a country or region's code.
+  'label.phone-country': { also: /\bcountry\s+phone\s+code\b|\bphone\s+country(?:\s+code)?\b|\bcountry\s+region\s+(?:phone\s+)?code\b/,
+    unless: PHONE_WITH_CODE },
   'label.phone': { only: PHONE_NOUN, ask: true },
   // 2026-12-11 (the owner: an Address Line 2 written "San Diego, CA"; "In regards to profile detail, you don't ask to
   // AI"): an address's second line by its number alone ("Address 2", "Address2", "Street Address 2": Paylocity's,
@@ -1626,9 +1707,10 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // 2026-12-15: authorization to work, the noun (AUTHORIZATION_TO_WORK); never the employer's filings for it
   // (EMPLOYER_FILING_NEED).
   // 2026-12-16 (the owner's Ashby screenshot): eligibility to work, the noun (WORK_ELIGIBILITY).
-  'label.work-auth': { also: new RegExp(`${WORK_AUTH_WIDE.source}|${ELIGIBLE_TO_BEGIN.source}|${AUTHORIZATION_TO_WORK.source}|${WORK_ELIGIBILITY.source}`),
-    only: new RegExp(`${WORK_AUTH_LEGAL.source}|${AUTHORIZATION_TO_WORK.source}|${WORK_ELIGIBILITY.source}`),
-    unless: new RegExp(`${SPONSORED_NEED.source}|${NEED_TO_SPONSOR.source}|${EMPLOYER_FILING_NEED.source}`),
+  // 2026-12-17 (the owner's screenshot): proof of eligibility to provide if hired (PROOF_OF_ELIGIBILITY).
+  'label.work-auth': { also: new RegExp(`${WORK_AUTH_WIDE.source}|${ELIGIBLE_TO_BEGIN.source}|${AUTHORIZATION_TO_WORK.source}|${WORK_ELIGIBILITY.source}|${PROOF_OF_ELIGIBILITY.source}`),
+    only: new RegExp(`${WORK_AUTH_LEGAL.source}|${AUTHORIZATION_TO_WORK.source}|${WORK_ELIGIBILITY.source}|${PROOF_OF_ELIGIBILITY.source}`),
+    unless: new RegExp(`${SPONSORED_NEED.source}|${NEED_TO_SPONSOR.source}|${EMPLOYER_FILING_NEED.source}|${UNDER_AGE_ASKED.source}`),
     unlessQuestionsOnly: true },
   // 2026-12-15: the employer's filings to keep the right to work (EMPLOYER_FILING_NEED).
   'label.sponsorship': { also: new RegExp(`${SPONSORED_NEED.source}|${NEED_IMMIGRATION_SUPPORT.source}|${EMPLOYER_FILING_NEED.source}`),
@@ -1668,8 +1750,16 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
     ask: true, otherwise: { id: 'label.other-availability', category: 'screening.other', strength: 'normal' } },
   // jr6 RULES (JV-4, fixtures jr6-vhl-step1: "Have you been employed by any United States K-12 School District since
   // 2016 in any capacity?"): a school's own label, never a word in a question.
-  'label.school': { only: SCHOOL_NOUN, ask: true },
-  'label.relocation': { unless: /\brelocat\w*\s+(?:assistance|package|support|benefits?|reimbursement|bonus|expenses?|costs?|stipend|allowance|help|budget|polic(?:y|ies)|services?)\b/ },
+  // 2026-12-16 (§65, Ashby's Plaid school picker "Search schools..."): schools searched, plural.
+  'label.school': { also: /^search\s+(?:for\s+)?(?:schools|universities|colleges|institutions)$/, only: SCHOOL_NOUN,
+    ask: true },
+  // 2026-12-16 (§65, SmartRecruiters' "Please be informed that your application to this job offer will trigger some
+  // processing of your personal data …", whose "privacy notice" a long label loses): personal data processed.
+  'label.consent-privacy': { also: /\bprocessing\s+of\s+(?:your\s+)?personal\s+data\b|\bpersonal\s+data\s+processing\b/ },
+  // 2026-12-16 (§65, Paycom's textarea "Are you looking and/or willing to relocate? If so, please include detail
+  // here"): a box of text only where the label asks it as yes or no, never joined to another question.
+  'label.relocation': { unless: /\brelocat\w*\s+(?:assistance|package|support|benefits?|reimbursement|bonus|expenses?|costs?|stipend|allowance|help|budget|polic(?:y|ies)|services?)\b/,
+    onlyFor: (kind) => (kind === 'text' || kind === 'textarea' ? YES_NO_ASKED_ALONE : undefined) },
   // "Have you worked here before?" (docs/SPEC-AMENDMENTS.md §8), which §8.3's rule misses. The rule's value is taken
   // only for a question that names the posting's company or points at it (values.ts, the Phase E review, M3).
   // s2 core-gh: employed or appointed before, and employed now (EMPLOYED_BEFORE, EMPLOYED_NOW).
@@ -1695,8 +1785,12 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   'label.travel': { unless: /\btravel\s+(?:restrictions?|limitations?|constraints?|bans?|reimbursements?|expenses?|polic(?:y|ies)|documents?|history)\b|\brestrictions?\s+on\s+(?:your\s+)?travel\b/ },
   // "Which languages do you speak?" (Phase 2): §8.3's rule takes "languages you speak" with nothing between. Only
   // "speak": "What programming languages do you know?" asks about skills.
-  'label.language': { also: /\blanguages?\s+(?:do|can)\s+you\s+speak\b/, unless: /\b(?:proficiency|fluency|level)\b/ },
-  'label.proficiency': { only: LANGUAGE_PROFICIENCY },
+  // 2026-12-16 (§65, SmartRecruiters' "Please type in a language that you speak"): a language that or which you speak.
+  'label.language': { also: /\blanguages?\s+(?:(?:that|which)\s+)?(?:do\s+|can\s+)?you\s+(?:can\s+)?speak\b/,
+    unless: /\b(?:proficiency|fluency|level)\b/ },
+  // 2026-12-16 (§65, Ashby's Cohere "What's your level of German language?"): a language's level (values.ts
+  // languageAsked: of the language it names, never another).
+  'label.proficiency': { also: /\blevel\s+of\s+(?:\w+\s+)?language\b|\blanguage\s+level\b/, only: LANGUAGE_PROFICIENCY },
   'label.resume': { category: (c) => (c.kind === 'file' ? 'file.resume'
     : c.kind === 'checkbox' || c.kind === 'radio' ? 'consent.other' : 'unknown') },
   'label.why-company': { also: /why\s+do\s+you\s+want\s+to\s+(?:work|join)|why\s+(?:are\s+you\s+)?interested\s+in\s+(?:joining|working\s+(?:at|for|with))|what\s+(?:excites|interests|attracts|draws)\s+you\s+(?:to|about)\s+(?:joining|working\s+(?:at|for|with)|our\s+company|the\s+company|us)\b|^why\s+us$/ },
@@ -1707,7 +1801,8 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   'label.consent-marketing': { also: MARKETING_WIDE },
   // jr6 RULES (JV-14, fixtures ninjaone-step1: "Can NinjaOne text you about your application?").
   'label.consent-sms': { also: SMS_WIDE },
-  'label.consent-generic': { also: CONSENT_WIDE },
+  // 2026-12-16 (§65): or asked to confirm the person read the text above (READ_CONFIRMED).
+  'label.consent-generic': { also: new RegExp(`${CONSENT_WIDE.source}|${READ_CONFIRMED.source}`) },
   // jr7 RULES-7 (UP7-08, UltiPro's "I confirm that the information provided within this application is truthful,
   // complete, and accurate…", snapshot7 ultipro1): a certification by "truthful" (CERTIFY_WIDE).
   'label.consent-certify': { also: CERTIFY_WIDE },
@@ -1738,6 +1833,10 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // or found this job, its company or "us", and "Source" alone (REFERRAL_ABOUT, as TailorIT's Prepare reads it).
   'label.referral-source': { also: REFERRAL_ABOUT,
     alsoFor: (kind) => (CHOICE_KINDS.has(kind) ? REFERRAL_LIST : REFERRAL_ABOUT), only: REFERRAL_LIST },
+  // 2026-12-17 (the owner's screenshot: "Please let us know how you found out about this job opportunity (e.g., company
+  // website, job board, referral, social media, etc.", which took the portfolio link): a website named among the
+  // sources of a question of how the person heard of the job is no link asked (label.referral-source reads it).
+  'label.website': { unless: REFERRAL_ABOUT },
 };
 
 /** "Why Acme?" as the page wrote it: a why-question naming the company with its own capitals, never "Why not?" or
@@ -1954,7 +2053,13 @@ export const MILITARY_TRAINING = /\bmilitary\s+(?:training|certifications?|quali
 // jr8 (the owner's snapshot10, Ashby's Honeydew form: "What is your primary state of residence?", a list of two-letter
 // codes): the state of residence asked as a question, and the person's primary one, read by the rules: the AI's
 // screen reads a list of the states' codes as naming the TN visa (classify.ts SENSITIVE_ACRONYMS), so it never asks.
-const RESIDENCE_STATE = /^(?:in\s+)?(?:which|what)\s+(?:(?:u\s?s|united\s+states|american)\s+)?state\s+(?:do|are)\s+you\s+(?:(?:currently|physically|presently|now)\s+)*(?:live|reside|located|based|living|residing)(?:\s+in)?(?:\s+(?:today|now|currently|at\s+present))?$|^(?:(?:what|which)\s+is\s+)?(?:your\s+|current\s+|present\s+|primary\s+)*state\s+of\s+(?:current\s+|primary\s+)?residen(?:ce|cy)$/;
+// 2026-12-17 (the owner's screenshot: "Where do you plan to reside while working from home? This should be your state
+// of primary residence.", a list of the states' codes sent to TailorIT's AI to be read): where the person will live,
+// said to be the state of primary residence. And (the owner's next screenshot, "This also should be answered": "Please
+// list the state that you plan to be physically located in while employed with our company? For employment at <the
+// company>, it is required to be located within the United States; even for remote based roles.", read as the work
+// arrangement): the state the person will be located in while employed, the one they live in.
+const RESIDENCE_STATE = /^(?:in\s+)?(?:which|what)\s+(?:(?:u\s?s|united\s+states|american)\s+)?state\s+(?:do|are)\s+you\s+(?:(?:currently|physically|presently|now)\s+)*(?:live|reside|located|based|living|residing)(?:\s+in)?(?:\s+(?:today|now|currently|at\s+present))?$|^(?:(?:what|which)\s+is\s+)?(?:your\s+|current\s+|present\s+|primary\s+)*state\s+of\s+(?:current\s+|primary\s+)?residen(?:ce|cy)$|^(?:where|which\s+state|what\s+state)\s+(?:do|will)\s+you\s+(?:plan\s+to\s+|intend\s+to\s+|expect\s+to\s+)?(?:reside|live|be\s+based)\b(?:\s+\w+){0,6}?\s+(?:this|that|it)\s+(?:should|must|will)\s+be\s+your\s+(?:current\s+|primary\s+|permanent\s+)?state\s+of\s+(?:current\s+|primary\s+|permanent\s+)?residen(?:ce|cy)$|^(?:(?:please\s+)?(?:list|select|choose|indicate|enter|provide|specify|share|tell\s+us)\s+(?:the\s+|which\s+)?(?:u\s?s\s+)?state\s+(?:that\s+|which\s+|where\s+|in\s+which\s+)?you|(?:in\s+)?(?:which|what)\s+(?:u\s?s\s+)?state\s+(?:will|would|do)\s+you)\s+(?:(?:plan|intend|expect)\s+to\s+|will\s+|would\s+)?(?:be\s+)?(?:(?:physically|primarily)\s+)?(?:located|based|living|residing|reside|live|working\s+from|work\s+from)(?:\s+in)?(?:\s+while\s+(?:employed|working)\b.*)?$/;
 /** jr6 RULES R3 (JZ-9: WellHive's "From which state will you be working?", fixtures/jazzhr/wellhive-submitting): the
  *  state the person will work from, read as the one they live in (an inference: flagged, resolve.ts). */
 const WORK_STATE = /^(?:from\s+)?(?:which|what)\s+state\s+will\s+you\s+be\s+working(?:\s+from)?$|^(?:which|what)\s+state\s+(?:do|will)\s+you\s+(?:plan\s+to\s+)?work\s+(?:from|in)$/;
@@ -1975,6 +2080,11 @@ const FLUENT_IN = /\b(?:fluent|fluency|proficient)\s+in\b|\bspeak\b(?:\s+\w+){1,
  *  you have 5+ years' work experience in a DevOps role?"): N years of experience in or as something (N and it
  *  captured). */
 export const YEARS_IN = /^(?:do|have)\s+you\s+(?:have\s+)?(?:at\s+least\s+|a\s+minimum\s+of\s+)?(\d{1,2})\s+(?:or\s+more\s+)?years?\s+(?:of\s+)?(?:(?:professional|relevant|hands\s+on|work|working|industry)\s+)*experience\s+(?:in|as|with|working\s+(?:in|as|with))\s+(.+)$/;
+/** 2026-12-16 (§65, the owner: "My goal is that almost question on job application should be answered without AI";
+ *  Milliman's "Do you have at least 12 years of software engineering experience?"): N years of experience with what it
+ *  is of named before the word (N and it captured, "software engineering"), or nothing named ("Do you have 5+ years of
+ *  professional experience?"). YEARS_IN's wording, with something after "experience", is never this. */
+export const YEARS_OF = /^(?:do|have)\s+you\s+(?:have\s+)?(?:at\s+least\s+|a\s+minimum\s+of\s+)?(\d{1,2})\s+(?:or\s+more\s+)?years?\s+(?:of\s+)?(?:(.+?)\s+)?experience$/;
 /** jr6 RULES R3 (JV-16: VHL's "Question 4: Do you have experience with …?"): experience with or using a tool (it
  *  captured), no number of years; never "experience in" a field ("in marketing": the AI's, as before). jr6 fix
  *  (RULES-R48-EXPERIENCE-WITH-USING, REVC-8): VHL's own wording "experience with using Terraform" captures the tool, not
@@ -1998,6 +2108,10 @@ const CURRENCY_ALONE = /^(?:(?:select|choose|enter|your|the|preferred|desired|ex
  *  inCountryValue reads it), asked yes or no; never a county, a city, an area or a state ("Do you currently reside in Los
  *  Angeles County?", "in the Denver Metro area?": the AI's, as before). */
 export const IN_COUNTRY = /^(?:will|would|do|are|can|could)\s+you\s+(?:\w+\s+){0,4}?(?:(?:live|living|reside|residing|located|based)\b(?:\s+\w+){0,5}?\s+(?:inside|within|in)|(?:work|working)\b(?:\s+\w+){0,4}?\s+(?:inside|within|from\s+(?:\w+\s+){0,3}?(?:inside|within|in)))\s+(?:the\s+)?(?!(?:a|an|any|one|this|that|our|your|which|what)\b)(?!(?:\w+\s+){0,3}?(?:county|counties|area|metro|metropolitan|city|town|region|district|borough|parish|state|province|office|campus)\b)(\w+(?:\s+\w+){0,3})$/;
+/** 2026-12-17 (the owner's screenshot: "Is your primary residence in the United States?", sent to TailorIT's AI to be
+ *  read): whether the person's residence is in a country it names, asked of the residence (policy.ts inCountryValue
+ *  reads the place, a state as asksNamedRegion's); never a county, a city or an area, as IN_COUNTRY. */
+const RESIDENCE_IN = /^is\s+your\s+(?:(?:primary|permanent|current|main|principal|legal|usual|home)\s+)*(?:place\s+of\s+)?residen(?:ce|cy)\s+(?:currently\s+)?(?:located\s+)?(?:inside|within|in)\s+(?:the\s+)?(?!(?:a|an|any|one|this|that|our|your|which|what)\b)(?!(?:\w+\s+){0,3}?(?:county|counties|area|metro|metropolitan|city|town|region|district|borough|parish|office|campus)\b)\w+(?:\s+\w+){0,3}$/;
 /** jr7 RULES-7 R2 (RBP7-08, Rippling's required "<employer> can only hire candidates with a primary residence in the
  *  following States: AZ, CA, … TX, …", snapshot7 rippling1; BambooHR's "Do you currently reside in one of the states
  *  where <employer> is au…", snapshot7 bamboohr2): whether the person lives in one of the states a question lists.
@@ -2023,7 +2137,8 @@ const IN_NAMED_REGION_NOT = new RegExp(`${IN_COUNTRY_NOT.source}|\\b(?:following
   + '|\\b(?:county|counties|city|town|borough|parish|district|metro|metropolitan|area|region|vicinity)$');
 /** Whether a normalized label asks if the person lives in a state it names (IN_NAMED_REGION), not in one of a list. */
 export function asksNamedRegion(label: string): boolean {
-  return IN_NAMED_REGION.test(label) && !IN_NAMED_REGION_NOT.test(label) && !IN_LISTED_REGIONS.test(label);
+  return (IN_NAMED_REGION.test(label) || RESIDENCE_IN.test(label)) && !IN_NAMED_REGION_NOT.test(label)
+    && !IN_LISTED_REGIONS.test(label);
 }
 /** jr6 RULES R3 (U-11: UltiPro's "Former Name", fixtures/ultipro/application and resume-review): a former, previous,
  *  prior, maiden or other name, which the profile never holds: left as the page has it, never asked of an AI. */
@@ -2052,9 +2167,11 @@ const RESUME_METHOD = /\bhow\s+(?:would|do|will|can)\s+you\s+(?:like\s+to\s+|wan
  *  high-school diploma or its equivalent, asked yes or no. */
 const HIGH_SCHOOL = /\bhigh\s+school\s+(?:graduate|diploma|degree|education)\b|\bged\b|\bg\s+e\s+d\b/;
 /** jr6 fix (RULES-R70): what may stand between two of HIGH_SCHOOL's phrases ("… graduate or passed the GED"), and after
- *  the last ("… diploma or (its) equivalent"); anything else asks for more than the diploma. */
+ *  the last ("… diploma or (its) equivalent"); anything else asks for more than the diploma. 2026-12-17 (the owner's
+ *  screenshot: "Do you have a High School Diploma or GED equivalent?", sent to TailorIT's AI to be read): the
+ *  equivalent named right after the last ("GED equivalent"). */
 const DIPLOMA_BETWEEN = /^\s+or\s+(?:(?:have\s+|has\s+)?(?:passed|completed|obtained|earned|received|hold|have)\s+)?(?:the\s+|a\s+|an\s+|its\s+)?$/;
-const DIPLOMA_AFTER = /^(?:\s+or\s+(?:(?:have\s+|has\s+)?(?:passed|completed|obtained|earned|received|hold|have)\s+)?(?:the\s+|a\s+|an\s+|its\s+)?(?:equivalent|equivalency|high\s+school\s+equivalency|ged|g\s+e\s+d)(?:\s+(?:diploma|certificate|degree|test|exam|education))?)*\s*$/;
+const DIPLOMA_AFTER = /^(?:\s+(?:equivalent|equivalency)(?:\s+(?:diploma|certificate|degree|test|exam|education))?)?(?:\s+or\s+(?:(?:have\s+|has\s+)?(?:passed|completed|obtained|earned|received|hold|have)\s+)?(?:the\s+|a\s+|an\s+|its\s+)?(?:equivalent|equivalency|high\s+school\s+equivalency|ged|g\s+e\s+d)(?:\s+(?:diploma|certificate|degree|test|exam|education))?)*\s*$/;
 /** jr6 fix (RULES-R70: "Do you have a high school diploma and a valid driver's license?", VHL's "Question 1: Do you have
  *  a minimum of a High School diploma or GED along with relevant/required work experience?"): whether a question asks
  *  for the diploma (or its equivalent) and nothing more; a compound question is the AI's, as before. */
@@ -2134,6 +2251,8 @@ const JR6_RULES: readonly Jr6Rule[] = [
   { id: 'label.fluent-in', re: FLUENT_IN, category: (c) => (LANGUAGE_PROFICIENCY.test(c.label) ? 'languages.proficiency'
     : null), strength: 'normal' },
   { id: 'label.years-in', re: YEARS_IN, category: 'experience.yearsIn', strength: 'normal' },
+  // 2026-12-16 (§65): N years of something's experience, named before the word (YEARS_OF).
+  { id: 'label.years-of', re: YEARS_OF, category: 'experience.yearsIn', strength: 'normal' },
   { id: 'label.experience-with', re: EXPERIENCE_WITH, unless: EXPERIENCE_WITH_NOT, category: 'skills.experienceWith',
     strength: 'normal' },
   // jr6 RULES R3 (ADP-7, JZ-11, U-11).
@@ -2143,6 +2262,8 @@ const JR6_RULES: readonly Jr6Rule[] = [
     category: (c) => (c.kind === 'text' && !CURRENCY_ALONE.test(c.label) ? null : 'salary.currency'),
     strength: 'normal' },
   { id: 'label.in-country', re: IN_COUNTRY, unless: IN_COUNTRY_NOT, category: 'location.inCountry', strength: 'normal' },
+  // 2026-12-17 (the owner's screenshot): a residence asked of itself (RESIDENCE_IN).
+  { id: 'label.residence-in', re: RESIDENCE_IN, category: 'location.inCountry', strength: 'normal' },
   // jr7 RULES-7 R2 (RBP7-08).
   { id: 'label.in-listed-regions', re: IN_LISTED_REGIONS, category: 'location.inListedRegion', strength: 'normal' },
   // 2026-12-14 (the owner's JazzHR report): one state or more the question names, from the address.
@@ -2219,6 +2340,10 @@ const WEEK_DAYS = String.raw`days?\s+(?:a|per|each|every)\s+week`;
  *  "Are you happy to work from our office at least 3 days a week?", "This role requires working in our New York City
  *  office four days per week. …"), captured: N. */
 const OFFICE_DAYS = new RegExp(String.raw`\b(?:work(?:ing)?|be|come\s+(?:in)?to|commut\w*\s+to|report\s+to)\s+(?:(?:from|in|at|into|out\s+of)\s+)?(?:(?:our|the|an?|your)\s+)?(?:\w+\s+){0,4}?(?:office|offices|hq|headquarters|campus|site|location|studio)\s+(?:for\s+)?(?:at\s+least\s+|a\s+minimum\s+of\s+|minimum\s+|up\s+to\s+)?${DAY_COUNT}\s+${WEEK_DAYS}\b|\b(?:in\s+(?:the\s+)?office|on\s?site|in\s+person)\s+(?:for\s+)?(?:at\s+least\s+|a\s+minimum\s+of\s+|minimum\s+|up\s+to\s+)?${DAY_COUNT}\s+${WEEK_DAYS}\b`);
+/** 2026-12-16 (§65, Notion's "We work from our offices on Mondays, Tuesdays, and Thursdays (Anchor Days). … Are you
+ *  able to commit to working from one of our offices on Anchor Days each week?"): working in the office on the
+ *  weekdays it names, two of them at least (captured: officeDaysAsked counts them). */
+const OFFICE_WEEKDAYS = /\b(?:work|working|be|come\s+(?:in)?to)\s+(?:(?:from|in|at|into)\s+)?(?:(?:our|the|one\s+of\s+our)\s+)?(?:\w+\s+){0,3}?(?:office|offices|hq|headquarters|campus|site)\s+(?:on\s+)?((?:(?:mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\s+(?:(?:and|or)\s+)?){1,6}(?:mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?))\b/;
 /** How many days a week in the office, asked for a number. */
 const OFFICE_DAYS_ASKED = /^how\s+many\s+days\s+(?:a|per|each)\s+week\s+(?:can|could|would|are|will)\s+you\b(?:\s+\w+){0,4}?\s+(?:in\s+(?:the\s+)?office|on\s?site|in\s+person)\b/;
 /** The hours a week the person can work: asked for a number ("How many hours per week can you work?") or as yes or no
@@ -2296,6 +2421,91 @@ export function workNotWanted(label: string): boolean {
 const wanted = (read: (c: RuleCtx) => FieldCategory | null) => (c: RuleCtx): FieldCategory | null =>
   (c.entry !== undefined || WORK_DONE.test(c.label) || NOT_WANTED.test(c.label) ? null : read(c));
 
+// ── 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, the owner: "My goal is that almost question on job application should be
+// answered without AI"): wordings of what the profile already answers, which went to TailorIT's AI to classify ─────────
+
+/** Words that ask for the start too ("What is your notice period or earliest availability?"). */
+export const START_ASKED_TOO = /\bavailab\w*|\bstart(?:ing)?\b/;
+/** A list's label that names only what the pay is per (UKG Ready's "Per" beside its required salary: year, month, week,
+ *  hour, PP). */
+const PAY_PER = /^(?:(?:pay|paid|salary|wage|rate)\s+)?per$/;
+/** Where the person's code can be seen ("Where can we find samples of your code?", "Code samples"). */
+const CODE_SAMPLES = /\b(?:samples?|examples?)\s+of\s+(?:your\s+)?(?:code|coding|source\s+code)\b|^(?:your\s+)?code\s+samples?$|\bwhere\s+can\s+(?:we|i)\s+(?:find|see|view|review)\s+(?:some\s+of\s+)?your\s+(?:code|coding\s+work)\b/;
+/** Where more about the person can be read ("Where can we learn more about you?"): their website, else the portfolio,
+ *  else LinkedIn (values.ts LEARN_MORE). */
+export const LEARN_MORE = /\bwhere\s+can\s+(?:we|i)\s+(?:learn|find\s+out|read|see|find)\s+more\s+about\s+(?:you|your\s+work)\b|^(?:learn\s+)?more\s+about\s+you$/;
+/** Links besides the named ones ("Other Links", "Additional URLs"). */
+const OTHER_LINKS = /^(?:any\s+)?(?:other|additional|more)\s+(?:links?|urls?|web\s+links?|online\s+profiles?|social\s+(?:media\s+)?(?:links?|profiles?))(?:\s+if\s+any)?$/;
+/** A profile's one-line headline (Workable's "Headline"): the current title. */
+const HEADLINE = /^(?:your\s+)?(?:professional\s+)?headline$/;
+/** The country the person will work from ("Which country do you intend to work from?"): where they live. */
+const WORK_FROM_COUNTRY = /^(?:in\s+|from\s+)?(?:which|what)\s+country\s+(?:do|will|would|are)\s+you\s+(?:\w+\s+){0,3}?(?:work|working|be\s+working|be\s+based|be\s+located|reside|live|located|based)(?:\s+(?:from|in))?$/;
+/** 2026-12-17 (the owner's screenshot: "Which country, and which state or province if applicable, do you live in?",
+ *  sent to TailorIT's AI to be read): the country and its state or province the person lives in, asked with no city
+ *  (values.ts writes "Texas, United States"); or "Country and State of Residence". "Country or Region" stays the
+ *  country alone (label.country). */
+export const COUNTRY_AND_REGION = /^(?:in\s+)?(?:which|what)\s+country\s+(?:and\s+)?(?:(?:in\s+)?(?:which|what)\s+)?(?:state|province|region)(?:\s+(?:or|and)\s+(?:state|province|region|territory))*(?:\s+if\s+(?:applicable|any))?\s+(?:do|are)\s+you\s+(?:currently\s+|now\s+)?(?:live|living|reside|residing|located|based)(?:\s+in)?$|^(?:your\s+)?(?:current\s+)?country\s+and\s+(?:state|province)(?:\s+(?:or\s+|and\s+)?(?:state|province|region|territory))*(?:\s+of\s+(?:current\s+)?residence)?$/;
+/** Where the person will work from ("From where do you intend to work?", "Where will you be working from?"). */
+const WORK_FROM_PLACE = /^(?:from\s+)?where\s+(?:do|will|would)\s+you\s+(?:\w+\s+){0,3}?(?:work|working|be\s+working|be\s+based)(?:\s+from)?$/;
+
+/** 2026-12-16 (§65, Paycom's "Have you previously interviewed with Citrin Cooperman? If so, include details here."):
+ *  interviewed with the employer before, which no one did who never applied (values.ts previouslyAppliedValue). */
+const INTERVIEWED_BEFORE = /^(?:have|had)\s+you\s+(?:ever\s+|previously\s+|already\s+)?(?:interviewed|been\s+interviewed)\s+(?:with|at|for|by)\b/;
+/** The kind of place the person wants to work from, asked so (UltiPro's "When it comes to work location type, you
+ *  are…", over office, hybrid and remote options). */
+const WORK_LOCATION_TYPE = /\bwork\s+location\s+(?:types?|preferences?)\b|\b(?:type|kind)\s+of\s+work\s+(?:location|environment|setting|arrangement)\b|\bwork\s+(?:environment|setting)\s+(?:do\s+you\s+)?prefer\w*\b|\bpreferred\s+work\s+(?:location\s+type|environment|setting|model)\b/;
+/** A degree of a level held ("Do you have a bachelor's degree?", "… a Master's degree or higher?", "… a bachelor's
+ *  degree in Environmental Science, Engineering, Ecology, or Biology?"): the level captured, then what follows it
+ *  (values.ts degreeHeldValue). A high school's is label.high-school's. */
+export const DEGREE_HELD = /^(?:do|have|did)\s+you\s+(?:currently\s+)?(?:have|hold|earned|earn|completed|complete|obtained|obtain|received|possess|attained)\s+(?:an?\s+|any\s+|your\s+)?(?:(?:4|four)\s+year\s+|accredited\s+|college\s+|university\s+)*(associates?|bachelors?|undergraduate|masters?|graduate|advanced|doctoral|doctorate|phd|ph\s+d|mba)(?:\s+level)?\s+(?:degree|diploma)\b(.*)$/;
+
+/** Family members, or relatives, with a relationship to someone employed by, at, for or with what follows (Oracle's
+ *  HJF "Do you have any family members, close personal relationships, or business relationships with someone who is
+ *  employed by HJF …?"). Normalized words. */
+const KIN_WITH_STAFF = /\b(?:relatives?|family\s+members?)\b(?:\s+\w+){0,8}?\s+with\s+(?:someone|anyone|anybody|any\s+(?:one|person|individual)|a\s+person)\s+(?:who\s+(?:is|are)\s+)?(?:currently\s+)?(?:employed|working|works)\s+(?:by|at|for|with)\b/;
+/** Relatives at the company, or with a relationship to someone there (KIN_AT_COMPANY, KIN_WITH_STAFF). */
+const KIN_AND_OTHERS = new RegExp(`${KIN_AT_COMPANY.source}|${KIN_WITH_STAFF.source}`);
+/** A box for an entry's notes ("Description", "Details", "Comments"). */
+const ENTRY_NOTES = /^(?:description|details|notes|comments|additional\s+(?:information|details))$/;
+
+/** 2026-12-16 (§65): the rules, tried after the basic information's, each on a kind its category holds. */
+const NO_AI_RULES: readonly Jr6Rule[] = [
+  // "What is your notice period or earliest availability?": label.availability, before label.notice, took it as
+  // another availability (screening.other).
+  { id: 'label.notice-and-start', re: /\bnotice\s+period\b/, strength: 'normal',
+    category: (c) => (START_ASKED_TOO.test(c.label) ? 'availability.noticePeriod' : null) },
+  { id: 'label.pay-per', re: PAY_PER, category: 'salary.period', strength: 'normal' },
+  { id: 'label.code-samples', re: CODE_SAMPLES, category: 'links.github', strength: 'normal' },
+  { id: 'label.learn-more', re: LEARN_MORE, category: 'links.website', strength: 'normal' },
+  { id: 'label.other-links', re: OTHER_LINKS, category: 'links.other', strength: 'normal' },
+  { id: 'label.headline', re: HEADLINE, strength: 'normal',
+    category: (c) => (c.entry === undefined ? 'experience.currentTitle' : null) },
+  { id: 'label.work-from-country', re: WORK_FROM_COUNTRY, category: 'address.country', strength: 'normal' },
+  { id: 'label.work-from', re: WORK_FROM_PLACE, category: 'location.current', strength: 'normal' },
+  // 2026-12-17 (the owner's screenshot): the country and the state lived in (COUNTRY_AND_REGION).
+  { id: 'label.country-and-region', re: COUNTRY_AND_REGION, category: 'location.current', strength: 'normal' },
+  { id: 'label.interviewed-before', re: INTERVIEWED_BEFORE, strength: 'normal',
+    category: (c) => (c.kind === 'textarea' && JOINED_QUESTION.test(c.label) ? null
+      : profileYesNo('screening.previouslyApplied')(c)) },
+  { id: 'label.work-location-type', re: WORK_LOCATION_TYPE, strength: 'normal',
+    category: wanted(() => 'preferences.workArrangement') },
+  // A degree of a level, asked as yes or no: whether one was earned is the graduation's question (values.ts
+  // graduatedValue reads the level and the fields asked).
+  { id: 'label.degree-held', re: DEGREE_HELD, category: 'education.graduated', strength: 'normal' },
+  // Relatives at the company asked with friends, a customer or a vendor besides (ClearCompany's "Do you have any
+  // relatives or friends employed by this company?"), which label.relatives turns away (owner Q14) and TailorIT's AI
+  // was asked to name, to be taken only so (classify.ts CLOSED_TOO): the relatives' question, of which the person's
+  // list gives only the Yes it entails, any other answer left to them (policy.ts relativesValue).
+  // Its label's own words: help text under a heading ("Relatives") stays TailorIT's to name, as before (closedAgrees).
+  { id: 'label.kin-at-company', re: KIN_AND_OTHERS, strength: 'strong',
+    category: (c) => (RELATIVES_NOT.test(c.label) && KIN_AND_OTHERS.test(normalize(c.rawLabel, 'label').key)
+      ? 'screening.relatives' : null) },
+  // An education entry's own description ("Description" on UltiPro's school), which the profile never holds: the
+  // person's, never TailorIT's AI's to name or write.
+  { id: 'label.school-description', re: ENTRY_NOTES, strength: 'normal',
+    category: (c) => (c.section === 'education' ? 'unknown' : null) },
+];
+
 /** 2026-12-13: the basic information's rules, tried in order after the jr6 rules, each on a kind its category holds. */
 const BASIC_INFO_RULES: readonly Jr6Rule[] = [
   { id: 'label.preferred-last-name', re: PREFERRED_LAST_NAME, category: 'identity.preferredLastName', strength: 'strong' },
@@ -2311,7 +2521,7 @@ const BASIC_INFO_RULES: readonly Jr6Rule[] = [
     strength: 'normal' },
   { id: 'label.overtime', re: OVERTIME, unless: PAY_WORDS, category: wanted(yesNoOn('preferences.overtime')),
     strength: 'normal' },
-  { id: 'label.office-days', re: new RegExp(`${OFFICE_DAYS.source}|${OFFICE_DAYS_ASKED.source}`),
+  { id: 'label.office-days', re: new RegExp(`${OFFICE_DAYS.source}|${OFFICE_DAYS_ASKED.source}|${OFFICE_WEEKDAYS.source}`),
     unless: /\bremote\b|\bhybrid\b/, category: wanted(numberOn('preferences.officeDays', OFFICE_DAYS_ASKED)),
     strength: 'normal' },
   { id: 'label.hours-per-week', re: new RegExp(`${HOURS_ASKED.source}|${HOURS_N.source}`), unless: HOURS_NOT,
@@ -2363,6 +2573,11 @@ const DAY_WORDS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3, 
 export function officeDaysAsked(label: string): number | null {
   const found = OFFICE_DAYS.exec(label);
   const count = found === null ? undefined : found[1] ?? found[2];
+  // 2026-12-16 (§65): the weekdays named for the office, counted once each (OFFICE_WEEKDAYS).
+  const weekdays = OFFICE_WEEKDAYS.exec(label)?.[1];
+  if (count === undefined && weekdays !== undefined && !OFFICE_DAYS_ASKED.test(label)) {
+    return new Set(weekdays.split(' ').filter((word) => /day/.test(word)).map((day) => day.replace(/s$/, ''))).size;
+  }
   if (count === undefined || OFFICE_DAYS_ASKED.test(label)) return null;
   return DAY_WORDS[count] ?? Number(count);
 }
@@ -2519,7 +2734,9 @@ export function textsNameMore(text: string): boolean {
 }
 /** 2026-12-13: the consent kinds the person's own choice decides first (policy.ts consentValue) that a radio may ask
  *  without consent wording. */
-const PROFILE_CHOSEN: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['consent.whatsapp', 'consent.otherJobs']);
+// 2026-12-16 (§65, "Text me updates about my application" as Yes or No): text messages too (SMS_TEXTS' own words).
+const PROFILE_CHOSEN: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['consent.whatsapp', 'consent.otherJobs',
+  'consent.sms']);
 
 /** 2026-12-09 (D5): e-sign wording's span, marked as a kind's on a box of text (consentEntries). */
 const E_SIGN_SPAN = new RegExp(String.raw`\S*(?:${E_SIGN.source})\S*`, 'g');
@@ -2709,6 +2926,10 @@ const AGREEMENT_WORDS: Readonly<Record<AgreementKind, RegExp>> = {
   aiInterview: new RegExp(String.raw`\b${EMPLOYER_AI}\b(?:\s+\w+){0,6}?\s+${AI_NOTES}\b(?:\s+\w+){0,6}?\s+interviews?\b|\binterviews?\b(?:\s+\w+){0,8}?\s+${EMPLOYER_AI}\s+(?:\w+\s+){0,2}?${AI_NOTES}\b|\b${EMPLOYER_AI}\s+${AI_NOTES}\b`),
   interviewRecording: /\brecord\w*(?:\s+\w+){0,4}?\s+(?:video\s+)?interviews?\b|\binterviews?\b(?:\s+\w+){0,4}?\s+(?:be\s+|being\s+)?recorded\b|\binterview\s+recordings?\b/,
   backgroundCheck: /\bbackground\s+(?:checks?|checking|screen\w*|investigations?|verifications?|reports?)\b|\bconsumer\s+(?:investigative\s+)?reports?\b/,
+  // 2026-12-17 (the owner's screenshot: "do you consent to identity verification through Didit ..., including the
+  // collection of your ID image, a live selfie, and the facial data created from them"): never Form I-9's proof of
+  // identity and work authorization ("verify your identity and employment eligibility").
+  identityVerification: /\b(?:identity|id)\s+verification\b|\bverif(?:y|ying|ied|ication\s+of)\s+(?:your|my|the\s+candidates?|the\s+applicants?)\s+identity\b(?!\s+and\s+(?:your\s+|my\s+)?(?:employment|work|eligibility)\b)|\blive\s+selfies?\b|\bselfie\s+(?:verification|checks?|photos?|images?)\b|\bfacial\s+(?:data|scans?|geometry|biometrics?)\b/,
   drugTest: /\b(?:drug|substance(?:\s+abuse)?|alcohol)\s+(?:(?:and|or)\s+(?:alcohol|drug)\s+)?(?:tests?|testing|screens?|screening)\b|\burinalysis\b/,
   fingerprinting: /\bfingerprint\w*/,
   creditCheck: /\bcredit\s+(?:checks?|reports?|history|screen\w*|inquir\w*)\b/,
@@ -2730,6 +2951,10 @@ const AGREEMENT_ASK = /\b(?:consent\w*|agree\w*|authori[sz]\w*|acknowledg\w*|und
  *  drug test?", "Are you vaccinated?", "Do you have a clearance with a polygraph?", "I have passed a background
  *  check"). */
 const AGREEMENT_FACT = /\b(?:have|had|did|were)\s+you\b|\bhas\s+(?:your|the)\b|\bare\s+you\s+(?:currently\s+|now\s+|fully\s+)?(?:vaccinated|immuni[sz]ed|bound|subject|a\s+party|enrolled|registered)\b|\bdo\s+you\s+(?:currently\s+)?(?:have|hold|possess)\b|\bi\s+have\s+(?:\w+\s+)?(?:passed|failed|been|had|taken|signed|completed|received)\b|\bi\s+(?:am|m)\s+(?:currently\s+|fully\s+)?(?:vaccinated|immuni[sz]ed|bound|subject)\b/;
+/** 2026-12-17 (the owner's screenshot: "Have you read the Candidate Identity Verification and Interview Notice, and do
+ *  you consent to identity verification through Didit ...?"): a notice read, asked before the consent itself; the
+ *  consent's own words are what AGREEMENT_FACT reads ("Have you read and signed the NDA?" stays a fact). */
+const READ_THEN_ASKED = /^(?:have|did)\s+you\s+(?:carefully\s+|fully\s+)?(?:read|reviewed)\b(?:\s+\w+){0,12}?\s+(?:and\s+)?((?:do|will|would)\s+you\s+(?:consent|agree|acknowledge|authori[sz]e|accept)\b.*)$/;
 /** Wording that refuses or withholds the consent, which only the person ticks or answers. */
 const AGREEMENT_REFUSED = /\b(?:do\s+not|dont|does\s+not|doesnt|will\s+not|wont|unwilling|refuse\w*|decline\w*)\b|\bnot\s+(?:consent|agree|willing|authori[sz]e|acknowledge)\w*/;
 /** The kinds whose field asks it as a box or as a choice among options. */
@@ -2778,8 +3003,8 @@ function agreementHit(text: string, section: SectionKind, kind: FieldKind, conte
     return null;
   }
   const asks = AGREEMENT_ASK.test(text) || (kind === 'checkbox' && CONSENT_ASK.test(text));
-  if (!asks || AGREEMENT_FACT.test(text) || AGREEMENT_REFUSED.test(text) || attestationFor(kind).test(text)
-    || !namesOnlyAgreements(text, kind)) return null;
+  if (!asks || AGREEMENT_FACT.test(READ_THEN_ASKED.exec(text)?.[1] ?? text) || AGREEMENT_REFUSED.test(text)
+    || attestationFor(kind).test(text) || !namesOnlyAgreements(text, kind)) return null;
   const rest = withoutAgreements(text);
   const other = rest === '' ? null : matchLabelRules(rest, section, kind, { ...context, noAgreements: true });
   if (other !== null && policyClassOf(other.category) !== 'consent' && other.category !== 'unknown') return null;
@@ -2800,9 +3025,11 @@ export function matchLabelRules(text: string, section: SectionKind, kind: FieldK
     rawLabel: context.rawLabel ?? '' };
   if (context.block !== undefined) ctx.block = context.block;
   if (context.entry !== undefined) ctx.entry = context.entry;
-  // An experience block's own "Summary" or "Description" is the role's description (the Phase 7a review).
-  if (section === 'experience' && context.block !== undefined && EXPERIENCE_DESCRIPTION.test(text)
-    && kindAllowed('experience.description', kind)) {
+  // An experience block's own "Summary" or "Description" is the role's description (the Phase 7a review). 2026-12-16
+  // (§65, UltiPro's one job form, "Description" in its "Work Experience" with no block): a box of prose in an
+  // experience section too, as the job form's title and dates beside it are (values.ts entryIndex: the latest job).
+  if (section === 'experience' && (context.block !== undefined || (kind === 'textarea' && context.entry === undefined))
+    && EXPERIENCE_DESCRIPTION.test(text) && kindAllowed('experience.description', kind)) {
     return hitOf(EXPERIENCE_DESCRIPTION_RULE, 'experience.description');
   }
   // jr7 RULES-7 R3 (DFPC-7 P2, Paycom's "I do not have a middle name", snapshot7 paycomonline1): a statement the
@@ -2853,17 +3080,15 @@ export function matchLabelRules(text: string, section: SectionKind, kind: FieldK
       needsUser: 'how-made' };
   }
   // s2 core-gh: a restrictive agreement asked as a fact is the person's own answer (screening.restrictiveAgreement),
-  // never the binding waiver an ask to agree to one is.
+  // never the binding waiver an ask to agree to one is. jr7 RULES-7 (UP7-08, UltiPro's required textarea "Are you
+  // currently subject to any non-competition, non-solicitation …?", snapshot7 ultipro1): in a box of prose too, before
+  // the waiver rule claims it. 2026-12-17 (the owner's screenshot: "Have you signed any non-competition or
+  // non-solicitation agreement …? If yes, please explain." in a box of prose, "They should be answered without AI"):
+  // RESTRICTIVE_FACT asks it yes or no, so the box takes the profile's answer typed (policy.ts asTyped), where it once
+  // was the person's or TailorIT's AI's guess.
   if (RESTRICTIVE_TOPIC.test(withQualifiers) && RESTRICTIVE_FACT.test(text)
     && kindAllowed('screening.restrictiveAgreement', kind)) {
     return hitOf(RESTRICTIVE_RULE, 'screening.restrictiveAgreement');
-  }
-  // jr7 RULES-7 (UP7-08, UltiPro's required textarea "Are you currently subject to any non-competition,
-  // non-solicitation …?", snapshot7 ultipro1): asked as a fact in a box of prose it is still the restrictive agreement,
-  // before the waiver rule claims it: a legal question on a kind that cannot hold its Yes or No (kind-mismatch), which
-  // stays the person's (legal-not-in-profile) unless TailorIT's AI answers it, marked an AI guess (GUESS_ONLY).
-  if (RESTRICTIVE_TOPIC.test(withQualifiers) && RESTRICTIVE_FACT.test(text) && (kind === 'text' || kind === 'textarea')) {
-    return { ...hitOf(RESTRICTIVE_RULE, 'screening.restrictiveAgreement'), needsUser: 'kind-mismatch' };
   }
   if (kind !== 'checkbox' && namesBindingWaiver(text)) {
     return { ...hitOf(BINDING_WAIVER_RULE, 'consent.other'), consentKinds: ['consent.other'],
@@ -2902,7 +3127,7 @@ export function matchLabelRules(text: string, section: SectionKind, kind: FieldK
   const asked = text.replace(ASK, '');
   for (const rule of S2_RULES) {
     if ((rule.re.test(text) || rule.re.test(asked)) && !(rule.unless?.test(text) ?? false)
-      && kindAllowed(rule.category, kind)) {
+      && !(rule.unlessQualifiers?.test(ctx.qualifiers) ?? false) && kindAllowed(rule.category, kind)) {
       return hitOf(rule, rule.category);
     }
   }
@@ -2919,6 +3144,9 @@ export function matchLabelRules(text: string, section: SectionKind, kind: FieldK
   // 2026-12-13: the basic information's own wordings (BASIC_INFO_RULES).
   const basic = jr6Hit(text, ctx, BASIC_INFO_RULES);
   if (basic !== null) return basic;
+  // 2026-12-16 (§65): what the profile answers in other words (NO_AI_RULES).
+  const known = jr6Hit(text, ctx, NO_AI_RULES);
+  if (known !== null) return known;
   for (const rule of LABEL_RULES) {
     if (DATE_RULES.has(rule.id) && section === 'other' && context.block !== undefined) continue;
     // jr7 RULES-7 (ICIMS7-06): a list of a Yes and a No is never the skills list.

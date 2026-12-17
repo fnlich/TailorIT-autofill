@@ -336,16 +336,18 @@ describe('a lone box no rule reads, classified once by TailorIT', () => {
   const box = one('Mobile message updates', 'checkbox');
   const verdict = (category: ServerCategory | null): Map<string, ClassifyVerdict> => new Map([[box.key as string,
     category === null ? { key: box.key, category: null, why: 'unknown-field' } : { key: box.key, category, why: 'ok' }]]);
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65): a box whose words name what TailorIT's reading could be taken as (classify.ts
+  // loneBoxJudgeable: here "message"); one naming none is never asked (below).
   it('is asked by its label alone, and ticked only once judged', () => {
-    const lone = one('Please sign me up for the thing', 'checkbox');
+    const lone = one('Please sign me up for the thing by message', 'checkbox');
     const out = planOf([lone], { profile: choosing({ textMessages: true }) });
     expect(out.ask?.classify?.map((item) => [item.key, item.label, item.hint, item.options])).toEqual([[lone.key,
-      'Please sign me up for the thing', '', []]]);
+      'Please sign me up for the thing by message', '', []]]);
     // Meanwhile an optional box keeps the rules' row (jr6-ultipro U-09's boxes read by their own words alone).
     expect(fieldOf(out, lone)).toMatchObject({ write: undefined, row: { category: 'consent.other',
       reason: 'consent-optional-unticked' } });
     // A required one the rules would tick waits for the verdict, then is ticked as before where it names nothing.
-    const required = one('Please sign me up for the thing', 'checkbox', { required: true });
+    const required = one('Please sign me up for the thing by message', 'checkbox', { required: true });
     const waiting = planOf([required]);
     expect([waiting.ask?.classify?.map((item) => item.key), fieldOf(waiting, required).write])
       .toEqual([[required.key], undefined]);
@@ -355,6 +357,22 @@ describe('a lone box no rule reads, classified once by TailorIT', () => {
     // AI classification off: as before, no question.
     const off = planOf([required], { settings: settingsWith({ llm: { ...DEFAULT_SETTINGS.llm, classify: false } }) });
     expect([off.ask?.classify ?? [], fieldOf(off, required).write?.value.kind]).toEqual([[], 'check']);
+  });
+
+  // 2026-12-16 (§65): a reading that could never be taken is never asked; the box is the rules' at once, as it would be
+  // once judged (an optional one unticked, a required one ticked as before where it names nothing).
+  it('is never asked where its words name nothing TailorIT’s reading could be taken as', () => {
+    for (const label of ['Please sign me up for the thing', 'Keep me signed in', 'I do not have an entry',
+      'Advertising Cookies']) {
+      const lone = one(label, 'checkbox');
+      const out = planOf([lone], { profile: choosing({ textMessages: true }) });
+      expect(out.ask?.classify ?? [], label).toEqual([]);
+      expect(fieldOf(out, lone), label).toMatchObject({ write: undefined, row: { category: 'consent.other',
+        reason: 'consent-optional-unticked' } });
+      const required = one(label, 'checkbox', { required: true });
+      const now = planOf([required]);
+      expect([now.ask?.classify ?? [], fieldOf(now, required).write?.value.kind], label).toEqual([[], 'check']);
+    }
   });
 
   it('takes text messages, WhatsApp messages, other jobs or a preferred name only where its own words name them', () => {

@@ -180,6 +180,10 @@ export const AGREEMENT_KINDS = [
   /** The person's interviews recorded (audio or video). */
   'interviewRecording',
   'backgroundCheck',
+  /** 2026-12-17 (the owner's screenshot: "do you consent to identity verification through Didit ..., including the
+   *  collection of your ID image, a live selfie, and the facial data created from them"): the person's identity
+   *  verified from an ID document's image and a live selfie, with the facial data made from them. */
+  'identityVerification',
   /** A drug test or drug screening. */
   'drugTest',
   'fingerprinting',
@@ -210,6 +214,7 @@ export const AutofillAgreementsSchema = z.object({
   aiInterview: agreement,
   interviewRecording: agreement,
   backgroundCheck: agreement,
+  identityVerification: agreement,
   drugTest: agreement,
   fingerprinting: agreement,
   creditCheck: agreement,
@@ -229,6 +234,7 @@ export const EMPTY_AUTOFILL_AGREEMENTS: AutofillAgreements = {
   aiInterview: null,
   interviewRecording: null,
   backgroundCheck: null,
+  identityVerification: null,
   drugTest: null,
   fingerprinting: null,
   creditCheck: null,

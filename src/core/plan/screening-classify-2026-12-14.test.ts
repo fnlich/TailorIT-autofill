@@ -114,7 +114,9 @@ describe('a work-authorization question worded as no rule knows', () => {
 });
 
 describe('a screening fact worded as no rule knows', () => {
-  const HOME = 'Is your primary residence inside the United States?';
+  // 2026-12-17 (the owner's screenshot, "Is your primary residence in the United States?"): that wording is read by
+  // rule now (labelRules RESIDENCE_IN); one no rule knows stands in for it.
+  const HOME = 'Is your home base located in the United States?';
   const ONLINE = 'Could you be online during Central business hours?';
   const ENGLISH = 'Can you hold a business conversation in English?';
 

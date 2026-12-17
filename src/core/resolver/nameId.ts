@@ -22,6 +22,8 @@ export interface NameIdRule {
 export const NAME_ID_RULES: readonly NameIdRule[] = [
   { id: 'name-id.first-name', pattern: 'first_?name|fname|given_?name', category: 'identity.firstName' },
   { id: 'name-id.last-name', pattern: 'last_?name|lname|surname|family_?name', category: 'identity.lastName' },
+  // 2026-12-16 (§65, UltiPro's "Middle" box, id="MiddleName", with no last name after it on the page): the middle name.
+  { id: 'name-id.middle-name', pattern: 'middle_?name', category: 'identity.middleName' },
   { id: 'name-id.email', pattern: 'e_?mail', category: 'contact.email' },
   { id: 'name-id.phone', pattern: 'phone|mobile|tel', category: 'contact.phone' },
   { id: 'name-id.linkedin', pattern: 'linkedin', category: 'links.linkedin' },

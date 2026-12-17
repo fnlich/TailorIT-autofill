@@ -50,7 +50,8 @@ import { useOnPage } from '../panel/on-page';
 import { CONSENT_CATEGORIES } from '../../core/enums';
 import {
   FILL_WHEN_CHOICES, MODE_CHOICES, QUEUE_LIMITS, WORKDAY_APPLY_CHOICES, type FillWhen, type Modes, type PanelPlace,
-  type PanelView, type PlatformFillChoices, type QueueAutofill, type QueueSettings, type Settings, type WorkdayApply,
+  type PanelView, type PlatformFillChoices, type QueueAutofill, type QueueSettings, type SalaryDecider, type Settings,
+  type WorkdayApply,
 } from '../../core/types/settings';
 import type { AuthStatus } from '../../messaging/schemas';
 import { COPY } from '../../shared/copy';
@@ -272,6 +273,12 @@ export function ModesFields({ settings, disabled, onChange, signIn, stored, extr
         <SettingCheck setting="salary.withinPostedRange" name={OPTION_WORDS.ai.withinPostedRange}
           help={OPTION_WORDS.ai.withinPostedRangeHelp} checked={settings.salary.withinPostedRange} disabled={disabled}
           onChange={(withinPostedRange) => onChange({ ...settings, salary: { ...settings.salary, withinPostedRange } })} />
+        {/* 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, settings version 15): who decides an expected salary, on (TailorIT's
+            AI, as before) by default. */}
+        <SettingCheck setting="salary.decidedBy" name={OPTION_WORDS.ai.salaryByAi} help={OPTION_WORDS.ai.salaryByAiHelp}
+          checked={settings.salary.decidedBy !== 'profile'} disabled={disabled}
+          onChange={(byAi) => onChange({ ...settings, salary: { ...settings.salary,
+            decidedBy: (byAi ? 'ai' : 'profile') as SalaryDecider } })} />
         <SettingCheck setting="llm.whenForbidden" name={ROWS.checks.whenForbidden}
           help={OPTION_WORDS.ai.whenForbidden['use-aiHelp']} checked={llm.whenForbidden === 'use-ai'} disabled={disabled}
           onChange={(on) => setLlm({ whenForbidden: on ? 'use-ai' : 'profile-only' })} />

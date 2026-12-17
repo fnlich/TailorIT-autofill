@@ -2211,7 +2211,8 @@ The owner, with three screenshots of a Paylocity application's Work History afte
 
 ## Checks and agreements, and the date of birth, from the profile alone (the owner, 2026-12-16; docs/SPEC-AMENDMENTS.md §62)
 
-- **The profile:** `preferences.agreements` holds a yes or no to each of `AGREEMENT_KINDS` (15 checks and agreements);
+- **The profile:** `preferences.agreements` holds a yes or no to each of `AGREEMENT_KINDS` (15 checks and agreements;
+  16 since §66, identity verification);
   `screening.birthDate` holds the date of birth from the sensitive part, and `screening.over18` is the age it gives on
   the run's day (`core/profile/canonicalize.ts ageOn`), else the saved answer.
 - **Checks and agreements** (`core/resolver/labelRules.ts agreementHit`, before the pre-rules; `consent.agreement` on a
@@ -2266,6 +2267,60 @@ The owner, with three screenshots of a Paylocity application's Work History afte
 - **Tests:** `src/core/plan/advanced-settings-2026-12-16.test.ts`, `test/engine-fill-when.test.ts`,
   `src/adapters/workday/engine-skills.browser.test.ts`, `src/adapters/workday/workday.browser.test.ts`,
   `src/ui/page/advanced-settings.browser.test.tsx`, and the settings, planner and engine handler tests.
+
+## Almost every question answered without AI (the owner, 2026-12-16; docs/SPEC-AMENDMENTS.md §65)
+
+- **The readings:** `core/resolver/labelRules.ts` (its `REFINEMENTS` for the pinned `LABEL_RULES`, and `NO_AI_RULES`,
+  run after the basic-information rules: notice and start, pay per, code samples, learn more, other links, headline,
+  work-from country and place, interviewed before, work location type, degree held, relatives asked with others
+  besides (`label.kin-at-company`, by the label's own words only), a school's notes); `core/resolver/classifyRules.ts`
+  (lists read by their options: pay periods, phone kinds, races, countries; a bare "Date" on the self-identification
+  page as the signature date); `core/resolver/nameId.ts` (UltiPro's `MiddleName`).
+- **The values:** `core/resolver/values.ts` (years from the work history's total, a start date for the notice asked
+  with it, the LinkedIn for "learn more" without a website or portfolio, a school's kind and status, the language a
+  question names, `namesListedCompany`) and `core/resolver/policy.ts` (`relativesValue` takes an employer of the
+  person's list that the question names itself; `conflictValue` leaves a No to the person where family ties are asked
+  besides and the relatives answer is not an empty list).
+- **The lone box:** `core/resolver/classify.ts loneBoxJudgeable`; `core/plan/frame.ts` asks TailorIT about a lone box
+  only where its verdict could be taken.
+- **Who decides an expected salary** (settings version 15, `core/types/settings.ts SalaryChoices.decidedBy`,
+  `migrateSettingsV14`; `shared/settings-stored.ts SettingsV14Schema`): `background/planner.ts salaryFromProfileOf`
+  sets `PlanInput.salaryFromProfile` and keeps `payToAi` off; `core/plan/frame.ts` then plans `salary.expected` by
+  `payFallback` alone (the profile's figure, else L1's posted minimum, else the person's). The switch is
+  `ui/page/modes.tsx` (`salary.decidedBy`), beside "Keep within the job's posted salary range".
+- **Tests:** `src/core/plan/no-ai-questions-2026-12-16.test.ts`, `src/core/types/settings.test.ts`,
+  `src/background/settings.test.ts`, `src/background/planner.test.ts`, `src/ui/page/holds.browser.test.tsx`.
+
+## The owner's screenshots of 2026-12-17, and identity verification (the owner, 2026-12-17; docs/SPEC-AMENDMENTS.md §66)
+
+- **Location:** `core/resolver/classifyRules.ts GENERIC_TOKEN_CATEGORIES` drops an `address-line1` or `street-address`
+  autocomplete vote where the label reads `location.current` ("Location": the city and the state).
+- **The readings** (`core/resolver/labelRules.ts`): `HISPANIC_SELF` ("identify as being of"), `RESTRICTIVE_FACT`
+  ("currently restricted … due to a non-compete"), `FULL_ADDRESS` (a mailing address, one asked as a question; never
+  with a bracket naming another part, `ADDRESS_PART_NOTE`, an S2 rule's `unlessQualifiers`), `PROOF_OF_ELIGIBILITY` and
+  `UNDER_AGE_ASKED` (the `label.work-auth` refinement), `HEALTHCARE_EXCLUSION` (the Inspector General),
+  `DIPLOMA_AFTER` ("GED equivalent"), `RESIDENCE_STATE` (the state planned to live or be located in while employed),
+  `RESIDENCE_IN` (`label.residence-in`: whether the primary residence is in a named country), `COUNTRY_AND_REGION`
+  (`label.country-and-region`), `CERTIFICATIONS` (a license asked with a certification, never a driver's), and
+  `label.website` never `REFERRAL_ABOUT` ("how you found out about this job").
+- **The values:** `core/resolver/values.ts` (the state and the country typed, "Texas, United States"; certifications:
+  none stored is `no-profile-value`, the person's, and none its words name is `no-match`, for the AI to match);
+  `core/resolver/categories.ts` (`screening.restrictiveAgreement` takes text and textarea, typed by `asTyped`;
+  `skills.certifications` among `PROFILE_INFO_CATEGORIES`); `core/resolver/policy.ts` (`statusYesNo` reads a question
+  that points back, `THESE_STATUSES`, in the sentence before it, `sentenceBefore`; `minorsOnlyOption` and
+  `minorsOnlyValue` choose an adult's own option in a list asked only of minors, from both `legalValue` and the `age`
+  hand-off; a joined question's status part, `STATUS_PART` and `statusPart`, read as `statusYesNo` reads one, also
+  where `withoutSponsorshipValue` gets a status joined to the right held without sponsorship).
+- **The matcher:** `core/matcher/prepare.ts LIST_NUMBER` reads an EEO option past its list number ("6 - Not a Protected
+  Veteran"); `core/matcher/exact.ts NONE_APPLY` lets "(I do not believe these categories apply to me)" stand beside the
+  not-protected veteran's option.
+- **Identity verification:** `core/types/profile.ts AGREEMENT_KINDS` gains `identityVerification` (TailorIT's contract,
+  pulled); `labelRules.ts AGREEMENT_WORDS.identityVerification` (identity or ID verification, verifying the person's
+  identity but never with their employment eligibility, a live selfie, facial data); `READ_THEN_ASKED` lets
+  `agreementHit` read "Have you read … and do you consent to …" by its consent's own words.
+- **Tests:** `src/core/plan/no-ai-questions-2026-12-17.test.ts`, `src/core/plan/agreements-2026-12-16.test.ts`,
+  `src/core/resolver/categories.test.ts`, `src/core/resolver/values.test.ts`, `src/core/resolver/jr7-labels.test.ts`,
+  `src/core/plan/screening-classify-2026-12-14.test.ts`.
 
 ## Where the work happens
 - **The extension:** a new git repository at `F:\Develop\TailorIT-autofill`, with no remote until the owner adds one; nothing is pushed.

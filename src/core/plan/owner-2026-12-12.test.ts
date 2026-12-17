@@ -1729,20 +1729,23 @@ describe('relatives at the company asked beside close friends or customers (revi
     return { first, out };
   };
 
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, the owner: "almost question on job application should be answered without
+  // AI"): the rules read each as the relatives question now (labelRules label.kin-at-company), so the Yes is verified
+  // and TailorIT's AI is asked nothing at all, its category no longer awaited (owner Q14 unchanged: only the Yes).
   it('writes the Yes a relative at the company entails, and asks TailorIT’s AI nothing', () => {
     for (const label of besides) {
       for (const settings of modes) {
         const spec = radio(label);
         const out = named(spec, atAcme(['Acme']), settings);
         expect(fieldOf(out, spec), label).toMatchObject({ write: { value: chosen('Yes') },
-          row: { status: 'flagged', reason: 'llm-classified-needs-review' } });
-        expect(out.ask?.answers ?? [], label).toEqual([]);
+          row: { category: 'screening.relatives', status: 'verified', reason: 'ok' } });
+        expect([out.ask?.answers ?? [], out.ask?.classify ?? []], label).toEqual([[], []]);
       }
       const spec = radio(label);
       const { first, out } = oneRound(spec, atAcme(['Acme']));
-      expect(first, label).toMatchObject({ scope: 'standard', classify: true });
+      expect(first, label).toBeUndefined();
       expect(fieldOf(out, spec), label).toMatchObject({ write: { value: chosen('Yes'), origin: { provenance: 'profile' } },
-        row: { status: 'flagged', reason: 'llm-classified-needs-review' } });
+        row: { status: 'verified', reason: 'ok' } });
       expect(out.ask?.answers ?? [], label).toEqual([]);
     }
     // Parsons' own question (fixtures/workday/jr6-parsons-application-questions.html).
@@ -1780,15 +1783,18 @@ describe('relatives at the company asked beside close friends or customers (revi
     }
   });
 
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65): "related to any current Acme employee" is the rules' own reading now
+  // (labelRules RELATIVES), the answer verified; the other is still TailorIT's AI's to classify.
   it('takes the profile’s answer where only a policy note in the help text names customers', () => {
-    for (const label of ['Are you related to any current Acme employee?',
-      'Are you related by blood or marriage to anyone employed by Acme?']) {
+    for (const [label, row] of [
+      ['Are you related to any current Acme employee?', { status: 'verified', reason: 'ok' }],
+      ['Are you related by blood or marriage to anyone employed by Acme?',
+        { status: 'flagged', reason: 'llm-classified-needs-review' }]] as const) {
       const spec = specOf(label, 'radio', { optionLabels: YES_NO,
         description: 'Acme requires all applicants to disclose relationships with employees, customers and suppliers.' });
       for (const [relatives, answer] of [[[], 'No'], [['Acme'], 'Yes']] as const) {
         const out = named(spec, atAcme([...relatives]));
-        expect(fieldOf(out, spec), `${label} ${answer}`).toMatchObject({ write: { value: chosen(answer) },
-          row: { status: 'flagged', reason: 'llm-classified-needs-review' } });
+        expect(fieldOf(out, spec), `${label} ${answer}`).toMatchObject({ write: { value: chosen(answer) }, row });
         expect(out.ask?.answers ?? [], `${label} ${answer}`).toEqual([]);
       }
     }
@@ -1859,20 +1865,21 @@ describe('relatives at the company beside close friends in more shapes, or as �
     return { asked: asked.map((item) => item.key), out };
   };
 
+  // 2026-12-16 (§65): read by the rules now (labelRules label.kin-at-company), as round 6's are.
   it('writes the Yes a relative at the company entails, and asks TailorIT’s AI nothing', () => {
     for (const label of [...shapes, ...itself]) {
       for (const settings of modes) {
         const spec = radio(label);
         const out = named(spec, atAcme(['Acme']), settings);
         expect(fieldOf(out, spec), label).toMatchObject({ write: { value: chosen('Yes') },
-          row: { status: 'flagged', reason: 'llm-classified-needs-review' } });
-        expect(out.ask?.answers ?? [], label).toEqual([]);
+          row: { category: 'screening.relatives', status: 'verified', reason: 'ok' } });
+        expect([out.ask?.answers ?? [], out.ask?.classify ?? []], label).toEqual([[], []]);
       }
       const spec = radio(label);
       const { asked, out } = oneRound(spec, atAcme(['Acme']));
-      expect(asked, label).toEqual([spec.key]);
+      expect(asked, label).toEqual([]);
       expect(fieldOf(out, spec), label).toMatchObject({ write: { value: chosen('Yes'), origin: { provenance: 'profile' } },
-        row: { status: 'flagged', reason: 'llm-classified-needs-review' } });
+        row: { status: 'verified', reason: 'ok' } });
       expect(out.ask?.answers ?? [], label).toEqual([]);
     }
   });

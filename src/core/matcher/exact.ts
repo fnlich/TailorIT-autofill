@@ -123,6 +123,10 @@ function namesCountry(qualifier: Qualifier, vocab: Vocab): boolean {
   return key !== '' && vocab.lookup('country', key).some((hit) => !hit.ambiguous);
 }
 
+/** 2026-12-17: a bracket that says none of a list's categories applies to the person ("I do not believe these
+ *  categories apply to me", "None of the above categories apply"). Normalized tokens. */
+const NONE_APPLY = /^(?:i\s+(?:do\s+not|dont)\s+(?:believe|think)\s+(?:that\s+)?(?:any\s+of\s+)?(?:these|the\s+above|the\s+listed|those)\s+(?:categories|classifications)\s+appl(?:y|ies)\s+to\s+me|none\s+of\s+(?:these|the\s+above|the\s+listed)(?:\s+(?:categories|classifications))?\s+appl(?:y|ies)(?:\s+to\s+me)?)$/;
+
 /** Checks the brackets of a main-key match between `option` and `surface` (null for a vocabulary spelling without
  *  brackets). */
 export function bracketCheck(scope: Scope, surface: IntendedSurface | null, option: PreparedOption): BracketCheck {
@@ -139,6 +143,10 @@ export function bracketCheck(scope: Scope, surface: IntendedSurface | null, opti
       // 2026-12-11 (the owner's Workday report): a country in brackets says where the form is, not what the answer is
       // ("I am not a Veteran (United States of America)", Workday's self-identification lists).
       if (namesCountry(qualifier, vocab)) continue;
+      // 2026-12-17 (the owner's screenshot: "Not a Protected Veteran (I do not believe these categories apply to me)"):
+      // a bracket that only says the listed categories do not apply restates a not-protected answer.
+      if (domain === 'eeo.veteran' && NONE_APPLY.test(qualifier.tokens.join(' '))
+        && /:(?:not-protected-veteran|not-veteran|veteran-not-protected)$/.test(entityId ?? '')) continue;
       return REFUSED;
     }
     kinds.push(kind);

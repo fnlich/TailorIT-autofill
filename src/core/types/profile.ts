@@ -173,10 +173,12 @@ export const WORK_SHIFTS = ['day', 'evening', 'night', 'rotating'] as const;
 export type WorkShift = (typeof WORK_SHIFTS)[number];
 /** 2026-12-16 (the owner: "profile info will include: I understand (or consent ...): AI analyze my resume, AI transcript
  *  for the interview, ..., Drug test, FingerPrint, ... All things"): the checks and agreements an application asks the
- *  person to consent to or acknowledge, TailorIT's AGREEMENT_KINDS. */
-export const AGREEMENT_KINDS = ['aiScreening', 'aiInterview', 'interviewRecording', 'backgroundCheck', 'drugTest',
-  'fingerprinting', 'creditCheck', 'drivingRecord', 'medicalExam', 'vaccination', 'referenceCheck', 'assessment',
-  'confidentiality', 'polygraph', 'eVerify'] as const;
+ *  person to consent to or acknowledge, TailorIT's AGREEMENT_KINDS. 2026-12-17 (the owner's screenshot: "do you
+ *  consent to identity verification through Didit ..., including the collection of your ID image, a live selfie, and
+ *  the facial data created from them"): an identity verified from an ID's image and a live selfie too. */
+export const AGREEMENT_KINDS = ['aiScreening', 'aiInterview', 'interviewRecording', 'backgroundCheck',
+  'identityVerification', 'drugTest', 'fingerprinting', 'creditCheck', 'drivingRecord', 'medicalExam', 'vaccination',
+  'referenceCheck', 'assessment', 'confidentiality', 'polygraph', 'eVerify'] as const;
 export type AgreementKind = (typeof AGREEMENT_KINDS)[number];
 
 /** A phone number as the profile holds it: as written, its digits, and its calling code and country when known. */

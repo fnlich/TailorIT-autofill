@@ -124,7 +124,28 @@ describe('Keep within the job’s posted salary range (2026-12-09, the owner’s
     await click(settings.querySelector('button[data-action="save-settings"]'));
     expect(worker.sentOfType('settings/save').at(-1)).toMatchObject({ settings: { salary: { withinPostedRange: true } },
       base: { salary: { withinPostedRange: false } } });
-    expect(worker.script.settings.salary).toEqual({ withinPostedRange: true });
+    // Version 15 (§65): who decides it stays as it was, TailorIT's AI.
+    expect(worker.script.settings.salary).toEqual({ withinPostedRange: true, decidedBy: 'ai' });
+  });
+});
+
+// 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, settings version 15; the owner, of an expected salary: "user can set").
+describe('Let TailorIT’s AI decide my expected salary (2026-12-16, §65; settings version 15)', () => {
+  // Undo proof: drop its row from modes.tsx and nothing in Settings has the profile decide it.
+  it('sits beside the AI answer settings, on by default, and Save stores the profile deciding once it is off', async () => {
+    const worker = createFakeWorker();
+    const settings = await settingsOf(worker);
+    const box = settings.querySelector<HTMLInputElement>('input[data-setting="salary.decidedBy"]')!;
+    expect(box.closest('[data-setting-section]')?.getAttribute('data-setting-section')).toBe('answers');
+    const row = box.closest<HTMLElement>('[data-setting-group]')!;
+    expect(row.querySelector('label')?.textContent).toBe(COPY.options.ai.salaryByAi);
+    expect(row.querySelector('[role="tooltip"]')?.textContent).toBe(COPY.options.ai.salaryByAiHelp);
+    expect(box.checked).toBe(true);
+    await click(box);
+    await click(settings.querySelector('button[data-action="save-settings"]'));
+    expect(worker.sentOfType('settings/save').at(-1)).toMatchObject({ settings: { salary: { decidedBy: 'profile' } },
+      base: { salary: { decidedBy: 'ai' } } });
+    expect(worker.script.settings.salary).toEqual({ withinPostedRange: false, decidedBy: 'profile' });
   });
 });
 

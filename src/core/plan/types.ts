@@ -81,6 +81,11 @@ export interface PlanInput {
    * profile's target range among it: answers.ts AnswerItem.pay). Absent: false, and no pay context is ever sent.
    */
   payToAi?: boolean;
+  /** 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, settings version 15's salary.decidedBy 'profile'; the owner of the expected
+   *  salary: "user can set"): an expected salary is the extension's own from the profile, never TailorIT's AI's: its
+   *  minimum fitted by D1's bounds (values.ts salaryValue), else the lead's L1 posted minimum while the person keeps
+   *  within the posted range, else left for the person; `payToAi` aside, no answer is asked for it. Absent: false. */
+  salaryFromProfile?: boolean;
   /** The run fills from the profile only (the owner's amendments): its posting forbids AI, and the person's setting
    *  says so (settings.llm.whenForbidden). No tiebreak, classification, draft or answer is asked, and nothing is
    *  editable with AI; a question only the AI could answer is left for the person (ai-off-for-posting). */

@@ -24,6 +24,9 @@ const WORDINGS: Readonly<Record<AgreementKind, { box: string; question: string }
     question: 'Do you consent to having your interview recorded?' },
   backgroundCheck: { box: 'I authorize the company to conduct a background check.',
     question: 'Are you willing to undergo a background check?' },
+  // 2026-12-17 (the owner's screenshot of an identity verification by an ID image and a live selfie).
+  identityVerification: { box: 'I consent to identity verification with a live selfie.',
+    question: 'Are you willing to verify your identity with a live selfie?' },
   drugTest: { box: 'I consent to a pre-employment drug test.',
     question: 'Are you willing to submit to a pre-employment drug test?' },
   fingerprinting: { box: 'I consent to being fingerprinted.', question: 'Are you willing to be fingerprinted?' },

@@ -133,6 +133,12 @@ export const RULE_SCOPES: Readonly<Record<RuleId, (category: FieldCategory) => b
   'legal.exclusion-reinstated': (category) => category === 'screening.exclusionReinstated',
   'eeo.lgbtq': (category) => category === 'eeo.lgbtq',
   'screening.employment-status': (category) => category === 'screening.previouslyEmployed',
+  // 2026-12-16 (§65): LinkedIn for where more about the person can be read; a preferred name with its last name.
+  'links.website-from-linkedin': (category) => category === 'links.website',
+  'identity.preferred-full-name': (category) => category === 'identity.preferredName',
+  'education.degree-held': (category) => category === 'education.graduated',
+  'education.school-kind': (category) => category === 'education.degree',
+  'education.study-status': (category) => category === 'education.graduated',
   // s2 core-gh: the N/A an instruction asks for, in a profile category the profile holds no value for (decision 8); a
   // link's handle (decision 9); the portfolio for a website and a Yes or No typed for a legal question (decision 11);
   // the Hispanic or Latino option of a race list, and a self-identification answer the list does not offer, declined

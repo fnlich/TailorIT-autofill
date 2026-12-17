@@ -469,8 +469,9 @@ const NEAR_MISSES_R3: Array<[string, Case, FieldCategory]> = [
   ['37', { label: 'Do you have an agreement in place with a staffing agency?', kind: 'radio', options: ['Yes', 'No'] },
     'screening.restrictiveAgreement'],
   // 38: a close friend, a customer or a vendor (owner Q14), a relationship with no employee.
-  ['38', { label: 'Are you a relative or close friend of a Parsons employee?', kind: 'radio', options: ['Yes', 'No'] },
-    'screening.relatives'],
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65): "Are you a relative or close friend of a Parsons employee?" is the rules'
+  // relatives question now (labelRules label.kin-at-company), of which the value gives only the Yes the person's list
+  // entails (owner Q14): no near miss (owner-2026-12-12.test.ts, round 6).
   ['38', { label: 'Are you a relative of any Parsons customer, subcontractor or vendor?', kind: 'radio',
     options: ['Yes', 'No'] }, 'screening.relatives'],
   ['38', { label: 'Describe your personal relationship with technology', kind: 'textarea' }, 'screening.relatives'],

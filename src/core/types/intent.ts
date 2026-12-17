@@ -225,6 +225,12 @@ export const RULE_IDS = ['name.split', 'phone.format', 'date.format', 'location.
   // community, from the orientation, transgender and gender answers; an employee's or a contingent worker's status at
   // a company, now or before, from the work history and each role's employment type.
   'legal.exclusion-reinstated', 'eeo.lgbtq', 'screening.employment-status',
+  // 2026-12-16 (§65): LinkedIn for "Where can we learn more about you?" with no website or portfolio; a preferred full
+  // name, the preferred (else first) name with the preferred (else legal) last name.
+  'links.website-from-linkedin', 'identity.preferred-full-name',
+  // 2026-12-16 (§65): a degree of the level asked, in a field asked, held (values.ts degreeHeldValue); the kind of
+  // school a degree was earned at, and a study's status, in a list's own words (schoolKindValue, studyStatusValue).
+  'education.degree-held', 'education.school-kind', 'education.study-status',
 ] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 

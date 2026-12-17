@@ -801,14 +801,20 @@ describe('jr6 WD-15 and workday-new-2 on Parsons’ Application Questions (RULES
   const VENDOR = 'Are you a relative or close friend of any Parsons customer, subcontractor or vendor?';
   const OUTSIDE = /^Are you currently the owner or employee of any outside company/;
 
-  it('jr6-parsons-application-questions: the close-friend, customer/vendor and outside-company questions stay unread '
-    + 'by the rules: classified by the AI, never a rule’s No', async () => {
+  it('jr6-parsons-application-questions: the customer/vendor and outside-company questions stay unread by the rules: '
+    + 'classified by the AI, never a rule’s No', async () => {
     const step = await stepPlan(parsonsAq, 'Parsons', { profile: screened() });
-    for (const label of [FRIEND, VENDOR, OUTSIDE]) {
+    for (const label of [VENDOR, OUTSIDE]) {
       expect(step.row(label), String(label)).toMatchObject({ category: 'unknown' });
       expect(step.write(label), String(label)).toBeUndefined();
       expect(step.ask(label), String(label)).toBe('classify');
     }
+    // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, the owner: "almost qustion on job application should be answered without
+    // AI"): the close-friend question is the relatives question, read by the rules (label.kin-at-company): only the Yes
+    // the person's list entails (owner Q14), so with no relative anywhere it is still theirs, never a rule's No.
+    expect(step.row(FRIEND)).toMatchObject({ category: 'screening.relatives', needsUserAction: true });
+    expect(step.write(FRIEND)).toBeUndefined();
+    expect(step.ask(FRIEND)).toBeNull();
   });
 
   it('a relative of a Parsons employee (the question without "or close friend", a variant) is the relatives question: '

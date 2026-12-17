@@ -70,7 +70,8 @@ import { none, NOTE_REASONS, SHAPE_OF_KIND, value, type Candidate, type Choice, 
 import { policyClassOf } from './categories';
 import { NORMALIZED_CLOSED_CATEGORIES, screenForClassify, type LlmClassification } from './classify';
 import {
-  agreementKindsOf, classifyByRules, consentChoice, consentChoiceOption, legacyConsentKindsOf, textsNameMoreOf,
+  agreementKindsOf, classifyByRules, consentChoice, consentChoiceOption, countryListChoice, legacyConsentKindsOf,
+  textsNameMoreOf,
   type RuleClassification,
 } from './classifyRules';
 import { dateIso, dateText, type DateParts } from './format';
@@ -190,6 +191,10 @@ export function classifyField(field: FieldSpec, vocab?: Vocab): FieldClassificat
   const rules = classifyByRules(spec);
   const choice = vocab === undefined ? null : consentChoice(spec, rules, vocab);
   if (choice !== null) return { by: 'rules', rules: choice };
+  // 2026-12-16 (§65): where the person is, asked over a few countries (classifyRules countryListChoice).
+  const country = vocab === undefined ? null
+    : countryListChoice(spec, rules, (text) => countriesNamed(text, vocab).length === 1);
+  if (country !== null) return { by: 'rules', rules: country };
   return rules === null ? { by: 'none' } : { by: 'rules', rules };
 }
 

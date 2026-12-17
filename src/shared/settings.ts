@@ -1,9 +1,10 @@
 /*
  * The settings schema and where they are kept. The worker reads and writes them; content scripts receive the part
- * they need with run/begin and never touch storage. Version 14 (2026-12-16: the Advanced settings, `advanced`; version
- * 13, 2026-12-09: the salary choice, `salary`; version 12, 2026-12-06: the anonymous counters' opt-in gone; version 11,
- * v1.5 QX: the sequential auto-apply's `queue`) is stored under the same key; a version 1 to 13 value read there is
- * migrated (core/types/settings.ts migrateSettings, migrateSettingsV2 to migrateSettingsV13) and stored again.
+ * they need with run/begin and never touch storage. Version 15 (2026-12-16: who decides an expected salary,
+ * `salary.decidedBy`; version 14, 2026-12-16: the Advanced settings, `advanced`; version 13, 2026-12-09: the salary
+ * choice, `salary`; version 12, 2026-12-06: the anonymous counters' opt-in gone; version 11, v1.5 QX: the sequential
+ * auto-apply's `queue`) is stored under the same key; a version 1 to 14 value read there is migrated
+ * (core/types/settings.ts migrateSettings, migrateSettingsV2 to migrateSettingsV14) and stored again.
  * The older versions' schemas, which only the worker reads, are in ./settings-stored.ts (the behaviour review of
  * 2026-11-06: kept out of the content script's bundle, and its budget).
  */
@@ -11,8 +12,8 @@ import { z } from 'zod';
 import { CONSENT_CATEGORIES } from '../core/enums';
 import {
   AI_FORBIDDEN_MODES, AI_FORBIDDEN_MODES_V5, FILL_WHEN_CHOICES, MODE_CHOICES, NO_MATCH_MODES, NOTIFICATION_TIMES,
-  PANEL_PLACES, PANEL_VIEWS, QUEUE_AUTOFILL_CHOICES, QUEUE_LIMITS, WORKDAY_APPLY_CHOICES, type AdvancedChoices,
-  type QueueSettings, type SalaryChoices, type Settings,
+  PANEL_PLACES, PANEL_VIEWS, QUEUE_AUTOFILL_CHOICES, QUEUE_LIMITS, SALARY_DECIDERS, WORKDAY_APPLY_CHOICES,
+  type AdvancedChoices, type QueueSettings, type SalaryChoices, type SalaryChoicesV14, type Settings,
 } from '../core/types/settings';
 
 export const SETTINGS_KEY = 'settings:v1';
@@ -73,8 +74,13 @@ export const QueueSettingsSchema = z.strictObject({
 }) satisfies z.ZodType<QueueSettings>;
 // end v1.5 QX
 
-/** Version 13 (2026-12-09, the owner's D1): "Keep within the job's posted salary range". */
-export const SalaryChoicesSchema = z.strictObject({ withinPostedRange: z.boolean() }) satisfies z.ZodType<SalaryChoices>;
+/** Version 13 (2026-12-09, the owner's D1): "Keep within the job's posted salary range", as versions 13 and 14 store it
+ *  (./settings-stored.ts). */
+export const SalaryChoicesV14Schema = z.strictObject({ withinPostedRange: z.boolean() }) satisfies
+  z.ZodType<SalaryChoicesV14>;
+/** Version 15 (2026-12-16, docs/SPEC-AMENDMENTS.md §65): and who decides an expected salary. */
+export const SalaryChoicesSchema = SalaryChoicesV14Schema.extend({ decidedBy: z.enum(SALARY_DECIDERS) }) satisfies
+  z.ZodType<SalaryChoices>;
 
 /** Version 14 (2026-12-16, docs/SPEC-AMENDMENTS.md §64): the panel's Advanced settings. */
 const PlatformFillSchema = z.strictObject({ skills: z.enum(FILL_WHEN_CHOICES), descriptions: z.enum(FILL_WHEN_CHOICES) });
@@ -84,7 +90,7 @@ export const AdvancedChoicesSchema = z.strictObject({
 }) satisfies z.ZodType<AdvancedChoices>;
 
 export const SettingsSchema = z.strictObject({
-  version: z.literal(14),
+  version: z.literal(15),
   panel: z.enum(PANEL_PLACES),
   view: z.enum(PANEL_VIEWS),
   modes: ModesSchema,
@@ -94,7 +100,7 @@ export const SettingsSchema = z.strictObject({
   interpretations: Interpretations,
   ui: UiChoicesSchema, // v1.5 X
   queue: QueueSettingsSchema, // v1.5 QX
-  salary: SalaryChoicesSchema, // 2026-12-09 (version 13)
+  salary: SalaryChoicesSchema, // 2026-12-09 (version 13); 2026-12-16 (version 15): decidedBy
   advanced: AdvancedChoicesSchema, // 2026-12-16 (version 14)
 }) satisfies z.ZodType<Settings>;
 

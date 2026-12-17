@@ -127,9 +127,9 @@ import { parseSelectionHints, selectionLimits } from '../multiselect/hints';
 import { planMultiSelect, type MultiSelectValue } from '../multiselect/plan';
 import { NOTE_REASONS, type Choice } from '../resolver/candidate';
 import { phoneShownNationally } from '../resolver/format';
-import { classifiable, classifyItemOf, isWorkAuthCategory, judgeClassification, mapServerCategory, mayAskScreening,
-  NORMALIZED_CLOSED_CATEGORIES, SCREENED, screenForClassify, settledByCategory, workAuthShownIn, type ClassifyItem,
-  type ClassifyVerdict, type LlmClassification } from '../resolver/classify';
+import { classifiable, classifyItemOf, isWorkAuthCategory, judgeClassification, loneBoxJudgeable, mapServerCategory,
+  mayAskScreening, NORMALIZED_CLOSED_CATEGORIES, SCREENED, screenForClassify, settledByCategory, workAuthShownIn,
+  type ClassifyItem, type ClassifyVerdict, type LlmClassification } from '../resolver/classify';
 import { namesAnotherPerson, SIGNATURE_CONTEXT, typedNameAsSignature } from '../resolver/classifyRules';
 import { referenceField, UNRECOGNISED_FIELD_RULES } from '../resolver/labelRules';
 import { actionFor, classifyField, resolveField, type FieldClassification, type ResolvedField, type Shaped } from
@@ -1751,6 +1751,8 @@ export function planFrame(asked: PlanInput): PlanOutput {
         decided[at] = { by: 'llm', llm: judged };
         return resolveWith(spec, decided[at]!);
       }
+      // 2026-12-16 (§65): never a box whose verdict would be dropped (classify.ts loneBoxJudgeable).
+      if (!loneBoxJudgeable(spec.label)) return first;
       const box: FieldSpec = { ...spec, description: '', options: [], section: { id: 'main' } };
       const item = screenForClassify(box, input.vocab) === null ? classifyItemOf(box) : null;
       if (item === null) return first;
@@ -1873,7 +1875,7 @@ export function planFrame(asked: PlanInput): PlanOutput {
   // once v20 is accepted") ──
   /** The person allows TailorIT's AI to decide an expected salary with its pay context: the notice that says so
    *  accepted (PlanInput.payToAi), AI answers on with the `all` scope, the AI allowed for the frame, no dry run. */
-  const payAi = input.payToAi === true && answerAll && answering && !aiOff;
+  const payAi = input.payToAi === true && input.salaryFromProfile !== true && answerAll && answering && !aiOff;
   const expected = profile.preferences.expectedSalary;
   const target = expected?.kind === 'value' ? expected.value : undefined;
   /** What D1 clamps the AI's figure by: the target range, the posted pay and "Keep within the job's posted salary
@@ -2084,6 +2086,9 @@ export function planFrame(asked: PlanInput): PlanOutput {
     // (planPayByAi); without the AI, the profile's figure or L1's posted minimum (payFallback), and an AI answer asked
     // by the question's words alone is bound by D1 (payAnswered).
     const pay = field.resolution.category === 'salary.expected';
+    // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, settings version 15's salary.decidedBy 'profile'): the extension's own,
+    // never asked of TailorIT's AI: the profile's figure, else L1's posted minimum, else left for the person.
+    if (pay && input.salaryFromProfile === true) return { spec, ...payFallback(spec, at, standing) };
     if (pay && payAi) {
       const byAi = planPayByAi(spec, at, standing, canWrite);
       if (byAi !== null) return { spec, ...byAi };

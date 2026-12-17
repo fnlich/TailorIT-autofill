@@ -916,15 +916,16 @@ describe('P2 SR-3, SR-7, SR-9, SR-12, smartrecruiters-new-2 (RULES): what each s
     expect(outcome(essay)).toEqual({ category: 'freeText.other', status: 'flagged', reason: 'free-text-requires-user',
       value: null, origin: null });
     // 2026-12-11 (the owner: "if send the request at a once, maybe able to say `If so, describe it`"): the optional
-    // follow-up to "Personal Relationships", a question the AI is asked to classify, is drafted in the same round
-    // under the question it follows, and waits for that answer (written only if it is Yes).
+    // follow-up to "Personal Relationships", a question the AI was asked to classify, was drafted in the same round
+    // under the question it follows. 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, the owner: "almost qustion on job
+    // application should be answered without AI"): "Personal Relationships" is the profile's conflict-of-interest
+    // answer now, the person's where the profile holds none, never asked of the AI: its follow-up waits for the
+    // person's answer above, undrafted.
     const follow = planned.of('If yes, please list the names of the individual(s) and relationship.');
     expect(planned.out.ask?.drafts?.map((item) => planned.labelOf(item.key))).toEqual([essay.field.label,
-      follow.field.label, planned.of('Is there anything else you’d like us to know about you', true).field.label]);
-    expect(planned.out.ask?.drafts?.find((item) => item.key === follow.field.key)?.question).toMatch(
-      /^If yes, please list the names of the individual\(s\) and relationship\. \(this follows the question: "Personal Relationships: Do you have/);
+      planned.of('Is there anything else you’d like us to know about you', true).field.label]);
     expect(outcome(follow)).toMatchObject({ reason: 'conditional-question', value: null });
-    expect(planned.out.awaiting).toContain(follow.field.key);
+    expect(planned.out.awaiting).not.toContain(follow.field.key);
     // The salary is the AI's answer (the `all` scope), as the step's other questions are again. 2026-12-16
     // (docs/SPEC-AMENDMENTS.md §63, the owner: "you should answer them without AI"): the right to work was asked too
     // until then; it is the person's now where the profile does not settle it (SR-12).
@@ -941,12 +942,17 @@ describe('P2 SR-3, SR-7, SR-9, SR-12, smartrecruiters-new-2 (RULES): what each s
       // have any potential conflicts of interest or outside activities …"): "Outside Employment", whose words name a
       // conflict with the role's responsibilities, is the profile's answer (docs/SPEC-AMENDMENTS.md §56), which the
       // golden profile leaves unanswered: the person's, never the AI's.
+      // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, the owner: "almost qustion on job application should be answered
+      // without AI"): "Board Memberships" and "Personal Relationships" are that answer too.
       expect(planned.out.ask?.classify.map((item) => planned.labelOf(item.key).replace(/:.*$/s, ''))).toEqual([
-        SCREENING.applied, 'Intellectual Property', 'Board Memberships', 'Personal Relationships']);
-      const outside = planned.of('Outside Employment: Do you have any outside employment', true);
-      expect(outcome(outside)).toMatchObject({ category: 'screening.conflictOfInterest', reason: 'legal-not-in-profile',
-        value: null });
-      expect(planned.out.ask?.answers?.some((item) => item.key === outside.field.key) ?? false).toBe(false);
+        SCREENING.applied, 'Intellectual Property']);
+      for (const asked of ['Outside Employment: Do you have any outside employment', 'Board Memberships: Are you',
+        'Personal Relationships: Do you have']) {
+        const conflict = planned.of(asked, true);
+        expect(outcome(conflict), asked).toMatchObject({ category: 'screening.conflictOfInterest',
+          reason: 'legal-not-in-profile', value: null });
+        expect(planned.out.ask?.answers?.some((item) => item.key === conflict.field.key) ?? false, asked).toBe(false);
+      }
     });
 
   it('SR-9, smartrecruiters-new-2: "Additional attachments" is no résumé: its list of file types dropped, nothing uploaded',

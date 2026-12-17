@@ -8,6 +8,8 @@ describe('NAME_ID_RULES (§8.3)', () => {
     expect(NAME_ID_RULES.map((rule) => [rule.id, rule.pattern])).toEqual([
       ['name-id.first-name', 'first_?name|fname|given_?name'],
       ['name-id.last-name', 'last_?name|lname|surname|family_?name'],
+      // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65): UltiPro's "Middle" box, id="MiddleName", read from an owner's snapshot.
+      ['name-id.middle-name', 'middle_?name'],
       ['name-id.email', 'e_?mail'],
       ['name-id.phone', 'phone|mobile|tel'],
       ['name-id.linkedin', 'linkedin'],

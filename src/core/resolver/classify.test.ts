@@ -150,8 +150,9 @@ describe('an EEO question with no listed word and no decline option (the Phase 4
 
   it('is held back from any answer by its options, and sent for its category only', () => {
     const gender = specOf('How do you identify?', 'radio', { optionLabels: ['Man', 'Woman', 'Non-binary'] });
-    const race = specOf('Which best describes you?', 'select', { optionLabels: ['Asian', 'White',
-      'Black or African American'] });
+    // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65): two races and another option; three races or more, half its options at
+    // least, are the rules' race question by its options (below).
+    const race = specOf('Which best describes you?', 'select', { optionLabels: ['Asian', 'White', 'Other'] });
     for (const spec of [gender, race]) {
       expect(screenForClassify(spec, vocab), spec.label).toBe('sensitive');
       expect(screenForClassify(spec, vocab, true), spec.label).toBeNull();
@@ -165,6 +166,11 @@ describe('an EEO question with no listed word and no decline option (the Phase 4
     expect(classifiedAs(race, 'eeo_veteran').results[0]).toMatchObject({ status: 'flagged',
       reason: 'llm-disabled-for-category' });
     expect(classifiedAs(race, 'city').results[0]).toMatchObject({ status: 'flagged', reason: 'llm-disabled-for-category' });
+    // 2026-12-16 (§65, Paycom's voluntary "Make a Selection"): a list of races is read by its options, nothing sent.
+    const races = specOf('Which best describes you?', 'select', { optionLabels: ['Asian', 'White',
+      'Black or African American'] });
+    expect(classifyField(races, vocab)).toMatchObject({ by: 'rules', rules: { rule: 'options.races' } });
+    expect(planOf([races]).ask?.classify ?? []).toEqual([]);
   });
 
   it('is held back from any answer by its section’s words or its hint, and never sent where its own words bear out no '

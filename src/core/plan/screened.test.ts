@@ -20,11 +20,13 @@ describe('T6-1: a screened question never takes a saved answer, and is never sav
   // The last element: whether the question is about self-identification alone, with words or options that could bear
   // out a closed category, which (2026-12-11, `normalize`) waits for TailorIT's category instead (classify.ts
   // screenForClassify, closedPossible; never an answer of its AI's). A decline option or a section alone bears none.
-  const cases: Array<[string, FieldSpec, string, boolean]> = [
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65): 'options' for one the rules read by its options alone (classifyRules
+  // optionsRule: a list of races), whose own category the person's answer fills, with no AI asked.
+  const cases: Array<[string, FieldSpec, string, boolean | 'options']> = [
     ['gender, no topic in the label', specOf('How do you identify?', 'radio',
       { optionLabels: ['Man', 'Woman', 'Non-binary', 'I prefer not to say'] }), 'Woman', true],
     ['race, no topic in the label', specOf('Which best describes you?', 'radio',
-      { optionLabels: ['Asian', 'Black or African American', 'White', 'Two or more races'] }), 'Asian', true],
+      { optionLabels: ['Asian', 'Black or African American', 'White', 'Two or more races'] }), 'Asian', 'options'],
     ['a decline option', specOf('Which applies to you?', 'select', { optionLabels: ['Yes', 'No', 'Prefer not to say'] }),
       'No', false],
     ['sponsorship, no topic word', specOf('Will you now or in the future require us to support your employment?',
@@ -41,7 +43,10 @@ describe('T6-1: a screened question never takes a saved answer, and is never sav
       expect(write).toBeUndefined();
       expect(row.provenance).not.toBe('saved');
       expect(out.savable ?? []).not.toContain(spec.key);
-      if (selfIdentification) {
+      if (selfIdentification === 'options') {
+        expect(row.category).toBe('eeo.race');
+        expect([out.ask?.classify ?? [], out.ask?.answers ?? []]).toEqual([[], []]);
+      } else if (selfIdentification) {
         expect((out.ask?.classify ?? []).map((item) => item.key)).toEqual([spec.key]);
         expect(out.ask?.answers ?? []).toEqual([]);
       } else {

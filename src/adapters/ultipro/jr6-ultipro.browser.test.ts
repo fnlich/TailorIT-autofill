@@ -1075,20 +1075,22 @@ describe('jr6 P2, U-10, U-11 (RULES items 57, 58, 18) and U-08 (gated Q7): the a
 });
 
 describe('jr6 P2, U-15: the AI asks left', () => {
-  it('the review asks one classification, its school\'s Description (no rule reads it), parsed or not (the audit '
-    + 'counted 22)', async () => {
+  // 2026-12-16 (docs/SPEC-AMENDMENTS.md §65, the owner: "almost qustion on job application should be answered without
+  // AI"): its school's Description, the one classification left, is notes the profile holds none of (rule
+  // label.school-description): left alone, never asked.
+  it('the review asks nothing, its school\'s Description left alone, parsed or not (the audit counted 22)', async () => {
     const page = await open('resume-review');
-    const only = { tiebreaks: [], classify: ['Description'], drafts: [], answers: [] };
+    const none = { tiebreaks: [], classify: [], drafts: [], answers: [] };
     const plan = planned(page.result);
-    expect(asksOf(plan, page.result)).toEqual(only);
-    expect(plan.ask?.classify.map((item) => page.result.fields.find((field) => field.key === item.key)?.section))
-      .toEqual([{ id: 'education', block: 0 }]);
+    expect(asksOf(plan, page.result)).toEqual(none);
+    const notes = page.result.fields.find((field) => field.label === 'Description' && field.section.id === 'education')!;
+    expect(outcomeOf(plan, notes)).toMatchObject({ row: { category: 'unknown' }, write: undefined });
     parse(page.doc);
     const parsed = rescan(page);
-    expect(asksOf(planned(parsed), parsed)).toEqual(only);
+    expect(asksOf(planned(parsed), parsed)).toEqual(none);
     // Undone (the From boxes' group label, U-02): the three jobs' six From boxes go to the AI again.
     const bare = rescan(page, without('labelFirst'));
-    expect(asksOf(planned(bare), bare).classify).toHaveLength(7);
+    expect(asksOf(planned(bare), bare).classify).toHaveLength(6);
   });
 
   // 2026-12-16 (the owner: "If these value is empty, you should leave them for the user(don't make it)"): the start
