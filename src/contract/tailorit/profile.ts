@@ -204,6 +204,10 @@ export const AGREEMENT_KINDS = [
   'polygraph',
   /** The employer's use of E-Verify acknowledged. */
   'eVerify',
+  /** 2026-12-17 (the owner, asked whether the one "I understand and agree to" row of boxes should have an 'Other' box:
+   *  "Add an Other box"): any other check or agreement an application asks the person to consent to or acknowledge, one
+   *  none of the kinds above names (a social media screening, an education verification, a psychological evaluation). */
+  'other',
 ] as const;
 export type AgreementKind = (typeof AGREEMENT_KINDS)[number];
 
@@ -226,6 +230,7 @@ export const AutofillAgreementsSchema = z.object({
   confidentiality: agreement,
   polygraph: agreement,
   eVerify: agreement,
+  other: agreement,
 });
 export type AutofillAgreements = z.infer<typeof AutofillAgreementsSchema>;
 /** Every agreement not said. */
@@ -246,6 +251,7 @@ export const EMPTY_AUTOFILL_AGREEMENTS: AutofillAgreements = {
   confidentiality: null,
   polygraph: null,
   eVerify: null,
+  other: null,
 };
 export type YesNo = (typeof YES_NO)[number];
 
@@ -636,6 +642,14 @@ export const AutofillSensitiveSchema = z.object({
     .array(
       z.object({
         country: CountryCodeSchema,
+        /**
+         * 2026-12-17 (the owner's screenshots: "Are you a citizen of the United States?", asked for each country
+         * chosen): the person's own answer to it. A Yes is a citizen's: the page also writes the citizen status, the
+         * three answers below as a citizen gives them, and the country among the citizenships; a No says only that
+         * (the status stays the person's own answer). Optional in what is sent: a copy older than it leaves it out,
+         * and the server keeps the stored row's.
+         */
+        citizen: sensitive(z.boolean()).default(notProvided),
         /** "Are you legally authorized to work in <country>?" */
         authorized: sensitive(z.boolean()),
         /** "Will you now require sponsorship…?" */
@@ -845,6 +859,16 @@ function checkSensitive(answers: AutofillSensitive, ctx: z.RefinementCtx): void 
       });
     }
     countries.add(row.country);
+    // 2026-12-17: the citizen answer and the status agree (the page writes them together): a No never holds the
+    // citizen status, a Yes no other.
+    const { citizen, status } = row;
+    if (citizen.state === 'value' && status.state === 'value' && (status.value === 'citizen') !== citizen.value) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['workAuthorization', index, 'status'],
+        message: citizen.value ? "A citizen's status is Citizen" : 'Choose a status other than Citizen',
+      });
+    }
   });
   const { gender, veteran } = answers.eeo;
   if (gender.state === 'value' && gender.value.identity === 'self-describe' && !gender.value.selfDescribed.trim()) {

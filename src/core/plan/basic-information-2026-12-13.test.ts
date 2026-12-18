@@ -294,6 +294,10 @@ describe('consents decided by the person’s choice first', () => {
     ['texts, no choice, Required only', texts, golden, requiredOnly, undefined],
     ['a text question, no', smsQuestion, choosing({ textMessages: false }), DEFAULT_SETTINGS, 'No'],
     ['a text question, yes', smsQuestion, choosing({ textMessages: true }), requiredOnly, 'Yes'],
+    // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I agree to" row left unselected means: "Leave it
+    // unanswered"): a text question with no choice is the person's under either setting; the boxes above keep theirs.
+    ['a text question, no choice, Consents: All', smsQuestion, golden, DEFAULT_SETTINGS, undefined],
+    ['a text question, no choice, Required only', smsQuestion, golden, requiredOnly, undefined],
     // WhatsApp: the choice, else as before (unrecognised consent, never ticked).
     ['WhatsApp, yes', whatsapp, choosing({ whatsappMessages: true }), requiredOnly, 'check'],
     ['WhatsApp, no choice', whatsapp, golden, DEFAULT_SETTINGS, undefined],

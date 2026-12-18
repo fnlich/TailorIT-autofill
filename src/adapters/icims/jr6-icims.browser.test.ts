@@ -1024,8 +1024,13 @@ describe('P2: a run drives iCIMS’s dropdowns on the snapshots (ICIMS-01, -02, 
     async () => {
       const { doc, stand, rows } = await runOn(runtimes, 'jr6-ars-profile');
       // ICIMS-01/-03: each dropdown the plan answers is opened by its trigger, read and chosen, by its row's label.
+      // 2026-12-17 (§74; the owner, asked what a choice of TailorIT's "I agree to" row left unselected means: "Leave
+      // it unanswered"): "Do you wish to receive text message notifications in regards to your application?" is the
+      // person's while the golden profile chooses no text messages (before, the required consent's Yes): its list is
+      // read, nothing chosen in it.
       expect([shownOf(doc, '-1_PersonProfileFields.AddressCountry'), shownOf(doc, '-1_PersonProfileFields.AddressState'),
-        shownOf(doc, 'rcf3553')]).toEqual(['United States', 'Texas', 'Yes']);
+        shownOf(doc, 'rcf3553')]).toEqual(['United States', 'Texas', '']);
+      expect(stand.chosen.filter((entry) => entry.startsWith('rcf3553='))).toEqual([]);
       expect(chosenAt(stand, '-1_PersonProfileFields.AddressCountry=United States'))
         .toBeLessThan(chosenAt(stand, '-1_PersonProfileFields.AddressState=Texas'));
       expect(rows('Country')).toMatchObject([{ category: 'address.country', status: 'verified', wrote: true }]);
@@ -1050,8 +1055,10 @@ describe('P2: a run drives iCIMS’s dropdowns on the snapshots (ICIMS-01, -02, 
   it.each([
     { name: 'jr6-sentinel-profile.frame-1', chosen: { '-1_PersonProfileFields.AddressCountry': 'United States',
       '-1_PersonProfileFields.AddressState': 'Texas' } },
+    // 2026-12-17 (§74): its text-message question (rcf3553) is the person's with no text messages chosen: left as the
+    // page holds it.
     { name: 'githubinc-profile.frame-1', chosen: { '-1_PersonProfileFields.AddressCountry': 'United States',
-      '-1_PersonProfileFields.AddressState': 'Texas', rcf3553: 'Yes' } },
+      '-1_PersonProfileFields.AddressState': 'Texas', rcf3553: 'REDACTED' } },
   ])('$name: opens, reads and chooses each list the plan answers, each by its row’s label', async ({ name, chosen }) => {
     const { doc, stand } = await runOn(runtimes, name);
     for (const [id, words] of Object.entries(chosen)) expect(shownOf(doc, id), id).toBe(words);

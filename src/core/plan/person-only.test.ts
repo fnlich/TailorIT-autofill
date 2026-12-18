@@ -163,13 +163,27 @@ const agreed = (out: ReturnType<typeof planOf>, spec: FieldSpec) => {
 describe('S-5, v4 (D5): a consent asked as Yes/No and a binding waiver follow the Consents mode, never an AI', () => {
   it.each([
     'I agree to forfeit my final paycheck if I resign within a year',
-    'Will you agree to a drug test?',
   ])('%j (required, Yes/No): consent.required picks its Yes', (label) => {
     const radio = specOf(label, 'radio', { optionLabels: ['Yes', 'No'], required: true });
     agreed(planOf([radio], { profile }), radio);
     // Under Required only too: the form requires it.
     agreed(planOf([radio], { profile, settings: settingsWith({ modes: { ...DEFAULT_SETTINGS.modes,
       consents: 'required' } }) }), radio);
+  });
+
+  // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I understand and agree to" row left unselected means:
+  // "Leave it unanswered"): a drug test the person has not chosen is theirs, under either mode, though the form
+  // requires it (consent.required picked its Yes, with the forfeit above); chosen, its Yes from that choice.
+  it('"Will you agree to a drug test?" (required, Yes/No): the person’s until they choose the drug test', () => {
+    const radio = specOf('Will you agree to a drug test?', 'radio', { optionLabels: ['Yes', 'No'], required: true });
+    const requiredOnly = settingsWith({ modes: { ...DEFAULT_SETTINGS.modes, consents: 'required' } });
+    for (const settings of [DEFAULT_SETTINGS, requiredOnly]) {
+      const out = planOf([radio], { profile, settings });
+      askedNothing(out);
+      leftForPerson(out, radio, 'consent-requires-user');
+      const chosen = { ...profile, preferences: { ...profile.preferences, agreements: { drugTest: true } } };
+      agreed(planOf([radio], { profile: chosen, settings }), radio);
+    }
   });
 
   it.each([
@@ -266,10 +280,16 @@ describe('S-5, v4 (D5): a consent asked as Yes/No and a binding waiver follow th
     expect(fieldOf(planOf([optional], { profile }), optional).row.reason).toBe('consent-optional-unticked');
   });
 
-  it('an approved kind asked on a Yes/No radio is still chosen under All agreements (§12 Decision 5)', () => {
+  // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I agree to" row left unselected means: "Leave it
+  // unanswered"): text messages asked as a question are the person's until they choose them, under All agreements too
+  // (§12 Decision 5 chose its Yes there); chosen, its Yes.
+  it('an approved kind asked on a Yes/No radio is chosen only by the person’s own choice of it', () => {
     const sms = specOf('Check Yes or No to indicate your agreement to receive text message updates', 'radio',
       { optionLabels: ['Yes', 'No'] });
-    expect(fieldOf(planOf([sms], { profile }), sms).write?.value).toMatchObject({ kind: 'option', cleanLabel: 'Yes' });
+    leftForPerson(planOf([sms], { profile }), sms, 'consent-requires-user');
+    const texts = { ...profile, preferences: { ...profile.preferences, textMessages: true } };
+    expect(fieldOf(planOf([sms], { profile: texts }), sms).write?.value)
+      .toMatchObject({ kind: 'option', cleanLabel: 'Yes' });
   });
 
   it('a required list whose only option agrees is chosen, as a lone box', () => {

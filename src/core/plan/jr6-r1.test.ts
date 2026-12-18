@@ -408,11 +408,18 @@ describe('16 (JV-9): the privacy policy’s residence', () => {
 });
 
 describe('17 (JV-14): NinjaOne asks to text the person', () => {
-  it('chooses Yes under Consents: All, and nothing when it is optional and not approved', () => {
+  // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I agree to" row left unselected means: "Leave it
+  // unanswered"): a question about text messages the person has not chosen is theirs under either Consents setting; it
+  // was Yes under Consents: All. Their choice of text messages answers Yes under either.
+  it('leaves it to the person who has not chosen text messages, and chooses Yes for one who has', () => {
     const spec = specOf('Can NinjaOne text you about your application?', 'select', {
       optionLabels: ['Select an option...', 'Yes', 'No'] });
-    expect(written(planned([spec], spec).write)).toBe('Yes');
-    expect(planned([spec], spec, { settings: CAUTIOUS_SETTINGS }).write).toBeUndefined();
+    for (const settings of [DEFAULT_SETTINGS, CAUTIOUS_SETTINGS]) {
+      expect(planned([spec], spec, { settings })).toMatchObject({ write: undefined,
+        row: { reason: 'consent-requires-user', needsUserAction: true } });
+      expect(written(planned([spec], spec, { settings, profile: { ...golden,
+        preferences: { ...golden.preferences, textMessages: true } } }).write)).toBe('Yes');
+    }
   });
 });
 

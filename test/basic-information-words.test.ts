@@ -94,10 +94,14 @@ describe('the Profile’s "?"s, each beside what the plan does (the cross-check 
 
   // 2026-12-14 (the text fixer's second pass): a Yes/No the old reading took for another consent follows Consent boxes
   // as a box does, so the "?" no longer says every Yes/No is the person's (nor does TailorIT's Profile page).
-  it('other jobs, Not set: "Consider me" stays unticked, one read before as another consent follows Consent boxes, else a Yes/No is yours', () => {
-    expect(WORDS.otherJobsHelp).toBe('Not set: "Consider me for other positions" stays unticked; one read before as '
-      + 'another consent follows Consent boxes; else a Yes/No is yours.');
-    expect(WORDS.otherJobsHelp).not.toMatch(/Consent boxes setting decides|, a Yes\/No is yours/);
+  // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I agree to" row left unselected means: "Leave it
+  // unanswered"): every question about other jobs not chosen is the person's now, that one too (it was Yes under All,
+  // unanswered under Required only); a box is read as before. The setting by the name Options shows, "Tick every
+  // agreement box" (TailorIT's Profile page says it so), never "Consent boxes".
+  it('other jobs, Not set: a question is yours, "Consider me" stays unticked, one read before as another consent follows Tick every agreement box', () => {
+    expect(WORDS.otherJobsHelp).toBe('Not set: a question is yours; "Consider me" stays unticked; a box read before as '
+      + 'another consent follows Tick every agreement box.');
+    expect(WORDS.otherJobsHelp).not.toMatch(/Consent boxes/);
     const consider = specOf('Consider me for other positions', 'checkbox');
     const another = specOf('Contact me about future opportunities', 'checkbox');
     expect(outcome(consider, { settings: ALL }).written).toBeUndefined();
@@ -105,17 +109,15 @@ describe('the Profile’s "?"s, each beside what the plan does (the cross-check 
     expect(outcome(consider, { settings: REQUIRED_ONLY, profile: choosing({ otherJobs: true }) }).written).toBe('check');
     expect(outcome(another, { settings: ALL }).written).toBe('check');
     expect(outcome(another, { settings: REQUIRED_ONLY }).written).toBeUndefined();
-    // A Yes/No read before as another consent follows the setting too: Yes under All, unanswered under Required only,
-    // never the person's (the old "?" said every Yes/No is theirs).
+    // A question is the person's under either setting, the one read before as another consent too; chosen, Yes.
     const contact = specOf('May we contact you about future job opportunities?', 'radio', { optionLabels: YES_NO });
-    expect(outcome(contact, { settings: ALL })).toEqual({ written: 'Yes', yours: false, asksAi: false });
-    expect(outcome(contact, { settings: REQUIRED_ONLY }))
-      .toEqual({ written: undefined, yours: false, asksAi: false });
-    // Else a Yes/No is the person's, under either setting.
     const question = specOf('Would you like to be considered for other positions now or in the future?', 'radio',
       { optionLabels: YES_NO });
     for (const settings of [ALL, REQUIRED_ONLY]) {
-      expect(outcome(question, { settings })).toEqual({ written: undefined, yours: true, asksAi: false });
+      for (const asked of [contact, question]) {
+        expect(outcome(asked, { settings }), asked.label).toEqual({ written: undefined, yours: true, asksAi: false });
+        expect(outcome(asked, { settings, profile: choosing({ otherJobs: true }) }).written, asked.label).toBe('Yes');
+      }
     }
   });
 
@@ -137,11 +139,20 @@ describe('the Profile’s "?"s, each beside what the plan does (the cross-check 
     }
   });
 
-  it('text messages, Not set: a text-message box follows the Consent boxes setting (unchanged)', () => {
-    expect(WORDS.textMessagesHelp).toBe('Not set: text message boxes follow the Consent boxes setting.');
+  // 2026-12-17 (§74; the owner: "Leave it unanswered"): a question about texts not chosen is the person's, under either
+  // setting (it was Yes under All); a box as before, by the setting's own name, "Tick every agreement box".
+  it('text messages, Not set: a question is yours; a text-message box is ticked while Tick every agreement box is on', () => {
+    expect(WORDS.textMessagesHelp).toBe('Not set: a question about texts is yours; a text message box is ticked while '
+      + 'Tick every agreement box is on.');
+    expect(COPY.settingsView.checks.consents).toBe('Tick every agreement box');
     const box = specOf('I would like to receive text messages to this number about my job application', 'checkbox');
     expect(outcome(box, { settings: ALL }).written).toBe('check');
     expect(outcome(box, { settings: REQUIRED_ONLY }).written).toBeUndefined();
+    const question = specOf('May we send you text messages about your application?', 'radio', { optionLabels: YES_NO });
+    for (const settings of [ALL, REQUIRED_ONLY]) {
+      expect(outcome(question, { settings })).toEqual({ written: undefined, yours: true, asksAi: false });
+      expect(outcome(question, { settings, profile: choosing({ textMessages: true }) }).written).toBe('Yes');
+    }
   });
 });
 

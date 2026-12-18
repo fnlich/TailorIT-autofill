@@ -123,6 +123,10 @@ export interface Reference {
  *  "now or in the future" question is derived from the two sponsorship answers (rule legal.sponsorship-combined). */
 export interface WorkAuthorization {
   country: string;
+  /** 2026-12-17 (§75; the owner's screenshots: "Are you a citizen of the United States?", asked for each country
+   *  chosen): the person's own answer to whether they are a citizen of `country`, TailorIT's row `citizen`; absent when
+   *  not said, and in a copy older than it. Read before the status and the citizenships (policy.ts personStatus). */
+  citizen?: Explicit<boolean>;
   authorized?: Explicit<boolean>;
   sponsorshipNow?: Explicit<boolean>;
   sponsorshipFuture?: Explicit<boolean>;
@@ -175,10 +179,12 @@ export type WorkShift = (typeof WORK_SHIFTS)[number];
  *  for the interview, ..., Drug test, FingerPrint, ... All things"): the checks and agreements an application asks the
  *  person to consent to or acknowledge, TailorIT's AGREEMENT_KINDS. 2026-12-17 (the owner's screenshot: "do you
  *  consent to identity verification through Didit ..., including the collection of your ID image, a live selfie, and
- *  the facial data created from them"): an identity verified from an ID's image and a live selfie too. */
+ *  the facial data created from them"): an identity verified from an ID's image and a live selfie too. 2026-12-17 (the
+ *  owner, asked whether TailorIT's one "I understand and agree to" row of boxes should have an 'Other' box: "Add an
+ *  Other box"): any other check none of the kinds above names (docs/SPEC-AMENDMENTS.md §73). */
 export const AGREEMENT_KINDS = ['aiScreening', 'aiInterview', 'interviewRecording', 'backgroundCheck',
   'identityVerification', 'drugTest', 'fingerprinting', 'creditCheck', 'drivingRecord', 'medicalExam', 'vaccination',
-  'referenceCheck', 'assessment', 'confidentiality', 'polygraph', 'eVerify'] as const;
+  'referenceCheck', 'assessment', 'confidentiality', 'polygraph', 'eVerify', 'other'] as const;
 export type AgreementKind = (typeof AGREEMENT_KINDS)[number];
 
 /** A phone number as the profile holds it: as written, its digits, and its calling code and country when known. */

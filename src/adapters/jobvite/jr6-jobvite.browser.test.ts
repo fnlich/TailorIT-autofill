@@ -938,18 +938,26 @@ describe('jr6 JOBVITE P2 on NinjaOne\'s pages: JV-9, JV-14, JV-7, JV-8, JV-13, J
     });
 
   it.each([['ninjaone-step1', ninjaStep1Html], ['ninjaone-step1-resume', ninjaStep1ResumeHtml]] as const)(
-    'JV-14 and RULES edit 21 (%s): the text consent is Yes on the consent\'s terms; the chosen names are typed',
+    'JV-14 and RULES edit 21 (%s): the text consent is the person\'s choice of texts; the chosen names are typed',
     async (_name, html) => {
+      // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I agree to" row left unselected means: "Leave it
+      // unanswered"): a question about text messages the person has not chosen is theirs, under either Consents setting
+      // and though the page requires it (it was Yes: consent.preapproved under All, consent.required under Required
+      // only); their choice of text messages answers Yes under either.
       const plan = await planOf(html, NINJA_COMPANY);
       const text = plan.one('Can NinjaOne text you about your application?');
       expect(classifyByRules(text)).toMatchObject({ asks: 'consent.sms', rule: 'label.consent-sms' });
-      expect(plan.row(text)).toMatchObject({ category: 'consent.sms', status: 'verified' });
-      expect(plan.write(text)).toMatchObject({ value: { cleanLabel: 'Yes' },
-        origin: { provenance: 'rule', ruleId: 'consent.preapproved' } });
-      // Consents: Required only: the page requires it, so the required rule says Yes.
+      expect(plan.row(text)).toMatchObject({ category: 'consent.sms', status: 'flagged',
+        reason: 'consent-requires-user', needsUserAction: true });
+      expect(plan.write(text)).toBeUndefined();
       const cautious = await planOf(html, NINJA_COMPANY, { settings: CAUTIOUS_SETTINGS });
-      expect(cautious.write(cautious.one('Can NinjaOne text you'))).toMatchObject({ value: { cleanLabel: 'Yes' },
-        origin: { provenance: 'rule', ruleId: 'consent.required' } });
+      expect(cautious.write(cautious.one('Can NinjaOne text you'))).toBeUndefined();
+      const texts = { ...golden, preferences: { ...golden.preferences, textMessages: true } };
+      for (const settings of [DEFAULT_SETTINGS, CAUTIOUS_SETTINGS]) {
+        const chosen = await planOf(html, NINJA_COMPANY, { settings, profile: texts });
+        expect(chosen.write(chosen.one('Can NinjaOne text you'))).toMatchObject({ value: { cleanLabel: 'Yes' },
+          origin: { provenance: 'rule', ruleId: 'consent.profile-choice', path: 'preferences.textMessages' } });
+      }
       // RULES item 49: "Chosen First Name" is the preferred name (the golden profile has none: its first name); the
       // page's autocomplete="given-name" agrees with it (jr6-rules abcc97e, RULES-R49); "Chosen Last Name" is the last name.
       // 2026-12-13 (TailorIT's profile's name.preferredLast): "Chosen Last Name" is the preferred last name, which is the

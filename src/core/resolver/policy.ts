@@ -443,10 +443,23 @@ function basisFor(entry: WorkAuthorization, citizen: boolean, options: BasisOpti
   return sponsorship === undefined ? null : 'authorized';
 }
 
-/** jr6 RULES (SR-12): whether the person's citizenships include a country. */
+/** jr6 RULES (SR-12): whether the person's citizenships include a country. 2026-12-17 (§75): the country's row's own
+ *  answer to "Are you a citizen of …?" first (a No, or its decline, is no citizen's), as TailorIT's Profile reads it
+ *  (citizen.ts citizenPill). */
 function citizenOf(profile: Profile, country: string): boolean {
+  return citizenAt(profile, country) !== null;
+}
+
+/** 2026-12-17 (§75): the profile path that makes the person a citizen of a country (citizenOf): the row's `citizen`
+ *  where it says Yes, else the citizenships where the row says nothing and they list it; null where neither does. */
+function citizenAt(profile: Profile, country: string): string | null {
+  const index = profile.workAuthorization.findIndex((entry) => entry.country === country);
+  const citizen = index < 0 ? undefined : profile.workAuthorization[index]!.citizen;
+  if (citizen !== undefined) {
+    return citizen.kind === 'value' && citizen.value ? `workAuthorization[${index}].citizen` : null;
+  }
   const citizenships = profile.screening.citizenships;
-  return citizenships?.kind === 'value' && citizenships.value.includes(country);
+  return citizenships?.kind === 'value' && citizenships.value.includes(country) ? 'screening.citizenships' : null;
 }
 
 /**
@@ -509,7 +522,8 @@ function basisPick(options: BasisOptions, candidates: readonly BasisOption[], pr
   if (option === null) return none('ambiguous-options');
   const derived = (basis === 'permanent' || basis === 'authorized') && entry.status === undefined
     && (basis === 'permanent' || combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture) === undefined);
-  return value({ origin: fromProfile(derived ? 'screening.citizenships' : at,
+  // 2026-12-17 (§75): a citizen's by the row's own citizen answer names it, else the citizenships.
+  return value({ origin: fromProfile(derived ? citizenAt(profile, entry.country) ?? 'screening.citizenships' : at,
     fromPosting ? 'legal.posting-country' : 'legal.work-basis'),
   confidence: VALUE_TRANSFORM * factor, choice: { intended: intendedText(option.clean), domain: 'generic' }, ...extra });
 }
@@ -1436,9 +1450,10 @@ function unrestrictedRight(entry: WorkAuthorization, citizen: boolean): boolean 
   return citizen || stated(combinedSponsorship(entry.sponsorshipNow, entry.sponsorshipFuture)) === false;
 }
 
-/** 2026-12-12 (review, round 3): whether an entry holds any answer a question about the right may read. */
-const entryHeld = (entry: WorkAuthorization) => anyHeld([entry.authorized, entry.status, entry.sponsorshipNow,
-  entry.sponsorshipFuture]);
+/** 2026-12-12 (review, round 3): whether an entry holds any answer a question about the right may read. 2026-12-17
+ *  (§75): its citizen answer too. */
+const entryHeld = (entry: WorkAuthorization) => anyHeld([entry.citizen, entry.authorized, entry.status,
+  entry.sponsorshipNow, entry.sponsorshipFuture]);
 
 // ── 2026-12-12 (review, round 4): the words of a right to work and of an age, as the templates below and a joined
 // question's parts read them (a label's normalized words: lower case, no punctuation, one space between) ─────────────
@@ -1491,13 +1506,15 @@ function termValue(spec: FieldSpec, profile: Profile, vocab: Vocab, entry: WorkA
   if (term === undefined) return unsettled(entryHeld(entry));
   const authorized = stated(entry.authorized);
   const status = entry.status;
-  const lasting = authorized === true && (status === undefined ? citizenOf(profile, entry.country)
+  // 2026-12-17 (§75): with no status, a citizen's by the row's own citizen answer, else by the citizenships.
+  const citizenPath = citizenAt(profile, entry.country);
+  const lasting = authorized === true && (status === undefined ? citizenPath !== null
     : status.kind === 'value' && (status.value === 'citizen' || status.value === 'permanent-resident'));
   const permanent = term.startsWith('permanent');
   const answer = permanent ? (authorized === false ? false : lasting ? true : null) : (lasting ? false : null);
   if (answer === null) return unsettled(entryHeld(entry));
   const from = authorized === false || status !== undefined ? `${at}.${authorized === false ? 'authorized' : 'status'}`
-    : 'screening.citizenships';
+    : citizenPath ?? 'screening.citizenships';
   return asTyped(legalAnswer({ kind: 'value', value: answer }, from, 'legal.work-status', fromPosting, located), spec);
 }
 
@@ -1666,6 +1683,11 @@ function statusPart(part: string, spec: FieldSpec, profile: Profile, vocab: Voca
     flagged = found.fromPosting || found.located === true;
   }
   const person = personStatus(profile, country);
+  // 2026-12-17 (§75): the person's own No to "Are you a citizen of …?" is a citizen part's No, as statusYesNo reads it.
+  const saidNo = citizenNoAt(profile, country);
+  if (person === null && saidNo !== null && asked.length === 1 && asked[0] === 'citizen') {
+    return { answer: { kind: 'value', value: false }, at: saidNo, flagged, entry: null };
+  }
   if (person === null || (person.derived && !asked.includes('citizen'))) return unread;
   return { answer: person.status === 'decline' ? { kind: 'decline' }
     : { kind: 'value', value: asked.includes(person.status) }, at: person.at, flagged, entry: null };
@@ -2714,11 +2736,23 @@ function statusCountry(spec: FieldSpec, label: string, profile: Profile, vocab: 
 }
 
 /** The person's work status for a country: the entry's own (or its decline), else a citizen of a country among their
- *  citizenships (`derived`: item 28, "status from screening.citizenships when none is set"); null when neither says. */
+ *  citizenships (`derived`: item 28, "status from screening.citizenships when none is set"); null when neither says.
+ *  2026-12-17 (§75; citizen.ts citizenPill, TailorIT's ARCHITECTURE.md: "the one reading of the answer for the
+ *  editor and the card (and the extension's)"): the entry's own answer to "Are you a citizen of …?" first: declined, a
+ *  decline; Yes, a citizen's; No, the entry's status where it is a non-citizen's, else null (never a citizen's from the
+ *  citizenships: the person said No; statusYesNo answers a citizen question No from it). Not said, as before. */
 function personStatus(profile: Profile, country: string):
   { status: WorkStatus | 'decline'; at: string; derived: boolean; index: number } | null {
   const index = profile.workAuthorization.findIndex((entry) => entry.country === country);
+  const citizen = index < 0 ? undefined : profile.workAuthorization[index]!.citizen;
   const status = index < 0 ? undefined : profile.workAuthorization[index]!.status;
+  if (citizen !== undefined) {
+    const at = `workAuthorization[${index}].citizen`;
+    if (citizen.kind === 'decline') return { status: 'decline', at, derived: false, index };
+    if (citizen.value) return { status: 'citizen', at, derived: false, index };
+    return status?.kind === 'value' && status.value !== 'citizen'
+      ? { status: status.value, at: `workAuthorization[${index}].status`, derived: false, index } : null;
+  }
   if (status !== undefined) {
     return { status: status.kind === 'decline' ? 'decline' : status.value, at: `workAuthorization[${index}].status`,
       derived: false, index };
@@ -2728,6 +2762,14 @@ function personStatus(profile: Profile, country: string):
     return { status: 'citizen', at: 'screening.citizenships', derived: true, index };
   }
   return null;
+}
+
+/** 2026-12-17 (§75): the path of the country's entry's own No to "Are you a citizen of …?"; null for any other
+ *  answer, none, or no entry. */
+function citizenNoAt(profile: Profile, country: string): string | null {
+  const index = profile.workAuthorization.findIndex((entry) => entry.country === country);
+  const citizen = index < 0 ? undefined : profile.workAuthorization[index]!.citizen;
+  return citizen?.kind === 'value' && !citizen.value ? `workAuthorization[${index}].citizen` : null;
 }
 
 /** The right a non-citizen's entry states (JV-11, JZ-7: "Non-citizen allowed to work …"), only from its authorization
@@ -2781,7 +2823,12 @@ const BEYOND_STATUS = /\bor\s(?:(?!(?:citizens?|residents?|permanent|lawful|gree
  * reads another status ("(non-citizens must hold …)"), or an instruction for the answer ("Answer Yes if you are a
  * permanent resident."), leaves it theirs where they hold a status or a citizenship. 2026-12-12 (review, round 6): and
  * so does a No where it offers another way to answer Yes (BEYOND_STATUS: "…, or otherwise not subject to U.S.
- * sanctions?"); a status asked is still its Yes.
+ * sanctions?"); a status asked is still its Yes. 2026-12-17 (§75; TailorIT's CHANGELOG: "Nothing is guessed: a citizen
+ * question you leave empty reads Not answered and is left for you on the form, even when you answered the others"; "a
+ * citizen question about a country you did not choose is answered from your citizenships"): the entry's own No to "Are
+ * you a citizen of …?" answers a citizenship-only question No (personStatus reads its Yes and its decline); and the
+ * citizenships' No only where the profile holds no entry for that country, so an entry with nothing said and the
+ * country not among the citizenships leaves it to the person.
  */
 function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPosting: boolean): ValueResult {
   const question = questionSentence(withoutLead(spec.label));
@@ -2791,8 +2838,9 @@ function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPos
   const meaning = statusMeaningOf(sentence);
   const person = personStatus(profile, country);
   const citizenships = profile.screening.citizenships;
+  const saidNo = citizenNoAt(profile, country);
   if (meaning !== statusMeaningOf(sentence.replace(/\([^()]*\)|\[[^[\]]*\]/g, ' ')) || instructs(spec)) {
-    return unsettled(person !== null || citizenships !== undefined);
+    return unsettled(person !== null || citizenships !== undefined || saidNo !== null);
   }
   const key = ownStatusKey(normalize(sentence, 'label').key);
   const asked = pointsBack || ASKS_OWN_STATUS.test(key) ? ASKED_STATUSES[meaning ?? 'visa'] : undefined;
@@ -2807,8 +2855,14 @@ function statusYesNo(spec: FieldSpec, profile: Profile, country: string, fromPos
     return yesNo(asked.includes(person.status), fromProfile(person.at, transform),
       (person.derived ? VALUE_TRANSFORM : VALUE_EXPLICIT) * factor, extra);
   }
-  if (person === null && asked.length === 1 && asked[0] === 'citizen' && citizenships?.kind === 'value'
-    && citizenships.value.length > 0) {
+  const citizenOnly = asked.length === 1 && asked[0] === 'citizen';
+  // 2026-12-17 (§75): the person's own No for this country.
+  if (person === null && citizenOnly && saidNo !== null) {
+    return beyond ? none('low-confidence', true, true)
+      : yesNo(false, fromProfile(saidNo, transform), VALUE_EXPLICIT * factor, extra);
+  }
+  if (person === null && citizenOnly && citizenships?.kind === 'value' && citizenships.value.length > 0
+    && !profile.workAuthorization.some((entry) => entry.country === country)) {
     return beyond ? none('low-confidence', true, true)
       : yesNo(false, fromProfile('screening.citizenships', transform), VALUE_TRANSFORM * factor, extra);
   }
@@ -3348,6 +3402,12 @@ const CONSENT_CHOICES: Readonly<Partial<Record<FieldCategory, 'textMessages' | '
 /** 2026-12-13: the consent kinds read as other kinds before the basic information (ConsentContext.legacy). */
 const READ_BEFORE_AS_OTHERS: ReadonlySet<FieldCategory> = new Set<FieldCategory>(['consent.whatsapp',
   'consent.otherJobs']);
+/** 2026-12-17 (§74): the consent kinds that are one of the checks and agreements (a background check asked beside a
+ *  privacy policy, or by a rule older than them), whose answer decides them as the words the field names do
+ *  (ConsentContext.agreements). */
+const CONSENT_AGREEMENTS: Readonly<Partial<Record<FieldCategory, AgreementKind>>> = {
+  'consent.backgroundCheck': 'backgroundCheck',
+};
 
 /** 2026-12-13: the person's own choice on a consent kind (yes, no), or undefined where the kind has none or none is
  *  made. */
@@ -3401,10 +3461,17 @@ export function consentValue(category: FieldCategory, consentKinds: readonly Fie
   // decided as before.
   const declined = consent.bindingWaiver === true ? undefined
     : kinds.find((kind) => consentChoiceOf(kind, profile) === false);
-  // 2026-12-16 (§62): so too a check or agreement it names that the person said no to.
+  // 2026-12-16 (§62): so too a check or agreement it names that the person said no to. 2026-12-17 (§74): and one its
+  // consent kinds are (CONSENT_AGREEMENTS).
+  const agreements = [...new Set([...consent.agreements ?? [],
+    ...kinds.flatMap((kind) => CONSENT_AGREEMENTS[kind] ?? [])])];
+  const said = profile.preferences.agreements ?? {};
   const refused = consent.bindingWaiver === true || declined !== undefined ? undefined
-    : consent.agreements?.find((agreement) => profile.preferences.agreements?.[agreement] === false);
+    : agreements.find((agreement) => said[agreement] === false);
   if (declined !== undefined || refused !== undefined) {
+    // 2026-12-17 (§74; the review, V9): a No the Guard would block (consent.other takes consent.required alone:
+    // guard/provenance.ts OWN_RULES) is never planned: the field is the person's.
+    if (USER_ONLY_CATEGORIES.has(category)) return none('consent-requires-user', true, true);
     const at = declined !== undefined ? `preferences.${CONSENT_CHOICES[declined]!}` : `preferences.agreements.${refused!}`;
     if (consent.list === true && (consent.choice === null || consent.choice === undefined)) {
       return value({ origin: byRule('consent.profile-choice', at), confidence: VALUE_CONSENT_PREAPPROVED,
@@ -3414,15 +3481,21 @@ export function consentValue(category: FieldCategory, consentKinds: readonly Fie
     if (consent.required || consent.list === true) return none('consent-requires-user', true, true);
     return value({ origin: byRule('consent.profile-choice', at), confidence: VALUE_CONSENT_PREAPPROVED, check: false });
   }
+  // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I agree to" and "I understand and agree to" rows left
+  // unselected means: "Leave it unanswered"): a question (a Yes/No or any list) about text messages, WhatsApp messages,
+  // other jobs, or a check or agreement, one of which the person has not chosen, is theirs, whatever the Consents
+  // setting ("Tick every agreement box") and even where the form requires it (consent.required never answers it). A
+  // binding waiver is decided as before; a box keeps the reading it had before those rows (below).
+  if (consent.list === true && consent.bindingWaiver !== true
+    && (kinds.some((kind) => CONSENT_CHOICES[kind] !== undefined && consentChoiceOf(kind, profile) !== true)
+      || agreements.some((agreement) => said[agreement] !== true))) {
+    return none('consent-requires-user', true, true);
+  }
   // A kind the person said yes to is approved; any other kind as before: by the Consents setting, and WhatsApp messages
   // or other jobs, with no choice made, as the words were read before them (ConsentContext.legacy: each kind they were
   // read as approved; read as no consent, never). A question that was no consent before is the person's, as an AI's
-  // reading of it was.
+  // reading of it was (2026-12-17, §74: every question about one not chosen is, above).
   const before = consent.legacy ?? [];
-  const undecided = kinds.filter((kind) => READ_BEFORE_AS_OTHERS.has(kind) && consentChoiceOf(kind, profile) === undefined);
-  if (undecided.length > 0 && before.length === 0 && consent.list === true && consent.bindingWaiver !== true) {
-    return none('consent-requires-user', true, true);
-  }
   // 2026-12-13 (the review: "I consent to receive text messages about my application and WhatsApp messages" was ticked
   // under Required only by the person's yes to texts, though they made no WhatsApp choice; the spec: "a profile choice
   // decides only its own kind", WhatsApp unset "as before: left unticked unless the Consents setting already ticked
@@ -3434,7 +3507,11 @@ export function consentValue(category: FieldCategory, consentKinds: readonly Fie
   // left unticked under All too.
   // 2026-12-14 (the final review): the person's yes to texts approves texts about their applications alone
   // (ConsentContext.textsBeyond).
+  // 2026-12-17 (§74: "A box chosen is answered as agreed"): a kind that is one of the checks and agreements
+  // (CONSENT_AGREEMENTS) the person chose is approved by that choice, as a kind of the "I agree to" row is.
   const choiceOf = (kind: FieldCategory): boolean | undefined => {
+    const agreement = CONSENT_AGREEMENTS[kind];
+    if (agreement !== undefined) return said[agreement] === true ? true : undefined;
     const chosen = consentChoiceOf(kind, profile);
     return chosen === true && kind === 'consent.sms' && consent.textsBeyond === true ? undefined : chosen;
   };
@@ -3446,7 +3523,8 @@ export function consentValue(category: FieldCategory, consentKinds: readonly Fie
   if (!approved && !consent.required) return none('consent-optional-unticked', false);
   // The profile choice a tick follows, where the person said yes to one of its kinds.
   const chosenYes = approved ? kinds.find((kind) => choiceOf(kind) === true) : undefined;
-  const chosenAt = chosenYes === undefined ? undefined : `preferences.${CONSENT_CHOICES[chosenYes]!}`;
+  const chosenAt = chosenYes === undefined ? undefined : CONSENT_AGREEMENTS[chosenYes] !== undefined
+    ? `preferences.agreements.${CONSENT_AGREEMENTS[chosenYes]!}` : `preferences.${CONSENT_CHOICES[chosenYes]!}`;
   // v4 (D5, the owner's word of 2026-11-07: "just determine with your own"): a Yes/No question a consent is asked as
   // is decided like any consent: its agreeing answer is chosen (the Yes, by polarity) when approved or required. A
   // binding waiver is never approved, so it is agreed only when the form requires it, and an optional one is left
@@ -3481,7 +3559,10 @@ export function consentValue(category: FieldCategory, consentKinds: readonly Fie
  * (`kinds`), never an AI's. A no to any: a question gets its No, an optional box is left unticked, and a required one,
  * or a list whose one option agrees, is the person's (as a consent kind they said no to is: consentValue). A yes to
  * every one: ticked, or its Yes (or its one option that agrees) chosen. Otherwise, as it was read before them
- * (`before`: a consent then decided as before, and anything else the person's).
+ * (`before`: a consent then decided as before, and anything else the person's). 2026-12-17 (§74; the owner, asked what
+ * a box of TailorIT's "I understand and agree to" row left unselected means: "Leave it unanswered"): otherwise a
+ * question (a Yes/No or any list) is the person's, whatever the Consents setting ("Tick every agreement box"); only a
+ * box keeps the reading it had before them (a background check box ticked, pre-approved by default).
  */
 export function agreementValue(kinds: readonly AgreementKind[], profile: Profile,
   consent: Pick<ConsentContext, 'required' | 'choice' | 'list'>, before: () => ValueResult): ValueResult {
@@ -3501,6 +3582,8 @@ export function agreementValue(kinds: readonly AgreementKind[], profile: Profile
   if (kinds.length > 0 && kinds.every((agreement) => said[agreement] === true)) {
     return ticked('consent.profile-choice', consent.choice, `preferences.agreements.${kinds[0]!}`);
   }
+  // 2026-12-17 (§74): "Leave it unanswered".
+  if (consent.list === true) return none('consent-requires-user', true, true);
   return before();
 }
 

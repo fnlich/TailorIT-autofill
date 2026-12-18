@@ -1118,16 +1118,20 @@ const PROFILE = {
   // took for no consent is the person's. With no referral decision, only the name boxes are the person's: a Yes/No may
   // get the AI's guess under AI answers: All. 2026-12-16 (the owner: "profile info ... inputs should be filled from
   // profile info(not AI). If these value is empty, you should leave them for the user(don't make it)"): no more; an
-  // empty contact method, referral decision or work availability is left for the person on every form.
+  // empty contact method, referral decision or work availability is left for the person on every form. 2026-12-17
+  // (§74; the owner, asked what a box of TailorIT's "I agree to" row left unselected means: "Leave it unanswered"): a
+  // question (a Yes/No or a list) about texts or other jobs not chosen is the person's under either setting, the
+  // other-jobs one the old reading took for another consent too; a box is read as before. The setting is named as
+  // Options and the panel's Settings show it, "Tick every agreement box" (under Agreement Boxes), never "Consent boxes".
   preferredHelp: '"I have a preferred or chosen name" is answered Yes when it differs from your first name (No otherwise).',
   preferredLastHelp: 'Leave empty if it is your last name.',
   otherNamesHelp: 'Full names you have used; a box for one part (Maiden Name) is left for you; a Yes/No on other names is Yes when you list any, else yours.',
   countyHelp: 'For forms that ask for your county, with or without the word "County".',
   contactPreferencesHelp: 'How employers may contact you; set, forms that ask are answered from these, never by AI.',
-  textMessagesHelp: 'Not set: text message boxes follow the Consent boxes setting.',
+  textMessagesHelp: 'Not set: a question about texts is yours; a text message box is ticked while Tick every agreement box is on.',
   whatsappMessagesHelp: 'Not set: a box only about WhatsApp stays unticked, as before this choice existed; one also about texts stays unticked after a No to texts.',
   contactMethodHelp: 'Not set: left for you on every form that asks; AI never answers it.',
-  otherJobsHelp: 'Not set: "Consider me for other positions" stays unticked; one read before as another consent follows Consent boxes; else a Yes/No is yours.',
+  otherJobsHelp: 'Not set: a question is yours; "Consider me" stays unticked; a box read before as another consent follows Tick every agreement box.',
   referredByEmployeeHelp: 'Not set: No when your usual source is a job board, site or event; else it is left for you, never answered by AI.',
   previouslyAppliedHelp: 'Not set: left for you on every form, as with Leave it for me; AI never answers it.',
   workAvailabilityHelp: 'Forms that ask are answered from these, never by AI; left empty, they are left for you.',

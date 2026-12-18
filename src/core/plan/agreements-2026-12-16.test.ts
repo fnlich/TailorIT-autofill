@@ -45,6 +45,8 @@ const WORDINGS: Readonly<Record<AgreementKind, { box: string; question: string }
   polygraph: { box: 'I consent to a polygraph examination.', question: 'Are you willing to undergo a polygraph examination?' },
   eVerify: { box: 'I acknowledge that the company participates in E-Verify.',
     question: 'Do you acknowledge that we participate in E-Verify?' },
+  // 2026-12-17 (the owner: "Add an Other box"; §73): any other check.
+  other: { box: 'I consent to a social media screening.', question: 'Are you willing to undergo an education verification?' },
 };
 
 /** The questions above worded as consent, which were a consent of no kind the Consents setting approves before them
@@ -91,7 +93,8 @@ describe('the box or question, by its own rule', () => {
     expect(agreementKindsOf(spec)).toEqual(['backgroundCheck', 'drugTest', 'fingerprinting']);
   });
 
-  it('never reads a question of fact, a refusal, an "I did not use AI" statement, or another question joined', () => {
+  it('never reads a question of fact, a refusal, an "I did not use AI" statement, another question joined, or a check '
+    + 'the person would do', () => {
     for (const spec of [radio('Have you ever failed a drug test?'), radio('Are you vaccinated against COVID-19?'),
       radio('Have you ever been fingerprinted for a job?'), radio('Do you have a valid driver’s license?'),
       radio('Can you pass a pre-employment drug screen?'), box('I have passed a background check in the last year.'),
@@ -102,7 +105,13 @@ describe('the box or question, by its own rule', () => {
       box('I acknowledge that I did not use AI to write or review my application.'),
       box('I do not consent to a background check.'), radio('Are you unwilling to take a drug test?'),
       box('I certify that I did not use AI tools to write my application.'),
-      radio('Are you willing to undergo a background check and relocate to Austin, TX?')]) {
+      radio('Are you willing to undergo a background check and relocate to Austin, TX?'),
+      // 2026-12-17 (review of section 73, other-4): a check the person would do, a duty of the job. 2026-12-17 (review
+      // of section 73, round 2, T2): asked as a willingness, which the rule read before ("Would you be responsible for
+      // running …?" asks none, and passed without it).
+      radio('Are you willing to conduct reference checks on candidates?'),
+      radio('Are you willing to run credit checks on loan applicants?'),
+      box('I am willing to administer drug tests to employees.')]) {
       expect(classifyByRules(spec)?.category, spec.label).not.toBe('consent.agreement');
     }
   });
@@ -168,14 +177,23 @@ describe('answered from the profile alone, never by AI', () => {
     }
   });
 
-  it('keeps the reading a question worded as consent had before them where the person gave no answer', () => {
-    // "Do you consent to …?" was a consent of no kind the Consents setting approves: Yes where required, else left.
+  // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I understand and agree to" row left unselected means:
+  // "Leave it unanswered"): a question worded as consent ("Do you consent to …?") is theirs too, whatever the Consents
+  // setting and where the form requires it. It kept the reading it had before the checks and agreements (a consent of
+  // no kind the Consents setting approves: Yes by consent.required where required, else left), pinned here until then.
+  it('leaves a question worded as consent theirs too where the person gave no answer, even where required', () => {
+    const requiredOnly = settingsWith({ modes: { ...DEFAULT_SETTINGS.modes, consents: 'required' } });
     for (const agreement of CONSENT_WORDED) {
       const { question } = WORDINGS[agreement];
-      for (const field of planned(radio(question, true), agreed())) {
-        expect(field.write, question).toMatchObject({ value: { cleanLabel: 'Yes' }, origin: { ruleId: 'consent.required' } });
+      for (const required of [true, false]) {
+        for (const field of [...planned(radio(question, required), agreed()),
+          fieldOf(planOf([radio(question, required)], { profile: agreed(), settings: requiredOnly }),
+            radio(question, required))]) {
+          expect(field.write, question).toBeUndefined();
+          expect(field.row, question).toMatchObject({ status: 'flagged', reason: 'consent-requires-user',
+            needsUserAction: true });
+        }
       }
-      for (const field of planned(radio(question), agreed())) expect(field.write, question).toBeUndefined();
     }
   });
 

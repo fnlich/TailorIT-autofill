@@ -259,6 +259,8 @@ function workAuthorizationOf(rows: AutofillSensitive['workAuthorization'], issue
   return rows.map((row, index) => {
     const path = `workAuthorization[${index}]`;
     const bool = (value: boolean) => value;
+    // 2026-12-17 (§75): the row's own answer to "Are you a citizen of …?"; a copy older than it has none.
+    const citizen = row.citizen === undefined ? undefined : explicit(row.citizen, `${path}.citizen`, issues, bool);
     const authorized = explicit(row.authorized, `${path}.authorized`, issues, bool);
     const sponsorshipNow = explicit(row.sponsorshipNow, `${path}.sponsorshipNow`, issues, bool);
     const sponsorshipFuture = explicit(row.sponsorshipFuture, `${path}.sponsorshipFuture`, issues, bool);
@@ -266,6 +268,7 @@ function workAuthorizationOf(rows: AutofillSensitive['workAuthorization'], issue
       (value: string): WorkStatus | null => (inList(WORK_STATUSES, value) ? value : null));
     return {
       country: row.country,
+      ...(citizen ? { citizen } : {}),
       ...(authorized ? { authorized } : {}),
       ...(sponsorshipNow ? { sponsorshipNow } : {}),
       ...(sponsorshipFuture ? { sponsorshipFuture } : {}),

@@ -262,7 +262,9 @@ function labelRuleVote(spec: FieldSpec, label: string, context: LabelContext): R
   const section = sectionKindOf(spec.section.id);
   // jr6 RULES R3 (SR-9): a list of file types in the help text names no document.
   const description = ruleText(normalizeLabel(withoutFileTypes(spec.description)));
-  const onLabel = matchLabelRules(label, section, spec.kind, context);
+  // 2026-12-17 (review of section 73): with the help text beside it, which rules Other out beside Form I-9 or E-Verify.
+  const onLabel = matchLabelRules(label, section, spec.kind,
+    description === '' ? context : { ...context, description });
   if (onLabel !== null && onLabel.rule === 'label.address1' && ADDRESS_ALONE.test(label)
     && !STREET_HINT.test(spec.label.toLowerCase()) && PLACE_HINT.test(description) && !STREET_HINT.test(description)
     && kindAllowed('location.current', spec.kind)) {
@@ -793,10 +795,16 @@ export function legacyConsentKindsOf(spec: FieldSpec): FieldCategory[] {
 }
 
 /** 2026-12-16 (§62): the checks and agreements a field's label and help text name, read as the label rules read them
- *  (labelRules agreementKindsIn), each once in AGREEMENT_KINDS order. */
+ *  (labelRules agreementKindsIn), each once in AGREEMENT_KINDS order. 2026-12-17 (review of section 73): each read with
+ *  the rest of the field (the label's parentheticals, its help text), so Other is never named beside Form I-9, E-Verify
+ *  or an eligibility to work ("employment verification (Form I-9)"). */
 export function agreementKindsOf(spec: FieldSpec): AgreementKind[] {
-  const named = new Set([...agreementKindsIn(ruleText(normalize(spec.label, 'label').key)),
-    ...agreementKindsIn(ruleText(normalizeLabel(withoutFileTypes(spec.description))))]);
+  const normalized = normalize(spec.label, 'label');
+  const label = ruleText(normalized.key);
+  const qualifiers = normalized.qualifiers.map((qualifier) => qualifier.tokens.join(' ')).join(' ');
+  const description = ruleText(normalizeLabel(withoutFileTypes(spec.description)));
+  const named = new Set([...agreementKindsIn(label, `${qualifiers} ${description}`),
+    ...agreementKindsIn(description, `${label} ${qualifiers}`)]);
   return AGREEMENT_KINDS.filter((agreement) => named.has(agreement));
 }
 

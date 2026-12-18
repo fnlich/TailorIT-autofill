@@ -226,14 +226,23 @@ describe('P2: what RULES-7 decides on the snapshots', () => {
     }
   });
 
+  // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I understand and agree to" row left unselected means:
+  // "Leave it unanswered"): the person's while their Background check box is not chosen (it was Yes: the Consents
+  // setting approves background checks); Yes once they choose it.
   it('ICIMS7-07 (jr7-icims3-questions.frame-1): Q47, a background check’s willingness, is consent.backgroundCheck: '
-    + 'Yes, never the criminal-history question', async () => {
+    + 'the person’s choice, never the criminal-history question', async () => {
     const fixture = await load('jr7-icims3-questions.frame-1');
     const ran = planOn(fixture.doc);
-    expect(ran.row('Q47')).toMatchObject({ category: 'consent.backgroundCheck', status: 'verified', required: true });
-    expect(optionOf(ran.write('Q47'))).toBe('Yes');
+    expect(ran.row('Q47')).toMatchObject({ category: 'consent.backgroundCheck', status: 'flagged', required: true,
+      reason: 'consent-requires-user', needsUserAction: true });
+    expect(ran.write('Q47')).toBeUndefined();
     expect(ran.rule('Q47')).not.toBe('label.criminal');
     expect(ran.awaits('Q47')).toBe(false);
+    const golden = goldenProfile();
+    const chosen = planOn(fixture.doc, { profile: { ...golden,
+      preferences: { ...golden.preferences, agreements: { backgroundCheck: true } } } });
+    expect(chosen.row('Q47')).toMatchObject({ category: 'consent.backgroundCheck', status: 'verified' });
+    expect(optionOf(chosen.write('Q47'))).toBe('Yes');
   });
 
   it('ICIMS7-08, -13, -14 (jr7-icims1-profile.frame-1): Duties is the entry’s description; no "Other (Non Internet)" for '

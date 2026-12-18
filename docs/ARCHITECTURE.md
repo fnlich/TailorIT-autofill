@@ -1927,7 +1927,7 @@ The owner: "Country, City, County, I have a preferred or chosen name, `I would l
   - **What the rules still leave to TailorIT's classification** (the cross-check of 2026-12-14): "County / Region / District", "Prefix Select One", "Personal Email", "Can you work nights?", "Do you have a car?", "Best Contact Number", "Physical Address", "What is your current mailing address?" and "2 * . What type of employment are you interested in?" are filled from the profile once TailorIT names them, and are left (a logistics question answered by its AI where the settings allow) where it does not, as on a company's own page. "Other names you have used, including maiden names", named `other_names`, is the person's, as a box naming a maiden name is. RouteOne's text-message label asked as a Yes/No radio is the person's even once named `text_messages` (a consent is filled by a rule alone); as a box the rules read it.
   - **Texts with more in them:** fixed in the final review of 2026-12-14 (above): "I agree to receive text messages about news and offers" is no longer ticked by a yes to texts under Consent boxes: Required only. "I agree to receive recruiting text messages from Acme" is still texts about the application, which a yes ticks; a box that joins a second object ("… about this role and my application") is read as an unrecognised consent, as before.
   - **An employee's referral typed** is `referrer_name` to the extension's submission (`referral.referrerName`) and `employee_referred` to TailorIT's Prepare; both answer it from the profile with the same decision.
-  - **The WhatsApp and other-jobs "?"s** (the side panel's and TailorIT's Profile page's, in the same words since 2026-12-14): the WhatsApp one says that a box also about texts stays unticked after a no to texts, not that it follows the text message choice, which a yes to texts does not decide (the review of 2026-12-13): "… text messages about my application and WhatsApp messages" stays unticked under Consent boxes: Required only unless texts are allowed there, and "I agree to receive SMS and WhatsApp messages about my application", read before as an unrecognised consent, stays unticked under All. The other-jobs "?" (since the second pass of 2026-12-14) says a Yes/No is the person's only where no consent was read in it before: one read before as another consent follows the Consent boxes setting as a box does ("May we contact you about future job opportunities?" is answered Yes under All and left unanswered under Required only, never the person's; `policy.ts` `consentValue`).
+  - **The WhatsApp and other-jobs "?"s** (the side panel's and TailorIT's Profile page's, in the same words since 2026-12-14): the WhatsApp one says that a box also about texts stays unticked after a no to texts, not that it follows the text message choice, which a yes to texts does not decide (the review of 2026-12-13): "… text messages about my application and WhatsApp messages" stays unticked under Consent boxes: Required only unless texts are allowed there, and "I agree to receive SMS and WhatsApp messages about my application", read before as an unrecognised consent, stays unticked under All. The other-jobs "?" (since the second pass of 2026-12-14) says a Yes/No is the person's only where no consent was read in it before: one read before as another consent follows the Consent boxes setting as a box does ("May we contact you about future job opportunities?" is answered Yes under All and left unanswered under Required only, never the person's; `policy.ts` `consentValue`). Since §74 (2026-12-17) every question about other jobs or text messages the person has not chosen is theirs, that one too, and the text-message and other-jobs "?"s say so, naming the setting as Options shows it, Tick every agreement box.
 
 ## The owner's form reports of 2026-12-14, and screening questions matched once by TailorIT's AI (docs/SPEC-AMENDMENTS.md §45)
 
@@ -2212,7 +2212,7 @@ The owner, with three screenshots of a Paylocity application's Work History afte
 ## Checks and agreements, and the date of birth, from the profile alone (the owner, 2026-12-16; docs/SPEC-AMENDMENTS.md §62)
 
 - **The profile:** `preferences.agreements` holds a yes or no to each of `AGREEMENT_KINDS` (15 checks and agreements;
-  16 since §66, identity verification);
+  16 since §66, identity verification; 17 since §73, any other check);
   `screening.birthDate` holds the date of birth from the sensitive part, and `screening.over18` is the age it gives on
   the run's day (`core/profile/canonicalize.ts ageOn`), else the saved answer.
 - **Checks and agreements** (`core/resolver/labelRules.ts agreementHit`, before the pre-rules; `consent.agreement` on a
@@ -2221,7 +2221,8 @@ The owner, with three screenshots of a Paylocity application's Work History afte
   question joined. Help text that binds more reads the field as before (`classifyRules.ts`, the `noAgreements`
   option). `core/resolver/policy.ts agreementValue` answers from the profile; with no answer, `resolve.ts` falls back
   to the reading before agreements (`classifyByRules(spec, { noAgreements: true })`) where it was a consent, else the
-  person's. A box that also agrees to more is never ticked where it names a refused check (`consentValue`).
+  person's (since §74 a box alone: a question with no answer to every kind it names is the person's). A box that also
+  agrees to more is never ticked where it names a refused check (`consentValue`).
 - **The date of birth** (`core/resolver/policy.ts birthDateValue`, from `ageLineValue` on the `age` hand-off): a date
   of birth or its part (`BIRTH_ASKED`; `resolve.ts datePartOf` reads "Year of birth"), the age (`AGE_ASKED`), its
   range (`AGE_RANGE_ASKED`, a number choice the range matcher places: `core/matcher/range.ts` reads "40 or older" and
@@ -2385,6 +2386,99 @@ The owner, with three screenshots of a Paylocity application's Work History afte
   rests, so the rows it left read the page again (`withFilledByYou`), and the report goes out where one changed.
 - **Test:** `src/content/answered-while-working.browser.test.ts`: the run's first plan is held while the person types
   and clicks, on an engine step and on TailorIT's own fill.
+
+## Any other check (the owner, 2026-12-17; docs/SPEC-AMENDMENTS.md §73)
+
+- `core/types/profile.ts AGREEMENT_KINDS` gains `other`, last (TailorIT's contract, pulled: its "I understand and agree
+  to" row's Other box). `core/profile/canonicalize.ts` reads it as every kind.
+- `core/resolver/labelRules.ts OTHER_CHECK` (`AGREEMENT_WORDS.other`): a check none of the other kinds names.
+  `agreementHit` and `policy.ts agreementValue` read it as every kind.
+  - `OTHER_OBJECT`, by its object: a social media screening or the employer's review of the person's social media, an
+    education or employment-history verification and the employer's verification of the employment and education
+    (never the applicant verifying or reviewing a candidate's or their own: `BY_APPLICANT`), a licence check, a sex
+    offender registry search (never the registration), a psychological evaluation, a TB, hearing or vision test, a
+    person's health screening (never a server's, a system's, a vehicle's or an automated one), an SSN trace, an OIG
+    check.
+  - `OTHER_UMBRELLA` (a pre-employment screening, "other checks"), only where the words name no other kind
+    (`agreementKindsIn`): beside the kinds they list, those decide, as before Other existed ("a pre-employment
+    screening, including a background check and drug test").
+  - Never a criminal record or history check (the US criminal history record check too), a police check or a DBS
+    check (`CRIMINAL_RECORD_CHECK`, in `AGREEMENT_WORDS.backgroundCheck`: the person's Background check answers it,
+    and `WILLING_CHECK` keeps a willingness to undergo one off `label.criminal`'s conviction answer), nor the verb
+    "check", nor a check's words naming something else ("your license verification letter", "drug testing training":
+    `namesCheck`, `CHECK_MODIFIES`).
+- **Never beside Form I-9 or E-Verify (the review, 2026-12-17):** `NEVER_OTHER` (Form I-9, E-Verify, an eligibility, an
+  authorization or a right to work) rules Other out where the label, its parentheticals or its help text names one
+  (`agreementKindsIn`'s `around`): `agreementHit` reads `LabelContext.qualifiers` and `LabelContext.description` (the
+  help text, which `core/resolver/classifyRules.ts labelRuleVote` passes), and `classifyRules.ts agreementKindsOf`
+  reads all three. A bare "employment verification" (Form I-9's) is no Other check.
+- **Never an agreement of any kind** (`agreementHit`, which leaves these to the label rules, as before the checks and
+  agreements, or to the person; the second review, 2026-12-17):
+  - a duty of the job (`doesACheck`): over the text with each check marked (`markedChecks`), the applicant doing it
+    by a verb that only does one (conduct, administer, read, assist, help, staff, work, learn, support, handle,
+    review, …), or by one that does or undergoes it (perform, run, process, give, provide, …) where several are done
+    or one is done for others (`DOES_A_CHECK`), and the applicant verifying or reviewing others (`CHECKS_OTHERS`).
+    The employer doing it stays one ("I authorize XYZ Corp to conduct a background check", "Do you agree to ABC Corp
+    conducting a drug test?"), and so does a check the person undergoes, whatever the verb: one check or their own
+    ("perform a drug screen if hired", "process your fingerprints"), or words after it that put them under it
+    ("perform drug testing as required by DOT regulations": `UNDERGONE_AFTER`);
+  - a question asked in the negative, whose Yes is an objection (`AGREEMENT_NEGATIVE`: "any concerns about", "any
+    reason you could not", "opposed to");
+  - the current employer verified or contacted (`AGREEMENT_CURRENT_EMPLOYER`), which only the person allows
+    (`experience.mayContact`);
+  - more than the check (`namesOnlyAgreements`'s `AGREEMENT_EXTRA`): a cost, a negative result, proof, a copy or
+    documentation the person gives, or a licence held now.
+- **A check held or passed, or convictions to disclose** (`label.criminal`'s `asksNoConviction`: `HELD_CHECK`,
+  `CONVICTIONS_DISCLOSED`): "Do you have a clear criminal record check?", "Can you pass a criminal record check?" are
+  the person's, never answered No from "never convicted".
+- **Open for the owner:** an umbrella ("the pre-employment checks listed above") is Other over a No to another kind; a
+  question naming Other beside other kinds is left to a person who saved every kind but Other; the Vera Whole Health
+  licensure question is left to the person (docs/SPEC-AMENDMENTS.md §73, "Open for the owner").
+- **Tests:** `src/core/plan/other-checks-2026-12-17.test.ts` (its "the review of section 73" and "… round 2": each
+  wording the reviews traced), `src/core/plan/agreements-2026-12-16.test.ts`.
+
+## A box left unselected: a question about it is the person's (the owner, 2026-12-17; docs/SPEC-AMENDMENTS.md §74)
+
+- **The owner, asked what a box of TailorIT's "I agree to" and "I understand and agree to" rows left unselected
+  means:** "Leave it unanswered". A box chosen is a yes; one not chosen is not set (only a No saved before the rows
+  existed is still a no).
+- **A question** (a Yes/No or any list) about text messages, WhatsApp messages, other jobs, or a check or agreement:
+  Yes where the person chose every kind it names, No where they refused one, else theirs, flagged
+  (`consent-requires-user`), whatever Tick every agreement box says and even where the form requires it
+  (`core/resolver/policy.ts consentValue`, after its refusal block; `agreementValue`, for a list). A binding waiver is
+  decided as before. `CONSENT_AGREEMENTS` reads `consent.backgroundCheck` (a background check asked beside another
+  consent) as the Background check box: its yes approves it, its no refuses it, and with no answer the question is
+  the person's.
+- **A box** keeps the reading it had before those rows: a text message box ticked while Tick every agreement box is on
+  (under Required only, by the person's yes alone); a box only about WhatsApp, and "Consider me", unticked; a box read
+  before as another consent following the setting; a check or agreement box read as before §62 (a background check
+  pre-approved; a drug test, fingerprinting, E-Verify or Other box, read before as no known consent, unticked unless
+  required).
+- **The review's V9:** a refusal on `consent.other` (which the Guard allows only `consent.required`:
+  `core/guard/provenance.ts OWN_RULES`) is never planned as a No: the field is the person's.
+- **Words:** `shared/copy.ts` `textMessagesHelp` and `otherJobsHelp` name the setting "Tick every agreement box".
+- **Tests:** `src/core/plan/unanswered-2026-12-17.test.ts` (question and box for each kind, a required question,
+  none, some, all chosen, one refused, V9), and the tests §74 lists as changed.
+
+## The work authorization row's own citizen answer (TailorIT's Profile, 2026-12-17; docs/SPEC-AMENDMENTS.md §75)
+
+- `core/types/profile.ts WorkAuthorization.citizen` (TailorIT's contract, pulled: each country's "Are you a citizen of
+  …?"), read by `core/profile/canonicalize.ts workAuthorizationOf` (not said: absent).
+- **Read as TailorIT's `citizen.ts citizenPill` reads it** (`core/resolver/policy.ts`): `personStatus` takes the row's
+  answer first (declined, a decline; Yes, a citizen at `workAuthorization[i].citizen`; No, the row's non-citizen
+  status, else none), then its status, then the citizenships. `citizenAt` (and `citizenOf`) gives the path that makes
+  the person a citizen of a country: the row's Yes, else the citizenships where the row says nothing; the permanent
+  option (`basisPick`) and the term (`termValue`) take their origin from it. `entryHeld` counts the answer.
+- **A citizen question** (`statusYesNo`): the row's No answers a citizenship-only question No (`citizenNoAt`), and
+  the person's where it offers another way to answer Yes (`BEYOND_STATUS`); the citizenships' No only where the
+  profile holds no row for the country (a row that says nothing reads Not answered: the person's). A joined
+  question's citizen part (`statusPart`) reads the No too.
+- **The side panel** (`ui/panel/Profile.tsx`) shows no control for it: a new row says nothing (`not_provided`), and a
+  save sends each row's answer as read, so TailorIT's is never overwritten (the save schema would fill
+  `not_provided` for a row without it). A status changed against the answer is refused by the save schema, said
+  beside Work status.
+- **Tests:** `src/core/plan/citizen-2026-12-17.test.ts`, `src/background/profile-editor.test.ts`, and the tests §75
+  lists as changed.
 
 ## Where the work happens
 - **The extension:** a new git repository at `F:\Develop\TailorIT-autofill`, with no remote until the owner adds one; nothing is pushed.

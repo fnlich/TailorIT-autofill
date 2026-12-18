@@ -316,10 +316,21 @@ const newExperience = (): AutofillExperience => ({
   description: '', ...blankEmployerDetails(),
 });
 
+/** A country added here. 2026-12-17 (§75): its citizen answer not provided, as TailorIT's default; a row read keeps
+ *  its own (the draft holds the row as read, so a save sends it back, never TailorIT's default over it). */
 const newAuthorization = (): AutofillSensitive['workAuthorization'][number] => ({
-  country: '', authorized: { state: 'not_provided' }, sponsorshipNow: { state: 'not_provided' },
-  sponsorshipFuture: { state: 'not_provided' }, status: { state: 'not_provided' },
+  country: '', citizen: { state: 'not_provided' }, authorized: { state: 'not_provided' },
+  sponsorshipNow: { state: 'not_provided' }, sponsorshipFuture: { state: 'not_provided' },
+  status: { state: 'not_provided' },
 });
+
+/** 2026-12-17 (§75): a row's citizen answer beside the status chosen: kept unless both are answers that disagree,
+ *  then the status's (Citizen: Yes; another: No). */
+function citizenWith(citizen: SensitiveAnswer<boolean>, status: SensitiveAnswer<string>): SensitiveAnswer<boolean> {
+  if (citizen.state !== 'value' || status.state !== 'value') return citizen;
+  const isCitizen = status.value === 'citizen';
+  return citizen.value === isCitizen ? citizen : { state: 'value', value: isCitizen };
+}
 
 /** The words of a path, for the list of problems above Save ("Education 1 · End"). */
 function labelOf(path: Path): string {
@@ -1546,8 +1557,13 @@ function SensitiveFields({ part, value, edit, problem }: { part: SensitivePart; 
             {...bind<SensitiveAnswer<boolean>>(['workAuthorization', at, 'sponsorshipNow'])} />
           <SensitiveBoolean label={FIELDS.sponsorshipFuture} value={row.sponsorshipFuture}
             {...bind<SensitiveAnswer<boolean>>(['workAuthorization', at, 'sponsorshipFuture'])} />
+          {/* 2026-12-17 (§75): the panel has no citizen control, and TailorIT refuses a citizen answer that disagrees
+              with the status ("A citizen's status is Citizen"), so a status chosen here that disagrees with it takes
+              the citizen answer along: Citizen makes it Yes, another status No; one that agrees is kept as read. */}
           <SensitiveChoice label={FIELDS.workStatus} value={row.status} choices={STATUS_CHOICES}
-            {...bind<SensitiveAnswer<string>>(['workAuthorization', at, 'status'])} />
+            onChange={(next: SensitiveAnswer<string>) => edit(['workAuthorization', at],
+              { ...row, status: next, citizen: citizenWith(row.citizen, next) })}
+            error={problem(`workAuthorization.${at}.status`)} />
         </Entry>
       ))}
       <button type="button" className="tia-button" data-profile-add="work-authorization"

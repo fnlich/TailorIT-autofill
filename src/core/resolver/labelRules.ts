@@ -92,6 +92,10 @@ export interface LabelContext {
   /** 2026-12-16 (§62): read without the checks-and-agreements rule (agreementHit): how the field was read before it,
    *  which a box whose answer the profile does not settle keeps, or one whose help text binds the person to more. */
   noAgreements?: true;
+  /** 2026-12-17 (review of section 73): the field's help text, normalized, when the label is read without it: the
+   *  checks-and-agreements rule never reads Other beside Form I-9, E-Verify or an eligibility to work it names
+   *  (agreementKindsIn). */
+  description?: string;
 }
 
 /** One label rule. `^…$` in a pattern means the whole label must match. */
@@ -1287,10 +1291,51 @@ export const LOCATION_WHOLE = /^(?:(?:what\s+is\s+)?your\s+)?(?:current\s+)?loca
 // jr7 RULES-7 R2 (WD7-11, Workday's republic "Please list any job related military experience or skills", snapshot7
 // workday2): nor a military, veteran or armed-forces question.
 const SKILLS_NOT = /\bi\s+(?:hereby\s+)?certify\b|\btrue\s+and\s+(?:complete|accurate)\b|\bto\s+the\s+best\s+of\s+my\s+knowledge\b|\battest\b|\bmilitary\b|\bveterans?\b|\barmed\s+forces\b/;
+/** 2026-12-17 (review of section 73: "Are you willing to undergo a criminal record check?" was answered No from the
+ *  person's "never convicted", which tells the employer they refuse; "Are you willing to undergo pre-employment checks,
+ *  including a police check?" named no background check): a criminal record or history check, a police check or
+ *  clearance (Australia, New Zealand, Canada) and a DBS check (the UK), each a background check as the person reads
+ *  their answer to one (AGREEMENT_WORDS.backgroundCheck).
+ *  2026-12-17 (review of section 73, round 2: "Will you consent to a criminal history record check?", "Do you agree to
+ *  a check of your criminal record?", "I authorize the company to obtain my criminal history record." were still
+ *  answered No from "never convicted"): the US's criminal history record check and its record information, a criminal
+ *  conviction check, a criminal record and judicial matters check, a check of the record, the record checked, and the
+ *  record obtained. */
+const CRIMINAL_RECORD_CHECK = [
+  String.raw`\bcriminal\s+(?:history\s+)?records?\s+(?:checks?|search\w*|screen\w*|reports?|verifications?|information)\b`,
+  String.raw`\bcriminal\s+(?:history|convictions?)\s+(?:checks?|search\w*|screen\w*|reports?|verifications?)\b`,
+  String.raw`\bcriminal\s+records?\s+and\s+(?:\w+\s+){1,2}?checks?\b`,
+  String.raw`\bchecks?\s+(?:of|on|into)\s+(?:my|your)\s+criminal\s+(?:records?|history|background)\b`,
+  String.raw`\bcheck(?:ing|ed)\s+(?:my|your)\s+criminal\s+(?:records?|history)\b`,
+  String.raw`\b(?:my|your)\s+criminal\s+(?:records?|history)\s+(?:be\s+|being\s+)?checked\b`,
+  String.raw`\bobtain\w*\s+(?:a\s+cop(?:y|ies)\s+of\s+)?(?:my|your)\s+criminal\s+(?:history|records?)\b`,
+  String.raw`\bpolice\s+(?:checks?|clearances?|record\s+checks?|certificates?)\b|\bdbs\s+checks?\b`,
+].join('|');
+/** 2026-12-17 (review of section 73, round 2): conviction words that ask about the person's record, never the name of
+ *  a check ("a criminal conviction check"). */
+const CONVICTION_ASKED = String.raw`\b(?:convicted|convictions?|felon\w*|pleaded|pled|charged|arrest\w*|guilty|misdemeanou?rs?|offen[cs]es?)\b(?!\s+(?:checks?|search\w*|screen\w*|reports?|verifications?)\b)`;
 /** ICIMS7-07 (careers-quartzbenefits' Q47 "… contingent upon successful completion of a pre-employment criminal
  *  background check. Are you willing to submit to a pre-employment background check if offered a position?", snapshot7
- *  icims3): a willingness or a consent to undergo a (criminal) background check, with no conviction asked about. */
-const WILLING_CHECK = /^(?!.*\b(?:convicted|convictions?|felon\w*|pleaded|pled|charged|arrest\w*|guilty|misdemeanou?rs?|offen[cs]es?)\b).*\b(?:willing|consent\w*|agree\w*|authori[sz]\w*)\b(?:\s+\w+){0,8}?\s+(?:criminal\s+)?background\s+(?:checks?|screenings?|investigations?)\b/;
+ *  icims3): a willingness or a consent to undergo a (criminal) background check, with no conviction asked about.
+ *  2026-12-17 (review of section 73): or to undergo or submit to a criminal record check, a police check or a DBS check
+ *  (CRIMINAL_RECORD_CHECK), so the conviction answer never answers a willingness to undergo one. 2026-12-17 (review of
+ *  section 73, round 2): a conviction named only as a check asks none (CONVICTION_ASKED). */
+const WILLING_CHECK = new RegExp(String.raw`^(?!.*${CONVICTION_ASKED}).*\b(?:willing|consent\w*|agree\w*|authori[sz]\w*|undergo\w*|submit\w*)\b(?:\s+\w+){0,8}?\s+(?:(?:criminal\s+)?background\s+(?:checks?|screenings?|investigations?)\b|${CRIMINAL_RECORD_CHECK})`);
+/** 2026-12-17 (review of section 73, round 2: "Do you have a clear criminal record check?", "Can you pass a criminal
+ *  record check?" were answered No from "never convicted", a fact about a check the person never stated): a criminal
+ *  record, police or DBS check held, passed, provided or obtained. */
+const HELD_CHECK = /\b(?:have|has|hold|holds|pass|passing|possess|provide|providing|obtain|obtaining)\s+(?:(?:a|an|your|the|any)\s+)?(?:\w+\s+){0,2}?(?:criminal\s+(?:history\s+)?(?:records?|history|background|convictions?)|police|dbs)\s+(?:checks?|certificates?|clearances?|screen\w*|reports?)\b/;
+/** The conviction asked as a fact ("Have you ever been convicted …?", "Do you have any criminal convictions?"). */
+const CONVICTION_FACT = String.raw`\b(?:have|had|were)\s+you\s+(?:ever\s+)?(?:been\s+)?(?:convicted|pleaded|pled|charged|arrested|found\s+guilty)\b|\bdo\s+you\s+have\s+(?:a|any)\s+(?:criminal\s+)?(?:convictions?|records?)\b`;
+/** 2026-12-17 (review of section 73, round 2: "Do you agree to a criminal background check and to disclose any criminal
+ *  convictions?", and ICIMS7-07's "Are you willing to disclose any criminal convictions in a background check?", were
+ *  answered No from "never convicted", which says the person would not disclose them): a willingness, a consent or a
+ *  promise to disclose or report convictions or the criminal record, beside no conviction asked as a fact. */
+const CONVICTIONS_DISCLOSED = new RegExp(String.raw`^(?!.*(?:${CONVICTION_FACT})).*\b(?:willing\w*|agree\w*|consent\w*|commit\w*|undertak\w*|promis\w*|prepared|able|ready|acknowledg\w*|understand\w*)\b(?:\s+\w+){0,10}?\s+(?:to|must|will|shall)\s+(?:\w+\s+)?(?:disclos|report|declar|list|reveal|notify)\w*\s+(?:\w+\s+){0,3}?(?:convictions?|offen[cs]es?|criminal\s+(?:records?|history|charges?|background))\b`);
+/** Whether label.criminal's text asks no conviction of the person: a check held or passed (HELD_CHECK), or
+ *  convictions they would disclose (CONVICTIONS_DISCLOSED). The conviction answer never answers it, nor a consent or a
+ *  pre-approval: it is the person's (needsUser 'sensitive-topic'). */
+const asksNoConviction = (text: string): boolean => HELD_CHECK.test(text) || CONVICTIONS_DISCLOSED.test(text);
 /** J7-GH-1: "zip" that is no postal code: inside a yes-or-no question, or the name of an organisation after a
  *  preposition ("support from Zip", "work at Zip", "hear about Zip"), never "Zip code" or "Zip+4". */
 const POSTAL_NOT = new RegExp(String.raw`${YES_NO_QUESTION.source}|\b(?:at|for|with|from|about|join(?:ing)?|to|by)\s+zip\b(?!\s*(?:code|postal|\+))`);
@@ -1719,8 +1764,14 @@ const REFINEMENTS: Readonly<Record<string, Refinement>> = {
   // 2026-12-12: never a count of something else (AGE_18_COUNT).
   'label.over18': { also: OVER18_WIDE, unless: AGE_18_COUNT },
   // jr7 RULES-7 (ICIMS7-07): a willingness to undergo a (criminal) background check is no claim about a record
-  // (WILLING_CHECK): label.consent-background then decides it.
-  'label.criminal': { also: CRIMINAL_WIDE, unless: WILLING_CHECK },
+  // (WILLING_CHECK): label.consent-background then decides it. 2026-12-17 (review of section 73): nor one to undergo a
+  // criminal record check, a police check or a DBS check; a box or a question the checks-and-agreements rule claims
+  // first (agreementHit) is answered from the person's Background check. 2026-12-17 (review of section 73, round 2): a
+  // check held or passed ("Do you have a clear criminal record check?"), and convictions the person would disclose
+  // ("Are you willing to disclose any criminal convictions in a background check?"), are the person's
+  // (asksNoConviction).
+  'label.criminal': { also: CRIMINAL_WIDE, unless: WILLING_CHECK,
+    needsUser: (c) => (asksNoConviction(c.label) ? 'sensitive-topic' : null) },
   'label.hispanic': { only: HISPANIC_SELF, otherwise: SENSITIVE_TOPIC },
   'label.race': { also: RACE_WIDE, only: RACE_SELF, otherwise: SENSITIVE_TOPIC },
   'label.gender': { also: GENDER_WIDE },
@@ -2918,10 +2969,19 @@ export function statementPolarity(text: string): StatementPolarity {
 }
 
 /** A claim about the person's criminal record, which only they make, even inside a certification; a criminal
- *  background check they consent to is not one. */
+ *  background check they consent to is not one. 2026-12-17 (review of section 73, round 2: "Do you consent to us
+ *  checking your criminal record?" was answered No from "never convicted"): nor a consent to a check that asks no
+ *  conviction (WILLING_CHECK), which is read as the consent it is. */
 const criminalClaim = (text: string) => {
+  if (WILLING_CHECK.test(text)) return false;
   const claims = text.replace(RECORD_CHECK, ' ');
   return CRIMINAL_RULE.re.test(claims) || CRIMINAL_WIDE.test(claims);
+};
+/** label.criminal's hit on a consent's wording, left to the person where it asks no conviction (asksNoConviction), as
+ *  REFINEMENTS' label.criminal leaves it. */
+const criminalHit = (text: string): LabelRuleHit => {
+  const hit = hitOf(CRIMINAL_RULE, 'screening.criminalHistory');
+  return asksNoConviction(text) ? { ...hit, needsUser: 'sensitive-topic' } : hit;
 };
 
 // ── 2026-12-16 (§62): the checks and agreements an application asks the person to consent to ──
@@ -2934,12 +2994,170 @@ const EMPLOYER_AI = String.raw`(?:${AI_TERM}|automated\s+(?:decision\w*|employme
 const AI_REVIEWS = String.raw`(?:review|screen|evaluat|assess|analy[sz]|scor|rank|process|sort|filter|match)\w*`;
 const APPLICATION = String.raw`(?:resumes?|applications?|candidac\w*|qualifications?|cvs?|submissions?|applicants?|candidates?)`;
 const AI_NOTES = String.raw`(?:note\s*tak\w*|notetak\w*|transcri\w*|summar\w*)`;
+/** 2026-12-17 (review of section 73): what an employment, education or licence verification verifies ("my employment
+ *  and education history", "prior employment", "degrees"), never an eligibility, an authorization or a right to work
+ *  ("employment eligibility", "work authorization"). 2026-12-17 (review of section 73, round 2: "Are you willing to
+ *  verify your academic standing with the registrar?" was answered from the Other box): of the academic, its records,
+ *  transcripts, credentials, history, qualifications or degrees alone. */
+const VERIFIED_RECORD = String.raw`(?:(?:prior|previous|past)\s+)?(?:employment|education\w*|work\s+(?:history|experience)|degrees?|diplomas?|credentials?|academic\s+(?:records?|transcripts?|credentials?|history|histories|qualifications?|degrees?)|licen[cs]es?|certifications?)(?:\s+(?:history|histories|records?|experience))?`;
+const VERIFIED = String.raw`${VERIFIED_RECORD}(?:\s+(?:and|or)\s+${VERIFIED_RECORD})*\b(?!\s+(?:eligib|authori[sz]))`;
+/** 2026-12-17 (review of section 73, round 2): the applicant as the one who acts: asked whether they will ("are, will,
+ *  can, could, would or do you"), saying they will ("I am", "I will", …), or a label that starts at the willingness
+ *  ("Willing to …"). */
+const APPLICANT_ACTS = String.raw`(?:\b(?:are|will|can|could|would|do)\s+you|\bi\s+(?:am|will|would|can|could|may|might|shall|should|must)|\bim|^(?=(?:willing|able|prepared|ready|available)\b))`;
+/** What may stand between the applicant and the verb of what they do ("willing to", "be responsible for", "willing and
+ *  able to", "undergo training to"): never someone else ("us", "ABC Corp"), nor a consent ("agree to ABC conducting"). */
+const ACTS_BETWEEN = String.raw`(?:\s*\b(?:be|being|willing|able|prepared|ready|comfortable|happy|open|available|also|still|to|with|ok|okay|fine|interested|in|capable|of|responsible|for|expected|required|asked|going|want|wish|like|need|needed|have|currently|regularly|routinely|occasionally|personally|directly|physically|and|or|both|either|sometimes|often|frequently|undergo|complete|receive|attend|get|take|the|necessary|training|trained|certified|qualified|licensed|experienced|competent)\b)*?`;
+/** The applicant verifying or reviewing something themselves, before the verb ("Are you willing to review your social
+ *  media accounts and remove …?", "I agree to verify my employment history"): never the employer's check of them. */
+const BY_APPLICANT = String.raw`(?<!${APPLICANT_ACTS}${ACTS_BETWEEN}\s+|\b(?:agree\w*|commit\w*|promise\w*|undertake\w*)\s+to\s+)`;
+/**
+ * 2026-12-17 (the owner, asked whether TailorIT's one "I understand and agree to" row of boxes should have an 'Other'
+ * box: "Add an Other box"; docs/SPEC-AMENDMENTS.md §73): a check or screening none of the other kinds names, by its
+ * object: a social media screening, an education, degree or employment-history verification, a licence or certification
+ * check, a sex offender registry search, a psychological evaluation, a tuberculosis, hearing or vision test, a health
+ * screening, a Social Security number trace, an exclusion (OIG) check. Never a criminal record or police check (a
+ * background check, as the person would read their Yes to one), never Form I-9's or E-Verify's eligibility verification
+ * (NEVER_OTHER), never the verb "check".
+ * 2026-12-17 (review of section 73): a registry search, never the registration itself ("Are you required to comply with
+ * sex offender registration requirements?" stays the criminal-history question it was); an employment verification
+ * only of the history ("employment history verification", "verification of my employment history"), never Form I-9's
+ * "employment verification"; the employer's verification of the employment and education ("I authorize the company to
+ * verify my employment and education history", "a verification of employment") and its review of the person's social
+ * media; never a server's, a vehicle's or a system's health check.
+ * 2026-12-17 (review of section 73, round 2: "Are you willing to verify the applicant's employment history and
+ * references?", "Are you willing to review your social media accounts and remove any content …?" were answered from the
+ * Other box): the employer verifying or reviewing the person's own, never the applicant verifying or reviewing a
+ * candidate's or their own (BY_APPLICANT).
+ */
+const OTHER_OBJECT = new RegExp([
+  String.raw`\bsocial\s+media\s+(?:screen\w*|checks?|reviews?|searches|search(?:ing)?|investigations?|background\s+checks?)\b`,
+  String.raw`\breviews?\s+of\s+(?:my|your)\s+(?:public\s+)?social\s+media\b`,
+  String.raw`${BY_APPLICANT}\breview(?:s|ing)?\s+(?:my|your)\s+(?:public\s+)?social\s+media(?:\s+(?:profiles?|accounts?|presence|activit(?:y|ies)|posts?|pages?|content))?\b`,
+  String.raw`\b(?:education\w*|academic|degrees?|diplomas?|credentials?|transcripts?)\s+(?:verifications?|checks?|validations?)\b`,
+  String.raw`\b(?:(?:prior|previous|past)\s+(?:employment|work)(?:\s+history)?|(?:employment|work)\s+history)\s+(?:verifications?|checks?)\b`,
+  String.raw`${BY_APPLICANT}\bverif(?:y|ying)\s+(?:my|your)\s+${VERIFIED}`,
+  String.raw`\bverification\s+of\s+(?:(?:my|your)\s+)?${VERIFIED}`,
+  String.raw`${BY_APPLICANT}\bverif(?:y|ying|ication\s+of)\b(?:\s+\w+){0,6}?\s+including\s+(?:my|your)\s+${VERIFIED}`,
+  String.raw`\b(?:professional\s+)?licen[cs]es?\s+(?:verifications?|checks?)\b|\bcertifications?\s+(?:verifications?|checks?)\b`,
+  String.raw`\bsex\s+offender\s+regist(?:ry|ries)\s+(?:checks?|search(?:es)?|screen\w*|verifications?)\b`,
+  String.raw`\b(?:psychological|psychiatric|mental\s+health)\s+(?:evaluations?|exam\w*|screen\w*|testing|tests?)\b`,
+  // 2026-12-17 (review of section 73, round 2): "a hearing and vision test" whole.
+  String.raw`\b(?:tuberculosis|tb)\s+(?:tests?|testing|screen\w*|skin\s+tests?)\b|\b(?:hearing|vision|eye)(?:\s+(?:and|or)\s+(?:hearing|vision|eye))*\s+(?:tests?|testing|exam\w*|screen\w*)\b`,
+  // A person's health, never a server's, a system's or a vehicle's; a site's only on site ("on-site health screening").
+  // 2026-12-17 (review of section 73, round 2): nor an automated one ("automated health checks, gating, and rollback").
+  String.raw`(?<!\b(?:servers?|systems?|vehicles?|equipment|network|database|applications?|apps?|services?|platforms?|machines?|devices?|fleet|infrastructure|websites?|automated)\s)(?<!(?<!\bon\s)\bsite\s)\bhealth\s+(?:screen\w*|checks?)\b`,
+  String.raw`\b(?:ssn|social\s+security(?:\s+number)?)\s+(?:verifications?|traces?|checks?)\b`,
+  String.raw`\b(?:oig|exclusions?)\s+(?:checks?|screen\w*|searches)\b`,
+].join('|'));
+/** 2026-12-17 (§73; review of section 73: "Are you willing to undergo a pre-employment screening, including a
+ *  background check and drug test?" lost the Yes the person's Background check and Drug test gave it): a pre-employment
+ *  screening, and the "other checks" or "other screenings" a box names, are Other only where the words name no other
+ *  kind; beside the kinds they list, those kinds decide (agreementKindsIn). 2026-12-17 (review of section 73, round 2):
+ *  "all pre-employment screenings" and "the pre-employment checks listed above" stay Other as §73 is written, over a No
+ *  to another kind too; whether they should is the owner's to decide. */
+const OTHER_UMBRELLA = /\bpre\s?employment\s+(?:screen\w*|checks)\b|\b(?:any\s+)?other\s+(?:pre\s?employment\s+)?(?:checks|screenings|verifications)\b/;
+const OTHER_CHECK = new RegExp(`${OTHER_OBJECT.source}|${OTHER_UMBRELLA.source}`);
+/** 2026-12-17 (review of section 73: "Will you be able to complete employment verification (Form I-9) within 3 days of
+ *  hire?" was answered Yes from the Other box, a claim of eligibility to work the person never made): Form I-9,
+ *  E-Verify, an eligibility, an authorization or a right to work, in the words, the label's parentheticals or its help
+ *  text: Other is never read beside them. */
+const NEVER_OTHER = /\bi\s?9\b|\be\s?verify\b|\beligib\w*|\bauthori[sz]\w*\s+to\s+work\b|\bwork\s+authori[sz]\w*|\bright\s+to\s+work\b/;
+/** 2026-12-17 (review of section 73, round 2: "Are you willing to obtain your license verification letter from the
+ *  state board?" was answered from the Other box): a check's words naming something else, a letter, training, a team,
+ *  equipment, a role, a duty, a skill, never the check itself ("the E-Verify system", "AI note-taking tools" stay
+ *  theirs). */
+const CHECK_MODIFIES = /^\s+(?:training|letters?|teams?|departments?|technicians?|specialists?|coordinators?|equipment|machines?|devices?|kits?|jobs?|roles?|positions?|duties|responsibilities|experience|skills?|careers?|industry)\b/;
+/** Whether `spans` (a check's words, global) name a check in `text`: once, at least, not as the name of something
+ *  else (CHECK_MODIFIES). */
+const namesCheck = (spans: RegExp, text: string): boolean => [...text.matchAll(spans)]
+  .some((found) => !CHECK_MODIFIES.test(text.slice(found.index + found[0].length)));
+/** 2026-12-17 (review of section 73, round 2): what the applicant would do to a check as a duty of the job, never to
+ *  undergo one ("conduct", "administer", "read" TB skin tests, "assist" or "help" with screenings, "staff" a clinic,
+ *  "work" in one, "learn", "support", "handle" or "review" checks …). */
+const DOES_CHECK = String.raw`(?:conduct(?:ing)?|administer(?:ing)?|oversee(?:ing)?|manag(?:e|ing)|carry(?:ing)?\s+out|supervis(?:e|ing)|read(?:ing)?|plac(?:e|ing)|assist(?:ing)?|help(?:ing)?|staff(?:ing)?|work(?:ing)?|learn(?:ing)?|support(?:ing)?|handl(?:e|ing)|review(?:ing)?|interpret(?:ing)?|facilitat(?:e|ing)|initiat(?:e|ing)|monitor(?:ing)?|track(?:ing)?|collect(?:ing)?|evaluat(?:e|ing)|assess(?:ing)?|teach(?:ing)?)`;
+/** What the applicant does either way: a duty where many are done, or one for others ("perform eye exams", "run credit
+ *  checks on loan applicants"); undergoing it where it is one, or theirs ("perform a drug screen if hired", "process
+ *  your fingerprints through Live Scan"). */
+const DOES_OR_TAKES = String.raw`(?:perform(?:ing)?|run(?:ning)?|process(?:ing)?|coordinat(?:e|ing)|schedul(?:e|ing)|order(?:ing)?|giv(?:e|ing)|provid(?:e|ing)|verif(?:y|ying))`;
+/** Words that show a check is undergone or consented to, or done by someone else (us, the company, its vendor), or a
+ *  clause or a policy between it and the verb before. */
+const TAKES = String.raw`(?:undergo\w*|submit\w*|tak(?:e|es|ing|en)|pass\w*|hav(?:e|ing)|get|getting|be|being|been|sign\w*|compl(?:y|ies|ying)|participat\w*|accept\w*|consent\w*|agree\w*|authori[sz]\w*|allow\w*|permit\w*|permission|let|letting|acknowledg\w*|understand\w*|approv\w*|release\w*|us|we|they|them|company|companies|employers?|vendors?|agenc(?:y|ies)|providers?|third|including|which|that|who|policy|policies|requirements?|programs?)`;
+/** And one completed (a check completed is undergone, unless it is done for others). */
+const NOT_DONE = String.raw`(?:${TAKES}|complet\w*)`;
+/** One check, or the person's own ("a drug screen", "the authorization", "your fingerprints"). */
+const ONE_CHECK = String.raw`(?:a|an|the|this|that|one|your|my|our|his|her|any)`;
+const THEIR_OWN = String.raw`(?:your|yourself|my|myself|own)`;
+/** Others a check is done for or on: "on residents", "to patients", "for new hires", "of inmates", "on loan
+ *  applicants". */
+const OTHERS = String.raw`(?:residents?|students?|patients?|clients?|clientele|candidates?|applicants?|employees?|staff|hires|inmates?|volunteers?|customers?|members?|children|kids|youth|minors?|pupils?|learners?|workers?|personnel|tenants?|participants?|people|individuals?|others|persons|visitors?|contractors?|drivers?|users?|seniors?|families|athletes?|recruits?|trainees?|borrowers?|consumers?|guests?|passengers?|offenders?|detainees?|prisoners?|juveniles?|adults?|infants?|newborns?|coworkers?|colleagues?|subordinates?|caregivers?|seekers?)`;
+const FOR_OTHERS = String.raw`(?:for|on|to|of|with|among|across)\s+(?:(?:the|our|all|any|every|each|new|prospective|potential|incoming|current|other|their|its|local|school|elderly|adult|young|facility|clinic|hospital|company|agency|program|employee|job|loan|team|staff)\s+){0,3}${OTHERS}\b`;
+/** 2026-12-17 (review of section 73, round 2: "Are you willing to perform drug testing as required by DOT regulations?"
+ *  lost the Yes the person's Drug test gave it): words after the checks that put the applicant under them, so they
+ *  undergo what they "perform" ("as required", "if hired", "upon offer", "before your start date"). */
+const UNDERGONE_AFTER = String.raw`\s+(?:as\s+(?:required|requested|directed|mandated)|if\s+(?:hired|offered|selected|employed|requested|asked|required)|(?:up)?on\s+(?:hire|request|offer)|when\s+(?:asked|requested|required)|(?:prior\s+to|before)\s+(?:(?:my|your|the)\s+)?(?:start\w*|hir\w*|employment|first\s+day))\b`;
+/** 2026-12-17 (review of section 73: "Are you willing to perform server health checks …?", "… administer TB tests to
+ *  residents?", "… conduct psychological evaluations of inmates?", and before them "… conduct reference checks on
+ *  candidates?", were answered Yes from a check the person agreed to undergo): the applicant doing a check, a duty of
+ *  the job. 2026-12-17 (review of section 73, round 2: "Are you willing to do health checks on residents?", "… give
+ *  hearing tests to patients?", "… read TB skin tests?", "… assist the school nurse with vision and hearing
+ *  screenings?", "… complete vision screenings for students?" were answered Yes from the Other box, and "Are you willing
+ *  to perform a drug screen if hired?", "… process your fingerprints through Live Scan?", "Do you agree to ABC Corp
+ *  conducting a drug test?" no longer from the person's Drug test or Fingerprinting): over `text` with each check marked
+ *  (markedChecks), the applicant (APPLICANT_ACTS, ACTS_BETWEEN) doing it: by a verb that only does one (DOES_CHECK); by
+ *  one that does or undergoes it (DOES_OR_TAKES), where several are done with no article or owner before them and
+ *  nothing after puts the applicant under them (UNDERGONE_AFTER), or one is done for others (FOR_OTHERS); or, by any
+ *  verb that undergoes nothing, several for others. Never with one
+ *  undergone, consented to or done by someone else between (TAKES, NOT_DONE): "Will you allow us to conduct a
+ *  background check?", "I authorize XYZ Corp to conduct a background check", "Are you willing to conduct yourself
+ *  professionally and submit to a background check?" stay consents.
+ */
+const DOES_A_CHECK = new RegExp([
+  String.raw`${APPLICANT_ACTS}${ACTS_BETWEEN}\s+${DOES_CHECK}\b(?:\s+(?!${NOT_DONE}\b)\w+){0,6}?\s+zzchecks?\b`,
+  String.raw`${APPLICANT_ACTS}${ACTS_BETWEEN}\s+${DOES_OR_TAKES}\b(?:\s+(?!(?:${NOT_DONE}|${ONE_CHECK}|${THEIR_OWN})\b)\w+){0,3}?\s+zzchecks\b(?!${UNDERGONE_AFTER})`,
+  String.raw`${APPLICANT_ACTS}${ACTS_BETWEEN}\s+${DOES_OR_TAKES}\b(?:\s+(?!(?:${NOT_DONE}|${THEIR_OWN})\b)\w+){0,4}?\s+zzchecks?\s+${FOR_OTHERS}`,
+  String.raw`${APPLICANT_ACTS}(?:\s*\b(?!(?:${TAKES}|${THEIR_OWN})\b)\w+\b){0,8}?\s+zzchecks\s+${FOR_OTHERS}`,
+].join('|'));
+/** The applicant verifying, reviewing, checking or contacting others, read over the words as written, before a check
+ *  that holds the verb is marked ("Are you willing to verify the candidate's identity?", "… check candidates'
+ *  references?"). */
+const CHECKS_OTHERS = new RegExp(String.raw`${APPLICANT_ACTS}${ACTS_BETWEEN}\s+(?:verif(?:y|ying)|review(?:ing)?|check(?:ing)?|screen(?:ing)?|vet(?:ting)?|contact(?:ing)?|call(?:ing)?)\s+(?:(?:the|all|our|new|prospective|potential|incoming|other|their)\s+)*${OTHERS}\b`);
+/** One check marked before it: an article or an owner in the three words before. */
+const ONE_BEFORE = new RegExp(String.raw`\b${ONE_CHECK}\s+(?:\S+\s+){0,2}$`);
+
+/** 2026-12-17 (review of section 73, round 2): `text` with the words of each check `kinds` names marked: "zzchecks" for
+ *  several, or one with no article or owner before it ("eye exams", "drug screening"), "zzcheck" for one ("a drug
+ *  screen", "your fingerprints" stays "zzchecks", its owner read by DOES_A_CHECK). */
+function markedChecks(text: string, kinds: readonly AgreementKind[]): string {
+  const found = agreementSpans(kinds).flatMap((re) => [...text.matchAll(re)]
+    .map((match) => ({ start: match.index, end: match.index + match[0].length })))
+    .sort((a, b) => a.start - b.start);
+  let marked = '';
+  let at = 0;
+  for (let next = 0; next < found.length;) {
+    const { start } = found[next]!;
+    let { end } = found[next]!;
+    for (next += 1; next < found.length && found[next]!.start < end; next += 1) end = Math.max(end, found[next]!.end);
+    const many = /[^s]s$/.test(text.slice(start, end)) || !ONE_BEFORE.test(text.slice(0, start));
+    marked += `${text.slice(at, start)}${many ? 'zzchecks' : 'zzcheck'}`;
+    at = end;
+  }
+  return marked + text.slice(at);
+}
+
+/** 2026-12-17 (review of section 73, round 2): whether `text` asks the applicant to do a check `kinds` names, a duty of
+ *  the job (DOES_A_CHECK, CHECKS_OTHERS), never to undergo one. */
+function doesACheck(text: string, kinds: readonly AgreementKind[]): boolean {
+  return CHECKS_OTHERS.test(text) || DOES_A_CHECK.test(markedChecks(text, kinds));
+}
 /** Each check or agreement by its words, as normalizeLabel writes them (no hyphens, no apostrophes). */
 const AGREEMENT_WORDS: Readonly<Record<AgreementKind, RegExp>> = {
   aiScreening: new RegExp(String.raw`\b${EMPLOYER_AI}\b(?:\s+\w+){0,8}?\s+${AI_REVIEWS}\b(?:\s+\w+){0,4}?\s+${APPLICATION}\b|\b${AI_REVIEWS}\b(?:\s+\w+){0,4}?\s+${APPLICATION}\b(?:\s+\w+){0,6}?\s+(?:with|using|by|through|via)\s+(?:\w+\s+){0,2}?${EMPLOYER_AI}\b`),
   aiInterview: new RegExp(String.raw`\b${EMPLOYER_AI}\b(?:\s+\w+){0,6}?\s+${AI_NOTES}\b(?:\s+\w+){0,6}?\s+interviews?\b|\binterviews?\b(?:\s+\w+){0,8}?\s+${EMPLOYER_AI}\s+(?:\w+\s+){0,2}?${AI_NOTES}\b|\b${EMPLOYER_AI}\s+${AI_NOTES}\b`),
   interviewRecording: /\brecord\w*(?:\s+\w+){0,4}?\s+(?:video\s+)?interviews?\b|\binterviews?\b(?:\s+\w+){0,4}?\s+(?:be\s+|being\s+)?recorded\b|\binterview\s+recordings?\b/,
-  backgroundCheck: /\bbackground\s+(?:checks?|checking|screen\w*|investigations?|verifications?|reports?)\b|\bconsumer\s+(?:investigative\s+)?reports?\b/,
+  // 2026-12-17 (review of section 73): a criminal record check, a police check or a DBS check too
+  // (CRIMINAL_RECORD_CHECK).
+  backgroundCheck: new RegExp(String.raw`\bbackground\s+(?:checks?|checking|screen\w*|investigations?|verifications?|reports?)\b|\bconsumer\s+(?:investigative\s+)?reports?\b|${CRIMINAL_RECORD_CHECK}`),
   // 2026-12-17 (the owner's screenshot: "do you consent to identity verification through Didit ..., including the
   // collection of your ID image, a live selfie, and the facial data created from them"): never Form I-9's proof of
   // identity and work authorization ("verify your identity and employment eligibility").
@@ -2955,9 +3173,16 @@ const AGREEMENT_WORDS: Readonly<Record<AgreementKind, RegExp>> = {
   confidentiality: /\bconfidentiality\s+(?:and\s+\w+\s+)?agreements?\b|\bnon\s?disclosure\s+agreements?\b|\bnda\b/,
   polygraph: /\bpolygraph\w*|\blie\s+detector\b/,
   eVerify: /\be\s?verify\b/,
+  other: OTHER_CHECK,
 };
-const AGREEMENT_SPANS: readonly RegExp[] = AGREEMENT_KINDS.map((agreement) =>
-  new RegExp(String.raw`\S*(?:${AGREEMENT_WORDS[agreement].source})\S*`, 'g'));
+/** Each check's and agreement's words, global and widened to whole words, for blanking the spans of those a text
+ *  names. */
+const AGREEMENT_SPANS: ReadonlyMap<AgreementKind, RegExp> = new Map(AGREEMENT_KINDS.map((agreement) =>
+  [agreement, new RegExp(String.raw`\S*(?:${AGREEMENT_WORDS[agreement].source})\S*`, 'g')]));
+/** 2026-12-17 (review of section 73): the spans of the checks and agreements `kinds` alone (agreementKindsIn), so words
+ *  Other does not count (an umbrella beside another kind, a check beside Form I-9) stay read as before it. */
+const agreementSpans = (kinds: readonly AgreementKind[]): RegExp[] =>
+  kinds.map((agreement) => AGREEMENT_SPANS.get(agreement)!);
 /** An ask to take one on: consent, agreement, acknowledgement, willingness ("Are you willing to submit to", "May we
  *  contact"). Never "pass" ("Can you pass a drug test?" asks no consent). */
 const AGREEMENT_ASK = /\b(?:consent\w*|agree\w*|authori[sz]\w*|acknowledg\w*|understand|accept\w*|permission|permit|allow|willing\w*|submit\w*\s+to|undergo\w*|comply|participat\w*|sign|take|complete|release)\b|\b(?:may|can)\s+we\b/;
@@ -2971,13 +3196,45 @@ const AGREEMENT_FACT = /\b(?:have|had|did|were)\s+you\b|\bhas\s+(?:your|the)\b|\
 const READ_THEN_ASKED = /^(?:have|did)\s+you\s+(?:carefully\s+|fully\s+)?(?:read|reviewed)\b(?:\s+\w+){0,12}?\s+(?:and\s+)?((?:do|will|would)\s+you\s+(?:consent|agree|acknowledge|authori[sz]e|accept)\b.*)$/;
 /** Wording that refuses or withholds the consent, which only the person ticks or answers. */
 const AGREEMENT_REFUSED = /\b(?:do\s+not|dont|does\s+not|doesnt|will\s+not|wont|unwilling|refuse\w*|decline\w*)\b|\bnot\s+(?:consent|agree|willing|authori[sz]e|acknowledge)\w*/;
+/** 2026-12-17 (review of section 73, round 2: "Would you have any concerns about undergoing a police check?", "Is there
+ *  any reason you could not undergo a DBS check?", "Are you opposed to undergoing a DBS check?" were answered Yes, the
+ *  agreeing answer, which says the person objects): a question asked in the negative, whose Yes is an objection, a
+ *  concern or a reason not to ("no objection to", "you cannot start until …" ask none). Read as before the checks and
+ *  agreements. */
+const AGREEMENT_NEGATIVE = /\bany\s+(?:concerns?|reservations?|objections?|hesitations?|hesitancy)\b|\bany\s+(?:issues?|problems?|difficult\w*)\s+(?:with|about|in|undergoing|taking|completing|passing|submitting)\b|(?<!\bno\s)\bobject(?:ions?|s|ing)?\s+to\b|\b(?:opposed|hesitant|reluctant|averse|uncomfortable)\b|\bprevent\w*\s+(?:you|me)\b|\b(?:reasons?|anything|something)\s+(?:\w+\s+){0,3}?(?:you|i)\s+(?:\w+\s+){0,2}?(?:cannot|cant|can\s+not|could\s*not|couldnt|would\s*not|wouldnt|unable|not\s+able)\b|\b(?:are\s+you|i\s+am|im)\s+(?:\w+\s+)?(?:unable|not\s+able)\b/;
+/** 2026-12-17 (review of section 73, round 2: "May we verify your employment with your current employer?", "I authorize
+ *  ABC to verify my employment history with my current and former employers." were answered from the Other box): the
+ *  current employer contacted or the current employment verified, which only the person allows
+ *  (experience.mayContact). Read as before the checks and agreements. */
+const AGREEMENT_CURRENT_EMPLOYER = /\b(?:contact\w*|verif\w*|call\w*|reach\w*|speak\w*|talk\w*|confirm\w*|referenc\w*)\b(?:\s+\w+){0,8}?\s+(?:current|present|existing)\s+(?:(?:and|or)\s+(?:former|past|previous|prior)\s+)?(?:employers?|employment|supervisors?|managers?|bosses?|company)\b/;
+/** Never a laboratory, a vendor, the company or an agent giving it ("… require the agent to provide proof …"). */
+const PERSON_GIVES = String.raw`(?<!\b(?:lab|labs|laborator(?:y|ies)|facilit(?:y|ies)|clinics?|providers?|vendors?|agenc(?:y|ies)|company|employers?|agents?|they|it|we|us)\s+(?:(?:to|will|may|shall|must|can|would)\s+)?)`;
+/** 2026-12-17 (review of section 73, round 2: "Are you willing to undergo an enhanced DBS check at your own expense?",
+ *  "I agree to provide proof of a negative TB test prior to my start date.", and Vera Whole Health's "… Are you willing to
+ *  submit documentation to support current licensure and education history?" were answered from the person's Background
+ *  check or Other box): what a box or a question binds the person to besides the check: paying for it, a result they
+ *  give or have (a negative test, proof, a copy, documentation), or a licence held now. A negative result the employer
+ *  requires ("contingent upon a negative drug test") binds the person to nothing more. */
+const AGREEMENT_EXTRA = new RegExp([
+  String.raw`\bat\s+(?:your|my|their)\s+(?:own\s+)?(?:expense|cost)\b|\bown\s+(?:expense|cost)\b|\bpay(?:ing)?\s+for\b`,
+  String.raw`\b(?:cover|bear)\w*\s+(?:the\s+)?(?:cost|fees?|expense)\b`,
+  String.raw`${PERSON_GIVES}\b(?:provid|submit|send|bring|present|furnish|upload|produc|show|hav|maintain|obtain)\w*\s+(?:\w+\s+){0,4}?negative\b|\btest(?:s|ed|ing)?\s+negative\b|\bproof\s+of\b`,
+  String.raw`${PERSON_GIVES}\b(?:provid|submit|send|bring|present|furnish|upload|produc|show)\w*\s+(?:(?:a|an|the|any|all|your|my|their)\s+)?(?:(?:written|signed|official|current|valid|supporting|required|necessary)\s+)?(?:cop(?:y|ies)|proof|documentation|documents?|evidence|results?)\b`,
+  String.raw`\b(?:current|valid|active|unrestricted)\s+(?:licensure|licen[cs]es?|certifications?)\b`,
+].join('|'));
 /** The kinds whose field asks it as a box or as a choice among options. */
 const AGREEMENT_FIELD_KINDS: ReadonlySet<FieldKind> = new Set<FieldKind>(['checkbox', 'radio', 'select', 'combobox']);
 const AGREEMENT_RULE = { id: 'label.agreement', strength: 'strong' } as const;
 
-/** 2026-12-16 (§62): the checks and agreements normalized `text` names, in AGREEMENT_KINDS order. */
-export function agreementKindsIn(text: string): AgreementKind[] {
-  return AGREEMENT_KINDS.filter((agreement) => AGREEMENT_WORDS[agreement].test(text));
+/** 2026-12-16 (§62): the checks and agreements normalized `text` names, in AGREEMENT_KINDS order. 2026-12-17 (review of
+ *  section 73): Other by an object of its own (OTHER_OBJECT), or by an umbrella where no other kind is named
+ *  (OTHER_UMBRELLA); never beside Form I-9, E-Verify or an eligibility to work (NEVER_OTHER) in `text` or `around`, the
+ *  rest of the field (the label's parentheticals and its help text, normalized). */
+export function agreementKindsIn(text: string, around = ''): AgreementKind[] {
+  const named = AGREEMENT_KINDS.filter((agreement) => agreement !== 'other' && AGREEMENT_WORDS[agreement].test(text));
+  const other = (OTHER_OBJECT.test(text) || (named.length === 0 && OTHER_UMBRELLA.test(text)))
+    && !NEVER_OTHER.test(around === '' ? text : `${text} ${around}`);
+  return AGREEMENT_KINDS.filter((agreement) => (agreement === 'other' ? other : named.includes(agreement)));
 }
 
 /** 2026-12-16 (§62): whether a field's normalized help text is consent wording that binds the person to more than
@@ -2987,18 +3244,22 @@ export function bindsMoreThanAgreements(description: string, kind: FieldKind): b
   return description !== '' && consentEntries(description, kind).length > 0 && !namesOnlyAgreements(description, kind);
 }
 
-/** 2026-12-16 (§62): `text` with every check's and agreement's words blanked. */
-function withoutAgreements(text: string): string {
-  return blanked(text, AGREEMENT_SPANS).replace(/\s+/g, ' ').trim();
+/** 2026-12-16 (§62): `text` with every check's and agreement's words blanked. 2026-12-17 (review of section 73): the
+ *  words of those it names (`kinds`). */
+function withoutAgreements(text: string, kinds: readonly AgreementKind[] = agreementKindsIn(text)): string {
+  return blanked(text, agreementSpans(kinds)).replace(/\s+/g, ' ').trim();
 }
 
 /** 2026-12-16 (§62): whether normalized consent wording binds the person to nothing but checks and agreements: no other
- *  consent kind (the privacy policy, terms), no binding commitment or opt-out, no clause or joined object of its own. */
-export function namesOnlyAgreements(text: string, kind?: FieldKind): boolean {
-  const rest = withoutAgreements(text);
+ *  consent kind (the privacy policy, terms), no binding commitment or opt-out, no clause or joined object of its own.
+ *  2026-12-17 (review of section 73): those it names (`kinds`). 2026-12-17 (review of section 73, round 2): nor a cost,
+ *  a result or a licence held besides (AGREEMENT_EXTRA). */
+export function namesOnlyAgreements(text: string, kind?: FieldKind,
+  kinds: readonly AgreementKind[] = agreementKindsIn(text)): boolean {
+  const rest = withoutAgreements(text, kinds);
   if (SPECIFIC_CONSENT_RULES.some((rule) => refinedMatch(rule, rest, undefined, kind) === 'match')) return false;
-  if (BINDING_COMMITMENT.test(rest) || OPT_OUT.test(text)) return false;
-  const spans = [...KIND_SPANS, ...AGREEMENT_SPANS];
+  if (BINDING_COMMITMENT.test(rest) || OPT_OUT.test(text) || AGREEMENT_EXTRA.test(text)) return false;
+  const spans = [...KIND_SPANS, ...agreementSpans(kinds)];
   return !consentClauses(text).map((clause) => (clause.startsWith('i ') ? clause : `i ${clause}`))
     .some((clause) => namesUnrecognisedObject(clause, spans));
 }
@@ -3010,16 +3271,24 @@ export function namesOnlyAgreements(text: string, kind?: FieldKind): boolean {
  * answer to each (policy.ts agreementValue). Never a question of fact (AGREEMENT_FACT), a refusal, an "I did not use AI"
  * attestation (the employer's AI reviewing the application is not how it was made), a box that also agrees to more
  * (namesOnlyAgreements), or one whose other words ask another question ("Are you 18 and willing to submit to a drug
- * test?"): those are read as before.
+ * test?"): those are read as before. 2026-12-17 (review of section 73): nor a check the applicant would do, of any kind
+ * ("Are you willing to administer TB tests to residents?"); and Other never beside Form I-9, E-Verify or an eligibility
+ * to work, in the label's parentheticals or help text either (agreementKindsIn). 2026-12-17 (review of section 73,
+ * round 2): the check the applicant would do read by what they do to it (doesACheck); nor words that name only
+ * something else ("your license verification letter": namesCheck); nor a question asked in the negative
+ * (AGREEMENT_NEGATIVE), nor one about the current employer, in the label or its parentheticals
+ * (AGREEMENT_CURRENT_EMPLOYER).
  */
 function agreementHit(text: string, section: SectionKind, kind: FieldKind, context: LabelContext): LabelRuleHit | null {
-  if (context.noAgreements === true || !AGREEMENT_FIELD_KINDS.has(kind) || agreementKindsIn(text).length === 0) {
-    return null;
-  }
+  if (context.noAgreements === true || !AGREEMENT_FIELD_KINDS.has(kind)) return null;
+  const kinds = agreementKindsIn(text, `${context.qualifiers ?? ''} ${context.description ?? ''}`.trim());
+  if (kinds.length === 0 || !kinds.some((agreement) => namesCheck(AGREEMENT_SPANS.get(agreement)!, text))
+    || AGREEMENT_NEGATIVE.test(text) || AGREEMENT_CURRENT_EMPLOYER.test(`${text} ${context.qualifiers ?? ''}`)
+    || doesACheck(text, kinds)) return null;
   const asks = AGREEMENT_ASK.test(text) || (kind === 'checkbox' && CONSENT_ASK.test(text));
   if (!asks || AGREEMENT_FACT.test(READ_THEN_ASKED.exec(text)?.[1] ?? text) || AGREEMENT_REFUSED.test(text)
-    || attestationFor(kind).test(text) || !namesOnlyAgreements(text, kind)) return null;
-  const rest = withoutAgreements(text);
+    || attestationFor(kind).test(text) || !namesOnlyAgreements(text, kind, kinds)) return null;
+  const rest = withoutAgreements(text, kinds);
   const other = rest === '' ? null : matchLabelRules(rest, section, kind, { ...context, noAgreements: true });
   if (other !== null && policyClassOf(other.category) !== 'consent' && other.category !== 'unknown') return null;
   return hitOf(AGREEMENT_RULE, 'consent.agreement');
@@ -3118,7 +3387,7 @@ export function matchLabelRules(text: string, section: SectionKind, kind: FieldK
   // travel for marketing events") keeps §8.3's order, where the consent rules come last.
   const asksConsent = CONSENT_ASK.test(text);
   if ((kind === 'checkbox' || kind === 'radio') && (asksConsent || attestationFor(kind).test(text))) {
-    if (criminalClaim(text)) return hitOf(CRIMINAL_RULE, 'screening.criminalHistory');
+    if (criminalClaim(text)) return criminalHit(text);
     const entries = consentEntries(text, kind);
     if (entries.length > 0) return consentVerdict(entries, kind);
   }

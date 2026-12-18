@@ -313,7 +313,13 @@ describe('relatives, conflicts of interest and outside activities', () => {
 
 describe('consents and the self-identification page', () => {
   it('ticks what the Consents mode ticks, and reads the privacy notice and a read-and-understood box', () => {
-    expect(written(field('Text me updates about my application', 'radio', YES_NO))).toBe('Yes');
+    // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I agree to" row left unselected means: "Leave it
+    // unanswered"): a question about text messages is the person's until they choose text messages (it was Yes under
+    // Consents: All); chosen, Yes.
+    const texts = field('Text me updates about my application', 'radio', YES_NO);
+    expect(written(texts)).toBeUndefined();
+    expect(planned(texts).every((plan) => plan.row.reason === 'consent-requires-user')).toBe(true);
+    expect(written(texts, profileWith((profile) => { profile.preferences.textMessages = true; }))).toBe('Yes');
     expect(written(field('Please confirm you read and understand the above.', 'checkbox'))).toBe('check');
     const privacy = field('Please be informed that your application to this job offer will trigger some processing of '
       + 'your personal data by the recruiting company, the data controller.', 'checkbox', undefined,

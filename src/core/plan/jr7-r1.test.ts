@@ -153,11 +153,19 @@ describe('ICIMS7-07: careers-quartzbenefits’ willingness to a background check
   const LABEL = 'Quartz supports a safe, drug-free workplace. All employment offers are contingent upon successful '
     + 'completion of a pre-employment criminal background check. Are you willing to submit to a pre-employment background '
     + 'check if offered a position?';
-  it.each(['select', 'combobox'] as const)('is the background-check consent on a %s, chosen Yes', (kind) => {
+  // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I understand and agree to" row left unselected means:
+  // "Leave it unanswered"): the person's while their Background check box is not chosen, where it was Yes (the Consents
+  // setting approves background checks, and the form requires it); Yes once chosen, No where refused.
+  it.each(['select', 'combobox'] as const)('is the background-check consent on a %s, the person’s choice', (kind) => {
     const spec = specOf(LABEL, kind, { optionLabels: YES_NO, required: true, platform: 'icims' });
     const { row, write } = planned([spec], spec);
-    expect(row.category).toBe('consent.backgroundCheck');
-    expect(written(write)).toBe('Yes');
+    expect(row).toMatchObject({ category: 'consent.backgroundCheck', reason: 'consent-requires-user',
+      needsUserAction: true });
+    expect(write).toBeUndefined();
+    const choosing = (backgroundCheck: boolean): Profile => ({ ...golden,
+      preferences: { ...golden.preferences, agreements: { backgroundCheck } } });
+    expect(written(planned([spec], spec, { profile: choosing(true) }).write)).toBe('Yes');
+    expect(written(planned([spec], spec, { profile: choosing(false) }).write)).toBe('No');
   });
 });
 

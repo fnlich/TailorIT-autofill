@@ -194,7 +194,16 @@ describe('"To confirm eligibility for this position, please indicate whether you
   it('is the citizenships’ answer, else the person’s', () => {
     leftToThem(spec);
     expect(written(spec, profileWith((profile) => { profile.screening.citizenships = said(['US']); }))).toBe('Yes');
-    expect(written(spec, profileWith((profile) => { profile.screening.citizenships = said(['MX']); }))).toBe('No');
+    // 2026-12-17 (§75; TailorIT's CHANGELOG: "a citizen question you leave empty reads Not answered and is left for
+    // you on the form"): the golden profile's US entry says nothing of citizenship, so with the citizenships set
+    // without the US the question is the person's, where it was No; with no US entry it is still No.
+    leftToThem(spec, profileWith((profile) => { profile.screening.citizenships = said(['MX']); }));
+    expect(written(spec, profileWith((profile) => {
+      profile.screening.citizenships = said(['MX']);
+      profile.workAuthorization = [];
+    }))).toBe('No');
+    // The entry's own No answers it.
+    expect(written(spec, profileWith((profile) => { profile.workAuthorization[0]!.citizen = said(false); }))).toBe('No');
   });
 });
 

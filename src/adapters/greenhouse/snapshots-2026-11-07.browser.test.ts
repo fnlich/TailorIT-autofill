@@ -198,7 +198,7 @@ describe('decision 8: the N/A an instruction asks for', () => {
 });
 
 describe('decision 10: consents asked as Yes/No', () => {
-  it('chooses Yes on the required "I certify …" questions of Horace Mann and OneStream, and Robots\' CLEAR ID check',
+  it('chooses Yes on the required "I certify …" questions of Horace Mann and OneStream, and Robots\' CLEAR ID check where chosen',
     async () => {
       const horace = plan(await specsOf(horaceHtml), s2Profile(), 'Horace Mann');
       expect(horace.row('question_20182386004').category).toBe('consent.certify');
@@ -210,7 +210,16 @@ describe('decision 10: consents asked as Yes/No', () => {
       removeFixtures(document);
       const robots = plan(await specsOf(robotsHtml), s2Profile(), 'Robots and Pencils');
       expect(robots.row('question_18795013008').category).toBe('consent.other');
-      expect(optionOf(robots.write('question_18795013008'))).toBe('Yes');
+      // 2026-12-17 (§74; the owner, asked what a box of the "I understand and agree to" row left unselected means:
+      // "Leave it unanswered"): the CLEAR ID verification is that row's Identity verification. Not chosen, the
+      // question is the person's (before, the required consent's Yes); chosen, Yes.
+      expect(robots.write('question_18795013008')).toBeUndefined();
+      expect(robots.row('question_18795013008')).toMatchObject({ reason: 'consent-requires-user' });
+      removeFixtures(document);
+      const agreed = plan(await specsOf(robotsHtml), s2Profile((profile) => ({ ...profile, preferences: {
+        ...profile.preferences, agreements: { ...profile.preferences.agreements, identityVerification: true } } })),
+      'Robots and Pencils');
+      expect(optionOf(agreed.write('question_18795013008'))).toBe('Yes');
     });
 
   it('waits for the Yes/No list of a consent before it decides it', async () => {

@@ -2,6 +2,9 @@
   "workAuthorization": [
     {
       "country": "US",
+      "citizen": {
+        "state": "not_provided"
+      },
       "authorized": {
         "state": "value",
         "value": true

@@ -39,9 +39,11 @@ const PROFILE: AutofillProfile = {
   anythingElse: 'I prefer remote roles.\nI hold a work visa.\nI like small teams.\nMy salary is 150k.',
 };
 
+// 2026-12-17 (§75): the row's own answer to "Are you a citizen of …?", which the panel shows nowhere, saved as read.
 const SENSITIVE: AutofillSensitive = {
   ...EMPTY_AUTOFILL_SENSITIVE,
-  workAuthorization: [{ country: 'US', authorized: { state: 'value', value: true },
+  workAuthorization: [{ country: 'US', citizen: { state: 'value', value: true },
+    authorized: { state: 'value', value: true },
     sponsorshipNow: { state: 'value', value: false }, sponsorshipFuture: { state: 'declined' },
     status: { state: 'value', value: 'citizen' } }],
 };
@@ -160,6 +162,29 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     expect(saves(fake)[1]!.revision).toBe(8);
   });
 
+  // 2026-12-17 (§75): the panel shows no citizen answer, and TailorIT refuses one that disagrees with the status, so a
+  // status chosen here takes it along where they would disagree, and leaves it as read where they agree.
+  it('saves a status chosen against the row’s citizen answer with that answer following it (2026-12-17)', async () => {
+    const fake = worker();
+    const root = await open(fake);
+    const status = () => control<HTMLSelectElement>(root, WORDS.fields.workStatus);
+    await choose(status(), 'v:work-visa');
+    await click(button(root, WORDS.save)!);
+    const first = (saves(fake)[0]!.sensitive as AutofillSensitive).workAuthorization[0]!;
+    expect(first.status).toEqual({ state: 'value', value: 'work-visa' });
+    expect(first.citizen).toEqual({ state: 'value', value: false });
+    // Prefer not to say beside the No: nothing disagrees, the No stays.
+    await choose(status(), 'declined');
+    await click(button(root, WORDS.save)!);
+    expect((saves(fake)[1]!.sensitive as AutofillSensitive).workAuthorization[0]!.citizen)
+      .toEqual({ state: 'value', value: false });
+    // Citizen again: the answer follows to Yes.
+    await choose(status(), 'v:citizen');
+    await click(button(root, WORDS.save)!);
+    expect((saves(fake)[2]!.sensitive as AutofillSensitive).workAuthorization[0]!.citizen)
+      .toEqual({ state: 'value', value: true });
+  });
+
   // s2 profile (snapshot round 2, 2026-11-07): TailorIT's new profile values, edited here too (decision 16).
   it('edits the values snapshot round 2 added: a handle saved as its link, the phone type, places, a certification and the new sensitive answers', async () => {
     const fake = worker();
@@ -214,6 +239,8 @@ describe('Your autofill information (v3 Phase 3b)', () => {
     });
     expect(sensitive.eeo).toMatchObject({ transgender: { state: 'declined' }, races: { state: 'value', value: ['asian'] },
       raceSubgroups: ['east-asian'] });
+    // 2026-12-17 (§75): the row's citizen answer goes back as TailorIT holds it.
+    expect(sensitive.workAuthorization[0]?.citizen).toEqual({ state: 'value', value: true });
     // Asian unticked: its subgroups go with it.
     await click(box(WORDS.races.asian)!);
     expect(box(WORDS.asianSubgroups['east-asian'])).toBeNull();

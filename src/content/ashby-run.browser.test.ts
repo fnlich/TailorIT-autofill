@@ -13,6 +13,8 @@
  * - the start date planned from the profile's date is written MM/DD/YYYY, as Ashby's date box reads it;
  * - the SMS consent beside the phone (a click saves it on Ashby's server at once) follows Consent boxes (v3 Phase 3):
  *   under All agreements, the default, its Yes is chosen and Ashby has it once; under Required only it is never touched.
+ *   2026-12-17 (§74, the owner's "Leave it unanswered"): asked as Yes or No, it is the person's until they choose text
+ *   messages, under either setting; chosen, its Yes, once.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 import pageHtml from '../../fixtures/synthetic/ashby-widgets/index.html?raw';
@@ -120,8 +122,23 @@ describe('the resume on Ashby, as the page shows its upload', () => {
     expect(sentinelsIn(JSON.stringify(started.worker.reports))).toEqual([]);
   });
 
-  it('chooses its SMS consent’s Yes under Consent boxes: All agreements, the default, and Ashby has it once', async () => {
+  // 2026-12-17 (§74; the owner, asked what a box of TailorIT's "I agree to" row left unselected means: "Leave it
+  // unanswered"): Ashby's SMS consent is asked as Yes or No, so it is the person's until they choose text messages,
+  // under All agreements too (its Yes was chosen there, the default, before); never touched meanwhile.
+  it('leaves its SMS consent to the person who has not chosen text messages, under All agreements too', async () => {
     const started = await start(await open(), { resume: RESUME });
+    expect(await started.runtime.fill()).toBe('review');
+    const sms = lastReport(started.worker).fields.find((row) => row.category === 'consent.sms');
+    expect(sms).toMatchObject({ kind: 'radio', required: false, wrote: false, reason: 'consent-requires-user',
+      needsUserAction: true });
+    expect(started.log.saves.filter((save) => save.op === 'ApiSubmitCandidateTextingConsent')).toEqual([]);
+    expect(started.log.values.communicationConsent).toBeUndefined();
+  });
+
+  it('chooses its SMS consent’s Yes by the person’s choice of text messages, and Ashby has it once', async () => {
+    const golden = goldenProfile();
+    const texts: Profile = { ...golden, preferences: { ...golden.preferences, textMessages: true } };
+    const started = await start(await open(), { resume: RESUME, profile: texts });
     expect(await started.runtime.fill()).toBe('review');
     const report = lastReport(started.worker);
     const sms = report.fields.find((row) => row.category === 'consent.sms');

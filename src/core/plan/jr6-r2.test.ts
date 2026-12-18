@@ -152,8 +152,14 @@ describe('30 (JZ-8): a status asked as yes or no', () => {
   it('answers a citizenship-only question from the citizenships, both ways', () => {
     expect(written(planned([citizenOnly], citizenOnly, { profile: withAuth(golden.workAuthorization,
       citizenships(['US'])) }).write)).toBe('Yes');
-    expect(written(planned([citizenOnly], citizenOnly, { profile: withAuth(golden.workAuthorization,
-      citizenships(['IN'])) }).write)).toBe('No');
+    // 2026-12-17 (§75; TailorIT's CHANGELOG: "a citizen question you leave empty reads Not answered and is left for
+    // you on the form, even when you answered the others"; "a citizen question about a country you did not choose is
+    // answered from your citizenships"): the golden profile's US entry says nothing of citizenship, so its card reads
+    // Not answered and the question is the person's, where it was No from the citizenships; with no US entry, still No.
+    expect(planned([citizenOnly], citizenOnly, { profile: withAuth(golden.workAuthorization, citizenships(['IN'])) }))
+      .toMatchObject({ write: undefined, row: { reason: 'legal-not-in-profile' } });
+    expect(written(planned([citizenOnly], citizenOnly, { profile: withAuth([], citizenships(['IN'])) }).write))
+      .toBe('No');
   });
   it('ticks the lone box of a citizen, and leaves the golden profile’s unsettled status', () => {
     const box = specOf('I am a U.S. citizen', 'checkbox');
